@@ -1,0 +1,922 @@
+import { useTranslation } from "react-i18next";
+import MaturityBadge from '../shared/MaturityBadge';
+import "@/lib/i18n";
+import { usePageHistory } from "@/lib/usePageHistory";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { TFunction } from "i18next";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
+import { runAction, handleActionError } from "../../lib/runAction";
+import {
+  errorKindOf,
+  HttpError,
+  type LoadErrorKind,
+} from "../../lib/httpError";
+import AccessDenied from "../shared/AccessDenied";
+import { MissingValue } from "../shared/states/MissingValue";
+import { showToast } from "../shared/Toast";
+import { fetchWithAuth } from "../../stores/auth";
+import { useMlFeatureFlags } from "../../hooks/useMlFeatureFlags";
+import { formatDateTime } from "@/lib/dateTimeFormat";
+import { formatNumber } from "@/lib/utils";
+import { useJwtClaims } from "@/lib/authScope";
+import { useFullPartnerAccess } from "@/lib/fullPartnerAccess";
+import { usePermissions } from "@/lib/permissions";
+import { useOrgStore } from "@/stores/orgStore";
+import { PageHeader } from "../shared/PageHeader";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
+import { FilterSelect } from "../shared/FilterSelect";
+import { SearchBox } from "../shared/filter/SearchBox";
+import { ListPager } from "../shared/list/ListPager";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
+import SecurityStatCard from "./SecurityStatCard";
+import { severityLabel } from "./securityLabels";
+import { addressWithKeys, isRecordId, pageFrom, useAddressKeys } from "./useAddressKeys";
+type UserRiskScore = {
+  orgId: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  score: number;
+  trendDirection: "up" | "down" | "stable" | null;
+  calculatedAt: string;
+  factors: Record<string, number>;
+};
+type UserRiskEvent = {
+  id: string;
+  eventType: string;
+  severity: string | null;
+  scoreImpact: number;
+  description: string;
+  occurredAt: string;
+};
+type UserRiskDetail = {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  latestScore: {
+    score: number;
+    severity: "low" | "medium" | "high" | "critical";
+    factors: Record<string, number>;
+    calculatedAt: string;
+  };
+  recentEvents: UserRiskEvent[];
+};
+type FeedbackOutcome = "true_positive" | "false_positive";
+/** The settled detail answer, with the person it is for. */
+type LoadedDetail = {
+  person: string;
+  detail: UserRiskDetail | null;
+  error: string | null;
+  errorKind: LoadErrorKind;
+};
+const personKey = (person: { orgId: string; userId: string }): string =>
+  `${person.orgId}:${person.userId}`;
+type Evaluation = {
+  windowDays: number;
+  totalLabels: number;
+  truePositives: number;
+  falsePositives: number;
+  precision: number | null;
+  trainingAssigned: number;
+  trainingCompleted: number;
+  trainingCompletionRate: number | null;
+  riskSignals: number;
+  usersWithRiskSignals: number;
+  repeatSignalUsers: number;
+  repeatSignalRate: number | null;
+};
+const scoreTextClass = (score: number): string => {
+  if (score >= 85) return "text-destructive-ink";
+  if (score >= 70) return "text-orange-800 dark:text-orange-300";
+  if (score >= 50) return "text-warning-ink";
+  return "text-success-ink";
+};
+const scoreBarClass = (score: number): string => {
+  if (score >= 85) return "bg-red-500";
+  if (score >= 70) return "bg-orange-500";
+  if (score >= 50) return "bg-amber-500";
+  return "bg-emerald-500";
+};
+// Risk-factor (driver) bars represent how much a factor *contributes* to risk,
+// so they use a warm risk palette and never green — a low contribution is still
+// risk, not "good" (which an emerald bar would imply on a high-risk user).
+const driverBarClass = (value: number): string => {
+  if (value >= 25) return "bg-red-500";
+  if (value >= 15) return "bg-orange-500";
+  return "bg-amber-500";
+};
+const severityClass = (severity: string | null): string => {
+  if (severity === "critical")
+    return "border-destructive/40 bg-destructive/10 text-destructive-ink";
+  if (severity === "high")
+    return "border-orange-500/40 bg-orange-500/10 text-orange-800 dark:text-orange-300";
+  if (severity === "medium")
+    return "border-warning/40 bg-warning/10 text-warning-ink";
+  return "border-primary/40 bg-primary/10 text-primary-ink";
+};
+const formatPercent = (value: number | null): string =>
+  value === null ? "—" : `${Math.round(value * 100)}%`;
+const formatDate = (value: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return formatDateTime(date, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+// Factor keys the scorer emits (apps/api userRiskScoring.ts). Each has a label +
+// description under securityUserRiskPage.factors.<key>; anything else falls back
+// to the humanised key below.
+const KNOWN_FACTORS = new Set([
+  "mfaRisk",
+  "authFailureRisk",
+  "sessionAnomalyRisk",
+  "threatExposureRisk",
+  "softwareViolationRisk",
+  "deviceSecurityRisk",
+  "staleAccessRisk",
+  "recentImpactRisk",
+]);
+const formatFactor = (value: string): string =>
+  value
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/_/g, " ")
+    .toLowerCase();
+/** The evidence shown before "Show all"; the server sends the latest 100. */
+const EVENTS_SHOWN = 6;
+const EVENTS_MAX = 100;
+const PAGE_SIZE = 25;
+/** What the server takes; a longer search is refused. */
+const SEARCH_MAX = 255;
+/** The list starts at this score. */
+const LOWEST_SCORE = 50;
+/** The bands of the list by their lowest score, as the numbers are coloured. */
+const BANDS = [
+  { id: "85", max: null, variant: "danger" },
+  { id: "70", max: 84, variant: "warning" },
+  { id: "50", max: 69, variant: "default" },
+] as const;
+type BandId = (typeof BANDS)[number]["id"];
+const ADDRESS_KEYS = ["q", "band", "page", "user"] as const;
+/** The words for the events the server records; another one is shown as it came. */
+const EVENT_KEYS: Record<string, string> = {
+  auth_failure_burst: "failedSignIns",
+  remote_session_burst: "remoteSessions",
+  privilege_elevation_burst: "elevations",
+  "script.off_hours_mass_execution": "offHoursScripts",
+  "auth.login.new_geography": "newCountry",
+  training_assigned: "trainingAssigned",
+  "training.assigned": "trainingAssigned",
+  "training.completed": "trainingCompleted",
+};
+const eventLabel = (type: string, t: TFunction<"security">): string =>
+  Object.hasOwn(EVENT_KEYS, type)
+    ? t(/* i18n-dynamic */ `securityUserRiskPage.events.${EVENT_KEYS[type]}`)
+    : formatFactor(type.replaceAll(".", " "));
+/** Only two ids name a person; an address of another form names nobody. The person a link names who is not among the rows read: the detail brings the rest. */
+const personFromAddress = (value: string): UserRiskScore | null => {
+  const [orgId, userId, ...more] = value.split(":");
+  return isRecordId(orgId) && isRecordId(userId) && more.length === 0
+    ? { orgId, userId, userName: "", userEmail: "", score: 0, trendDirection: null, calculatedAt: "", factors: {} }
+    : null;
+};
+export default function UserRiskPage() {
+  usePageHistory();
+  const { t } = useTranslation("security");
+  const mlFlags = useMlFeatureFlags();
+  const [scores, setScores] = useState<UserRiskScore[]>([]);
+  const [loadedDetail, setLoadedDetail] = useState<LoadedDetail | null>(null);
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS);
+  const band = BANDS.find((b) => b.id === address.band) ?? null;
+  const page = pageFrom(address.page);
+  const search = address.q.slice(0, SEARCH_MAX);
+  const filtered = band !== null || search !== "";
+  // The first person of the list until one is chosen; the address names the chosen one.
+  const [first, setFirst] = useState<UserRiskScore | null>(null);
+  const chosen = useMemo(
+    () => (address.user ? scores.find((s) => personKey(s) === address.user) ?? null : null),
+    [scores, address.user],
+  );
+  const linked = useMemo(() => (address.user ? personFromAddress(address.user) : null), [address.user]);
+  // A chosen person stays open while the list goes on to other rows.
+  const [picked, setPicked] = useState<UserRiskScore | null>(null);
+  const kept = picked && personKey(picked) === address.user ? picked : null;
+  const selected = linked ? chosen ?? kept ?? linked : first;
+  const [total, setTotal] = useState<number | null>(null);
+  const [bandTotals, setBandTotals] = useState<Partial<Record<BandId, number>>>({});
+  const [allEvents, setAllEvents] = useState<string | null>(null);
+  // Only the last question's answer is shown.
+  const asked = useRef(0);
+  const shownList = useRef<string | null>(null);
+  const organizations = useOrgStore((s) => s.organizations);
+  const allOrgsInView = useOrgStore((s) => s.currentOrgId === null);
+  const { can } = usePermissions();
+  const session = useJwtClaims();
+  const fullPartnerAccess = useFullPartnerAccess();
+  /** Where this person is listed: the Users page holds the caller's own colleagues, so a partner finds them in the organization. */
+  const userHref = ({ orgId, userId }: UserRiskScore): string | null => {
+    if (session.status === "resolved" && session.claims.scope === "organization") return `/settings/users#${encodeURIComponent(userId)}`;
+    return fullPartnerAccess ? `/organizations/${encodeURIComponent(orgId)}#users` : null;
+  };
+  const orgName = (orgId: string) => organizations.find((o) => o.id === orgId)?.name ?? null;
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
+  const [detailReloadKey, setDetailReloadKey] = useState(0);
+  // Saves in flight, by person: one person's save must not spin on another's.
+  const [labelingBy, setLabelingBy] = useState<Record<string, FeedbackOutcome>>(
+    {},
+  );
+  const selectedKey = selected ? personKey(selected) : null;
+  // Only the selected person's own answer is ever read, so an earlier person's
+  // detail or error is off the screen in the same render that selects the next.
+  const current = loadedDetail?.person === selectedKey ? loadedDetail : null;
+  const detail = current?.detail ?? null;
+  const detailError = current?.error ?? null;
+  const detailErrorKind = current?.errorKind ?? "none";
+  const detailLoading = selected !== null && current === null;
+  const labeling = (selectedKey && labelingBy[selectedKey]) || null;
+  const userRiskDisabled = mlFlags.isDisabled("ml.user_risk_v0.enabled");
+  const [refreshing, setRefreshing] = useState(false);
+  // `background` refreshes (after a label save) keep the current data on screen
+  // and show an inline spinner instead of swapping in the full-page one (#9684).
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE), minScore: band?.id ?? String(LOWEST_SCORE) });
+  if (band?.max) params.set("maxScore", String(band.max));
+  if (search) params.set("search", search);
+  if (page > 1) params.set("page", String(page));
+  const listUrl = `/user-risk/scores?${params}`;
+  const loadScores = useCallback(async (background = false) => {
+    const mine = ++asked.current;
+    if (!mlFlags.loaded || userRiskDisabled) {
+      setLoading(false);
+      return;
+    }
+    if (background) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    setErrorKind("none");
+    try {
+      const [scoresResponse, evaluationResponse] = await Promise.all([
+        fetchWithAuth(listUrl),
+        fetchWithAuth("/user-risk/evaluation?days=30"),
+      ]);
+      // A 403 must survive the throw as an HttpError so the render can show a
+      // permissions message instead of a Retry that can never succeed (#2429).
+      // Every other status keeps its existing user-facing copy.
+      if (!scoresResponse.ok) {
+        if (scoresResponse.status === 403)
+          throw new HttpError(scoresResponse.status, scoresResponse.statusText);
+        throw new Error(t("securityUserRiskPage.failedToLoadUserRiskScores"));
+      }
+      if (!evaluationResponse.ok) {
+        if (evaluationResponse.status === 403)
+          throw new HttpError(
+            evaluationResponse.status,
+            evaluationResponse.statusText,
+          );
+        throw new Error(
+          t("securityUserRiskPage.failedToLoadUserRiskEvaluation"),
+        );
+      }
+      const scoresJson = await scoresResponse.json();
+      const evaluationJson = await evaluationResponse.json();
+      const rows = Array.isArray(scoresJson?.data)
+        ? (scoresJson.data as UserRiskScore[])
+        : [];
+      if (mine !== asked.current) return;
+      const pagination = scoresJson?.pagination as { total?: number; totalPages?: number } | undefined;
+      const sameList = shownList.current === listUrl;
+      shownList.current = listUrl;
+      setScores(rows);
+      setTotal(typeof pagination?.total === "number" ? pagination.total : null);
+      setEvaluation(evaluationJson?.data ?? null);
+      // Another list has another first person; a refresh keeps the one on screen, with the new score.
+      setFirst((current) => {
+        if (!sameList || !current) return rows[0] ?? null;
+        return rows.find((row) => personKey(row) === personKey(current)) ?? current;
+      });
+      // A page past the last one is not an empty list.
+      if (rows.length === 0 && page > (pagination?.totalPages ?? 1)) setAddress({ page: "" });
+    } catch (err) {
+      if (mine !== asked.current) return;
+      // Log on BOTH paths. A 'denied' render swallows the error object (the
+      // AccessDenied panel supplies its own copy), so without this a 403 caused
+      // by a bug — a bad orgId in the query, a mis-scoped token — would leave no
+      // artifact anywhere to debug from. (#2429)
+      console.error("[UserRiskPage] failed to load user risk scores:", err);
+      const kind = errorKindOf(err);
+      // A failed background refresh must not discard the data already on screen;
+      // surface it as a toast instead of the full-page error panel (#9684).
+      if (background && kind === "other" && shownList.current === listUrl) {
+        showToast({
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : t("securityUserRiskPage.failedToLoadUserRisk"),
+        });
+        return;
+      }
+      setErrorKind(kind);
+      // 'denied' renders AccessDenied, which supplies its own copy.
+      if (kind === "other")
+        setError(
+          err instanceof Error
+            ? err.message
+            : t("securityUserRiskPage.failedToLoadUserRisk"),
+        );
+    } finally {
+      if (mine === asked.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [mlFlags.loaded, userRiskDisabled, listUrl]);
+  // How many people stand in each band, whatever the list shows; one that could not be read stays a dash.
+  const loadBands = useCallback(async () => {
+    if (!mlFlags.loaded || userRiskDisabled) return;
+    await Promise.all(BANDS.map(async ({ id, max }) => {
+      try {
+        const res = await fetchWithAuth(`/user-risk/scores?limit=1&minScore=${id}${max ? `&maxScore=${max}` : ""}`);
+        const count = res.ok ? ((await res.json()) as { pagination?: { total?: number } }).pagination?.total : undefined;
+        setBandTotals((prev) => ({ ...prev, [id]: count }));
+      } catch (err) {
+        console.error("[UserRiskPage] failed to count a score band:", err);
+        setBandTotals((prev) => ({ ...prev, [id]: undefined }));
+      }
+    }));
+  }, [mlFlags.loaded, userRiskDisabled]);
+  useEffect(() => {
+    void loadBands();
+  }, [loadBands]);
+  const refresh = () => {
+    void loadBands();
+    setDetailReloadKey((key) => key + 1);
+    return loadScores(true);
+  };
+  useEffect(() => {
+    if (!mlFlags.loaded) return;
+    if (userRiskDisabled) {
+      setScores([]);
+      setEvaluation(null);
+      setFirst(null);
+      setError(null);
+      setErrorKind("none");
+      setLoading(false);
+      return;
+    }
+    // After the first answer another filter keeps the page, and the search box, on screen.
+    void loadScores(shownList.current !== null);
+  }, [loadScores, mlFlags.loaded, userRiskDisabled]);
+  /** Whose evidence is on screen. */
+  const detailOf = useRef<string | null>(null);
+  useEffect(() => {
+    detailOf.current = loadedDetail?.detail ? loadedDetail.person : null;
+  }, [loadedDetail]);
+  useEffect(() => {
+    const person = selected && !userRiskDisabled ? personKey(selected) : null;
+    // Read again for the same person, the evidence stays until the answer.
+    setLoadedDetail((shown) => (shown?.person === person && shown.detail ? shown : null));
+    if (!selected || !person) return;
+    let active = true;
+    fetchWithAuth(`/user-risk/users/${encodeURIComponent(selected.userId)}?orgId=${encodeURIComponent(selected.orgId)}`)
+      .then(async (response) => {
+        if (!response.ok) {
+          // A 403 must survive the throw as an HttpError so the render can show
+          // a permissions message instead of a Retry that can never succeed
+          // (#2429). Every other status keeps its existing copy.
+          if (response.status === 403)
+            throw new HttpError(response.status, response.statusText);
+          throw new Error(t("securityUserRiskPage.failedToLoadUserRiskDetail"));
+        }
+        const json = await response.json();
+        // An answer with no record in it was not read; it is not "no evidence".
+        if (!json?.data)
+          throw new Error(t("securityUserRiskPage.failedToLoadUserRiskDetail"));
+        if (active)
+          setLoadedDetail({
+            person,
+            detail: json.data,
+            error: null,
+            errorKind: "none",
+          });
+      })
+      .catch((err) => {
+        // Logged unconditionally — see the note in loadScores: the 'denied'
+        // branch discards the error object, so this is the only artifact.
+        console.error("[UserRiskPage] failed to load user risk detail:", err);
+        if (active) {
+          const kind = errorKindOf(err);
+          const message =
+            err instanceof Error
+              ? err.message
+              : t("securityUserRiskPage.failedToLoadUserRiskDetail");
+          if (kind === "other" && detailOf.current === person) {
+            showToast({ type: "error", message });
+            return;
+          }
+          setLoadedDetail({
+            person,
+            detail: null,
+            // 'denied' renders AccessDenied, which supplies its own copy.
+            error: kind === "other" ? message : null,
+            errorKind: kind,
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+    // The person, not the row object: a list read again must not read the same detail again.
+  }, [selectedKey, userRiskDisabled, detailReloadKey]);
+  const factors = useMemo(
+    () =>
+      Object.entries(detail?.latestScore.factors ?? selected?.factors ?? {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5),
+    [detail?.latestScore.factors, selected?.factors],
+  );
+  async function submitLabel(outcome: FeedbackOutcome) {
+    if (!selected || !detail) return;
+    const person = personKey(selected);
+    const { name } = detail.user;
+    setLabelingBy((saves) => ({ ...saves, [person]: outcome }));
+    try {
+      await runAction({
+        request: () =>
+          fetchWithAuth(`/user-risk/users/${encodeURIComponent(selected.userId)}/feedback`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              orgId: selected.orgId,
+              outcome,
+              score: detail.latestScore.score,
+            }),
+          }),
+        errorFallback: t("securityUserRiskPage.couldNotSaveUserRiskFeedback"),
+        successMessage:
+          outcome === "true_positive"
+            ? t("securityUserRiskPage.truePositiveLabelSaved", {
+                name,
+              })
+            : t("securityUserRiskPage.falsePositiveLabelSaved", {
+                name,
+              }),
+      });
+      await refresh();
+    } catch (err) {
+      handleActionError(
+        err,
+        t("securityUserRiskPage.couldNotSaveUserRiskFeedback"),
+      );
+    } finally {
+      setLabelingBy(({ [person]: _done, ...rest }) => rest);
+    }
+  }
+  const selectedName = detail?.user.name ?? (selected?.userName || "—");
+  const eventTotal = detail?.recentEvents.length ?? 0;
+  const eventCounts = { shown: allEvents === selectedKey ? eventTotal : Math.min(eventTotal, EVENTS_SHOWN), total: eventTotal };
+  if (loading) {
+    return (
+      <div
+        className="flex u-min-h-px-420 items-center justify-center"
+        data-testid="user-risk-loading"
+      >
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (userRiskDisabled) {
+    return (
+      <div className="space-y-5" data-testid="user-risk-page">
+        <PageHeader
+          title={t("securityUserRiskPage.userRisk")}
+          badge={<MaturityBadge feature="user_risk" />}
+          description={t("securityUserRiskPage.reviewUserRiskScoresEvidenceAnd")}
+        />
+        <section
+          className="rounded-lg border bg-card p-6"
+          data-testid="user-risk-disabled"
+        >
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="mt-0.5 h-5 w-5 text-muted-foreground" />
+            <div>
+              <h2 className="text-sm font-semibold">
+                {t("securityUserRiskPage.userRiskScoringIsDisabledForThis")}
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t(
+                  "securityUserRiskPage.scoresEvidenceAndLabelsWillAppearHere",
+                )}
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+  // A 403 is terminal for this user — the permission gate will deny a retry too,
+  // so show the access-denied panel (no Retry button) instead of the transient
+  // failure banner below (#2429).
+  if (errorKind === "denied") {
+    return <AccessDenied testId="user-risk-denied" />;
+  }
+  if (error) {
+    return (
+      <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-5 text-sm text-destructive-ink">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4" />
+          <span>{error}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadScores()}
+          className="mt-4 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium"
+        >
+          <RefreshCw className="h-4 w-4" />
+          {t("securityUserRiskPage.retry")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-5" data-testid="user-risk-page">
+      <PageHeader
+        title={t("securityUserRiskPage.userRisk")}
+        badge={<MaturityBadge feature="user_risk" />}
+        description={t("securityUserRiskPage.reviewUserRiskScoresEvidenceAnd")}
+        actions={<>
+          {refreshing && (
+            <Loader2
+              className="h-4 w-4 animate-spin text-muted-foreground"
+              data-testid="user-risk-refreshing"
+              aria-label={t("securityUserRiskPage.refreshing")}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("securityUserRiskPage.refresh")}
+          </button>
+        </>}
+      />
+
+      <section className="grid gap-3 sm:grid-cols-3">
+        {BANDS.map(({ id, max, variant }) => (
+          <SecurityStatCard
+            key={id}
+            icon={ShieldAlert}
+            testId={`user-risk-band-${id}`}
+            label={t("securityUserRiskPage.scoreBand", { from: id, to: max ?? 100 })}
+            value={bandTotals[id] === undefined ? "—" : formatNumber(bandTotals[id])}
+            variant={bandTotals[id] ? variant : "default"}
+            active={band?.id === id}
+            href={bandTotals[id] === undefined ? undefined : addressWithKeys("/security/user-risk", { band: id, q: "", page: "", user: linked ? address.user : "" })}
+          />
+        ))}
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
+        <section className="rounded-lg border bg-card">
+          <div className="border-b p-4">
+            <h2 className="text-sm font-semibold">
+              {t("securityUserRiskPage.atRiskUsers")}
+            </h2>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="flex h-10 min-w-0 flex-1 rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+                <SearchBox
+                  value={search}
+                  onChange={(q) => setAddress({ q, page: "" })}
+                  scope={t("securityUserRiskPage.searchUsers")}
+                  testId="user-risk-search"
+                />
+              </div>
+              <FilterSelect
+                label={t("securityUserRiskPage.scoreFilterLabel")}
+                value={band?.id ?? ""}
+                onChange={(e) => setAddress({ band: e.target.value, page: "" })}
+                className="h-10"
+              >
+                <option value="">{t("securityUserRiskPage.scoreBand", { from: LOWEST_SCORE, to: 100 })}</option>
+                {BANDS.map(({ id, max }) => (
+                  <option key={id} value={id}>{t("securityUserRiskPage.scoreBand", { from: id, to: max ?? 100 })}</option>
+                ))}
+              </FilterSelect>
+            </div>
+          </div>
+          <div className="max-h-[620px] divide-y overflow-y-auto" aria-busy={refreshing || undefined}>
+            {scores.length === 0 ? (
+              <div className="p-5 text-sm text-muted-foreground">
+                {filtered ? t("securityUserRiskPage.noUsersMatch") : t("securityUserRiskPage.noUsersAreAboveTheCurrentRisk")}
+                {filtered && (
+                  <button
+                    type="button"
+                    onClick={() => setAddress({ q: "", band: "", page: "" })}
+                    className="mt-2 block text-primary hover:underline"
+                  >
+                    {t("securityUserRiskPage.clearFilters")}
+                  </button>
+                )}
+              </div>
+            ) : (
+              scores.map((score) => (
+                <button
+                  key={`${score.orgId}:${score.userId}`}
+                  type="button"
+                  aria-pressed={selectedKey === personKey(score)}
+                  onClick={() => {
+                    setPicked(score);
+                    setAddress({ user: personKey(score) });
+                  }}
+                  className={`block w-full p-4 text-left hover:bg-muted/60 ${selected?.userId === score.userId && selected.orgId === score.orgId ? "bg-muted" : ""}`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">
+                        {score.userName}
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        {score.userEmail}
+                      </div>
+                      {allOrgsInView && orgName(score.orgId) && (
+                        <div className="truncate text-xs text-muted-foreground" data-testid={`user-risk-org-${score.userId}`}>
+                          {orgName(score.orgId)}
+                        </div>
+                      )}
+                    </div>
+                    <div
+                      className={`text-xl font-semibold ${scoreTextClass(score.score)}`}
+                    >
+                      {score.score}
+                    </div>
+                  </div>
+                  <div className="mt-3 h-2 rounded-full bg-muted">
+                    <div
+                      className={`h-2 rounded-full ${scoreBarClass(score.score)}`}
+                      style={{ width: `${score.score}%` }}
+                    />
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+          {total !== null && total > 0 && (
+            <div className="border-t px-4 pb-4" data-testid="user-risk-pager">
+              <ListPager
+                page={page}
+                pageSize={PAGE_SIZE}
+                pageSizes={[PAGE_SIZE]}
+                total={total}
+                pageRowCount={scores.length}
+                onPageChange={(next) => setAddress({ page: next > 1 ? String(next) : "" })}
+                onPageSizeChange={() => {}}
+                busy={refreshing}
+                testId="user-risk-pages"
+              />
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-lg border bg-card">
+          {!selected ? (
+            <div className="p-6 text-sm text-muted-foreground">
+              {t("securityUserRiskPage.selectAUserToInspectRiskEvidence")}
+            </div>
+          ) : (
+            <div className="space-y-5 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="h-5 w-5 text-orange-600" />
+                    <h2 className="text-lg font-semibold">
+                      {userHref(selected) ? (
+                        <a href={userHref(selected)!} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>
+                          {selectedName}
+                        </a>
+                      ) : (
+                        selectedName
+                      )}
+                    </h2>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {detail?.user.email ?? selected.userEmail}
+                    {allOrgsInView && orgName(selected.orgId) && ` · ${orgName(selected.orgId)}`}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium ${severityClass(detail?.latestScore.severity ?? null)}`}
+                >
+                  {detail ? `${severityLabel(detail.latestScore.severity, t)} ` : ""}
+                  {detail?.latestScore.score ?? (selected === linked ? "—" : selected.score)}
+                </span>
+              </div>
+
+              {/* A 403 on the detail fetch is terminal — reloading it would 403
+                  again, so no Retry is offered on that path (#2429). */}
+              {detailErrorKind === "denied" ? (
+                <AccessDenied testId="user-risk-detail-denied" />
+              ) : detailError ? (
+                <div
+                  className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink"
+                  data-testid="user-risk-detail-error"
+                >
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4" />
+                    <span>{detailError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailReloadKey((key) => key + 1)}
+                    className="mt-3 inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    {t("securityUserRiskPage.retry")}
+                  </button>
+                </div>
+              ) : null}
+
+              {/* What POST /user-risk/users/:id/feedback asks for. */}
+              {can("users", "write") && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void submitLabel("true_positive")}
+                  disabled={!detail || labeling !== null}
+                  className="inline-flex items-center gap-2 rounded-md border border-success/40 px-3 py-2 text-sm font-medium text-success-ink hover:bg-success/10 disabled:opacity-60"
+                >
+                  {labeling === "true_positive" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  {t("securityUserRiskPage.truePositive")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void submitLabel("false_positive")}
+                  disabled={!detail || labeling !== null}
+                  className="inline-flex items-center gap-2 rounded-md border border-slate-400/50 px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+                >
+                  {labeling === "false_positive" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <XCircle className="h-4 w-4" />
+                  )}
+                  {t("securityUserRiskPage.falsePositive")}
+                </button>
+              </div>
+              )}
+
+              <div>
+                <h3 className="mb-3 text-sm font-semibold">
+                  {t("securityUserRiskPage.topDrivers")}
+                </h3>
+                <div className="space-y-3">
+                  {factors.map(([factor, value]) => (
+                    <div key={factor}>
+                      <div className="mb-1 flex items-center justify-between gap-3 text-xs">
+                        <span
+                          className={
+                            KNOWN_FACTORS.has(factor)
+                              ? "font-medium"
+                              : "capitalize text-muted-foreground"
+                          }
+                        >
+                          {KNOWN_FACTORS.has(factor)
+                            ? t(/* i18n-dynamic */ `securityUserRiskPage.factors.${factor}.label`)
+                            : formatFactor(factor)}
+                        </span>
+                        <span className="font-medium">{value}</span>
+                      </div>
+                      {KNOWN_FACTORS.has(factor) && (
+                        <p className="mb-1 text-xs text-muted-foreground">
+                          {t(/* i18n-dynamic */ `securityUserRiskPage.factors.${factor}.description`)}
+                        </p>
+                      )}
+                      <div className="h-2 rounded-full bg-muted">
+                        <div
+                          className={`h-2 rounded-full ${driverBarClass(value)}`}
+                          style={{ width: `${value}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="mb-3 text-sm font-semibold">
+                  {t("securityUserRiskPage.recentEvidence")}
+                </h3>
+                {detailLoading ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {t("securityUserRiskPage.loadingEvidence")}
+                  </div>
+                ) : detail?.recentEvents?.length ? (
+                  <div className="space-y-2">
+                    {(allEvents === selectedKey ? detail.recentEvents : detail.recentEvents.slice(0, EVENTS_SHOWN)).map((event) => (
+                      <div key={event.id} className="rounded-md border p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-medium">
+                            {event.description}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-xs ${severityClass(event.severity)}`}
+                          >
+                            {severityLabel(event.severity ?? "info", t)}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                          <span>{eventLabel(event.eventType, t)}</span>
+                          <span>{formatDate(event.occurredAt)}</span>
+                          <span>
+                            {t("securityUserRiskPage.scoreImpact", {
+                              value: `${event.scoreImpact >= 0 ? "+" : ""}${event.scoreImpact}`,
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                    {detail.recentEvents.length > EVENTS_SHOWN && (
+                      <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="user-risk-events-shown">
+                        {detail.recentEvents.length >= EVENTS_MAX
+                          ? t("securityUserRiskPage.eventsShownOfLatest", eventCounts)
+                          : t("securityUserRiskPage.eventsShown", eventCounts)}
+                        {allEvents !== selectedKey && (
+                          <button type="button" onClick={() => setAllEvents(selectedKey)} className="text-primary hover:underline">
+                            {t("securityUserRiskPage.showAllEvents")}
+                          </button>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                ) : detail ? (
+                  <div className="rounded-md border p-3 text-sm text-muted-foreground">
+                    {t(
+                      "securityUserRiskPage.noRecentEvidenceFoundForThisScore",
+                    )}
+                  </div>
+                ) : (
+                  // Not read: the error above says so, and offers Retry.
+                  <MissingValue reason="unknown" />
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="space-y-2">
+        <h2 className="text-sm font-semibold">
+          {t("securityUserRiskPage.scoringQuality", { count: evaluation?.windowDays ?? 30 })}
+        </h2>
+        <section className="grid gap-3 md:grid-cols-4">
+          <MetricCard
+            label={t("securityUserRiskPage.precision")}
+            value={formatPercent(evaluation?.precision ?? null)}
+          />
+          <MetricCard
+            label={t("securityUserRiskPage.labels")}
+            value={`${evaluation?.totalLabels ?? 0}`}
+          />
+          <MetricCard
+            label={t("securityUserRiskPage.trainingCompletion")}
+            value={formatPercent(evaluation?.trainingCompletionRate ?? null)}
+          />
+          <MetricCard
+            label={t("securityUserRiskPage.repeatSignalUsers")}
+            value={`${evaluation?.repeatSignalUsers ?? 0}`}
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
+function MetricCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border bg-card p-4">
+      <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <UserCheck className="h-4 w-4" />
+        {label}
+      </div>
+      <div className="mt-2 text-2xl font-semibold">{value}</div>
+    </div>
+  );
+}

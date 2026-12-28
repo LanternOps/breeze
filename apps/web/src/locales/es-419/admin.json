@@ -1,0 +1,1740 @@
+{
+  "admin": {
+    "accountDeletionRequestDetail": {
+      "back": "Volver a solicitudes de eliminación",
+      "retry": "Intentar otra vez",
+      "errors": {
+        "network": "error de red",
+        "requestFailed": "Solicitud fallida ({{status}})"
+      },
+      "toast": {
+        "emailMismatch": "El correo electrónico que usted escribió no coincide.",
+        "rejectNoteRequired": "Se requiere una nota al rechazar.",
+        "actionFailed": "La acción falló ({{status}})",
+        "approved": "Solicitud aprobada y en cola para su procesamiento.",
+        "rejected": "Solicitud rechazada. El usuario ha sido notificado."
+      },
+      "unauthorized": {
+        "title": "No permitido",
+        "description": "No tiene permiso para revisar esta solicitud."
+      },
+      "notFound": {
+        "title": "Solicitud no encontrada",
+        "description": "Es posible que se haya eliminado o que no exista en su inquilino."
+      },
+      "header": {
+        "title": "Solicitud de eliminación de cuenta",
+        "reference": "Referencia"
+      },
+      "user": {
+        "title": "Usuario solicitante",
+        "name": "Nombre",
+        "email": "Correo electrónico",
+        "joined": "Unido",
+        "userId": "Usuario ID"
+      },
+      "request": {
+        "title": "Solicitar detalles",
+        "status": "Estado",
+        "requested": "Solicitado",
+        "processBy": "Procesar por",
+        "processed": "Procesado",
+        "reasonFromUser": "Razón del usuario",
+        "noReasonGiven": "No se da ninguna razón",
+        "adminNote": "nota administrativa"
+      },
+      "status": {
+        "pending": "Pendiente",
+        "processing": "Procesando",
+        "completed": "Terminado",
+        "cancelled": "Cancelado"
+      },
+      "actions": {
+        "reject": "Rechazar",
+        "approveAndQueue": "Aprobar y poner en cola para su procesamiento"
+      },
+      "processedNotice": {
+        "processing": "Aprobado y en cola para su procesamiento.",
+        "cancelled": "Rechazado. El usuario ha sido notificado.",
+        "completed": "Terminado.",
+        "processed": "Procesado {{time}}."
+      },
+      "confirm": {
+        "approveTitle": "¿Aprobar la eliminación?",
+        "rejectTitle": "¿Rechazar la eliminación?",
+        "close": "Cerrar",
+        "approveDescription": "La aprobación pone en cola esta cuenta para su eliminación. La eliminación real se produce fuera de banda; No puede deshacer esto desde UI una vez que recoge la solicitud.",
+        "rejectDescription": "Rechazar cancela la solicitud. El usuario recibirá una nota por correo electrónico explicando por qué se rechazó su solicitud.",
+        "emailLabel": "Escriba el correo electrónico del usuario para confirmar",
+        "noteLabel": "Nota",
+        "optionalSuffix": "(opcional)",
+        "approvePlaceholder": "Contexto interno opcional para el registro de auditoría...",
+        "rejectPlaceholder": "¿Por qué está rechazando? Esto se envía por correo electrónico al usuario.",
+        "cancel": "Cancelar",
+        "approving": "Aprobando…",
+        "rejecting": "Rechazando…",
+        "approve": "Aprobar",
+        "reject": "Rechazar"
+      }
+    },
+    "accountDeletionRequestsList": {
+      "title": "Solicitudes de eliminación de cuenta",
+      "description": "Usuarios de su inquilino que solicitaron eliminar su cuenta Breeze. Apruebe ponerlos en cola para su procesamiento o rechace con una nota explicando el motivo.",
+      "filterLabel": "Filtrar por estado",
+      "refresh": "Actualizar",
+      "retry": "Intentar otra vez",
+      "errors": {
+        "network": "error de red",
+        "requestFailed": "Solicitud fallida ({{status}})"
+      },
+      "status": {
+        "pending": "Pendiente",
+        "processing": "Procesando",
+        "cancelled": "Cancelado",
+        "completed": "Terminado"
+      },
+      "unauthorized": {
+        "title": "No permitido",
+        "prefix": "no tiene el",
+        "suffix": "Se requiere permiso para revisar las solicitudes de eliminación de cuentas."
+      },
+      "empty": {
+        "title": "No hay solicitudes {{status}}",
+        "description": "Estáis todos atrapados."
+      },
+      "table": {
+        "user": "Usuario",
+        "requested": "Solicitado",
+        "processBy": "Procesar por",
+        "reason": "Razón",
+        "status": "Estado",
+        "action": "Acción"
+      },
+      "noReasonGiven": "No se da ninguna razón",
+      "review": "Revisar",
+      "pagination": {
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
+        "previous": "Anterior",
+        "next": "Siguiente"
+      }
+    },
+    "orgConnectedAppsPage": {
+      "title": "Aplicaciones conectadas (en toda la organización)",
+      "description": {
+        "prefix": "Clientes de IA que los usuarios de",
+        "yourOrganization": "su organización",
+        "suffix": "han autorizado. Bloquee a cualquier cliente para revocar inmediatamente todas las concesiones activas."
+      },
+      "refresh": "Actualizar",
+      "retry": "Intentar otra vez",
+      "noOrg": "Elija una organización del selector de organizaciones para ver sus aplicaciones conectadas.",
+      "thisOrganization": "esta organización",
+      "errors": {
+        "network": "error de red",
+        "requestFailed": "Solicitud fallida ({{status}})"
+      },
+      "toast": {
+        "reasonRequired": "Se requiere razón.",
+        "blockFailed": "Bloqueo fallido ({{status}})",
+        "blocked": "{{name}} bloqueado para la organización. Los usuarios cerrarán sesión dentro de su token TTL (≤15 min).",
+        "unblockFailed": "Desbloqueo fallido ({{status}})",
+        "unblocked": "{{name}} desbloqueado. Los usuarios deben volver a autorizar antes de que se vuelvan a emitir tokens."
+      },
+      "unauthorized": {
+        "title": "No permitido",
+        "prefix": "no tiene el",
+        "suffix": "Se requiere permiso para administrar bloques de aplicaciones conectadas en toda la organización."
+      },
+      "empty": {
+        "title": "Aún no hay clientes autorizados",
+        "description": "Cuando un usuario de esta organización autoriza un cliente MCP, aparecerá aquí."
+      },
+      "table": {
+        "app": "Aplicación",
+        "activeUsers": "Usuarios activos",
+        "lastUsed": "último usado",
+        "status": "Estado",
+        "actions": "Acciones"
+      },
+      "everUsers": "{{count}} alguna vez",
+      "blockReasonTitle": "Razón: {{reason}}",
+      "status": {
+        "blocked": "Bloqueado",
+        "until": "hasta {{time}}",
+        "allowed": "Permitido"
+      },
+      "actions": {
+        "unblock": "Desbloquear",
+        "blockOrgWide": "Bloquear en toda la organización"
+      },
+      "blockDialog": {
+        "title": "¿Bloquear {{name}}?",
+        "close": "Cerrar",
+        "descriptionPrefix": "Esto bloquea",
+        "descriptionMiddle": "para cada usuario en",
+        "descriptionSuffix": "Todas las subvenciones activas y tokens de actualización se revocan de inmediato. Los usuarios verán un cierre de sesión dentro de su token de acceso TTL (~15 min). No pueden volver a autorizar hasta que usted desbloquee.",
+        "authorizedUsers": "usuarios actualmente autorizados: perderán el acceso a esta aplicación.",
+        "authorizedUsers_one": "usuario actualmente autorizado: perderá el acceso a esta aplicación.",
+        "authorizedUsers_other": "usuarios actualmente autorizados: perderán el acceso a esta aplicación.",
+        "reason": "Razón",
+        "reasonPlaceholder": "Revisión de riesgos del proveedor, sospecha de compromiso, cambio de política...",
+        "cancel": "Cancelar",
+        "blocking": "Bloqueando…",
+        "blockOrgWide": "Bloquear en toda la organización"
+      },
+      "unblockDialog": {
+        "title": "¿Desbloquear {{name}}?",
+        "close": "Cerrar",
+        "descriptionPrefix": "Los usuarios de esta organización podrán autorizar",
+        "descriptionSuffix": "de nuevo. Las subvenciones existentes permanecen revocadas: cada usuario debe iniciar sesión nuevamente a través del flujo OAuth.",
+        "cancel": "Cancelar",
+        "unblocking": "Desbloqueando…",
+        "unblock": "Desbloquear"
+      }
+    },
+    "quarantinedDevices": {
+      "title": "Dispositivos en cuarentena",
+      "description": "Dispositivos en cuarentena debido a certificados mTLS caducados o no válidos. Aprobar la reemisión de certificados o denegar el desmantelamiento.",
+      "loading": "Cargando dispositivos en cuarentena...",
+      "refresh": "Actualizar",
+      "retry": "Intentar otra vez",
+      "success": {
+        "approve": "Se aprobó {{hostname}}.",
+        "approveNoName": "Dispositivo aprobado.",
+        "deny": "Se denegó {{hostname}}.",
+        "denyNoName": "Dispositivo denegado."
+      },
+      "errors": {
+        "fetch": "No se pudieron recuperar los dispositivos en cuarentena",
+        "generic": "Se produjo un error",
+        "approve": "No se pudo aprobar el dispositivo",
+        "deny": "No se pudo denegar el dispositivo"
+      },
+      "empty": {
+        "title": "No hay dispositivos en cuarentena",
+        "description": "Todos los dispositivos tienen certificados mTLS válidos. Los dispositivos con certificados caducados o revocados aparecerán aquí para su revisión."
+      },
+      "table": {
+        "hostname": "Nombre de host",
+        "agentId": "ID del agente",
+        "os": "OS",
+        "quarantinedAt": "En cuarentena en",
+        "reason": "Razón",
+        "actions": "Acciones"
+      },
+      "actions": {
+        "approve": "Aprobar",
+        "deny": "Denegar"
+      },
+      "count": "dispositivo en cuarentena {{count}}",
+      "count_one": "dispositivo en cuarentena {{count}}",
+      "count_other": "dispositivos en cuarentena {{count}}",
+      "denyDialog": {
+        "title": "Denegar dispositivo",
+        "descriptionPrefix": "¿Está seguro de que desea negarlo?",
+        "descriptionSuffix": "Esto desmantelará permanentemente el dispositivo y revocará su certificado. El agente dejará de informar y el dispositivo ya no será administrado.",
+        "cancel": "Cancelar",
+        "confirm": "Denegar y desmantelar"
+      }
+    },
+    "thirdPartyCatalog": {
+      "title": "Catálogo de paquetes de terceros",
+      "description": "Metadatos seleccionados por Breeze para software de terceros detectado por winget en los agentes.",
+      "scopeNote": "Este catálogo solo aporta un nombre descriptivo, el proveedor, la categoría y la gravedad predeterminada de un parche de terceros que informa un dispositivo. No decide qué aplicaciones se actualizan, y las aplicaciones que no aparecen aquí igualmente figuran en Parches. Las actualizaciones provienen de las fuentes de parches de una política de configuración, de un anillo de actualización y de lo que winget, Chocolatey o Homebrew informan en el dispositivo. Las instalaciones de winget por usuario se detectan, pero nunca se actualizan.",
+      "totalEntries": "Entradas totales:",
+      "refresh": "Actualizar",
+      "addPackage": "Agregar paquete",
+      "searchPlaceholder": "Buscar por nombre, proveedor o ID de winget…",
+      "breezeTestedOnly": "Solo probado por Breeze",
+      "breezeTested": "Probado por Breeze",
+      "dismiss": "Descartar",
+      "loading": "Cargando catálogo…",
+      "empty": "Ninguna entrada del catálogo coincide con los filtros actuales.",
+      "confirmDelete": "¿Eliminar \"{{name}}\" del catálogo?",
+      "errors": {
+        "load": "No se pudo cargar el catálogo",
+        "queueTestStatus": "No se pudo poner en cola la prueba ({{status}})",
+        "queueTest": "No se pudo hacer la prueba de cola",
+        "deleteEntry": "No se pudo eliminar la entrada",
+        "delete": "No se pudo eliminar"
+      },
+      "notice": {
+        "testComplete": "Prueba completa - {{summary}}",
+        "testQueued": "Prueba en cola para {{name}}. Encuesta para obtener resultados..."
+      },
+      "prompt": {
+        "runSmokeTest": "¿En qué versión desea ejecutar la prueba de verificación de {{name}}?"
+      },
+      "platformAdmin": {
+        "title": "Se requiere acceso de administrador a la plataforma",
+        "prefix": "El catálogo de terceros lo administran los administradores de la plataforma Breeze. su cuenta",
+        "role": "un administrador de organización/socio",
+        "suffix": "Puede ver el catálogo administrado mediante los flujos normales de parches, pero no puede editarlo directamente."
+      },
+      "table": {
+        "vendor": "Proveedor",
+        "package": "Paquete",
+        "wingetId": "Winget ID",
+        "severity": "Gravedad",
+        "status": "Estado",
+        "lastTest": "última prueba",
+        "actions": "Acciones"
+      },
+      "severity": {
+        "critical": "crítico",
+        "important": "importante",
+        "moderate": "moderado",
+        "low": "bajo",
+        "unknown": "desconocido"
+      },
+      "test": {
+        "running": "en ejecución…",
+        "versionTitle": "v{{version}}",
+        "pass": "aprobar",
+        "fail": "fallar",
+        "inconclusive": "poco concluyente",
+        "skipped": "saltado"
+      },
+      "actions": {
+        "retest": "Volver a probar",
+        "runSmokeTest": "Ejecutar prueba de verificación",
+        "edit": "Editar",
+        "delete": "Eliminar"
+      }
+    },
+    "thirdPartyCatalogEditor": {
+      "title": {
+        "edit": "Editar entrada de catálogo",
+        "add": "Agregar entrada de catálogo"
+      },
+      "errors": {
+        "saveStatus": "Error al guardar ({{status}})",
+        "save": "No se pudo guardar"
+      },
+      "fields": {
+        "packageId": "Winget package ID",
+        "vendor": "Proveedor",
+        "friendlyName": "Nombre amigable",
+        "defaultSeverity": "Gravedad predeterminada",
+        "breezeTested": "Probado por Breeze",
+        "homepageUrl": "Página de inicio URL",
+        "notes": "Notas"
+      },
+      "placeholders": {
+        "packageId": "p.ej. Mozilla.Firefox",
+        "vendor": "Mozilla",
+        "friendlyName": "Mozilla Firefox",
+        "homepageUrl": "https://example.com"
+      },
+      "severity": {
+        "critical": "crítico",
+        "important": "importante",
+        "moderate": "moderado",
+        "low": "bajo",
+        "unknown": "desconocido"
+      },
+      "packageIdLocked": "El paquete ID no se puede cambiar una vez guardado.",
+      "cancel": "Cancelar",
+      "saveChanges": "Guardar cambios",
+      "addPackage": "Agregar paquete"
+    },
+    "userDevicesPage": {
+      "title": "Dispositivos confiables",
+      "backToUsers": "Volver a usuarios",
+      "retry": "Intentar otra vez",
+      "unknownDevice": "Dispositivo desconocido",
+      "thisUser": "este usuario",
+      "blockThisDevice": "Bloquear este dispositivo",
+      "empty": "Este usuario no tiene dispositivos emparejados.",
+      "auditLink": "Ver eventos de auditoría relacionados",
+      "auditSuffix": "para obtener un historial completo de aprobaciones, inicios de sesión y bloqueos.",
+      "errors": {
+        "missingUserId": "Falta identificación de usuario",
+        "requestFailed": "Solicitud fallida ({{status}})",
+        "network": "error de red"
+      },
+      "toast": {
+        "reasonRequired": "Se requiere razón.",
+        "blockFailed": "Bloqueo fallido ({{status}})",
+        "blocked": "Dispositivo bloqueado. {{name}} ya no puede aprobar desde este dispositivo hasta que se vuelva a emparejar."
+      },
+      "unauthorized": {
+        "title": "No permitido",
+        "description": "No tiene permiso para administrar este usuario. Asegúrese de haber iniciado sesión como administrador de organización o socio y de que este usuario esté en su inquilino."
+      },
+      "description": {
+        "prefix": "Dispositivos móviles emparejados por",
+        "suffix": "Al bloquear un dispositivo, se borran sus tokens de inserción y se fuerza una reparación."
+      },
+      "selfWarning": {
+        "prefix": "Esto es",
+        "own": "su propio",
+        "middle": "cuenta. Usar",
+        "suffix": "para administrar sus propios dispositivos: el bloque de administrador no puede apuntar a uno mismo."
+      },
+      "status": {
+        "active": "Activo",
+        "blocked": "Bloqueado"
+      },
+      "fields": {
+        "platform": "Plataforma",
+        "appVersion": "aplicación {{version}}",
+        "lastActive": "Último activo",
+        "paired": "emparejado",
+        "blocked": "Bloqueado",
+        "installId": "Instalar ID"
+      },
+      "blockDialog": {
+        "title": "Dispositivo de bloqueo",
+        "close": "Cerrar",
+        "descriptionPrefix": "Esto bloqueará",
+        "descriptionMiddle": "para",
+        "descriptionSuffix": "Los tokens push se borran inmediatamente y el usuario deberá volver a emparejarlos antes de aprobar algo desde su teléfono.",
+        "reason": "Razón",
+        "reasonPlaceholder": "Teléfono perdido, empleado despedido, sospecha de compromiso...",
+        "reasonRequired": "Se requiere un motivo para el registro de auditoría.",
+        "cancel": "Cancelar",
+        "blocking": "Bloqueando…",
+        "blockDevice": "Dispositivo de bloqueo"
+      }
+    },
+    "llmProviderCatalog": {
+      "title": "Catálogo de proveedores de LLM",
+      "description": "Endpoints verificados por la plataforma a los que los socios pueden enrutar su tráfico de IA.",
+      "totalEntries": "Total de entradas:",
+      "refresh": "Actualizar",
+      "addEntry": "Agregar proveedor",
+      "loading": "Cargando catálogo…",
+      "empty": "Aún no hay entradas en el catálogo.",
+      "noRevisions": "Todavía no hay revisiones.",
+      "dismiss": "Descartar",
+      "platformAdmin": {
+        "title": "Se requiere acceso de administrador de plataforma",
+        "prefix": "El catálogo de proveedores de LLM lo gestionan los administradores de la plataforma Breeze. Su cuenta",
+        "role": "un administrador de organización/socio",
+        "suffix": "no puede verlo ni editarlo directamente."
+      },
+      "errors": {
+        "load": "No se pudo cargar el catálogo",
+        "createEntry": "No se pudo crear el proveedor",
+        "createRevision": "No se pudo crear la revisión",
+        "activate": "No se pudo activar la revisión",
+        "setStatus": "No se pudo actualizar el estado",
+        "verify": "La solicitud de verificación falló",
+        "loadModels": "No se pudieron cargar los modelos que se pueden asignar"
+      },
+      "notice": {
+        "entryCreated": "Proveedor \"{{name}}\" creado.",
+        "revisionCreated": "Nueva revisión creada para \"{{name}}\".",
+        "activated": "Revisión activada.",
+        "statusUpdated": "Estado actualizado a {{status}}."
+      },
+      "status": {
+        "draft": "Borrador",
+        "listed": "Listado",
+        "delisted": "Retirado"
+      },
+      "table": {
+        "slug": "Slug",
+        "name": "Nombre",
+        "status": "Estado",
+        "activeRevision": "Revisión activa",
+        "revisions": "Revisiones",
+        "actions": "Acciones"
+      },
+      "actions": {
+        "expand": "Mostrar revisiones",
+        "collapse": "Ocultar revisiones",
+        "addRevision": "Agregar revisión",
+        "activate": "Activar",
+        "list": "Listar",
+        "delist": "Retirar",
+        "verify": "Ejecutar verificación"
+      },
+      "confirmDelist": "¿Retirar \"{{name}}\"? Los socios que ya lo usan siguen funcionando, pero desaparece de la selección para nuevas configuraciones.",
+      "revision": {
+        "baseUrl": "URL base",
+        "authMode": "Modo de autenticación",
+        "dataNote": "Nota sobre el manejo de datos",
+        "createdAt": "Creado",
+        "notVerified": "No verificado",
+        "verified": "Verificado",
+        "activateBlocked": "Cada modelo asignado necesita una verificación aprobada antes de poder activar esta revisión.",
+        "listBlocked": "Cada modelo asignado de la revisión activa necesita una verificación aprobada antes de poder listar este proveedor."
+      },
+      "authModeOptions": {
+        "x-api-key": "Encabezado de clave de API",
+        "bearer": "Token portador"
+      },
+      "entryForm": {
+        "title": "Agregar proveedor",
+        "fields": {
+          "slug": "Slug",
+          "name": "Nombre",
+          "notes": "Notas"
+        },
+        "placeholders": {
+          "slug": "openrouter",
+          "name": "OpenRouter",
+          "notes": "Notas internas sobre este proveedor…"
+        },
+        "submit": "Crear proveedor",
+        "cancel": "Cancelar"
+      },
+      "revisionForm": {
+        "title": "Agregar revisión para \"{{name}}\"",
+        "fields": {
+          "baseUrl": "URL base",
+          "authMode": "Modo de autenticación",
+          "dataNote": "Nota sobre el manejo de datos"
+        },
+        "placeholders": {
+          "baseUrl": "https://openrouter.ai/api/anthropic",
+          "dataNote": "Qué hace este endpoint con los datos de la solicitud…"
+        },
+        "modelMap": {
+          "title": "Asignación de modelos y precios",
+          "description": "Solo los modelos asignados son seleccionables por los socios. Precios en centavos por millón de tokens.",
+          "included": "Incluir este modelo",
+          "providerModel": "ID de modelo del proveedor",
+          "inputPrice": "Entrada",
+          "outputPrice": "Salida",
+          "cacheReadPrice": "Lectura de caché",
+          "cacheWritePrice": "Escritura de caché"
+        },
+        "submit": "Crear revisión",
+        "cancel": "Cancelar",
+        "errors": {
+          "noModelsMapped": "Asigne al menos un modelo antes de crear una revisión.",
+          "priceMissing": "Ingrese cada precio como un número entero de centavos. Escriba 0 solo si el modelo no cuesta nada."
+        }
+      },
+      "verifyForm": {
+        "title": "Ejecutar verificación — {{model}}",
+        "description": "La clave se usa solo para esta solicitud y nunca se almacena.",
+        "apiKeyLabel": "Clave de API de prueba",
+        "apiKeyPlaceholder": "Pegue una clave de prueba temporal",
+        "submit": "Ejecutar",
+        "cancel": "Cancelar",
+        "running": "Ejecutando…",
+        "passed": "Aprobado",
+        "failed": "Fallido"
+      }
+    },
+    "aiKillSwitch": {
+      "title": "Interruptor de emergencia de IA",
+      "description": "Parada de emergencia a nivel de plataforma para la actividad no supervisada de agentes de IA. Activarlo afecta a todos los partners a la vez — esta es una operación de plataforma, no una configuración por tenant.",
+      "refresh": "Actualizar",
+      "loading": "Cargando el estado del interruptor de emergencia…",
+      "impactNote": "Activar el interruptor detiene las acciones de IA no supervisadas para todos los partners en unos 5 segundos. Las acciones ya en curso no se interrumpen.",
+      "platformAdmin": {
+        "title": "Se requiere acceso de administrador de plataforma",
+        "description": "El interruptor de emergencia de IA es un control a nivel de plataforma administrado por los administradores de plataforma de Breeze. Su cuenta no puede verlo ni cambiarlo."
+      },
+      "status": {
+        "active": "Acciones de IA no supervisadas activas",
+        "killed": "Acciones de IA no supervisadas detenidas"
+      },
+      "fields": {
+        "epoch": "Época",
+        "updatedBy": "Modificado por última vez por",
+        "updatedAt": "Modificado por última vez el",
+        "lastReason": "Último motivo",
+        "none": "—"
+      },
+      "actions": {
+        "kill": "Detener las acciones de IA en toda la plataforma",
+        "restore": "Restaurar acciones de IA"
+      },
+      "confirm": {
+        "killTitle": "¿Detener las acciones de IA en toda la plataforma?",
+        "killDescription": "Esto detiene inmediatamente la actividad no supervisada de agentes de IA para todos los partners en Breeze. Úselo solo para un incidente activo.",
+        "restoreTitle": "¿Restaurar las acciones de IA?",
+        "restoreDescription": "Esto vuelve a habilitar la actividad no supervisada de agentes de IA para todos los partners en Breeze.",
+        "reasonLabel": "Motivo (obligatorio, para el registro de auditoría)",
+        "reasonPlaceholder": "Describa el incidente o el motivo de este cambio…",
+        "cancel": "Cancelar",
+        "killSubmit": "Detener acciones de IA",
+        "restoreSubmit": "Restaurar acciones de IA"
+      },
+      "notice": {
+        "killed": "Acciones de IA detenidas en toda la plataforma.",
+        "restored": "Acciones de IA restauradas en toda la plataforma."
+      },
+      "errors": {
+        "load": "Error al cargar el estado del interruptor de emergencia",
+        "generic": "Se produjo un error",
+        "flip": "Error al actualizar el interruptor de emergencia",
+        "mfaRequired": "Cambiar el interruptor de emergencia de IA requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo."
+      }
+    },
+    "wisp": {
+      "title": "Wisp",
+      "description": "Resumen por socio de las concesiones de Wisp y la actividad de hoy. Solo lectura.",
+      "refresh": "Actualizar",
+      "retry": "Reintentar",
+      "loading": "Cargando...",
+      "empty": "Aún no hay socios con concesiones de Wisp",
+      "disabled": "Wisp no está habilitado en esta implementación (BREEZE_WISP_ENABLED).",
+      "errors": {
+        "load": "No se pudo cargar el resumen de Wisp"
+      },
+      "platformAdmin": {
+        "title": "Solo para administradores de la plataforma",
+        "description": "El resumen de Wisp está disponible para los administradores de la plataforma."
+      },
+      "table": {
+        "partner": "Socio",
+        "plan": "Plan",
+        "activeGrants": "Concesiones activas",
+        "pausedGrants": "Concesiones en pausa",
+        "assessmentsToday": "Comprobaciones de hoy",
+        "specialistRequestsToday": "Solicitudes de especialistas de hoy",
+        "openConcerns": "Preocupaciones abiertas",
+        "budgetExhaustedToday": "Concesiones sin presupuesto hoy"
+      },
+      "grants": {
+        "loading": "Cargando concesiones...",
+        "error": "No se pudieron cargar las concesiones",
+        "empty": "Este socio no tiene concesiones",
+        "grantor": "Otorgante",
+        "scope": "Alcance",
+        "status": "Estado",
+        "pausedReason": "Motivo de pausa",
+        "expires": "Vence",
+        "budget": "Presupuesto (centavos/día)",
+        "tickMinutes": "Intervalo (min)",
+        "assessmentsToday": "Comprobaciones de hoy",
+        "partnerWide": "Todo el socio"
+      },
+      "status": {
+        "active": "Activa",
+        "paused": "En pausa",
+        "revoked": "Revocada",
+        "expired": "Vencida"
+      },
+      "pausedReason": {
+        "budget_exhausted": "Presupuesto agotado",
+        "grantor_suspended": "Otorgante suspendido",
+        "grantor_access_lost": "El otorgante perdió acceso",
+        "factor_expired": "Factor vencido",
+        "entitlement_lost": "Derecho perdido",
+        "user_paused": "Pausada por el usuario",
+        "partner_disabled": "Socio deshabilitado"
+      }
+    },
+    "systemPage": {
+      "title": "Sistema",
+      "description": "Estado de toda la implementación para administradores de plataforma. Esta página es de solo lectura.",
+      "tabs": {
+        "label": "Secciones del sistema",
+        "connections": "Conexiones",
+        "deprecations": "Obsolescencias",
+        "health": "Salud"
+      },
+      "connections": {
+        "enabledMeaning": "Habilitado significa configurado. Breeze no contacta al servicio para comprobar que responde.",
+        "footnote": "Muestra solo el entorno del contenedor de la API. No incluye los contenedores web, portal y worker.",
+        "meta": "Versión en ejecución {{version}} · {{mode}}",
+        "versionMismatch": "Esta imagen de la API es {{running}}, pero BREEZE_VERSION es {{configured}}. Cambiar BREEZE_VERSION no cambia una imagen fijada por digest, y a los agentes se les ofrece la versión de BREEZE_VERSION. Actualiza con guided-setup.sh --upgrade o vuelve a establecer BREEZE_VERSION en {{running}}.",
+        "deployMode": {
+          "hosted": "Alojado",
+          "self_host": "Autoalojado"
+        },
+        "refresh": "Actualizar",
+        "loading": "Cargando el estado de las conexiones…",
+        "errors": {
+          "load": "No se pudo cargar el estado de las conexiones."
+        },
+        "platformAdmin": {
+          "title": "Se requiere acceso de administrador de plataforma",
+          "description": "El estado de las conexiones abarca toda la implementación, por lo que solo los administradores de plataforma pueden verlo."
+        },
+        "summaryLabel": "Resumen de conexiones",
+        "problemsOnly": "Mostrar solo problemas",
+        "noProblems": "No se encontraron problemas. Todas las conexiones están habilitadas o deshabilitadas.",
+        "empty": "No hay conexiones registradas.",
+        "status": {
+          "enabled": "Habilitado",
+          "disabled": "Deshabilitado",
+          "misconfigured": "Mal configurado",
+          "required_missing": "Obligatorio, falta"
+        },
+        "var": {
+          "set": "definido",
+          "notSet": "no definido",
+          "secret": "Valor secreto, nunca se muestra"
+        },
+        "docs": "Leer la documentación",
+        "groups": {
+          "core": "Servicios principales",
+          "email": "Correo electrónico",
+          "storage-backups": "Almacenamiento y respaldos",
+          "ai": "IA",
+          "billing": "Facturación",
+          "microsoft-365": "Microsoft 365",
+          "identity-sso": "Identidad y SSO",
+          "remote-access": "Acceso remoto",
+          "agent-releases": "Versiones del agente",
+          "observability": "Observabilidad",
+          "security-abuse": "Seguridad y abuso",
+          "integrations": "Integraciones"
+        },
+        "probe": {
+          "checkNow": "Comprobar ahora",
+          "checking": "Comprobando…",
+          "failed": "No se pudo ejecutar la comprobación del ejecutor.",
+          "notConfigured": "La URL del ejecutor no está configurada.",
+          "reachable": "Accesible · {{ms}} ms",
+          "unreachable": "No accesible",
+          "route": "Ruta /v1/{{route}}: {{state}}",
+          "version": "Versión {{version}} ({{sha}})",
+          "versionMismatch": "La versión {{version}} ({{sha}}) difiere de esta API",
+          "versionUnavailable": "Versión no informada (compilación anterior)",
+          "state": {
+            "present": "Presente",
+            "missing": "Falta",
+            "unknown": "Desconocido"
+          }
+        }
+      },
+      "connectionHealthJobs": {
+        "title": "Tareas en segundo plano del estado de conexiones",
+        "description": "Muestra si las tareas que vigilan el estado de las conexiones están en ejecución. Se verifica con latidos en Redis.",
+        "jobs": {
+          "reconcile": {
+            "label": "Conciliador de incidentes",
+            "description": "Abre y resuelve incidentes de estado de conexión cada 15 minutos."
+          },
+          "digest": {
+            "label": "Correo de resumen diario",
+            "description": "Envía el resumen del estado de conexiones; se ejecuta cada hora."
+          }
+        },
+        "state": {
+          "ok": "Correcto",
+          "stale": "Desactualizado",
+          "missing": "Sin latido",
+          "failing": "Con fallas"
+        },
+        "lastRun": "Última ejecución {{relative}}",
+        "neverRun": "No se registró ningún latido",
+        "kindsHeading": "Fuentes monitoreadas",
+        "lastOk": "Último OK {{relative}}",
+        "neverOk": "Nunca tuvo éxito",
+        "failureStreak": "Fallas consecutivas: {{count}}",
+        "redisUnavailable": "No se puede leer el estado de las tareas porque Redis no está disponible. Esto no significa que las tareas se hayan detenido.",
+        "errors": {
+          "load": "No se pudo cargar el estado de las tareas."
+        },
+        "retry": "Reintentar"
+      },
+      "health": {
+        "coverage": "Solo trabajo en segundo plano compartido: conteos de colas y heartbeats de trabajos programados, leídos desde Redis. Esta pestaña no muestra un veredicto general. La salud por proceso y por host está en /health/ready y en la superposición de monitoreo.",
+        "loading": "Cargando estado del trabajo en segundo plano…",
+        "refresh": "Actualizar",
+        "never": "nunca",
+        "errors": {
+          "load": "No se pudo cargar el estado del trabajo en segundo plano."
+        },
+        "status": {
+          "operational": "Operativo",
+          "degraded": "Degradado",
+          "unavailable": "No disponible",
+          "unknown": "Desconocido",
+          "disabled": "Desactivado"
+        },
+        "detail": {
+          "redis_unavailable": "Redis no está disponible, así que no se pudo leer.",
+          "read_failed": "La lectura falló.",
+          "timeout": "La lectura agotó el tiempo.",
+          "stale": "El último heartbeat es más antiguo de lo esperado.",
+          "missing": "No se ha registrado ningún heartbeat.",
+          "no_threshold": "Solo conteos. Todavía no hay un umbral de salud definido para esta cola."
+        },
+        "queues": {
+          "title": "Colas",
+          "description": "Trabajo pendiente en cada cola compartida. Los conteos no son un veredicto de salud.",
+          "items": {
+            "connection-health-reconcile": "Reconciliador de salud de conexiones",
+            "connection-health-digest": "Resumen de salud de conexiones",
+            "alerts": "Alertas",
+            "event-dispatch": "Despacho de eventos"
+          },
+          "counts": {
+            "waiting": "En espera",
+            "prioritized": "Priorizados",
+            "delayed": "Diferidos",
+            "active": "Activos"
+          }
+        },
+        "jobs": {
+          "title": "Trabajos programados",
+          "description": "Última ejecución registrada de cada trabajo de salud de conexiones.",
+          "items": {
+            "reconcile": "Reconciliador de salud de conexiones",
+            "digest": "Resumen de salud de conexiones"
+          },
+          "kind": "Verificación de conexión: {{kind}}",
+          "lastRun": "Última ejecución: {{when}}",
+          "failureStreak": "Racha de fallos: {{count}}"
+        }
+      }
+    },
+    "aiModels": {
+      "title": "Modelos de IA",
+      "subtitle": "Modelos que la plataforma conoce por el descubrimiento de Anthropic. Los modelos nuevos llegan sin precio y no se ofrecen a nadie hasta que les pongas precio y los ofrezcas.",
+      "refresh": "Actualizar modelos",
+      "requiresPlatformAdmin": "Se requiere acceso de administrador de la plataforma para gestionar los modelos de IA.",
+      "empty": "Aún no hay modelos. Actualiza para descubrir modelos con la clave de la plataforma.",
+      "newBadge": "Nuevo",
+      "notSeen": "Aún no visto por el descubrimiento",
+      "unpriced": "Sin precio",
+      "yes": "Sí",
+      "no": "No",
+      "edit": "Editar",
+      "columns": {
+        "model": "Modelo",
+        "status": "Estado",
+        "thinking": "Razonamiento",
+        "price": "Entrada / salida por MTok",
+        "offered": "Ofrecido",
+        "default": "Predeterminado de la plataforma",
+        "actions": "Acciones"
+      },
+      "lifecycle": {
+        "available": "Disponible",
+        "missing": "Ausente",
+        "retired": "Retirado"
+      },
+      "thinkingMode": {
+        "adaptive": "Adaptativo",
+        "budget": "Presupuesto",
+        "none": "Ninguno",
+        "unknown": "Sin verificar"
+      },
+      "thinkingDisplay": {
+        "omitted": "Omitido",
+        "summarized": "Resumido",
+        "updates": "Actualizaciones de progreso"
+      },
+      "promptProfile": {
+        "claude-frontier": "Frontera",
+        "claude-standard": "Estándar",
+        "claude-small": "Pequeño",
+        "generic": "Genérico"
+      },
+      "drawer": {
+        "title": "Editar {{name}}",
+        "prices": "Precios (dólares por millón de tokens)",
+        "storedPrice": "Guardado: {{value}}",
+        "priceChangeTitle": "Confirmar cambio grande de precio",
+        "priceChangeIntro": "Estos precios difieren de los guardados en más de 10×. Revisa la unidad: estás ingresando dólares por millón de tokens.",
+        "priceChangeRow": "{{field}} ({{group}}): {{stored}} → {{next}}",
+        "priceChangeConfirm": "Confirmar y guardar",
+        "priceChangeBack": "Volver",
+        "priceGroupStandard": "Estándar",
+        "priceGroupFast": "Modo rápido",
+        "fastPrices": "Precios del modo rápido (opcional)",
+        "fastPricesHint": "El modo rápido no se puede seleccionar hasta que se definan los cuatro precios rápidos.",
+        "inputCentsPerM": "Entrada",
+        "outputCentsPerM": "Salida",
+        "cacheReadCentsPerM": "Lectura de caché",
+        "cacheWriteCentsPerM": "Escritura de caché",
+        "effort": "Niveles de esfuerzo",
+        "thinkingDisplay": "Visualización del razonamiento",
+        "fast": "Modo rápido compatible",
+        "inferenceGeo": "Geografías de inferencia",
+        "inferenceGeoHint": "Valores separados por comas confirmados con la API de Anthropic, por ejemplo us, global.",
+        "minPlan": "Plan mínimo",
+        "allPlans": "Todos los planes",
+        "promptProfile": "Perfil de prompt",
+        "offered": "Ofrecido en la clave de la plataforma",
+        "offeredHint": "Requiere los cuatro precios.",
+        "isDefault": "Predeterminado de la plataforma",
+        "defaultHint": "Registrado para el futuro resolvedor de modelos por función. Hasta que se lance, el valor predeterminado de la implementación proviene de ANTHROPIC_MODEL o del valor integrado.",
+        "defaultLocked": "Este es el predeterminado de la plataforma. Haz que otro modelo sea el predeterminado para cambiarlo.",
+        "save": "Guardar",
+        "cancel": "Cancelar"
+      },
+      "notice": {
+        "saved": "Modelo guardado.",
+        "refreshQueued": "Actualización de modelos en cola."
+      },
+      "errors": {
+        "load": "No se pudieron cargar los modelos de IA.",
+        "save": "No se pudo guardar el modelo.",
+        "refresh": "No se pudo poner en cola la actualización de modelos.",
+        "invalidRates": "Ingresa los cuatro precios como números no negativos, o deja los cuatro en blanco."
+      },
+      "variants": {
+        "title": "Variantes de prompt",
+        "subtitle": "Indicaciones añadidas al prompt de sistema de una función para una familia de modelos, comparadas con el prompt base en todos los socios. Las variantes cambian con cada versión.",
+        "range": "{{from}} a {{to}}.",
+        "base": "Prompt base",
+        "columns": {
+          "variant": "Variante",
+          "state": "Estado",
+          "conversations": "Conversaciones",
+          "flagRate": "Tasa de marcado",
+          "refusalRate": "Tasa de rechazo",
+          "leftRate": "Pasó a otro modelo",
+          "turns": "Turnos hasta resolver",
+          "costPerConversation": "Costo / conversación"
+        },
+        "states": {
+          "staged": "Preparada",
+          "candidate": "Candidata",
+          "active": "Activa",
+          "retired": "Retirada"
+        },
+        "lowSample": "Menos de {{min}} conversaciones: muy pocas para comparar",
+        "incumbent": "Vigente",
+        "loading": "Cargando variantes de prompt…",
+        "empty": "No hay variantes de prompt registradas.",
+        "error": "No se pudo cargar el informe de variantes de prompt."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "No se pudieron cargar más socios"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "Se suspendió {{domain}}",
+      "unsuspended": "Se levantó la suspensión de {{domain}}",
+      "forceReleased": "Se liberó {{domain}} de forma forzada",
+      "suspendConfirm": {
+        "title": "¿Suspender {{domain}}?",
+        "message": "El correo que {{partner}} envía desde {{domain}} queda retenido a partir de ahora y no sale. Podrá volver a salir cuando levante la suspensión del dominio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "¿Liberar {{domain}} de forma forzada?",
+        "message": "Breeze renuncia a {{domain}} y se elimina la fila de {{partner}}. Esta acción no se puede deshacer.",
+        "confirm": "Forzar liberación"
+      }
+    }
+  },
+  "audit": {
+    "actions": {
+      "audit.entry.corrected": "Corrección de una entrada anterior",
+      "script.execute_group_target": "Ejecución de script en grupos de dispositivos solicitada",
+      "automation.run.cancel": "Ejecución de automatización cancelada",
+      "alert.suppress": "Alerta suprimida",
+      "deployment.create": "Implementación creada",
+      "deployment.start": "Implementación iniciada",
+      "deployment.cancel": "Implementación cancelada",
+      "software.deployment.create": "Implementación de software creada",
+      "software.deployment.cancel": "Implementación de software cancelada",
+      "software.uninstall.queue": "Desinstalación de software en cola",
+      "patch.approve": "Parche aprobado",
+      "patch.decline": "Parche rechazado",
+      "patch.defer": "Parche aplazado",
+      "patch.bulk_approve": "Varios parches aprobados",
+      "discovery.scan.queue": "Análisis de detección en cola",
+      "admin.device.approve": "Dispositivo aprobado",
+      "admin.device.deny": "Dispositivo rechazado",
+      "monitor.check.queue": "Comprobación de monitor en cola",
+      "agent.heartbeat.state_change": "Estado del dispositivo modificado",
+      "agent.mtls.renewed": "Certificado del agente renovado",
+      "agent.mtls.quarantined": "Dispositivo en cuarentena: certificado",
+      "agent.recovery_keys.submit": "Claves de recuperación guardadas",
+      "agent.command.install_patches": "Comando en cola: Instalar parches",
+      "agent.command.rollback_patches": "Comando en cola: Revertir parches",
+      "agent.command.script": "Comando en cola: Ejecutar script",
+      "agent.command.script_cancel": "Comando en cola: Cancelar script",
+      "agent.command.software_uninstall": "Comando en cola: Desinstalar software",
+      "agent.command.software_update": "Comando en cola: Actualizar software",
+      "device.command.queue": "Comando puesto en cola",
+      "device.command.cancel": "Comando cancelado",
+      "device.agent_recovery.request": "Reinicio del agente solicitado mediante el watchdog",
+      "device.agent_token.rotate": "Token del agente renovado",
+      "device.move_org.source": "Dispositivo movido a otra organización",
+      "device.move_org.target": "Dispositivo recibido de otra organización",
+      "device.move_org.failed": "Error al mover a otra organización",
+      "device.site_move": "Dispositivo movido a otro sitio",
+      "device.site_assignment_confirmed": "Asignación de sitio confirmada",
+      "device.site_assignment_unconfirmed": "Confirmación de la asignación de sitio retirada",
+      "device.decommission": "Dispositivo quitado",
+      "device.permanent_delete": "Dispositivo eliminado definitivamente",
+      "device.restore": "Dispositivo restaurado",
+      "device.reinstall_suspected": "Posible reinstalación detectada",
+      "device.reinstall.requested": "Solicitud de volver a vincular un equipo reinstalado",
+      "device.reinstall.staged": "Vinculación preparada por la nueva instalación",
+      "device.reinstall.cancelled": "Vinculación cancelada",
+      "device.reinstall.expired": "Solicitud de vinculación caducada",
+      "device.reinstall.reattached": "Equipo reinstalado vinculado de nuevo",
+      "device.tpm_baseline.mismatch_accepted": "Nueva clave TPM aceptada como referencia",
+      "device.tpm_baseline.mismatch_dismissed": "Cambio de clave TPM retenido descartado",
+      "device.patch.install.queue": "Instalación de parches en cola",
+      "device.patch.rollback.queue": "Reversión de parches en cola",
+      "device.software.uninstall.queue": "Desinstalación de software en cola",
+      "device.software.update.queue": "Actualización de software en cola",
+      "device.filesystem.scan": "Análisis del sistema de archivos iniciado",
+      "device.filesystem.cleanup.preview": "Vista previa de la limpieza de disco",
+      "device.filesystem.cleanup.execute": "Limpieza de disco ejecutada",
+      "device.maintenance.enable": "Modo de mantenimiento activado",
+      "device.maintenance.extend": "Modo de mantenimiento ampliado",
+      "device.maintenance.disable": "Modo de mantenimiento desactivado",
+      "device.reliability.baseline_set": "Referencia de fiabilidad definida",
+      "device.reliability.baseline_cleared": "Referencia de fiabilidad borrada",
+      "device.reboot.user_postponed": "Reinicio aplazado en el dispositivo",
+      "device.reboot.user_restart_now": "Reinicio inmediato elegido en el dispositivo",
+      "device.reboot.expired": "Reinicio programado caducado, no realizado",
+      "device.reboot.expired_audit_log_disabled": "Reinicio programado caducado, no realizado: registro de auditoría desactivado",
+      "device.reboot.bitlocker_suspended": "BitLocker suspendido para un reinicio",
+      "device.reboot.bitlocker_not_needed": "No fue necesario suspender BitLocker para un reinicio",
+      "device.reboot.bitlocker_suspend_failed": "Reinicio detenido: no se pudo suspender BitLocker",
+      "device.reboot.bitlocker_resumed": "Protección de BitLocker activada de nuevo",
+      "device.reboot.bitlocker_released": "BitLocker se dejó como estaba",
+      "device.reboot.bitlocker_resume_failed": "No se pudo volver a activar BitLocker",
+      "device.reboot.bitlocker_other": "Informe de BitLocker sobre el reinicio",
+      "device.reboot.bitlocker_agent_too_old": "Reinicio no enviado: el agente es demasiado antiguo para suspender BitLocker",
+      "device.reboot.bitlocker_policy_unavailable": "No se pudo leer la política de BitLocker; se reinició como siempre",
+      "script.execution.cancel": "Ejecución de script cancelada",
+      "script.execution.cancel.unconfirmed": "No se pudo confirmar la detención del script",
+      "config_policy.assign": "Política de configuración asignada",
+      "config_policy.unassign": "Asignación de política de configuración retirada",
+      "config_policy.assignment_update": "Asignación de política de configuración modificada",
+      "backup.job.run": "Copia de seguridad iniciada",
+      "backup.job.cancel": "Copia de seguridad cancelada",
+      "maintenance_occurrence.start": "Ventana de mantenimiento iniciada",
+      "maintenance_occurrence.end": "Ventana de mantenimiento finalizada",
+      "agent.sessions.submit": "Sesiones informadas",
+      "agent.security_status.submit": "Estado de seguridad informado",
+      "agent.management_posture.submit": "Postura de gestión informada",
+      "agent.patches.submit": "Parches informados",
+      "agent.eventlogs.submit": "Registros de eventos informados",
+      "agent.reliability.submit": "Confiabilidad informada",
+      "agent.command.result.submit": "Resultado de comando enviado",
+      "agent.command.*": "Comando en cola: {command}",
+      "agent.filesystem.threshold_scan.queued": "Análisis de archivos en cola",
+      "agent.enroll": "Agente inscrito",
+      "api.fallback.post": "Enviado: {target}",
+      "api.fallback.put": "Actualizado: {target}",
+      "api.fallback.patch": "Actualizado: {target}",
+      "api.fallback.delete": "Eliminado: {target}",
+      "user.login": "Sesión iniciada",
+      "user.logout": "Sesión cerrada",
+      "session_initiated": "Sesión iniciada",
+      "session_offer_submitted": "Oferta de sesión enviada",
+      "session_consent_granted": "Consentimiento de sesión remota concedido",
+      "session_consent_denied": "Sesión remota rechazada por el usuario",
+      "remote.session.ended_by_user": "Sesión remota finalizada por el usuario",
+      "session_consent_blocked_unanswered": "Sesión remota bloqueada: la solicitud de consentimiento no se respondió",
+      "session_consent_blocked_unavailable": "Sesión remota bloqueada: solicitud de consentimiento no disponible",
+      "session_consent_bypassed": "Sesión remota iniciada sin respuesta a la solicitud de consentimiento",
+      "screen_access_consent_blocked": "Acceso a la pantalla bloqueado: el dispositivo requiere el consentimiento del usuario",
+      "device.wake_on_lan": "Wake-on-LAN enviado",
+      "device.recovery_key.reveal": "Reveló una clave de recuperación",
+      "device.recovery_key.rotate": "Rotó una clave de recuperación",
+      "device.create": "Dispositivo agregado",
+      "device.update": "Dispositivo actualizado",
+      "device.delete": "Dispositivo eliminado",
+      "device.archive": "Dispositivo archivado",
+      "organization.create": "Organización creada",
+      "organization.update": "Organización actualizada",
+      "organization.delete": "Organización eliminada",
+      "site.create": "Sitio creado",
+      "site.update": "Sitio actualizado",
+      "site.delete": "Sitio eliminado",
+      "alert.create": "Alerta generada",
+      "alert.resolve": "Alerta resuelta",
+      "alert.acknowledge": "Alerta reconocida",
+      "alert.dismiss": "Alerta descartada",
+      "enrollment_key.create": "Clave de inscripción creada",
+      "enrollment_key.revoke": "Clave de inscripción revocada",
+      "partner.settings.update": "Configuración del socio actualizada",
+      "ai.message.send": "Mensaje de IA enviado",
+      "backup.restore.create": "Restauración iniciada",
+      "backup.restore.cancel": "Restauración cancelada",
+      "backup.restore.unattested_override": "Restauración de una instantánea no verificada confirmada",
+      "ai.tool_approval.update": "Aprobación de herramienta de IA actualizada",
+      "ai.tool.*": "Herramienta de IA: {tool}",
+      "ai.session.create": "Inició una conversación con Breeze AI",
+      "ai.session.close": "Cerró una conversación con Breeze AI",
+      "ai.session.flag": "Marcó una conversación con Breeze AI",
+      "ai.session.unflag": "Quitó la marca de una conversación con Breeze AI",
+      "ai.message.interrupt": "Respuesta de IA detenida",
+      "ai.command.executed": "La IA ejecutó un comando",
+      "ai.script.executed": "La IA ejecutó un script",
+      "ai.external_tool.call": "La IA llamó a una herramienta externa",
+      "ai.plan_approval.update": "Aprobación del plan de IA actualizada",
+      "ai.plan.abort": "Plan de IA cancelado",
+      "ai.security.prompt_injection_detected": "IA: inyección de prompt detectada",
+      "ai.budget.update": "Presupuesto de IA actualizado",
+      "mcp.initialize": "MCP: inicializar",
+      "mcp.notifications.initialized": "MCP: notificaciones inicializadas",
+      "mcp.tools.list": "MCP: listar herramientas",
+      "mcp.tools.call": "MCP: llamar herramienta",
+      "mcp.resources.list": "MCP: listar recursos",
+      "terminal.session.summary": "Resumen de sesión de terminal",
+      "script.run": "Script ejecutado",
+      "script.execute": "Script ejecutado en el dispositivo",
+      "script.create": "Script creado",
+      "script.update": "Script actualizado",
+      "script.delete": "Script eliminado",
+      "automation.create": "Automatización creada",
+      "automation.update": "Automatización actualizada",
+      "automation.delete": "Automatización eliminada",
+      "ticket.assist_conversation.view": "Abrió la conversación con el asistente",
+      "unifi.controller.register": "Controlador UniFi registrado",
+      "unifi.controller.remove": "Controlador UniFi eliminado",
+      "unifi.site.map": "Sitio UniFi asignado",
+      "unifi.site.unmap": "Asignación de sitio UniFi eliminada",
+      "unifi.key.add": "Clave de API de UniFi agregada",
+      "unifi.key.update": "Clave de API de UniFi actualizada",
+      "unifi.key.remove": "Clave de API de UniFi quitada"
+    },
+    "resourceTypes": {
+      "abuse_signal": "Señal de abuso",
+      "access_review": "Revisión de acceso",
+      "access_review_item": "Elemento de revisión de acceso",
+      "accounting_connection": "Conexión contable",
+      "accounting_entity_mapping": "Asignación de registros contables",
+      "accounting_mapping": "Asignación contable",
+      "action_intent": "Intención de acción",
+      "agent_version": "Versión del agente",
+      "agreement_request": "Solicitud de acuerdo",
+      "ai_action_plan": "Plan de acción de AI",
+      "ai_agent": "Agente de AI",
+      "ai_agent_impact": "Impacto del agente de AI",
+      "ai_agent_impact_weights": "Ponderaciones de impacto del agente de AI",
+      "ai_agent_run": "Ejecución de agente de AI",
+      "ai_agent_schedule": "Programación del agente de AI",
+      "ai_alert_verdict": "Veredicto de alerta de AI",
+      "ai_budget": "Presupuesto de AI",
+      "ai_credit_debit": "Cargo de créditos de AI",
+      "ai_data_policies": "Políticas de datos de AI",
+      "ai_execution": "Ejecución de AI",
+      "ai_kill_state": "Interruptor de emergencia de AI",
+      "ai_memory_blocks": "Memoria de AI",
+      "ai_operator_task": "Tarea del operador de IA",
+      "ai_platform_model": "Modelo de plataforma de AI",
+      "ai_script_lane_state": "Carril de scripts de AI",
+      "ai_script_policies": "Políticas de scripts de AI",
+      "ai_session": "Conversación de AI",
+      "ai_tool_execution": "Ejecución de herramienta de AI",
+      "alert": "Alerta",
+      "alert_correlation": "Correlación de alertas",
+      "alert_notification": "Notificación de alerta",
+      "alert_rule": "Regla de alerta",
+      "alert_templates": "Plantilla de alerta",
+      "analytics_dashboard": "Panel de análisis",
+      "analytics_query": "Consulta de análisis",
+      "analytics_widget": "Widget de análisis",
+      "api_key": "Clave de API",
+      "api_process": "Proceso de la API",
+      "approval_request": "Solicitud de aprobación",
+      "asset_checkout": "Préstamo de activo",
+      "audit_baseline": "Línea base de auditoría",
+      "audit_baseline_apply_approval": "Aprobación de línea base de auditoría",
+      "audit_log": "Registro de auditoría",
+      "automation": "Automatización",
+      "automation_policy": "Política de automatización",
+      "automation_run": "Ejecución de automatización",
+      "automations": "Automatización (heredada)",
+      "backup_config": "Configuración de respaldo",
+      "backup_job": "Trabajo de respaldo",
+      "backup_profile": "Perfil de respaldo",
+      "backup_provider_connection": "Conexión del proveedor de respaldo",
+      "backup_provider_customer": "Cliente del proveedor de respaldo",
+      "backup_provider_device": "Dispositivo del proveedor de respaldo",
+      "backup_seed_series": "Serie de respaldo inicial",
+      "backup_sla_config": "SLA de respaldo",
+      "backup_snapshot": "Instantánea de respaldo",
+      "backup_storage_credential": "Credencial de almacenamiento de respaldo",
+      "backup_verification": "Verificación de respaldo",
+      "bare_metal_recovery": "Recuperación bare-metal",
+      "billing_export": "Exportación de facturación",
+      "billing_profile": "Perfil de facturación",
+      "browser_policy": "Política de navegador",
+      "business_calendar": "Calendario laboral",
+      "c2c_backup_config": "Configuración de respaldo en la nube",
+      "c2c_backup_job": "Trabajo de respaldo en la nube",
+      "c2c_connection": "Conexión de respaldo en la nube",
+      "c2c_restore_job": "Trabajo de restauración en la nube",
+      "caller_verification": "Verificación de llamante",
+      "change": "Cambio",
+      "circuit": "Circuito",
+      "cis_baseline": "Línea base CIS",
+      "cis_remediation_action": "Remediación CIS",
+      "client_ai_org_policy": "Política de AI de cliente para la organización",
+      "client_ai_prompt_template": "Plantilla de prompt de AI de cliente",
+      "client_ai_session": "Conversación de AI de cliente",
+      "client_ai_tenant_mapping": "Asignación de inquilino de AI de cliente",
+      "client_ai_usage": "Uso de AI de cliente",
+      "config_policy_alert_rules": "Regla de alerta de directiva",
+      "config_policy_automations": "Automatización de directiva",
+      "config_policy_feature_link": "Vínculo de función de directiva",
+      "config_policy_monitoring_watches": "Vigilancia de monitoreo de directiva",
+      "configuration_policy": "Política de configuración",
+      "contact": "Contacto",
+      "contract": "Contrato",
+      "contract_document": "Documento de contrato",
+      "contract_template": "Plantilla de contrato",
+      "custom_field": "Campo personalizado",
+      "customer_email_domain": "Dominio de correo del cliente",
+      "deployment": "Implementación",
+      "deployment_invite": "Invitación de implementación",
+      "deployment_target": "Destino de implementación",
+      "device": "Dispositivo",
+      "device_bulk_purge": "Purga masiva de dispositivos",
+      "device_command": "Comando de dispositivo",
+      "device_file": "Archivo de dispositivo",
+      "device_group": "Grupo de dispositivos",
+      "device_link_group": "Grupo de dispositivos vinculado",
+      "device_vulnerability": "Vulnerabilidad de dispositivo",
+      "diagnostic_access_grant": "Concesión de acceso de diagnóstico",
+      "discovered_asset": "Activo descubierto",
+      "discovery_job": "Trabajo de descubrimiento",
+      "discovery_profile": "Perfil de descubrimiento",
+      "dns_integration": "Integración de DNS",
+      "dns_policy": "Política de DNS",
+      "dr_execution": "Ejecución de recuperación ante desastres",
+      "dr_plan": "Plan de recuperación ante desastres",
+      "edr_action": "Acción de EDR",
+      "edr_connection": "Conexión de EDR",
+      "edr_endpoint": "Endpoint de EDR",
+      "edr_tenant": "Inquilino de EDR",
+      "elevation_audit": "Auditoría de elevación",
+      "elevation_request": "Solicitud de elevación",
+      "encryption_key": "Clave de cifrado",
+      "endpoint_conversation": "Chat de dispositivo",
+      "endpoint_message": "Mensaje de chat de dispositivo",
+      "enrollment_key": "Clave de inscripción",
+      "escalation_policy": "Política de escalamiento",
+      "fix_instructions": "Instrucciones de corrección",
+      "fix_memory": "Memoria de correcciones",
+      "fleet_finding": "Hallazgo de la flota",
+      "flow": "Flujo",
+      "flow_automation_conversion": "Conversión de automatización a flujo",
+      "flow_run": "Ejecución de flujo",
+      "google_workspace_connection": "Conexión de Google Workspace",
+      "huntress_integration": "Integración de Huntress",
+      "huntress_org_mapping": "Asignación de organización de Huntress",
+      "hyperv_vm": "VM de Hyper-V",
+      "incident": "Incidente",
+      "installer_bootstrap_token": "Token de arranque del instalador",
+      "integration": "Integración",
+      "invoice": "Factura",
+      "invoice_payment": "Pago de factura",
+      "link_health": "Estado del enlace",
+      "llm_provider_catalog": "Catálogo de proveedores de LLM",
+      "local_vault": "Bóveda local",
+      "m365_connection": "Conexión de Microsoft 365",
+      "maintenance_occurrence": "Ocurrencia de mantenimiento",
+      "maintenance_window": "Ventana de mantenimiento",
+      "manual_asset": "Activo manual",
+      "mcp_request": "Solicitud de MCP",
+      "mcp_tool_execution": "Ejecución de herramienta de MCP",
+      "mcp_transport": "Transporte de MCP",
+      "metric_anomaly_episode": "Anomalía de métrica",
+      "migration_window": "Ventana de migración",
+      "mobile_device": "Dispositivo móvil",
+      "monitor_conversion": "Conversión de monitor",
+      "monitor_definition": "Monitor",
+      "network_baseline": "Línea base de red",
+      "network_change_event": "Cambio de red",
+      "network_monitor": "Monitor de red",
+      "network_monitors": "Monitor de red (heredado)",
+      "node": "Nodo",
+      "notification": "Notificación",
+      "notification_channel": "Canal de notificación",
+      "notification_routing_rule": "Regla de enrutamiento de notificaciones",
+      "oauth_client": "Cliente de OAuth",
+      "observation": "Observación",
+      "office_addin_binding": "Vinculación de complemento de Office",
+      "office_addin_session": "Sesión de complemento de Office",
+      "org_document": "Documento de la organización",
+      "organization": "Organización",
+      "organization_external_link": "Enlace externo de la organización",
+      "pam_org_config": "Configuración de PAM de la organización",
+      "pam_rule": "Regla de PAM",
+      "pam_signer_group": "Grupo de firmantes de PAM",
+      "partner": "Socio",
+      "partner_deploy_key": "Clave de implementación del socio",
+      "partner_entitlement": "Derecho del socio",
+      "partner_export": "Exportación del socio",
+      "partner_feature_preview": "Función en vista previa del socio",
+      "partner_login_branding": "Marca de inicio de sesión del socio",
+      "partner_sender_identity": "Identidad de remitente del socio",
+      "partner_sending_domain": "Dominio de envío del socio",
+      "partner_service_principal": "Entidad de servicio del socio",
+      "partner_service_principal_key": "Secreto de entidad de servicio del socio",
+      "patch": "Parche",
+      "patch_job": "Trabajo de parches",
+      "patch_compliance_report": "Informe de cumplimiento de parches",
+      "patch_version_hold": "Versión de parche retenida",
+      "patch_advisory": "Aviso de parche",
+      "pax8_company_mapping": "Asignación de empresa de Pax8",
+      "pax8_integration": "Integración de Pax8",
+      "pax8_order": "Pedido de Pax8",
+      "pax8_subscription_snapshot": "Instantánea de suscripción de Pax8",
+      "peripheral_policy": "Política de periféricos",
+      "platform_admin": "Administrador de la plataforma",
+      "plugin": "Complemento",
+      "policy": "Política",
+      "portal_access_request": "Solicitud de acceso al portal",
+      "portal_auth": "Inicio de sesión del portal",
+      "portal_directory_run": "Ejecución de directorio del portal",
+      "portal_scim_token": "Token de aprovisionamiento del portal",
+      "portal_user": "Usuario del portal",
+      "psa_connection": "Conexión de PSA",
+      "psa_ticket_mapping": "Asignación de tickets PSA",
+      "quote": "Cotización",
+      "recovery_media_artifact": "Medio de recuperación",
+      "recovery_token": "Token de recuperación",
+      "refresh_token_family": "Sesión de inicio de sesión",
+      "relationship": "Relación",
+      "remediation_suggestion": "Sugerencia de remediación",
+      "remote_session": "Sesión remota",
+      "report": "Informe",
+      "report_run": "Ejecución de informe",
+      "report_series": "Serie de informes",
+      "restore_job": "Trabajo de restauración",
+      "role": "Rol",
+      "s1_action": "Acción de SentinelOne",
+      "s1_integration": "Integración de SentinelOne",
+      "s1_org_mapping": "Asignación de organización de SentinelOne",
+      "saved_filter": "Vista guardada",
+      "script": "Script",
+      "script_bundle": "Paquete de scripts",
+      "script_category": "Categoría de script",
+      "script_execution": "Ejecución de script",
+      "script_proposal": "Propuesta de script",
+      "script_tag": "Etiqueta de script",
+      "security_policy": "Política de seguridad",
+      "security_recommendation": "Recomendación de seguridad",
+      "security_scan": "Análisis de seguridad",
+      "security_scan_sweep": "Barrido de análisis de seguridad",
+      "sensitive_data_finding": "Hallazgo de datos sensibles",
+      "sensitive_data_policy": "Política de datos sensibles",
+      "sensitive_data_scan": "Análisis de datos sensibles",
+      "service_catalog": "Catálogo de servicios",
+      "service_catalog_item": "Elemento del catálogo de servicios",
+      "service_principal": "Entidad de servicio",
+      "site": "Sitio",
+      "sla_definition": "Definición de SLA",
+      "snmp_template": "Plantilla de SNMP",
+      "software_catalog": "Catálogo de software",
+      "software_catalog_item": "Elemento del catálogo de software",
+      "software_deployment": "Implementación de software",
+      "software_deployment_request": "Solicitud de implementación de software",
+      "software_install_method": "Método de instalación de software",
+      "software_policy": "Política de software",
+      "software_removal_run": "Eliminación de software",
+      "software_version": "Versión de software",
+      "sso_provider": "Proveedor de SSO",
+      "sso_verified_domain": "Dominio verificado de SSO",
+      "system": "Sistema",
+      "td_synnex_sftp_integration": "Integración SFTP de TD SYNNEX",
+      "tenant_variable": "Variable de inquilino",
+      "ticket": "Ticket",
+      "ticket_approval_request": "Solicitud de aprobación de ticket",
+      "ticket_category": "Categoría de ticket",
+      "ticket_comment": "Comentario de ticket",
+      "ticket_customer_email_domain": "Dominio de cliente de ticket",
+      "ticket_email_inbound": "Correo entrante de ticket",
+      "ticket_form": "Formulario de ticket",
+      "ticket_import_run": "Ejecución de importación de tickets",
+      "ticket_import_source": "Origen de importación de tickets",
+      "ticket_mailbox_connection": "Buzón de tickets",
+      "ticket_priority_settings": "Configuración de prioridad de tickets",
+      "ticket_response_template": "Plantilla de respuesta de ticket",
+      "ticket_routing_rule": "Regla de enrutamiento de tickets",
+      "ticket_status": "Estado de ticket",
+      "time_entry": "Registro de tiempo",
+      "time_suggestion": "Sugerencia de tiempo",
+      "tool_source": "Fuente de herramientas",
+      "tool_source_tool": "Herramienta de fuente de herramientas",
+      "topology_interface": "Interfaz de topología",
+      "topology_layout": "Diseño de topología",
+      "topology_manual_edge": "Enlace manual de topología",
+      "topology_manual_node": "Nodo manual de topología",
+      "topology_monitor_binding": "Vinculación de monitor de topología",
+      "topology_monitoring_policy": "Política de monitoreo de topología",
+      "topology_node": "Nodo de topología",
+      "topology_relationship": "Relación de topología",
+      "topology_site": "Sitio de topología",
+      "topology_telemetry_arm": "Telemetría de topología",
+      "topology_template": "Plantilla de topología",
+      "topology_template_application": "Aplicación de plantilla de topología",
+      "topology_view_exclusion": "Exclusión de vista de topología",
+      "trust_page": "Página del Centro de confianza",
+      "trust_page_access_request": "Solicitud de acceso al Centro de confianza",
+      "trust_page_template": "Plantilla del Centro de confianza",
+      "tunnel_allowlist": "Lista de permitidos del túnel",
+      "tunnel_session": "Sesión de túnel",
+      "unifi_collector": "Controlador de UniFi",
+      "unifi_integration_key": "Clave de API de UniFi",
+      "unifi_site_mapping": "Asignación de sitio de UniFi",
+      "update_ring": "Anillo de actualización",
+      "user": "Usuario",
+      "user_risk_policy": "Política de riesgo de usuario",
+      "vulnerability_source": "Fuente de vulnerabilidades",
+      "webhook": "Webhook",
+      "wisp_concern": "Inquietud de Wisp",
+      "wisp_grant": "Concesión de Wisp",
+      "wisp_operation_promotion": "Promoción de Wisp",
+      "wisp_thread": "Hilo de Wisp",
+      "wisp_thread_attachment": "Adjunto de hilo de Wisp",
+      "wisp_watch": "Vigilancia de Wisp",
+      "work_type": "Tipo de trabajo",
+      "workspace_file": "Archivo del espacio de trabajo",
+      "workspace_org_settings": "Configuración de organización del espacio de trabajo",
+      "workspace_source": "Fuente del espacio de trabajo",
+      "ws_ticket": "Ticket de conexión en vivo",
+      "yara_rule": "Regla de YARA",
+      "yara_rule_set": "Conjunto de reglas de YARA"
+    },
+    "auditExport": {
+      "title": "Exportar registros de auditoría",
+      "description": "Descargue entradas utilizando los filtros y columnas actuales.",
+      "dateRange": "Rango de fechas",
+      "defaultRange": "últimos 30 días",
+      "format": "Formato",
+      "columns": "columnas",
+      "includeDetails": "Incluir detalles y cambios",
+      "exporting": "Exportando...",
+      "exportFormat": "Exportar {{format}}",
+      "formats": {
+        "csv": "CSV",
+        "json": "JSON"
+      },
+      "columnLabels": {
+        "timestamp": "Marca de tiempo",
+        "user": "Usuario",
+        "action": "Acción",
+        "resource": "Recurso",
+        "details": "Detalles",
+        "ipAddress": "IP Dirección"
+      },
+      "errors": {
+        "status": "{{status}} {{statusText}}",
+        "export": "No se pudieron exportar los registros de auditoría"
+      }
+    },
+    "auditFilters": {
+      "title": "Filtros de auditoría",
+      "description": "Refine las entradas de auditoría por usuario, acción y recurso.",
+      "dateRange": "Rango de fechas",
+      "start": "Comenzar",
+      "end": "Fin",
+      "user": "Usuario",
+      "searchUsers": "Buscar usuarios",
+      "loadingUsers": "Cargando usuarios...",
+      "noUsersFound": "No se encontraron usuarios",
+      "filteringBy": "Filtrar por",
+      "clear": "Limpiar",
+      "actionTypes": "Tipos de acción",
+      "resourceTypes": "Tipos de recursos",
+      "searchDetails": "Buscar en los detalles",
+      "searchDetailsPlaceholder": "Buscar detalles de la actividad",
+      "applyFilters": "Aplicar filtros",
+      "clearAll": "Borrar todo",
+      "presets": {
+        "today": "Hoy",
+        "last7Days": "últimos 7 días",
+        "last30Days": "últimos 30 días",
+        "custom": "Personalizado",
+        "any": "Cualquier fecha"
+      },
+      "actions": {
+        "login": "acceso",
+        "update": "actualizar",
+        "delete": "borrar",
+        "create": "crear",
+        "export": "exportar",
+        "access": "acceso"
+      },
+      "resources": {
+        "policy": "política",
+        "report": "informe",
+        "dataset": "conjunto de datos",
+        "identity": "identidad",
+        "automation": "automatización",
+        "asset": "activo"
+      },
+      "userNotPicked": "Seleccione el usuario de la lista. El filtro no se aplica.",
+      "result": "Resultado"
+    },
+    "auditLogDetail": {
+      "title": "Detalle del registro de auditoría",
+      "subtitle": "{{action}} en {{resource}}",
+      "activitySummary": "Resumen de actividad",
+      "changesSnapshot": "Instantánea de cambios",
+      "before": "Antes",
+      "after": "Después",
+      "noFieldChanges": "No se registraron cambios de campos para esta acción.",
+      "userInfo": "Información de usuario",
+      "requestMetadata": "Solicitar metadatos",
+      "fields": {
+        "timestamp": "Marca de tiempo:",
+        "action": "Acción:",
+        "resource": "Recurso:",
+        "details": "Detalles:",
+        "ip": "IP:",
+        "userAgent": "Agente de usuario:",
+        "session": "Sesión:",
+        "result": "Resultado:"
+      }
+    },
+    "correction": {
+      "notSaved": "Solicitud no guardada",
+      "unknown": "Resultado de la solicitud desconocido",
+      "notSavedSentence": "La solicitud que registró esto no guardó sus cambios en la base de datos.",
+      "partNotSavedSentence": "La parte de la solicitud que registró esto no guardó sus cambios en la base de datos.",
+      "unknownSentence": "No se sabe si la solicitud que registró esto guardó sus cambios en la base de datos.",
+      "correctsAction": "Corrige la entrada: {{action}}",
+      "showCorrecting": "Mostrar la entrada que corrige",
+      "showCorrected": "Mostrar la entrada corregida",
+      "loadFailed": "No se pudo cargar la otra entrada.",
+      "totalWithCorrected_one": "{{total}}, incluida {{count}} corregida",
+      "totalWithCorrected_other": "{{total}}, incluidas {{count}} corregidas"
+    },
+    "auditLogViewer": {
+      "title": "Pista de auditoría",
+      "description": "Realice un seguimiento de las acciones del usuario, operaciones confidenciales y cambios del sistema.",
+      "filters": "Filtros",
+      "clear": "Limpiar",
+      "exportLogs": "Exportar registros",
+      "empty": "No se encontraron registros de auditoría.",
+      "viewDetails": "Ver detalles",
+      "errors": {
+        "export": "No se pudieron exportar los registros de auditoría",
+        "fetch": "No se pudieron recuperar los registros de auditoría"
+      },
+      "columns": {
+        "timestamp": "Marca de tiempo",
+        "user": "Usuario",
+        "action": "Acción",
+        "resource": "Recurso",
+        "details": "Detalles",
+        "ipAddress": "IP",
+        "result": "Resultado"
+      },
+      "expanded": {
+        "fullDetails": "Detalles completos",
+        "session": "Sesión",
+        "changes": "Cambios",
+        "fieldsUpdated": "Campos {{count}} actualizados.",
+        "fieldsUpdated_one": "Campo {{count}} actualizado",
+        "fieldsUpdated_other": "Campos {{count}} actualizados.",
+        "reviewFullSnapshot": "Revisar la instantánea completa"
+      },
+      "results": {
+        "success": "Correcta",
+        "failure": "Con error",
+        "denied": "Denegada",
+        "dispatched": "Enviada"
+      },
+      "object": "registros de auditoría",
+      "exportCut": "Coinciden {{total}} líneas. La exportación escribe solo las {{limit}} más recientes y lo indica en el archivo. Filtre por un período más corto para obtener el resto.",
+      "exportLimit": "Una exportación escribe como máximo las {{limit}} líneas más recientes. Si coinciden más, el archivo lo indica.",
+      "timeout": {
+        "addDates": "Con un rango de fechas, la búsqueda es más rápida.",
+        "lastSevenDays": "Mostrar los últimos 7 días",
+        "shortenDates": "Elija un rango de fechas más corto para que la búsqueda sea más rápida."
+      }
+    },
+    "userActivityReport": {
+      "title": "Informe de actividad del usuario",
+      "description": "Revisar las tendencias de actividad y el historial de exportaciones.",
+      "allUsers": "Todos los usuarios",
+      "unknown": "Desconocido",
+      "retry": "Intentar otra vez",
+      "exportActivity": "Actividad de exportación",
+      "selectedActivity": "Actividad de {{user}}",
+      "totalActions": "Acciones totales",
+      "topAction": "Acción superior",
+      "notApplicable": "n / A",
+      "occurrences": "ocurrencias {{count}}",
+      "occurrences_one": "ocurrencia {{count}}",
+      "occurrences_other": "ocurrencias {{count}}",
+      "distinctActions": "Acciones distintas",
+      "activityTimeline": "Cronograma de actividades",
+      "noActivity": "No se encontró actividad.",
+      "actionsByType": "Acciones por tipo",
+      "noActionsRecorded": "No se registraron acciones.",
+      "recentActions": "Acciones recientes",
+      "noRecentActions": "No se encontraron acciones recientes.",
+      "errors": {
+        "fetchUsers": "No se pudieron recuperar los usuarios",
+        "fetchActivity": "No se pudo recuperar la actividad",
+        "loadData": "No se pudieron cargar los datos"
+      },
+      "table": {
+        "time": "Tiempo",
+        "action": "Acción",
+        "resource": "Recurso",
+        "ip": "IP"
+      }
+    }
+  },
+  "previewFeatures": {
+    "title": "Funciones en vista previa",
+    "description": "Active una función sin terminar para un socio. Las vistas previas no tienen soporte.",
+    "serverCount_one": "Servidor: {{count}} vista previa activada para todos",
+    "serverCount_other": "Servidor: {{count}} vistas previas activadas para todos",
+    "partnerLabel": "Socio",
+    "searchPartners": "Buscar socios…",
+    "noPartner": {
+      "title": "Ningún socio seleccionado",
+      "description": "Elija un socio para ver sus vistas previas y activarlas o desactivarlas."
+    },
+    "columns": {
+      "feature": "Función",
+      "everyone": "Todos",
+      "thisPartner": "Este socio",
+      "switchedOn": "Activada"
+    },
+    "everyone": {
+      "on": "Activada (servidor)",
+      "off": "Desactivada"
+    },
+    "thisPartner": {
+      "onForAll": "Activada para todos",
+      "notYet": "Todavía no",
+      "switchLabel": "{{feature}} para este socio"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · «{{reason}}»",
+      "none": "—",
+      "unknownUser": "Usuario desconocido"
+    },
+    "where": {
+      "title": "Dónde están activadas las vistas previas",
+      "partnerCount_one": "{{count}} socio",
+      "partnerCount_other": "{{count}} socios",
+      "serverWide": "Activada para todos (servidor)",
+      "serverOnly": "Solo en todo el servidor por ahora"
+    },
+    "dialog": {
+      "onTitle": "¿Activar {{feature}} para {{partner}}?",
+      "onConfirm": "Activar",
+      "unsupported": "Vista previa no compatible: puede que no funcione y puede cambiar",
+      "offTitle": "¿Desactivar {{feature}} para {{partner}}?",
+      "offConfirm": "Desactivar",
+      "offMessage": "La función desaparece para este socio. Sus datos se conservan y el trabajo que ya está en curso termina.",
+      "reasonLabel": "Motivo",
+      "reasonHint": "Al menos {{min}} caracteres. El motivo se guarda en el registro de auditoría."
+    },
+    "notice": {
+      "on": "{{feature}} está activada para {{partner}}",
+      "off": "{{feature}} está desactivada para {{partner}}"
+    },
+    "errors": {
+      "load": "No se pudieron cargar las funciones en vista previa.",
+      "loadPartner": "No se pudieron cargar las vistas previas de este socio.",
+      "search": "No se pudieron buscar socios.",
+      "partnerNotFound": "No se encontró ese socio. Es posible que se haya eliminado.",
+      "save": "No se pudo cambiar la vista previa.",
+      "mfaRequired": "Activar o desactivar una función en vista previa requiere autenticación multifactor. Active MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",
+      "notPreviewable": "Esta función aún no se puede activar para un solo socio.",
+      "unknownFeature": "Este servidor no reconoce esa función."
+    },
+    "accessDenied": "Solo los administradores de la plataforma pueden activar o desactivar funciones en vista previa.",
+    "features": {
+      "c2c_backup": {
+        "name": "Respaldo en la nube",
+        "description": "Copia de seguridad de nube a nube de los datos de Microsoft 365."
+      },
+      "device_compare": {
+        "name": "Comparación de dispositivos",
+        "description": "Compare lado a lado el hardware y el software de los dispositivos seleccionados."
+      },
+      "session_recording": {
+        "name": "Enlace a la grabación de sesión",
+        "description": "Un enlace a la grabación de una sesión remota en el historial de sesiones."
+      },
+      "asset_circuits": {
+        "name": "Circuitos de activos",
+        "description": "Circuitos WAN en dispositivos y activos de red, con proveedor y sitios atendidos."
+      },
+      "backup_client_encryption": {
+        "name": "Cifrado de copias de seguridad",
+        "description": "La pestaña Cifrado de la página de copias de seguridad."
+      },
+      "backup_vm_restore_new": {
+        "name": "Restauración de VM",
+        "description": "Restaure una copia de seguridad como una nueva máquina virtual de Hyper-V."
+      },
+      "backup_instant_boot": {
+        "name": "Arranque instantáneo",
+        "description": "Inicie una máquina virtual directamente desde una copia de seguridad."
+      },
+      "hp_warranty_collection": {
+        "name": "Recopilación de garantía de HP",
+        "description": "Recopila los detalles de garantía de HP del dispositivo."
+      }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Avisos de parches",
+    "description": "Versiones que fallan en dispositivos de varios socios. Los candidatos aparecen aquí para revisión.",
+    "note": "Los candidatos se calculan para revisión y no se aplican hasta que se activan. Un aviso activo se muestra a todo socio que tenga el paquete en su flota hasta que venza o se retire.",
+    "loading": "Cargando avisos de parches",
+    "loadFailed": "No se pudieron cargar los avisos de parches.",
+    "refreshFailed": "No se pudo actualizar la lista. Se muestra el último resultado.",
+    "unauthorized": "Los avisos de parches solo están disponibles para administradores de la plataforma.",
+    "empty": "Aún no hay avisos.",
+    "columns": {
+      "package": "Paquete",
+      "version": "Versión",
+      "severity": "Gravedad",
+      "state": "Estado",
+      "partners": "Socios",
+      "devices": "Dispositivos",
+      "expires": "Vence",
+      "actions": "Acciones"
+    },
+    "severity": {
+      "removes_app": "Elimina la aplicación",
+      "fails_to_install": "Falla al instalar"
+    },
+    "state": {
+      "candidate": "Candidato",
+      "active": "Activo",
+      "withdrawn": "Retirado",
+      "expired": "Vencido"
+    },
+    "activate": "Activar",
+    "withdraw": "Retirar",
+    "activateRow": "Activar {{packageId}} {{version}}",
+    "withdrawRow": "Retirar {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "¿Activar este aviso?",
+      "message": "{{packageId}} {{version}} se mostrará como aviso de Breeze a todo socio que tenga este paquete en su flota."
+    },
+    "withdrawDialog": {
+      "title": "Retirar este aviso",
+      "explain": "{{packageId}} {{version}} deja de mostrarse a los socios. Indique el motivo para el registro de auditoría.",
+      "reasonLabel": "Motivo",
+      "reasonPlaceholder": "Por qué se retira este aviso",
+      "reasonHint": "Al menos {{min}} caracteres.",
+      "submit": "Retirar aviso"
+    },
+    "toasts": {
+      "activated": "Aviso activado para {{packageId}} {{version}}",
+      "withdrawn": "Aviso retirado para {{packageId}} {{version}}",
+      "published": "Aviso aprobado para publicación: {{packageId}} {{version}}",
+      "unpublished": "Aprobación de publicación revocada para {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activar o retirar un aviso requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
+      "activateFailed": "No se pudo activar el aviso",
+      "withdrawFailed": "No se pudo retirar el aviso",
+      "publishFailed": "No se pudo aprobar el aviso para publicación",
+      "unpublishFailed": "No se pudo revocar la aprobación de publicación"
+    },
+    "publish": "Aprobar para publicación",
+    "unpublish": "Revocar aprobación",
+    "publishRow": "Aprobar {{packageId}} {{version}} para publicación",
+    "unpublishRow": "Revocar la aprobación de publicación de {{packageId}} {{version}}",
+    "publishedLabel": "Aprobado para publicación",
+    "publishConfirm": {
+      "title": "¿Aprobar este aviso para publicación?",
+      "message": "{{packageId}} {{version}} se incluirá la próxima vez que se publique el feed de avisos firmado. Toda instalación de Breeze que obtenga el feed retendrá entonces esta versión. La publicación sigue requiriendo ejecutar el flujo de trabajo del feed."
+    }
+  }
+}

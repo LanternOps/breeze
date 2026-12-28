@@ -1,0 +1,34 @@
+// Generated with `alloy convert --source-format=promtail` from the former monitoring/promtail.yml.
+// legacy_positions_file imports Promtail's offsets once; remove it with the promtail_positions volume in a later release.
+
+loki.process "docker_files" {
+	forward_to = [loki.write.default.receiver]
+
+	stage.docker { }
+
+	stage.labels {
+		values = {
+			stream = null,
+		}
+	}
+}
+
+loki.source.file "docker_files" {
+	targets = [{
+		__address__ = "localhost",
+		__path__    = "/var/lib/docker/containers/*/*.log",
+		job         = "docker",
+	}]
+	forward_to = [loki.process.docker_files.receiver]
+
+	file_match {
+		enabled = true
+	}
+	legacy_positions_file = "/var/lib/promtail/positions.yml"
+}
+
+loki.write "default" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

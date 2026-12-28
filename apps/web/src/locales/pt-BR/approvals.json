@@ -1,0 +1,245 @@
+{
+  "title": "Aprovações de ações",
+  "description": "Analise as ações de IA e outras solicitações de alto impacto que aguardam sua decisão.",
+  "loading": "Carregando aprovações…",
+  "loadError": "Não foi possível carregar as aprovações. Tente novamente.",
+  "retry": "Tentar novamente",
+  "empty": {
+    "title": "Nenhuma aprovação pendente",
+    "description": "Novas solicitações aparecerão aqui quando sua decisão for necessária."
+  },
+  "requestedBy": "Solicitado por {{client}}",
+  "proposedByAgent": "Proposto por {{agent}} (agente de IA)",
+  "targetDevice": "Dispositivo de destino: {{hostname}}",
+  "removalDevices": {
+    "heading_one": "{{count}} dispositivo em {{org}}:",
+    "heading_other": "{{count}} dispositivos em {{org}}:",
+    "headingNoOrg_one": "{{count}} dispositivo:",
+    "headingNoOrg_other": "{{count}} dispositivos:",
+    "more_one": "e mais {{count}}",
+    "more_other": "e mais {{count}}",
+    "showAll": "Mostrar todos",
+    "showFewer": "Mostrar menos",
+    "notViewable_one": "e {{count}} dispositivo que você não pode ver",
+    "notViewable_other": "e {{count}} dispositivos que você não pode ver",
+    "notViewableNone_one": "{{count}} dispositivo que você não pode ver",
+    "notViewableNone_other": "{{count}} dispositivos que você não pode ver",
+    "notFound_one": "{{count}} dispositivo não está mais nesta organização",
+    "notFound_other": "{{count}} dispositivos não estão mais nesta organização"
+  },
+  "batch": {
+    "approveAll": "Aprovar tudo ({{count}})",
+    "declineAll": "Negar tudo ({{count}})",
+    "groupTitle": "{{count}} solicitações semelhantes · {{tool}}",
+    "moreHostnames": "+{{count}} mais",
+    "denyConfirmSummary": "Isso nega {{count}} solicitações de {{org}}.",
+    "crossOrg": {
+      "summary_one": "{{count}} solicitação de {{tool}} em {{orgCount}} organizações",
+      "summary_other": "{{count}} solicitações de {{tool}} em {{orgCount}} organizações",
+      "reviewHint": "Uma única verificação decide todas as solicitações listadas abaixo. Confira cada organização antes de decidir.",
+      "review": "Revisar",
+      "hideReview": "Ocultar",
+      "orgRequestCount_one": "{{count}} solicitação",
+      "orgRequestCount_other": "{{count}} solicitações",
+      "unknownDevice": "Dispositivo desconhecido",
+      "changed": "Esta lista mudou: revise-a novamente",
+      "reReview": "Revisar novamente",
+      "denyConfirmSummary_one": "Isso nega {{count}} solicitação em {{orgCount}} organizações.",
+      "denyConfirmSummary_other": "Isso nega {{count}} solicitações em {{orgCount}} organizações."
+    }
+  },
+  "filters": {
+    "orgLabel": "Organização",
+    "allOrganizations": "Todas as organizações ({{count}})",
+    "orgOption": "{{name}} ({{count}} pendentes)",
+    "searchLabel": "Pesquisar",
+    "searchPlaceholder": "Pesquisar por ação, máquina ou agente…",
+    "sortLabel": "Ordenar por",
+    "sortExpiringSoonest": "Expirando em breve",
+    "sortNewest": "Mais recentes",
+    "showingLoaded": "Mostrando {{shown}} de {{loaded}} carregadas",
+    "clearFilters": "Limpar filtros",
+    "noMatches": {
+      "title": "Nenhuma aprovação corresponde aos seus filtros",
+      "description": "Tente outra organização ou termo de pesquisa, ou limpe seus filtros."
+    }
+  },
+  "risk": {
+    "low": "Risco baixo",
+    "medium": "Risco médio",
+    "high": "Risco alto",
+    "critical": "Risco crítico"
+  },
+  "denyPrompt": "Por que você está recusando esta solicitação? O motivo é opcional.",
+  "denyReasonPlaceholder": "Opcional — compartilhado com quem solicitou",
+  "denyReasonShownToUserHint": "O usuário final vê isto na notificação (primeiros 500 caracteres).",
+  "confirmDeny": "Confirmar recusa",
+  "cancel": "Cancelar",
+  "deny": "Recusar",
+  "approve": "Aprovar",
+  "deciding": "Enviando…",
+  "expiresIn": "Expira em {{minutes}} min",
+  "expiresSoon": "Expira em menos de um minuto",
+  "expiresInHours": "Expira em {{hours}} h",
+  "expiresInDays": "Expira em {{days}} dias",
+  "expired": "Expirada",
+  "unknownOrganization": "Organização desconhecida",
+  "intentNoLongerPending": "Essa aprovação não está mais pendente.",
+  "dismiss": "Dispensar",
+  "charCount": "{{count}}/{{max}}",
+  "approveToast": "{{action}} aprovado para {{org}}",
+  "pagination": {
+    "showing": "Mostrando {{shown}} de {{total}}",
+    "showingCount": "Mostrando {{shown}}",
+    "loadMore": "Carregar mais",
+    "loadMoreError": "Não foi possível carregar mais. Tente novamente."
+  },
+  "errors": {
+    "noApproverDevice": "Registre um dispositivo aprovador no seu perfil e tente novamente.",
+    "notSoleApprover": "Outra pessoa autorizada precisa decidir esta solicitação.",
+    "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a sites específicos, então outra pessoa autorizada precisa decidir esta solicitação.",
+    "siteAccessDenied": "Seu acesso não inclui o site desta solicitação, então outro aprovador precisa decidir.",
+    "selfApprovalForbidden": "Você abriu esta solicitação, então outro aprovador precisa aprová-la.",
+    "mfaRequired": "Aprovar esta solicitação exige um segundo fator: uma sessão iniciada com autenticação multifator ou um código do seu app autenticador. Digite o código abaixo e aprove novamente, ou saia e entre novamente com o seu segundo fator.",
+    "mfaNoAuthenticator": "Aprovar esta solicitação exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com o seu segundo fator, ou configure um app autenticador no seu perfil e aprove novamente com um código dele.",
+    "codeRejected": "Esse código não foi aceito. Cada código funciona uma única vez; aguarde o próximo código do seu app autenticador e tente novamente.",
+    "codeThrottled": "Muitos códigos foram tentados. Aguarde alguns minutos e tente novamente.",
+    "codeUnavailable": "Não é possível verificar códigos no momento. Tente novamente em instantes.",
+    "codeNotPermitted": "Sua organização não permite códigos do app autenticador para isso. Saia, entre novamente com o seu segundo fator e depois aprove.",
+    "reauthRequired": "Esta é uma solicitação crítica. Confirme que é você com a sua senha ou com um código do seu app autenticador e aprove novamente.",
+    "reauthElsewhere": "Esta é uma solicitação crítica. Aprove-a na página Aprovações, onde você pode confirmar a sua senha ou um código do seu app autenticador.",
+    "passwordRejected": "Essa senha não foi aceita. Verifique-a e tente novamente.",
+    "passwordThrottled": "Muitas tentativas de senha. Aguarde alguns minutos e tente novamente.",
+    "passwordUnavailable": "Não é possível verificar a sua senha no momento. Tente novamente em instantes.",
+    "batchMfaRequired": "Aprovar estas solicitações em conjunto exige uma sessão iniciada com autenticação multifator. Aprove cada solicitação separadamente com um código do seu app autenticador, ou saia e entre novamente com o seu segundo fator.",
+    "partnerApproverRequired": "Esta ação é do próprio parceiro, portanto alguém do parceiro precisa aprová-la, e não a organização a que ela se refere.",
+    "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
+    "verificationFailed": "A verificação foi cancelada ou falhou. Tente novamente.",
+    "alreadyDecided": "Esta solicitação já foi decidida ou expirou.",
+    "expired": "Esta solicitação expirou antes que fosse possível decidir.",
+    "targetRemoved": "O dispositivo, a sessão ou a solicitação a que esta aprovação se referia foi removido.",
+    "decisionFailed": "Não foi possível enviar a decisão. Tente novamente.",
+    "batchStepUp": "Este lote exige um login mais seguro. Aprove as solicitações uma de cada vez.",
+    "batchNotHomogeneous": "Estas solicitações não podem mais ser decididas em conjunto.",
+    "batchTooLarge": "Este lote tem solicitações demais para decidir em conjunto. Aprove-as em grupos menores.",
+    "batchScopeNotPermitted": "Somente um aprovador no nível do parceiro pode decidir em conjunto solicitações de várias organizações. Decida as solicitações de cada organização separadamente.",
+    "driftedFromBatch": "Esta solicitação mudou e precisa ser decidida individualmente.",
+    "notWaiting": "Esta solicitação não está mais aguardando sua decisão."
+  },
+  "mfaCode": {
+    "label": "Código do seu app autenticador",
+    "hint": "Cada código funciona uma única vez e é verificado somente para esta aprovação.",
+    "spent": "O código digitado já foi usado. Para aprovar novamente, digite o próximo código do seu app autenticador."
+  },
+  "reauth": {
+    "passwordLabel": "Sua senha, para aprovar uma solicitação crítica",
+    "codeLabel": "Código do seu app autenticador, para aprovar uma solicitação crítica",
+    "usePassword": "Usar sua senha",
+    "useCode": "Usar um código do autenticador",
+    "hint": "Verificado somente para esta aprovação e não salvo.",
+    "unavailable": "Solicitações críticas exigem a sua senha ou um código de um app autenticador, e esta conta não tem nenhum dos dois. Configure um app autenticador no seu perfil e aprove novamente.",
+    "openProfile": "Abrir perfil"
+  },
+  "registerDevice": "Registrar dispositivo",
+  "alwaysAllow": {
+    "button": "Aprovar e sempre permitir",
+    "confirm": {
+      "title": "Aprovar e solicitar pré-autorização",
+      "message": "Isso aprova a solicitação que você está vendo agora. Também pede a um segundo aprovador que pré-autorize {{opKey}} para o agente desta organização, então isso se aplica somente a execuções futuras e nunca autoriza esta solicitação nem qualquer outra que já esteja aguardando decisão.",
+      "action": "Aprovar e solicitar"
+    },
+    "toasts": {
+      "requested": "Aprovado. Um segundo aprovador precisa aprovar a pré-autorização antes que esta operação seja executada sem supervisão, e isso se aplica somente a execuções futuras."
+    },
+    "errors": {
+      "approvedPromoteFailed": "Aprovado, mas não foi possível enviar a solicitação de pré-autorização. Tente novamente nas configurações do agente.",
+      "policyDecideDisabled": "Aprovado. Não foi possível solicitar a pré-autorização porque ela está desativada para esta implantação."
+    }
+  },
+  "recent": {
+    "title": "Recentes",
+    "subtitle": "Já decididas ou finalizadas",
+    "loading": "Carregando aprovações recentes…",
+    "error": "Não foi possível carregar as aprovações recentes.",
+    "retry": "Tentar novamente",
+    "decisionReasonLabel": "Motivo do aprovador",
+    "empty": "Nada foi finalizado recentemente.",
+    "status": {
+      "failed": "Falhou",
+      "rejected": "Negada",
+      "expired": "Expirada",
+      "cancelled": "Cancelada",
+      "completed": "Concluída",
+      "denied": "Negada",
+      "refused": "Aprovada, depois bloqueada",
+      "approved": "Aprovada",
+      "reported": "Reportada",
+      "unknown": "Desconhecido"
+    }
+  },
+  "proposedByAgentExecuteNotice": "Aprovar isto o executa agora — não é uma simulação, mesmo no modo sombra.",
+  "assuranceDefaultNotice": {
+    "upcomingTitle": "Dispositivos de aprovador serão exigidos a partir de {{date}}",
+    "upcomingBody": "Nenhuma opção de segurança de aprovações foi salva para sua conta de parceiro, então o padrão da plataforma se aplica: a partir de {{date}}, aprovar uma solicitação de risco alto ou crítico exige um dispositivo de aprovador cadastrado em vez de um único clique. Cadastre um dispositivo antes disso para que as aprovações não fiquem paradas.",
+    "activeTitle": "Aprovações de alto risco exigem um dispositivo de aprovador",
+    "activeBody": "Desde {{date}}, o padrão da plataforma exige um dispositivo de aprovador cadastrado para aprovar solicitações de risco alto e crítico, porque nenhuma opção de segurança de aprovações foi salva para sua conta de parceiro. Por isso estas aprovações pedem seu dispositivo.",
+    "settingsLink": "Revisar a segurança de aprovações",
+    "registerLink": "Registrar um dispositivo de aprovador"
+  },
+  "diagnosticAccess": {
+    "title": "Acesso de diagnóstico somente leitura",
+    "organization": "Organização",
+    "device": "Dispositivo",
+    "access": "Acesso",
+    "readOnlyOps": "Somente leitura: {{operations}}. Sem gravações, exclusões, renomeações, scripts ou alterações no registro.",
+    "duration": "Duração",
+    "durationValue": "{{minutes}} minutos a partir da aprovação",
+    "purpose": "Finalidade",
+    "requestedBy": "Solicitado por",
+    "principalUser": "Breeze AI",
+    "principalApiKey": "Chave de API do MCP",
+    "principalOauth": "Conexão OAuth do MCP",
+    "paths": "Caminhos",
+    "recursive": "Subárvore inteira",
+    "thisFolderOnly": "Esta pasta e os arquivos diretamente nela",
+    "sensitiveHeading": "Armazenamentos sensíveis solicitados explicitamente",
+    "noSensitive": "Locais conhecidos de senhas e cookies do navegador, armazenamentos de credenciais, chaves privadas e tokens salvos são retidos, mesmo dentro destes caminhos. É uma lista fixa; todo o resto dentro destes caminhos pode ser lido.",
+    "opList": "listar",
+    "opRead": "ler",
+    "classes": {
+      "browser_secrets": "Senhas, cookies do navegador e suas chaves",
+      "credential_store": "Armazenamentos de credenciais do sistema operacional",
+      "private_keys": "Chaves privadas (SSH, GnuPG, TLS)",
+      "session_tokens": "Tokens de sessão e credenciais de nuvem salvos"
+    }
+  },
+  "operatorPlan": {
+    "title": "Plano para a tarefa de IA",
+    "summary_one": "{{count}} efeito, revisão {{revision}} do plano",
+    "summary_other": "{{count}} efeitos, revisão {{revision}} do plano",
+    "groupBreeze": "Dispositivos Breeze",
+    "groupM365": "Microsoft 365",
+    "groupGoogle": "Google Workspace",
+    "effectOrdinal": "Etapa {{ordinal}}",
+    "targetLine": "{{targetLabel}} ({{principalLabel}})",
+    "orderNote": "Os efeitos são executados nesta ordem. O login é desativado por último, então interromper antes nunca deixa e-mails sem roteamento.",
+    "empty": "Este plano não contém efeitos.",
+    "invalid": "Não foi possível exibir este plano por completo. Não o aprove."
+  },
+  "intentStatus": {
+    "title": "Status da aprovação",
+    "waitingForApprovers": "Aguardando os aprovadores",
+    "notFound": "Não foi possível encontrar essa aprovação.",
+    "status": {
+      "pending_approval": "Aprovação pendente",
+      "in_progress": "Em andamento",
+      "completed": "Concluída",
+      "failed": "Falhou",
+      "rejected": "Negado",
+      "expired": "Expirada",
+      "cancelled": "Cancelada"
+    }
+  },
+  "ticketLink": "Chamado {{number}}",
+  "linkedLoadError": "Não foi possível carregar a solicitação deste link"
+}

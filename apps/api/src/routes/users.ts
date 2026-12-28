@@ -1,0 +1,1432 @@
+import { Hono } from 'hono';
+import { ERROR_CODES, SUPPORTED_LOCALES, resolveTicketPushPrefs, updateTicketPushPreferencesSchema } from '@breeze/shared';
+import type { SupportedLocale } from '@breeze/shared';
+import { zValidator } from '../lib/validation';
+import { jsonError } from '../lib/jsonError';
+import { mergedPreferences, preferencesWithinCap, SERVER_OWNED_PREFERENCE_KEYS } from '../services/userPreferencesSql';
+import { bodyLimit } from 'hono/body-limit';
+import { z } from 'zod';
+import { and, eq, or, sql, type SQL } from 'drizzle-orm';
+import { HTTPException } from 'hono/http-exception';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { users, partnerUsers, roles, organizations, partners, ticketPushPreferences } from '../db/schema';
+import { PUSHOVER_USER_KEY_PATTERN, sealPushoverUserKey } from '../services/ticketPushover';
+import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
+import {
+  MAX_AVATAR_SIZE_BYTES,
+  deleteAvatar,
+  readAvatarBuffer,
+  sniffImageMime,
+  statAvatar,
+  weakEtagFor,
+  writeAvatar,
+} from '../services/avatarStorage';
+import {
+  clearPermissionCache,
+  getUserPermissions,
+  PERMISSIONS
+} from '../services/permissions';
+import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
+import {
+  getScopeContext,
+  getScopedRole,
+  validateAssignableRole,
+} from '../services/roleAssignment';
+import { createAuditLogAsync } from '../services/auditService';
+import { writeRouteAudit } from '../services/auditEvents';
+import { getTrustedClientIpOrUndefined } from '../services/clientIp';
+import { getEmailService } from '../services/email';
+import { captureException } from '../services/sentry';
+import { enforceExistingFactorStepUp, requireCurrentPasswordStepUp, resolveUserAuditOrgId, userIsMfaProtected, userRequiresSetup } from './auth/helpers';
+import { activeTotpFactorSql } from './auth/mfaFactorPredicates';
+import { isPasswordAuthDisabledBySso } from './auth/ssoPolicy';
+import { terminateUserRemoteSessions, TEARDOWN_FAILED } from '../services/remoteSessionTeardown';
+import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup } from '../services/authLifecycle';
+import { assertNoMembershipOutsideScope, MembershipOutsideScopeError } from '../services/membershipOutsideScope';
+import { getEffectiveMfaPolicy } from '../services/mfaPolicy';
+import { getScopedUser, hasFullPartnerMembership, listScopedUsers } from '../services/userDirectory';
+import { requestPendingEmailChange } from '../services/pendingEmail';
+import { cancelPendingEmailChange } from '../services/pendingEmailCancellation';
+import { clearEmailOptOut, isOptedOut, setEmailOptOut } from '../services/emailOptouts';
+import { allOrgsOwnedByPartner, handleInvite, handleResendInvite, normalizePartnerOrgAccess } from './userMembers/invite';
+import { handleAssignMemberRole, handleRemoveMember, handleResetMemberMfa, terminateRemoteSessionsAfterAccessChange } from './userMembers/manage';
+import { writeUserAudit } from './userMembers/shared';
+
+export const userRoutes = new Hono();
+const supportedLocales = SUPPORTED_LOCALES;
+
+userRoutes.use('*', authMiddleware);
+userRoutes.use('*', async (c, next) => {
+  const auth = c.get('auth');
+  if (!auth || auth.scope !== 'partner') {
+    await next();
+    return;
+  }
+
+  // Self-service routes (own profile + own/displayed avatar + own notification
+  // preferences) must stay accessible to EVERY partner user regardless of
+  // org-access level. This gate governs partner-wide user MANAGEMENT only —
+  // without this exemption a 'selected'/'none' partner admin would be 403'd on
+  // GET/PATCH /me, the top-bar avatar (GET /:id/avatar runs its own scope check
+  // in the handler), and (W07, #3901) their own ticket push preferences, which
+  // is the field technician this feature exists for. /me/email-preferences
+  // (connection health W3, #8847) is the same shape: subject auth.user.id, .strict() body.
+  //
+  // A route may be added here ONLY if its subject is derived from auth.user.id
+  // and never from a path param or request body. The /me/ticket-push-preferences
+  // and /me/ticket-pushover handlers satisfy that: the id is auth.user.id and the PATCH schema is
+  // .strict(), so a smuggled `userId` is a 400. Do NOT widen this to
+  // /\/me(\/.*)?$/ — that would auto-exempt every future /me/* route,
+  // including ones whose subject is not auth.user.id. The allowlist is the point.
+  const path = c.req.path;
+  const isSelfServiceRoute =
+    /\/me(\/avatar|\/ticket-push-preferences|\/ticket-pushover|\/email-preferences)?$/.test(path) ||
+    (c.req.method === 'GET' && /\/avatar$/.test(path));
+  if (isSelfServiceRoute) {
+    await next();
+    return;
+  }
+
+  if (!auth.partnerId) {
+    throw new HTTPException(403, { message: 'Partner context required' });
+  }
+
+  if (!Array.isArray(auth.accessibleOrgIds)) {
+    await next();
+    return;
+  }
+
+  // Partner-wide user management requires a FULL-access partner membership
+  // (partner_users.orgAccess === 'all'; see hasFullPartnerMembership for why
+  // accessibleOrgIds is not the signal). Shared with the W18 identity tools
+  // (#6789) so a tool can never ask for less than this router does.
+  if (!(await hasFullPartnerMembership(auth))) {
+    throw new HTTPException(403, { message: 'Full partner organization access required' });
+  }
+
+  await next();
+});
+
+const inviteUserSchema = z.object({
+  email: z.string().email(),
+  name: z.string().min(1).max(255),
+  roleId: z.string().guid(),
+  orgAccess: z.enum(['all', 'selected', 'none']).optional(),
+  orgIds: z.array(z.string().guid()).optional(),
+  siteIds: z.array(z.string().guid()).optional(),
+  deviceGroupIds: z.array(z.string().guid()).optional()
+});
+
+const resendInviteSchema = z.object({
+  userId: z.string().guid()
+});
+
+// .strict() so unknown keys surface as 400, not silently dropped. Role is not
+// updatable via this endpoint — POST /users/:id/role writes the join-table row.
+const updateUserSchema = z.object({
+  name: z.string().min(1).max(255).optional(),
+  status: z.enum(['active', 'invited', 'disabled']).optional()
+}).strict();
+
+const assignRoleSchema = z.object({
+  roleId: z.string().guid()
+});
+
+// POST /users/:id/org-access (#7034). Full replacement of a partner member's
+// organization reach. .strict() so a smuggled roleId/name is a 400.
+const updateOrgAccessSchema = z.object({
+  orgAccess: z.enum(['all', 'selected', 'none']),
+  orgIds: z.array(z.string().guid()).optional()
+}).strict();
+
+// --- Users ---
+
+// Get current user's profile (no special permissions needed - just auth)
+userRoutes.get('/me', async (c) => {
+  const auth = c.get('auth');
+
+  const [user] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      avatarUrl: users.avatarUrl,
+      status: users.status,
+      mfaEnabled: users.mfaEnabled,
+      // #2707: lets the profile UI pick the approver-register re-auth tier
+      // (passkey → TOTP code → password) without a second endpoint.
+      mfaMethod: users.mfaMethod,
+      // #10650: whether an authenticator app is enrolled — as the primary or
+      // as the backup beside a primary passkey. Computed in SQL from the
+      // shared predicate so the secret column itself is never selected here.
+      totpEnrolled: activeTotpFactorSql(),
+      // Exposed so the web sidebar can hide platform-admin-only nav (e.g.
+      // account-deletion-requests) and skip its badge fetch — otherwise that
+      // fetch 403s ("platform admin access required") on every page load for
+      // ordinary partner/org users and spams the console.
+      isPlatformAdmin: users.isPlatformAdmin,
+      createdAt: users.createdAt,
+      lastLoginAt: users.lastLoginAt,
+      setupCompletedAt: users.setupCompletedAt,
+      passwordChangedAt: users.passwordChangedAt,
+      preferences: users.preferences,
+      // #4018: selected ONLY to derive the `hasPassword` boolean below. It is
+      // destructured OUT of the spread that builds this response, so the hash
+      // itself is never serialized — asserted by users.test.ts.
+      passwordHash: users.passwordHash
+    })
+    .from(users)
+    .where(eq(users.id, auth.user.id))
+    .limit(1);
+
+  if (!user) {
+    return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
+  }
+
+  // Never spread `user` directly into the response from here on: it carries the
+  // password hash. `userWithoutSecrets` is the only safe shape.
+  const { passwordHash, totpEnrolled, ...userWithoutSecrets } = user;
+
+  const requiresSetup = userRequiresSetup(user);
+
+  // The partner default is derived only from the authenticated tenant context.
+  // Do not accept a partner id from query/body input here: doing so would let a
+  // caller probe another tenant's settings while loading their own profile.
+  //
+  // Read under a SYSTEM context: org-scoped sessions get accessiblePartnerIds
+  // = [] (computeAccessiblePartnerIds in middleware/auth.ts), so the ambient
+  // request context's `breeze_has_partner_access` RLS policy would filter this
+  // row out and silently leave partnerDefaultLocale null for the majority of
+  // logins. auth.partnerId comes from the verified JWT, never client input, so
+  // escalating this single hard-scoped-by-id lookup is safe.
+  let partnerDefaultLocale: SupportedLocale | null = null;
+  if (auth.partnerId) {
+    const partnerId = auth.partnerId;
+    const [partner] = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(() =>
+        db
+          .select({ settings: partners.settings })
+          .from(partners)
+          .where(eq(partners.id, partnerId))
+          .limit(1)
+      )
+    );
+    const language = (partner?.settings as { language?: unknown } | null | undefined)?.language;
+    partnerDefaultLocale =
+      typeof language === 'string'
+      && (supportedLocales as readonly string[]).includes(language)
+        ? language as SupportedLocale
+        : null;
+  }
+
+  // Surface the user's effective permission grants so the web app can hide nav
+  // items and action buttons the user can't use. This is UX only — every route
+  // still enforces requirePermission server-side.
+  //
+  // Contract: getUserPermissions returns null ONLY for "no resolvable role"
+  // (no membership row / null roleId) — a genuine zero-grant user, for whom
+  // `?? []` is correct fail-closed behavior. It must NEVER swallow a transient
+  // cache/DB fault into null: those throw, so /me 500s and the client keeps its
+  // last-known grants rather than silently blanking every gated control.
+  //
+  // #11621: resolved exactly as requirePermission resolves it — same axis AND
+  // the token scope — so a control the web shows is one the route admits. The
+  // scope is what lets a system-scope platform-admin session (no partner/org
+  // axis) resolve; without it this answered [] and the web hid every gated
+  // control from a user the routes themselves admit.
+  const userPerms = await getUserPermissions(auth.user.id, {
+    partnerId: auth.partnerId || undefined,
+    orgId: auth.orgId || undefined,
+    scope: auth.scope
+  });
+
+  return c.json({
+    ...userWithoutSecrets,
+    // #4018: whether a password step-up is even possible for this account.
+    // False for an SSO-provisioned (JIT) user, which has no password — the web
+    // auth store carries this through so UI that today says "set up MFA and
+    // sign in again" can offer the IdP road instead of a dead end.
+    hasPassword: passwordHash != null,
+    // Strict boolean: the driver hands back the SQL predicate's value; anything
+    // but `true` reads as "not enrolled".
+    totpEnrolled: totpEnrolled === true,
+    partnerId: auth.partnerId,
+    orgId: auth.orgId,
+    scope: auth.scope,
+    partnerDefaultLocale,
+    permissions: userPerms?.permissions ?? [],
+    // #3262: lets forms with an "All organizations" owner option (scripts,
+    // policies) hide/disable it for partner users without org_access = 'all'.
+    // UX only — every partner-wide write is still gated server-side via
+    // canManagePartnerWidePolicies.
+    canManagePartnerWide: canManagePartnerWidePolicies(auth),
+    requiresSetup
+  });
+});
+
+// Update current user's profile.
+// NOTE: `avatarUrl` is intentionally NOT part of this schema. Avatars are
+// managed exclusively through POST/DELETE /users/me/avatar (file upload). The
+// strict() refinement causes any client still sending avatarUrl to get a 400,
+// which is what we want — silent drop would mask client bugs.
+const updateMeSchema = z
+  .object({
+    name: z.string().min(1).max(255).optional(),
+    email: z.string().email().max(255).optional(),
+    preferences: z
+      .union([
+        z.record(z.string().max(64), z.unknown()),
+        z.null(),
+      ])
+      .optional(),
+    // Account-takeover step-up for the email-change path. NEVER persisted and
+    // excluded from the audit changedFields — it is verified, then dropped.
+    currentPassword: z.string().optional(),
+    // SR2-18 recovery-grade step-up: an MFA-protected account must additionally
+    // present a FRESH existing-factor step-up grant (minted seconds ago by
+    // POST /auth/mfa/step-up). NEVER persisted, excluded from audit
+    // changedFields — it is consumed by enforceExistingFactorStepUp, then dropped.
+    stepUpGrantId: z.string().uuid().optional(),
+  })
+  .strict();
+
+function isPreferenceRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validatePreferenceEnum(
+  prefs: Record<string, unknown>,
+  key: string,
+  validValues: readonly string[],
+  label: string
+): string | null {
+  if (!(key in prefs)) return null;
+  const value = prefs[key];
+  if (typeof value !== 'string' || !validValues.includes(value)) {
+    return `Invalid ${key} value. Must be ${label}.`;
+  }
+  return null;
+}
+
+// W07 (#3901): per-user ticket push preferences. Self-only by construction —
+// the user id is auth.user.id, never a param or body field (the schema is
+// .strict(), so a smuggled userId is a 400). Lives on the core user route, not
+// /mobile, so a web Settings toggle can reuse it later (spec D10).
+//
+// NOTE: these paths are exempted from the partner-wide MANAGEMENT gate at the
+// top of this file — see the isSelfServiceRoute predicate.
+userRoutes.get('/me/ticket-push-preferences', async (c) => {
+  const auth = c.get('auth');
+  const rows = await db
+    .select({
+      assignedEnabled: ticketPushPreferences.assignedEnabled,
+      repliesEnabled: ticketPushPreferences.repliesEnabled,
+      slaScope: ticketPushPreferences.slaScope,
+    })
+    .from(ticketPushPreferences)
+    .where(eq(ticketPushPreferences.userId, auth.user.id))
+    .limit(1);
+  // Missing row = defaults; no insert on read.
+  return c.json({ settings: resolveTicketPushPrefs(rows[0] ?? null) });
+});
+
+userRoutes.patch(
+  '/me/ticket-push-preferences',
+  zValidator('json', updateTicketPushPreferencesSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const body = c.req.valid('json');
+    const set: { assignedEnabled?: boolean; repliesEnabled?: boolean; slaScope?: 'off' | 'owned' | 'any'; updatedAt: Date } = {
+      updatedAt: new Date(),
+    };
+    if (body.assignedEnabled !== undefined) set.assignedEnabled = body.assignedEnabled;
+    if (body.repliesEnabled !== undefined) set.repliesEnabled = body.repliesEnabled;
+    if (body.slaScope !== undefined) set.slaScope = body.slaScope;
+
+    const [row] = await db
+      .insert(ticketPushPreferences)
+      .values({ userId: auth.user.id, ...set })
+      .onConflictDoUpdate({ target: ticketPushPreferences.userId, set })
+      .returning({
+        assignedEnabled: ticketPushPreferences.assignedEnabled,
+        repliesEnabled: ticketPushPreferences.repliesEnabled,
+        slaScope: ticketPushPreferences.slaScope,
+      });
+
+    writeRouteAudit(c, {
+      // orgId is a REQUIRED property on RouteAuditInput (services/auditEvents.ts),
+      // so it cannot be omitted. A partner-scoped mobile token has no org.
+      orgId: auth.orgId ?? null,
+      action: 'user.ticket_push_preferences.update',
+      resourceType: 'user',
+      resourceId: auth.user.id,
+      details: { ...body },
+    });
+
+    return c.json({ settings: resolveTicketPushPrefs(row ?? set) });
+  }
+);
+
+// Per-user Pushover key for ticket-assignment pushes. Write-only: the key is
+// sealed at rest and never returned; reads report only whether one is set.
+// Subject is always auth.user.id (self-service exemption above).
+const setTicketPushoverSchema = z.object({
+  userKey: z.string().trim().regex(PUSHOVER_USER_KEY_PATTERN, 'Pushover user key must be 30 letters or digits'),
+}).strict();
+
+// Connection health W3 (#8847, spec 2026-10-15 §6): the user's own email
+// subscriptions, today just the daily connection health digest. Subject is always
+// auth.user.id (self-service exemption above); the body is .strict(). Missing
+// opt-out row = subscribed. Shape 6 RLS keeps the request context on the user's
+// own row.
+const updateEmailPreferencesSchema = z.object({
+  connectionHealthDigest: z.boolean(),
+}).strict();
+
+userRoutes.get('/me/email-preferences', async (c) => {
+  const auth = c.get('auth');
+  const optedOut = await isOptedOut(auth.user.id, 'connection_health_digest');
+  return c.json({ connectionHealthDigest: !optedOut });
+});
+
+userRoutes.patch('/me/email-preferences', zValidator('json', updateEmailPreferencesSchema), async (c) => {
+  const auth = c.get('auth');
+  const { connectionHealthDigest } = c.req.valid('json');
+  if (connectionHealthDigest) {
+    await clearEmailOptOut(auth.user.id, 'connection_health_digest');
+  } else {
+    const { userExists } = await setEmailOptOut(auth.user.id, 'connection_health_digest', 'settings');
+    // The request context must see the caller's own users row; if it cannot,
+    // nothing was written and the toggle must not report success.
+    if (!userExists) throw new HTTPException(500, { message: 'Could not save email preferences' });
+  }
+  writeRouteAudit(c, {
+    orgId: auth.orgId ?? null,
+    action: 'user.email_preferences.update',
+    resourceType: 'user',
+    resourceId: auth.user.id,
+    details: { connectionHealthDigest },
+  });
+  return c.json({ connectionHealthDigest });
+});
+
+userRoutes.get('/me/ticket-pushover', async (c) => {
+  const auth = c.get('auth');
+  const rows = await db
+    .select({ pushoverUserKeyEncrypted: ticketPushPreferences.pushoverUserKeyEncrypted })
+    .from(ticketPushPreferences)
+    .where(eq(ticketPushPreferences.userId, auth.user.id))
+    .limit(1);
+  return c.json({ userKeySet: !!rows[0]?.pushoverUserKeyEncrypted });
+});
+
+userRoutes.put('/me/ticket-pushover', zValidator('json', setTicketPushoverSchema), async (c) => {
+  const auth = c.get('auth');
+  const { userKey } = c.req.valid('json');
+  const sealed = sealPushoverUserKey(auth.user.id, userKey);
+  const set = { pushoverUserKeyEncrypted: sealed, updatedAt: new Date() };
+  await db
+    .insert(ticketPushPreferences)
+    .values({ userId: auth.user.id, ...set })
+    .onConflictDoUpdate({ target: ticketPushPreferences.userId, set });
+  writeRouteAudit(c, {
+    orgId: auth.orgId ?? null,
+    action: 'user.ticket_pushover.set',
+    resourceType: 'user',
+    resourceId: auth.user.id,
+    details: { userKeySet: true },
+  });
+  return c.json({ userKeySet: true });
+});
+
+userRoutes.delete('/me/ticket-pushover', async (c) => {
+  const auth = c.get('auth');
+  await db
+    .update(ticketPushPreferences)
+    .set({ pushoverUserKeyEncrypted: null, updatedAt: new Date() })
+    .where(eq(ticketPushPreferences.userId, auth.user.id));
+  writeRouteAudit(c, {
+    orgId: auth.orgId ?? null,
+    action: 'user.ticket_pushover.clear',
+    resourceType: 'user',
+    resourceId: auth.user.id,
+    details: { userKeySet: false },
+  });
+  return c.json({ userKeySet: false });
+});
+
+userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
+  const auth = c.get('auth');
+  const body = c.req.valid('json');
+
+  // Load the caller's own row once: needed to detect a real email change and to
+  // choose the right step-up factor (local password vs MFA).
+  const [self] = await db
+    .select({
+      email: users.email,
+      passwordHash: users.passwordHash,
+      preferences: users.preferences,
+      // The token minted for the pending address is partner-scoped. users.partner_id
+      // is NOT NULL, and an org-scoped session carries auth.partnerId === null, so
+      // read the owning partner off the row rather than the token.
+      partnerId: users.partnerId
+    })
+    .from(users)
+    .where(eq(users.id, auth.user.id))
+    .limit(1);
+
+  if (!self) {
+    return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
+  }
+
+  const updates: { name?: string; email?: string; preferences?: SQL; updatedAt: Date } = {
+    updatedAt: new Date()
+  };
+
+  // Tracks how identity was re-proven for the email change so the dedicated
+  // audit can record it. Stays undefined for non-email changes.
+  let stepUpMethod: 'password' | 'mfa' | undefined;
+  // The address that owns the account right now — used for the audit detail and
+  // the security notification to the OLD (still-authoritative) address.
+  let previousEmail: string | undefined;
+  // SR2-17: the REQUESTED address, recorded as pending. NOT written to
+  // users.email — the live identity does not move until the verification token
+  // minted below is redeemed (Task 8).
+  let pendingNewEmail: string | undefined;
+
+  if (body.name) {
+    updates.name = body.name.slice(0, 255);
+  }
+
+  if (body.preferences !== undefined) {
+    if (body.preferences !== null && typeof body.preferences === 'object') {
+      // Cap serialized size to defend against arbitrarily-large free-form blobs.
+      const serialized = JSON.stringify(body.preferences);
+      if (serialized.length > 64 * 1024) {
+        return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
+      }
+      const prefs = body.preferences as Record<string, unknown>;
+      const validationError =
+        validatePreferenceEnum(
+          prefs,
+          'theme',
+          ['light', 'dark', 'system'],
+          'light, dark, or system'
+        )
+        ?? validatePreferenceEnum(
+          prefs,
+          'density',
+          ['comfortable', 'compact', 'dense'],
+          'comfortable, compact, or dense'
+        )
+        ?? validatePreferenceEnum(prefs, 'font', ['breeze', 'system'], 'breeze or system')
+        ?? validatePreferenceEnum(prefs, 'timeFormat', ['12h', '24h'], '12h or 24h')
+        ?? validatePreferenceEnum(
+          prefs,
+          'locale',
+          supportedLocales,
+          'en, pt-BR, es-419, fr-FR, fr-CA, de-DE, it-IT, or tr-TR'
+        );
+      if (validationError) {
+        return c.json({ error: validationError }, 400);
+      }
+      if ('characterKeyShortcuts' in prefs && typeof prefs.characterKeyShortcuts !== 'boolean') {
+        return c.json({ error: 'Invalid characterKeyShortcuts value. Must be true or false.' }, 400);
+      }
+      // Server-owned keys have their own per-key write routes, so a client
+      // that sends back its whole cached object keeps them intact.
+      const patch = Object.fromEntries(
+        Object.entries(prefs).filter(([key]) => !SERVER_OWNED_PREFERENCE_KEYS.has(key))
+      );
+      const mergedSerialized = JSON.stringify({
+        ...(isPreferenceRecord(self.preferences) ? self.preferences : {}),
+        ...patch
+      });
+      // Refuses most oversize saves before the email step-up below is consumed.
+      // The UPDATE's own check, on the bytes of the row it writes, decides.
+      if (mergedSerialized.length > 64 * 1024) {
+        return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
+      }
+      updates.preferences = mergedPreferences(patch);
+    } else if (body.preferences === null) {
+      updates.preferences = undefined;
+    }
+  }
+
+  if (body.email) {
+    const normalizedEmail = body.email.toLowerCase().trim().slice(0, 255);
+    // self.email is already normalized in the DB; only step-up + record-pending
+    // when the email is genuinely changing. A same-email "change" is a no-op.
+    const emailChanging = normalizedEmail !== self.email;
+
+    if (emailChanging) {
+      // (a) SSO-enforced org: email is managed at the IdP. Unchanged.
+      if (await isPasswordAuthDisabledBySso({ scope: auth.scope, orgId: auth.orgId, partnerId: auth.partnerId })) {
+        return c.json({ error: 'Email changes for this organization are managed through your SSO provider.' }, 403);
+      }
+
+      // SR2-18: a user parked in mfa_enrollment_required is admitted to
+      // /users/me ONLY so they can finish enrolling (isMfaEnrollmentExemptPath
+      // in middleware/auth.ts exempts the whole path — the middleware sees the
+      // path, not the body). That exemption must NOT let them move the account's
+      // RECOVERY ADDRESS: a session stolen before enrollment could otherwise
+      // repoint recovery and defeat the whole forced-enrollment gate. The gate
+      // lives HERE, in the handler, because narrowing the path exemption would
+      // break GET /users/me, which the enrollment UI needs. Fail CLOSED: an
+      // unresolvable policy (getEffectiveMfaPolicy throws) denies too.
+      const policy = await getEffectiveMfaPolicy({
+        scope: auth.scope,
+        userId: auth.user.id,
+        orgId: auth.orgId,
+        partnerId: auth.partnerId,
+      });
+      // #5306: an OPEN enrolment grace window counts as "MFA is owed" here, even
+      // though it makes policy.required false everywhere else. The window's whole
+      // point is to keep an unenrolled user working while they are nudged — but
+      // repointing the recovery address is the one thing this gate exists to deny
+      // to a pre-enrollment session, and a 14-day window would otherwise hand a
+      // stolen session exactly that. Enrol first, then change the address.
+      const mfaOwed = policy.required || policy.source.graceWindow === 'active';
+      if (mfaOwed && !(await userIsMfaProtected(auth.user.id))) {
+        return c.json({ error: 'mfa_enrollment_required', enrollUrl: '/auth/mfa/setup' }, 403);
+      }
+
+      // SR2-18: an email change moves the account's recovery surface — the new
+      // address can drive /forgot-password and MFA recovery — so it demands the
+      // SAME assurance as adding an MFA factor, not less.
+      //
+      //   (b) local-password user: current password, verified against argon2;
+      //   (c) passwordless AND unprotected (SSO-only account with no factor and
+      //       no password): there is nothing to step up with → DENY. This must
+      //       not fall through to a vacuous mfa=true pass.
+      //   then, for any MFA-PROTECTED account: additionally a FRESH existing-
+      //       factor step-up grant, bound to the live epochs + this session's
+      //       sid. A stale MFA claim on an hours-old token is NOT sufficient.
+      if (self.passwordHash) {
+        if (!body.currentPassword) {
+          return c.json({ error: 'Current password is required to change your email address.' }, 400);
+        }
+        const stepUp = await requireCurrentPasswordStepUp(c, auth.user.id, body.currentPassword, 'email-change:pwd');
+        if (stepUp) return stepUp; // 401 / 429 / 503 Response, or null on success
+        stepUpMethod = 'password';
+      } else if (!(await userIsMfaProtected(auth.user.id))) {
+        return c.json({ error: 'This account cannot change its email address here.' }, 403);
+      }
+
+      // enforceExistingFactorStepUp is a NO-OP for an account with no factor
+      // (initial-enrollment chicken-and-egg), and a hard 403 for a protected
+      // account without a fresh grant. consume: true — single use, terminal.
+      const factorStepUp = await enforceExistingFactorStepUp(c, auth, body.stepUpGrantId, { consume: true });
+      if (factorStepUp) return factorStepUp;
+      if (!stepUpMethod) stepUpMethod = 'mfa';
+
+      // The still-authoritative address (login/reset/SSO still resolve to it)
+      // and the requested address. No cross-account uniqueness pre-check runs
+      // here: revealing "that address already belongs to someone" is an
+      // enumeration oracle (SR2 property 3). pending_email is intentionally NOT
+      // unique; a genuine collision fails CLOSED at COMMIT (Task 8) as a 23505
+      // against users_email_unique. The response below is uniform whether or not
+      // the address is taken.
+      previousEmail = self.email;
+      pendingNewEmail = normalizedEmail;
+    }
+  }
+
+  // A same-email PATCH (body.email provided but unchanged) stays a valid 200
+  // no-op — the updatedAt-only write below is harmless. Only bail with "No
+  // valid updates" when the caller supplied nothing actionable at all.
+  if (Object.keys(updates).length === 1 && body.email === undefined) {
+    return c.json({ error: 'No valid updates provided' }, 400);
+  }
+
+  const returningColumns = {
+    id: users.id,
+    email: users.email,
+    name: users.name,
+    avatarUrl: users.avatarUrl,
+    status: users.status,
+    mfaEnabled: users.mfaEnabled,
+    preferences: users.preferences
+  };
+
+  // SR2-17: the email is NOT written here. `updates` never carries `email`, so
+  // the live identity (login, password reset, CF Access, SSO matching) keeps
+  // resolving to the OLD address. A genuine email change becomes a PENDING
+  // request below, committed only by the verification click (Task 8). Initiation
+  // does NOT advance auth_epoch and does NOT revoke refresh families — the user
+  // stays signed in so they can go prove the new address. The email_epoch bump
+  // (which invalidates stale verification artifacts) happens inside
+  // requestPendingEmailChange; auth_epoch + family revoke move to the commit.
+  const [updated] = await db
+    .update(users)
+    .set(updates)
+    .where(and(
+      eq(users.id, auth.user.id),
+      updates.preferences ? preferencesWithinCap(updates.preferences) : undefined
+    ))
+    .returning(returningColumns);
+
+  if (!updated) {
+    if (updates.preferences) {
+      return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
+    }
+    return c.json({ error: 'Failed to update profile' }, 500);
+  }
+
+  // SR2-17: record the pending address + mint the email_change verification
+  // token. Done AFTER the name/preferences write so a failure here cannot
+  // half-apply an unrelated profile edit. Fails closed (throws) on a 0-row
+  // pending write — the request 500s rather than reporting a change it never
+  // recorded.
+  let pendingEmailOut: string | undefined;
+  let pendingEmailRequestedAt: Date | undefined;
+  if (pendingNewEmail) {
+    pendingEmailRequestedAt = new Date();
+    const { rawToken } = await requestPendingEmailChange({
+      userId: auth.user.id,
+      partnerId: self.partnerId,
+      newEmail: pendingNewEmail,
+    });
+    pendingEmailOut = pendingNewEmail;
+
+    const appBaseUrl = (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/$/, '');
+    const verificationUrl = `${appBaseUrl}/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
+    const emailService = getEmailService();
+    if (emailService) {
+      // To the NEW address: prove you control it.
+      await emailService.sendVerificationEmail({ to: pendingNewEmail, name: updated.name ?? undefined, verificationUrl, purpose: 'auth.email_change_verify' })
+        .catch((err: unknown) => { console.error('[users] pending-email verification send failed', err); captureException(err); });
+      // To the OLD (still-authoritative) address: a change was REQUESTED. Fires
+      // at INITIATION, not only on completion — the owner of the address being
+      // abandoned must hear about it while they can still act, not after the swap.
+      await emailService.sendEmailChanged({ to: previousEmail!, name: updated.name, newEmail: pendingNewEmail, pending: true })
+        .catch((err: unknown) => { console.error('[users] pending-email security notice failed', err); captureException(err); });
+    } else {
+      console.warn('[users] Email service not configured; pending-email notices were not sent');
+    }
+  }
+
+  // Every successful self-profile change MUST be audited regardless of caller
+  // scope (SOC2 coverage). Partner-scope callers have auth.orgId === null, so
+  // resolve an attribution org from the user's membership — mirrors the
+  // POST /auth/change-password handler. createAuditLogAsync + persistAuditLog
+  // accept a null orgId, so a null resolution still produces an audit row.
+  const auditOrgId = auth.orgId ?? await resolveUserAuditOrgId(auth.user.id);
+  createAuditLogAsync({
+    orgId: auditOrgId,
+    actorId: auth.user.id,
+    actorEmail: auth.user.email,
+    action: 'user.profile.update',
+    resourceType: 'user',
+    resourceId: updated.id,
+    resourceName: updated.name,
+    details: {
+      // Only fields actually written to the row. The pending email is NOT a
+      // committed field change, so it is reported by the dedicated requested
+      // audit below, never here.
+      changedFields: Object.keys(updates).filter((key) => key !== 'updatedAt')
+    },
+    ipAddress: getTrustedClientIpOrUndefined(c),
+    userAgent: c.req.header('user-agent'),
+    result: 'success'
+  });
+
+  // Dedicated email-change-REQUESTED audit. Only fires on a genuine,
+  // step-up-cleared pending change (previousEmail set). Nothing is revoked at
+  // initiation, so the revocation-outcome fields (#2428) move to Task 8's
+  // commit audit — they are deliberately absent here.
+  if (previousEmail !== undefined) {
+    createAuditLogAsync({
+      orgId: auditOrgId,
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: 'user.email.change.requested',
+      resourceType: 'user',
+      resourceId: updated.id,
+      resourceName: updated.name,
+      details: {
+        previousEmail,
+        pendingEmail: pendingNewEmail,
+        stepUp: stepUpMethod
+      },
+      ipAddress: getTrustedClientIpOrUndefined(c),
+      userAgent: c.req.header('user-agent'),
+      result: 'success'
+    });
+  }
+
+  return c.json({
+    ...updated,
+    // SR2-17: the returned email is the OLD (unchanged) address. The requested
+    // address surfaces separately as pendingEmail so the UI shows a
+    // "confirm your new address" state rather than optimistically swapping.
+    pendingEmail: pendingEmailOut,
+    pendingEmailRequestedAt,
+    verificationSent: !!pendingEmailOut
+  });
+});
+
+// --- Avatars ---
+//
+// POST /users/me/avatar     multipart upload of png/jpeg/webp, 5 MB max
+// GET  /users/:id/avatar    serve the bytes (auth required)
+// DELETE /users/me/avatar   clear the bytes + users.avatar_url
+//
+// Storage: a `bytea` blob on the user's own row (users.avatar_data), in the DB
+// — no filesystem volume dependency (#1059). Magic-byte verification is
+// required because we don't trust the browser-supplied Content-Type.
+
+const ALLOWED_AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+userRoutes.post(
+  '/me/avatar',
+  bodyLimit({
+    maxSize: MAX_AVATAR_SIZE_BYTES + 64 * 1024, // small slack for multipart overhead
+    onError: (c) => c.json({ error: 'Avatar file too large (max 5 MB)' }, 413),
+  }),
+  async (c) => {
+    const auth = c.get('auth');
+    const userId = auth.user.id;
+
+    let body: Record<string, unknown>;
+    try {
+      body = await c.req.parseBody({ all: true });
+    } catch {
+      return c.json({ error: 'Invalid multipart body' }, 400);
+    }
+
+    const file = body.file;
+    if (!(file instanceof File)) {
+      return c.json({ error: 'file field is required' }, 400);
+    }
+
+    if (file.size === 0) {
+      return c.json({ error: 'file is empty' }, 400);
+    }
+
+    if (file.size > MAX_AVATAR_SIZE_BYTES) {
+      return c.json({ error: 'Avatar file too large (max 5 MB)' }, 413);
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    const sniffedMime = sniffImageMime(buffer);
+    if (!sniffedMime) {
+      return c.json(
+        { error: 'Unsupported image format. Allowed: PNG, JPEG, WebP.' },
+        415
+      );
+    }
+
+    // Defense in depth: if a Content-Type was supplied, it must agree with the
+    // sniffed mime. (Clients are allowed to omit it.)
+    const claimedMime = (file.type || '').toLowerCase();
+    if (claimedMime && claimedMime !== sniffedMime && ALLOWED_AVATAR_MIMES.has(claimedMime)) {
+      return c.json(
+        { error: 'Content-Type does not match file contents' },
+        400
+      );
+    }
+
+    // avatar_url is set inside writeAvatar (single UPDATE) — no follow-up
+    // users update here.
+    let written;
+    try {
+      written = await writeAvatar(userId, sniffedMime, buffer);
+    } catch (err) {
+      // This catch runs before app.onError, which would otherwise be the only
+      // Sentry reporter — capture explicitly or storage failures go dark
+      // (how the original EACCES bug stayed invisible).
+      console.error(`[users/avatar] failed to write avatar (user ${userId}, ${buffer.length} bytes):`, err);
+      captureException(err, c);
+      return c.json({ error: 'Failed to store avatar' }, 500);
+    }
+
+    if (!written) {
+      // Own row missing or invisible under RLS — either way an anomaly for an
+      // authenticated caller; log it so the 500 is traceable.
+      const err = new Error(`[users/avatar] write matched no row for authenticated user ${userId}`);
+      console.error(err.message);
+      captureException(err, c);
+      return c.json({ error: 'Failed to update profile' }, 500);
+    }
+
+    createAuditLogAsync({
+      orgId: auth.orgId || undefined,
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: 'user.avatar.upload',
+      resourceType: 'user',
+      resourceId: userId,
+      resourceName: auth.user.name,
+      details: {
+        mime: sniffedMime,
+        size: written.size,
+        ext: written.ext,
+      },
+      ipAddress: getTrustedClientIpOrUndefined(c),
+      userAgent: c.req.header('user-agent'),
+      result: 'success'
+    });
+
+    return c.json({
+      avatarUrl: written.avatarUrl,
+      size: written.size,
+      mime: sniffedMime,
+      updatedAt: written.updatedAt
+    });
+  }
+);
+
+userRoutes.delete('/me/avatar', async (c) => {
+  const auth = c.get('auth');
+  const userId = auth.user.id;
+
+  const cleared = await deleteAvatar(userId);
+  if (!cleared) {
+    // Own row missing or invisible under RLS — anomaly for an authenticated
+    // caller; log it so the 500 is traceable.
+    const err = new Error(`[users/avatar] delete matched no row for authenticated user ${userId}`);
+    console.error(err.message);
+    captureException(err, c);
+    return c.json({ error: 'Failed to clear avatar' }, 500);
+  }
+
+  createAuditLogAsync({
+    orgId: auth.orgId || undefined,
+    actorId: auth.user.id,
+    actorEmail: auth.user.email,
+    action: 'user.avatar.delete',
+    resourceType: 'user',
+    resourceId: userId,
+    resourceName: auth.user.name,
+    details: {},
+    ipAddress: getTrustedClientIpOrUndefined(c),
+    userAgent: c.req.header('user-agent'),
+    result: 'success'
+  });
+
+  return c.json({ avatarUrl: null });
+});
+
+// Serve a user's avatar. Authorization mirrors GET /:id: a caller may always
+// read their OWN avatar (the top bar shows it without USERS_READ), but reading
+// another user's avatar requires that user to be resolvable within the caller's
+// tenant scope. Without this, any authenticated user could fetch any other
+// user's avatar across partners/orgs — the `*` partner-scope middleware only
+// gates full-org partner reads, not per-id reads (Todd's #1059 review).
+userRoutes.get('/:id/avatar', async (c) => {
+  const auth = c.get('auth');
+  const userId = c.req.param('id')!;
+
+  // Basic shape check — userId comes from the URL and is used as a DB lookup
+  // key (parameterized, so no injection risk); rejecting obviously bogus values
+  // up-front avoids confusing errors.
+  if (!/^[a-zA-Z0-9_-]+$/.test(userId)) {
+    return c.json({ error: 'Invalid user id' }, 400);
+  }
+
+  // Cross-tenant guard. Own avatar is always allowed; any other id must resolve
+  // within the caller's tenant scope (same resolution path as GET /:id). The
+  // failure returns the same 404 as a missing avatar so the route never reveals
+  // which user ids exist in other tenants.
+  if (userId !== auth.user.id) {
+    const record = await getScopedUser(userId, getScopeContext(auth));
+    if (!record) {
+      return c.json({ error: 'No avatar' }, 404);
+    }
+  }
+
+  const stat = await statAvatar(userId);
+  if (!stat) {
+    return c.json({ error: 'No avatar' }, 404);
+  }
+
+  const etag = weakEtagFor(stat.size, stat.mtimeMs);
+  const ifNoneMatch = c.req.header('if-none-match');
+  if (ifNoneMatch && ifNoneMatch === etag) {
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'private, max-age=300');
+    return c.body(null, 304);
+  }
+
+  // Avatars are capped at MAX_AVATAR_SIZE_BYTES, so buffering is bounded and
+  // Content-Length is exact.
+  const opened = await readAvatarBuffer(userId);
+  if (!opened) {
+    // statAvatar passed just above, so a null here is a delete race (or
+    // corrupted avatar_mime — logged inside readAvatarBuffer), not "no
+    // avatar" — surface as 500 rather than 404. A genuine DB error throws
+    // and lands in app.onError, never this branch.
+    console.error(`[users/avatar] read returned null after successful stat (user ${userId})`);
+    return c.json({ error: 'Failed to read avatar' }, 500);
+  }
+
+  // Copy into a plain Uint8Array — Node's Buffer generic isn't accepted as a
+  // BodyInit by the DOM lib types; the copy is bounded by the 5 MB cap.
+  return new Response(new Uint8Array(opened.buffer), {
+    status: 200,
+    headers: {
+      'Content-Type': opened.mime,
+      'Content-Length': String(opened.size),
+      'Cache-Control': 'private, max-age=300',
+      ETag: etag,
+    },
+  });
+});
+
+userRoutes.get(
+  '/',
+  requirePermission(PERMISSIONS.USERS_READ.resource, PERMISSIONS.USERS_READ.action),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    // W18 (#6789): the query and MFA-status annotation live in
+    // services/userDirectory.ts, shared with the list_users AI tool.
+    return c.json({ data: await listScopedUsers(scopeContext) });
+  }
+);
+
+// --- Roles ---
+
+userRoutes.get(
+  '/roles',
+  requirePermission(PERMISSIONS.USERS_READ.resource, PERMISSIONS.USERS_READ.action),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+
+    if (scopeContext.scope === 'partner') {
+      const data = await db
+        .select({
+          id: roles.id,
+          name: roles.name,
+          description: roles.description,
+          scope: roles.scope,
+          isSystem: roles.isSystem
+        })
+        .from(roles)
+        .where(
+          and(
+            eq(roles.scope, 'partner'),
+            or(eq(roles.isSystem, true), eq(roles.partnerId, scopeContext.partnerId))
+          )
+        );
+
+      return c.json({ data });
+    }
+
+    const data = await db
+      .select({
+        id: roles.id,
+        name: roles.name,
+        description: roles.description,
+        scope: roles.scope,
+        isSystem: roles.isSystem
+      })
+      .from(roles)
+      .where(
+        and(
+          eq(roles.scope, 'organization'),
+          or(eq(roles.isSystem, true), eq(roles.orgId, scopeContext.orgId))
+        )
+      );
+
+    return c.json({ data });
+  }
+);
+
+userRoutes.get(
+  '/:id',
+  requirePermission(PERMISSIONS.USERS_READ.resource, PERMISSIONS.USERS_READ.action),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    const userId = c.req.param('id')!;
+
+    const record = await getScopedUser(userId, scopeContext);
+
+    if (!record) {
+      return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
+    }
+
+    return c.json(record);
+  }
+);
+
+userRoutes.post(
+  '/invite',
+  requirePermission(PERMISSIONS.USERS_INVITE.resource, PERMISSIONS.USERS_INVITE.action),
+  requireMfa(),
+  zValidator('json', inviteUserSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    return handleInvite(c, auth, scopeContext, c.req.valid('json'), {
+      resolveRole: (roleId) => getScopedRole(roleId, scopeContext),
+    });
+  }
+);
+
+userRoutes.post(
+  '/resend-invite',
+  requirePermission(PERMISSIONS.USERS_INVITE.resource, PERMISSIONS.USERS_INVITE.action),
+  requireMfa(),
+  zValidator('json', resendInviteSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    return handleResendInvite(c, auth, scopeContext, c.req.valid('json').userId, {
+      resolveRole: (roleId) => getScopedRole(roleId, scopeContext),
+    });
+  }
+);
+
+userRoutes.patch(
+  '/:id',
+  requirePermission(PERMISSIONS.USERS_WRITE.resource, PERMISSIONS.USERS_WRITE.action),
+  requireMfa(),
+  zValidator('json', updateUserSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const userId = c.req.param('id')!;
+    const data = c.req.valid('json');
+
+    if (!data.name && !data.status) {
+      return c.json({ error: 'No updates provided' }, 400);
+    }
+
+    // Name and status live on the global identity row, which can be shared by
+    // memberships in multiple partners. No partner-scoped authorization proof
+    // can therefore establish authority over every tenant affected by this
+    // mutation (including session revocation). Keep this operation platform
+    // global and reject every tenant-scoped caller before any target lookup or
+    // side effect. authMiddleware live-binds system scope to isPlatformAdmin.
+    if (auth.scope !== 'system') {
+      return c.json({ error: 'System access required to update global identity fields' }, 403);
+    }
+
+    const record = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(async () => {
+        const [globalUser] = await db
+          .select({
+            id: users.id,
+            email: users.email,
+            name: users.name,
+            status: users.status,
+          })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1);
+        return globalUser ?? null;
+      })
+    );
+
+    if (!record) {
+      return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
+    }
+
+    const updates: {
+      name?: string;
+      status?: 'active' | 'invited' | 'disabled';
+      disabledReason?: string | null;
+      isPlatformAdmin?: SQL<boolean>;
+      emailVerifiedAt?: SQL<Date | null>;
+      updatedAt: Date;
+    } = {
+      updatedAt: new Date()
+    };
+
+    if (data.name) {
+      updates.name = data.name;
+    }
+
+    if (data.status) {
+      updates.status = data.status;
+      // Any status change made here is a manual admin action, not a partner
+      // suspension. Clear the suspension marker so a manual disable reads as
+      // "disabled for another reason" (partner unsuspend must not re-enable it)
+      // and so reactivation never leaves a stale marker behind. See #917 L-5.
+      updates.disabledReason = null;
+      if (data.status !== 'disabled') {
+        // Reactivating a removed account (disabled, no password) makes its
+        // holder a new holder of the row, as on re-invite: nothing the previous
+        // holder proved or was granted carries over. Evaluated against the row
+        // as it is when the UPDATE runs, so it cannot race a concurrent change.
+        const removedAccount = sql`(${users.status} = 'disabled' AND ${users.passwordHash} IS NULL)`;
+        updates.isPlatformAdmin = sql<boolean>`CASE WHEN ${removedAccount} THEN false ELSE ${users.isPlatformAdmin} END`;
+        updates.emailVerifiedAt = sql<Date | null>`CASE WHEN ${removedAccount} THEN NULL ELSE ${users.emailVerifiedAt} END`;
+      }
+    }
+
+    const [updated] = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(() =>
+        db.transaction(async (tx) => {
+          const [row] = await tx
+            .update(users)
+            .set(updates)
+            .where(eq(users.id, userId))
+            .returning({
+              id: users.id,
+              email: users.email,
+              name: users.name,
+              status: users.status
+            });
+          if (row && data.status !== undefined) {
+            // An admin STATUS change invalidates prior sessions: advance
+            // auth_epoch and durably revoke refresh families in the SAME
+            // transaction so a rollback undoes both together. Scoped to
+            // authentication-state changes only — a name-only edit must NOT
+            // sign the user out everywhere. A status change also voids the
+            // user's API keys (credential_epoch), so re-enabling a disabled
+            // account does not resurrect keys minted before it (#7489).
+            await advanceUserEpochs(tx, userId, { auth: true, credential: true });
+            await revokeAllRefreshFamilies(tx, userId, `status:${row.status ?? 'changed'}`);
+            await cancelPendingEmailChange(tx, userId);
+          }
+          return [row];
+        })
+      )
+    );
+
+    if (!updated) {
+      return c.json({ error: 'Failed to update user' }, 500);
+    }
+
+    // Hot-path cleanup after the durable commit above: Redis token cutoff,
+    // permission-cache clear, and OAuth-artifact revocation. Never throws —
+    // see runPostCommitCleanup's doc comment for the partial-failure contract
+    // this PATCH relies on below. Like the in-tx revocation, it only runs on
+    // a status change — never on a name-only edit.
+    const cleanup = data.status !== undefined ? await runPostCommitCleanup(updated.id) : undefined;
+
+    // Suspension hook: when status transitions from active → disabled we must
+    // revoke every outstanding OAuth artifact (refresh tokens, grant cache
+    // markers, jti cache markers) so existing bearer tokens stop working
+    // immediately. Reactivation (→ active) must NOT trigger this branch.
+    // Any transition out of 'active' to a non-active value also qualifies.
+    const becameInactive =
+      data.status !== undefined &&
+      data.status !== 'active' &&
+      record.status === 'active' &&
+      updated.status !== 'active';
+
+    if (becameInactive) {
+      // Kill any live remote-desktop sessions immediately so a suspended /
+      // deactivated operator loses screen, input and clipboard control right
+      // away — revoking JWT/OAuth alone does not touch viewer tokens or the
+      // peer-to-peer WebRTC stream. Finding #3. The teardown is best-effort
+      // per session, but a hard enumeration/disconnect failure returns the
+      // TEARDOWN_FAILED sentinel (already reported to Sentry inside the
+      // service). Surface it the same way as the partial-revocation path
+      // below — the operator MUST know control may still be live.
+      const teardownResult = await terminateUserRemoteSessions(updated.id);
+      if (teardownResult === TEARDOWN_FAILED) {
+        return c.json(
+          { error: 'Failed to terminate active remote sessions; suspension is partial. Retry.' },
+          503
+        );
+      }
+      // becameInactive implies data.status !== undefined, so cleanup ran;
+      // the optional chain only guards the type.
+      if (!cleanup?.oauthOk) {
+        // The DB rows are still marked revoked (committed above) but access
+        // JWTs would survive until natural expiry. Treat this as a hard
+        // failure so the operator knows suspension is partial.
+        return c.json(
+          { error: 'Failed to revoke active sessions; suspension is partial. Retry.' },
+          503
+        );
+      }
+    }
+
+    writeUserAudit(c, auth, null, {
+      action: becameInactive ? 'user.suspended' : 'user.update',
+      resourceId: updated.id,
+      resourceName: updated.name,
+      details: {
+        changedFields: Object.keys(data),
+        previousStatus: record.status,
+        newStatus: updated.status,
+        scope: auth.scope,
+        ...(becameInactive && cleanup?.oauthResult
+          ? {
+              grantsRevoked: cleanup.oauthResult.grantsRevoked,
+              refreshTokensRevoked: cleanup.oauthResult.refreshTokensRevoked,
+              jtisRevoked: cleanup.oauthResult.jtisRevoked
+            }
+          : {})
+      }
+    });
+
+    return c.json(updated);
+  }
+);
+userRoutes.delete(
+  '/:id',
+  requirePermission(PERMISSIONS.USERS_DELETE.resource, PERMISSIONS.USERS_DELETE.action),
+  requireMfa(),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    return handleRemoveMember(c, auth, scopeContext, c.req.param('id')!, {
+      resolveRole: (roleId) => getScopedRole(roleId, scopeContext),
+    });
+  }
+);
+
+// Admin MFA reset — recovery path for a user who lost their authenticator and
+// has no recovery codes (self-service POST /auth/mfa/disable is impossible for
+// them: it demands a live code). An admin with USERS_WRITE over the target's
+// tenant clears the factor and forces re-enrollment on next login.
+//
+// Deliberate design choices:
+//  - NOT gated on the org/partner MFA-enforcement policy: enforcement blocks
+//    self-disable, but this IS the recovery lever, and a still-enforced policy
+//    simply forces the user to re-enroll at next login (which is the goal).
+//  - NOT gated on ENABLE_2FA: if 2FA was turned off platform-wide, legacy
+//    enabled rows can't be cleared via self-service (that path early-returns),
+//    so admin reset is the ONLY recovery — it must keep working.
+//  - Self is refused: an admin must not strip their OWN factor here (that would
+//    bypass the code + password step-up the self-service flow requires).
+//  - requireMfa() forces the acting admin's session to have satisfied MFA, so a
+//    stolen access token alone cannot reset another user's second factor.
+//  - RMM-QA-166: gated on the factor inventory (userIsMfaProtected), not the
+//    mfa_enabled column, and strips passkeys too — a reset must leave NO factor.
+userRoutes.post(
+  '/:id/mfa/reset',
+  requirePermission(PERMISSIONS.USERS_WRITE.resource, PERMISSIONS.USERS_WRITE.action),
+  requireMfa(),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    return handleResetMemberMfa(c, auth, scopeContext, c.req.param('id')!, {
+      resolveRole: (roleId) => getScopedRole(roleId, scopeContext),
+    });
+  }
+);
+
+userRoutes.post(
+  '/:id/role',
+  requirePermission(PERMISSIONS.USERS_WRITE.resource, PERMISSIONS.USERS_WRITE.action),
+  requireMfa(),
+  zValidator('json', assignRoleSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    return handleAssignMemberRole(c, auth, scopeContext, c.req.param('id')!, c.req.valid('json').roleId, {
+      resolveRole: (roleId) => getScopedRole(roleId, scopeContext),
+    });
+  }
+);
+
+// Change a partner member's organization reach after the invite (#7034).
+//
+// Gated exactly like the invite that first sets it: USERS_INVITE + MFA, the
+// router-level full-access partner gate, and the same shape + ownership rules
+// (normalizePartnerOrgAccess / allOrgsOwnedByPartner). Two extra guards that
+// have no invite-time equivalent because the member already exists:
+//  - self is refused, like POST /:id/role;
+//  - the target's CURRENT role must be one the caller could assign
+//    (validateAssignableRole) — an invite can only ever set org access for a
+//    role inside the caller's ceiling, so neither can this.
+// The partner_users UPDATE of org_access/org_ids bumps permissions_epoch by
+// trigger (breeze_partner_users_permissions_epoch), exactly as a role change.
+userRoutes.post(
+  '/:id/org-access',
+  requirePermission(PERMISSIONS.USERS_INVITE.resource, PERMISSIONS.USERS_INVITE.action),
+  requireMfa(),
+  zValidator('json', updateOrgAccessSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const scopeContext = getScopeContext(auth);
+    const userId = c.req.param('id')!;
+    const data = c.req.valid('json');
+
+    if (scopeContext.scope !== 'partner') {
+      return c.json({ error: 'orgAccess is only valid for partner scope' }, 400);
+    }
+
+    if (userId === auth.user.id) {
+      return c.json({ error: 'Changing your own organization access is not allowed' }, 403);
+    }
+
+    const next = normalizePartnerOrgAccess(data.orgAccess, data.orgIds);
+    if (!next.ok) {
+      return c.json({ error: next.error }, 400);
+    }
+
+    const record = await getScopedUser(userId, scopeContext);
+    if (!record || !('orgAccess' in record)) {
+      return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
+    }
+
+    const targetRole = await getScopedRole(record.roleId, scopeContext);
+    const targetRoleError = targetRole
+      ? await validateAssignableRole(c, auth, targetRole)
+      : 'Cannot resolve the user\'s role for this scope';
+    if (targetRoleError) {
+      return c.json({ error: targetRoleError }, 403);
+    }
+
+    if (next.orgIds && !(await allOrgsOwnedByPartner(scopeContext.partnerId, next.orgIds))) {
+      return c.json({ error: 'One or more organizations are not part of your partner' }, 403);
+    }
+
+    const previousOrgIds = record.orgIds ?? null;
+    const sameIds =
+      (previousOrgIds === null && next.orgIds === null) ||
+      (previousOrgIds !== null &&
+        next.orgIds !== null &&
+        previousOrgIds.length === next.orgIds.length &&
+        next.orgIds.every((id) => previousOrgIds.includes(id)));
+    if (record.orgAccess === next.orgAccess && sameIds) {
+      return c.json({ success: true, changed: false, orgAccess: next.orgAccess, orgIds: next.orgIds });
+    }
+
+    // The change ends the account's remote sessions everywhere (below), so it
+    // needs the same authority over the whole account as a role change: in a
+    // system transaction, refused when the user also has access outside this
+    // partner.
+    let updated: Array<{ id: string }>;
+    try {
+      updated = await runOutsideDbContext(() =>
+        withSystemDbAccessContext(() =>
+          db.transaction(async (tx) => {
+            const rows = await tx
+              .update(partnerUsers)
+              .set({ orgAccess: next.orgAccess, orgIds: next.orgIds })
+              .where(and(eq(partnerUsers.partnerId, scopeContext.partnerId), eq(partnerUsers.userId, userId)))
+              .returning({ id: partnerUsers.id });
+            if (rows.length > 0) await assertNoMembershipOutsideScope(tx, userId, scopeContext);
+            return rows;
+          })
+        )
+      );
+    } catch (err) {
+      if (err instanceof MembershipOutsideScopeError) return c.json({ error: err.message }, 403);
+      throw err;
+    }
+
+    if (updated.length === 0) {
+      return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
+    }
+
+    writeUserAudit(c, auth, scopeContext, {
+      action: 'user.org_access.update',
+      resourceId: userId,
+      resourceName: record.name,
+      details: {
+        scope: 'partner',
+        previousOrgAccess: record.orgAccess,
+        previousOrgIds,
+        orgAccess: next.orgAccess,
+        orgIds: next.orgIds
+      }
+    });
+    await clearPermissionCache(userId);
+    await terminateRemoteSessionsAfterAccessChange(userId);
+
+    return c.json({ success: true, changed: true, orgAccess: next.orgAccess, orgIds: next.orgIds });
+  }
+);

@@ -1,0 +1,286 @@
+import { useMemo, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import '@/lib/i18n';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Dialog } from '../shared/Dialog';
+import type { AccessOption } from './AccessPicker';
+import OrgAccessFields from './OrgAccessFields';
+import SiteAccessFields from './SiteAccessFields';
+import { useDiscardGuard } from './useDiscardGuard';
+
+const createInviteSchema = (t: (key: string) => string) => z
+  .object({
+    email: z.string().email(t('userInviteForm.validation.email')),
+    name: z.string().min(1, t('userInviteForm.validation.nameRequired')).max(255),
+    roleId: z.string().min(1, t('userInviteForm.validation.roleRequired')),
+    orgAccess: z.enum(['all', 'selected', 'none']).optional(),
+    orgIds: z.string().optional(),
+    siteAccess: z.enum(['all', 'selected']).optional(),
+    siteIds: z.array(z.string()).optional()
+  })
+  .superRefine((data, ctx) => {
+    if (data.orgAccess === 'selected' && !data.orgIds?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['orgIds'],
+        message: t('userInviteForm.validation.orgRequired')
+      });
+    }
+    if (data.siteAccess === 'selected' && !data.siteIds?.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['siteIds'],
+        message: t('userInviteForm.validation.siteRequired')
+      });
+    }
+  });
+
+export type InviteFormValues = z.infer<ReturnType<typeof createInviteSchema>>;
+
+export type RoleOption = {
+  id: string;
+  name: string;
+  scope: string;
+};
+
+type UserInviteFormProps = {
+  isOpen?: boolean;
+  roles?: RoleOption[];
+  organizations?: AccessOption[];
+  onSubmit?: (values: InviteFormValues) => void | Promise<void>;
+  onCancel?: () => void;
+  errorMessage?: string;
+  /** What the viewer can do about `errorMessage`, shown with it. */
+  errorAction?: ReactNode;
+  submitLabel?: string;
+  loading?: boolean;
+  title?: string;
+  description?: string;
+  showOrgAccess?: boolean;
+  /** Organization members only: they can be limited to some of the organization's sites. */
+  showSiteAccess?: boolean;
+  /** Null while the sites are not known. */
+  sites?: AccessOption[] | null;
+  /** The sites could not be loaded; `onRetrySites` reads them again. */
+  sitesFailed?: boolean;
+  onRetrySites?: () => void;
+};
+
+export default function UserInviteForm({
+  isOpen = true,
+  roles = [],
+  organizations = [],
+  onSubmit,
+  onCancel,
+  errorMessage,
+  errorAction,
+  submitLabel,
+  loading,
+  title,
+  description,
+  showOrgAccess = false,
+  showSiteAccess = false,
+  sites = null,
+  sitesFailed = false,
+  onRetrySites
+}: UserInviteFormProps) {
+  const { t } = useTranslation('settings');
+  const inviteSchema = useMemo(() => createInviteSchema(t), [t]);
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    formState: { errors, isDirty, isSubmitting }
+  } = useForm<InviteFormValues>({
+    resolver: zodResolver(inviteSchema),
+    defaultValues: {
+      email: '',
+      name: '',
+      // No preselection: the role list arrives in server (alphabetical) order,
+      // so roles[0] was often a billing role. Choosing a role must be a
+      // deliberate step; the schema's roleRequired message blocks submit (#10074).
+      roleId: '',
+      orgAccess: 'all',
+      orgIds: '',
+      siteAccess: 'all',
+      siteIds: []
+    }
+  });
+
+  const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: isDirty,
+    busy: isLoading,
+    onClose: () => onCancel?.(),
+  });
+  const resolvedTitle = title ?? t('userInviteForm.title');
+  const resolvedDescription = description ?? t('userInviteForm.description');
+  const resolvedSubmitLabel = submitLabel ?? t('userInviteForm.actions.sendInvite');
+  const orgAccessValue = watch('orgAccess');
+  const orgIdsValue = watch('orgIds');
+  const siteAccessValue = watch('siteAccess');
+  const siteIdsValue = watch('siteIds');
+  const showOrgSettings = showOrgAccess && orgAccessValue !== undefined;
+
+  const selectedOrgIds = useMemo(
+    () => (orgIdsValue ?? '').split(',').map(s => s.trim()).filter(Boolean),
+    [orgIdsValue]
+  );
+
+  return (
+    <>
+    <Dialog
+      open={isOpen}
+      onClose={requestClose}
+      title={resolvedTitle}
+      labelledBy="invite-title"
+      alignTop
+      dismissOnBackdrop={false}
+      className="my-auto p-6"
+    >
+      <div data-testid="invite-user-modal">
+        <div className="space-y-1">
+          <h2 id="invite-title" className="text-lg font-semibold">{resolvedTitle}</h2>
+          <p className="text-sm text-muted-foreground">{resolvedDescription}</p>
+        </div>
+
+        <form
+          onSubmit={handleSubmit(async values => {
+            await onSubmit?.(values);
+          })}
+          className="mt-6 space-y-5"
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="space-y-2">
+              <label htmlFor="invite-name" className="text-sm font-medium">
+                {t('common:labels.name')}
+              </label>
+              <input
+                id="invite-name"
+                data-testid="invite-name-input"
+                type="text"
+                autoComplete="name"
+                placeholder={t('userInviteForm.placeholders.name')}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('name')}
+              />
+              {errors.name && (
+                <p className="text-sm text-destructive">{errors.name.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="invite-email" className="text-sm font-medium">
+                {t('userInviteForm.fields.email')}
+              </label>
+              <input
+                id="invite-email"
+                data-testid="invite-email-input"
+                type="email"
+                autoComplete="email"
+                placeholder={t('userInviteForm.placeholders.email')}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('email')}
+              />
+              {errors.email && (
+                <p className="text-sm text-destructive">{errors.email.message}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="invite-role" className="text-sm font-medium">
+              {t('userInviteForm.fields.role')}
+            </label>
+            <select
+              id="invite-role"
+              data-testid="invite-role-select"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              {...register('roleId')}
+            >
+              <option value="" disabled>
+                {t('userInviteForm.placeholders.role')}
+              </option>
+              {roles.map(role => (
+                <option key={role.id} value={role.id}>
+                  {role.name}
+                </option>
+              ))}
+            </select>
+            {errors.roleId && <p className="text-sm text-destructive">{errors.roleId.message}</p>}
+          </div>
+
+          {showOrgSettings && (
+            <OrgAccessFields
+              idPrefix="invite"
+              orgAccess={orgAccessValue ?? 'all'}
+              orgIds={selectedOrgIds}
+              organizations={organizations}
+              onChange={(access, ids) => {
+                if (access !== orgAccessValue) {
+                  setValue('orgAccess', access, { shouldDirty: true });
+                }
+                if (ids !== selectedOrgIds) {
+                  setValue('orgIds', ids.join(','), { shouldValidate: true, shouldDirty: true });
+                }
+              }}
+              orgIdsError={errors.orgIds?.message}
+            />
+          )}
+
+          {showSiteAccess && (
+            <SiteAccessFields
+              idPrefix="invite"
+              siteAccess={siteAccessValue ?? 'all'}
+              siteIds={siteIdsValue ?? []}
+              sites={sites}
+              failed={sitesFailed}
+              onRetry={onRetrySites}
+              onChange={(access, ids) => {
+                if (access !== siteAccessValue) {
+                  setValue('siteAccess', access, { shouldDirty: true });
+                }
+                if (ids !== siteIdsValue) {
+                  setValue('siteIds', ids, { shouldValidate: true, shouldDirty: true });
+                }
+              }}
+              siteIdsError={errors.siteIds?.message}
+            />
+          )}
+
+          {errorMessage && (
+            <div role="alert" data-testid="invite-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {errorMessage}
+              {errorAction}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              data-testid="invite-cancel"
+              onClick={() => onCancel?.()}
+              disabled={isLoading}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {t('common:actions.cancel')}
+            </button>
+            <button
+              type="submit"
+              data-testid="invite-submit"
+              disabled={isLoading}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isLoading ? t('userInviteForm.actions.sending') : resolvedSubmitLabel}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Dialog>
+    {discardDialog}
+    </>
+  );
+}

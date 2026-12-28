@@ -1,0 +1,56 @@
+{
+  "name": "@breeze/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types/index.ts",
+    "./validators": "./src/validators/index.ts",
+    "./constants": "./src/constants/index.ts",
+    "./documents": "./src/documents/index.ts",
+    "./m365": "./src/m365/index.ts",
+    "./reportPdf": "./src/reportPdf/index.ts",
+    "./canonicalize": "./src/canonicalize/index.ts",
+    "./canonicalize/vectors": "./src/canonicalize/vectors.ts",
+    "./canonicalize/effectSet": "./src/canonicalize/effectSet.ts",
+    "./m365/commsDigests": "./src/m365/commsDigests.ts",
+    "./m365/commsPlanVectors": "./src/m365/commsPlanVectors.ts",
+    "./pgErrors": "./src/pgErrors/index.ts",
+    "./testing/mssqlBackupChains": "./src/testing/mssqlBackupChains.ts",
+    "./testing/topologyFleet": "./src/testing/topologyFleet.ts",
+    "./testing/reportFilterCases": "./src/testing/reportFilterCases.ts",
+    "./validators/complianceInlineSettings": "./src/validators/complianceInlineSettings.ts",
+    "./validators/ai": "./src/validators/ai.ts",
+    "./validators/topology": "./src/validators/topology.ts",
+    "./validators/topologyConfiguration": "./src/validators/topologyConfiguration.ts",
+    "./validators/topologyDiagnostics": "./src/validators/topologyDiagnostics.ts",
+    "./validators/topologyTelemetry": "./src/validators/topologyTelemetry.ts",
+    "./validators/topologyInvestigation": "./src/validators/topologyInvestigation.ts",
+    "./validators/topologyMonitoring": "./src/validators/topologyMonitoring.ts",
+    "./validators/topologyPresence": "./src/validators/topologyPresence.ts",
+    "./entitlements": "./src/entitlements/index.ts",
+    "./promptHost": "./src/promptHost/index.ts",
+    "./promptCatalog": "./src/promptCatalog/index.ts",
+    "./utils/brandContrast": "./src/utils/brandContrast.ts",
+    "./featureOwnership": "./src/featureOwnership/index.ts"
+  },
+  "scripts": {
+    "test": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "disposable-email-domains": "^1.0.62",
+    "fflate": "^0.8.3",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.12"
+  }
+}

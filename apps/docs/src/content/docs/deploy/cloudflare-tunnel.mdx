@@ -1,0 +1,302 @@
+---
+title: Cloudflare Tunnel
+description: Run Breeze behind a Cloudflare Tunnel with no inbound ports, and optionally lock the dashboard behind Cloudflare Access.
+sidebar:
+  order: 5
+  label: Cloudflare Tunnel
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) lets you expose Breeze without opening any inbound ports on your server. The `cloudflared` daemon makes an outbound connection to Cloudflare's edge, and all traffic reaches Breeze through that tunnel. Your origin IP stays hidden, and the firewall can deny all inbound traffic.
+
+This is a popular self-hosting setup, and the bundled Caddy config is built to support it out of the box.
+
+## Traffic Chain
+
+```
+Internet → Cloudflare edge → cloudflared → Caddy → API / Web
+```
+
+Both the dashboard and agent traffic arrive on the same hostname (port 443) and are split by path inside Caddy:
+
+| Path | Backend |
+|---|---|
+| `/api/v1/agents/*`, `/api/v1/agent-ws/*`, `/api/v1/agent-versions/*` | API (agent REST + WebSocket + self-update) |
+| `/api/v1/desktop-ws`, `/api/v1/tunnel-ws`, `/api/v1/remote/sessions` | API (remote desktop / terminal) |
+| `/api/*`, `/health`, `/metrics/*` | API |
+| `/` (catch-all) | Web dashboard |
+
+<Aside type="caution">
+  A Cloudflare Tunnel only carries TCP/HTTP. TURN, which powers remote desktop across NATs, needs UDP and **cannot run on the same host** behind a tunnel. Deploy TURN on a separate VPS — see [TURN Server](/deploy/turn-server/).
+</Aside>
+
+---
+
+## TLS Termination: HTTP Origin Required
+
+Cloudflare terminates HTTPS at its edge, and the tunnel from `cloudflared` to your server is already encrypted. The hop from `cloudflared` into Breeze must therefore be **plain HTTP**. If Caddy also tries to obtain its own Let's Encrypt certificate, the two TLS layers collide — ACME validation has no inbound port to answer on, and the tunnel fails to connect.
+
+There are two supported ways to satisfy this. **Option A keeps Caddy** as the path router (recommended). **Option B bypasses Caddy** and routes paths in the tunnel itself.
+
+### Option A — Caddy in HTTP mode (recommended)
+
+Keep Caddy in front and have it listen on plain `:80`. Caddy still handles the path split, compression, security headers, and SSE tuning. Plain `:80` is the default `CADDY_SITE_ADDRESS`, so the only rule is: **do not set `CADDY_SITE_ADDRESS` to a domain** — a domain value switches Caddy into Let's Encrypt mode, which is exactly what you must avoid behind a tunnel.
+
+**Breeze `.env`:**
+
+```bash
+# Plain HTTP — let Cloudflare handle TLS at the edge.
+# Do NOT set this to a domain when behind a tunnel.
+CADDY_SITE_ADDRESS=:80
+```
+
+**Tunnel ingress (`/opt/breeze/cloudflared/config.yml`):**
+
+```yaml
+ingress:
+  - hostname: breeze.example.com
+    service: http://caddy:80
+  - service: http_status:404
+```
+
+In the Cloudflare dashboard, the public hostname's **Service** is `HTTP` → `caddy:80`. No origin certificate is needed.
+
+### Option B — Bypass Caddy
+
+Point the tunnel straight at the `api`, `web`, and (if you run them) `portal` and `billing` containers, and replicate Caddy's full path split in the tunnel's ingress rules. cloudflared evaluates rules top to bottom, first match wins — so order matters exactly as shown.
+
+**Tunnel ingress (`/opt/breeze/cloudflared/config.yml`):**
+
+```yaml
+ingress:
+  # OAuth consent UI is an Astro page on the dashboard, not the API — this
+  # rule MUST come before the /oauth/* rule below, or /oauth/consent gets
+  # swallowed by it and users never see the consent screen.
+  - hostname: breeze.example.com
+    path: '^/oauth/consent(/.*)?$'
+    service: http://web:4321
+  # API surface: REST, agents, websockets, health, metrics, oauth, activation
+  - hostname: breeze.example.com
+    path: '^/(api|oauth|\.well-known|s|i|activate|health|metrics|ready)(/.*)?$'
+    service: http://api:3001
+  # Customer portal, served under /portal on the main hostname
+  - hostname: breeze.example.com
+    path: '^/portal(/.*)?$'
+    service: http://portal:4322
+  # Billing UI sidecar — only needed if you run the optional `billing`
+  # container (not part of the bundled self-host stack). Omit both rules
+  # below if you don't run it: every /billing path then falls through to
+  # the web catch-all. If you do run it, keep the web rule first, or the
+  # sidecar shadows the MSP Invoices, Quotes and Autopay pages.
+  - hostname: breeze.example.com
+    path: '^/billing/(invoices|quotes|autopay)(/.*)?$'
+    service: http://web:4321
+  - hostname: breeze.example.com
+    path: '^/billing(/.*)?$'
+    service: http://billing:3002
+  # Everything else → the dashboard
+  - hostname: breeze.example.com
+    service: http://web:4321
+  - service: http_status:404
+```
+
+<Aside type="caution">
+  Bypassing Caddy means you give up what Caddy provides: gzip/zstd compression, the HSTS and `X-Content-Type-Options` security headers, SSE flush tuning for AI streaming, the OAuth consent-page split, and the billing sidecar route. Only choose this if you are not running Caddy at all. For most deployments, Option A is simpler and safer.
+</Aside>
+
+---
+
+## Prerequisites
+
+- A domain on a Cloudflare account (the zone must be active on Cloudflare).
+- A working Breeze stack reachable internally on the Caddy container.
+- The bundled `tunnel` (cloudflared) service from `deploy/docker-compose.prod.yml`, or your own `cloudflared` install.
+
+---
+
+## Setup
+
+<Steps>
+
+1. **Create the tunnel in the Cloudflare dashboard**
+
+   Go to **Zero Trust → Networks → Tunnels → Create a tunnel**, choose **Cloudflared**, and name it (for example `breeze`). Cloudflare generates a tunnel token. Copy it.
+
+2. **Add a public hostname**
+
+   In the tunnel's **Public Hostname** tab, add your Breeze hostname (for example `breeze.example.com`) and point its **Service** at the Caddy container. The service type must be **HTTP**, not HTTPS — see [TLS Termination](#tls-termination-http-origin-required) above.
+
+   ```
+   Service type: HTTP
+   URL: caddy:80
+   ```
+
+   In the bundled compose, `cloudflared` and `caddy` share the `breeze` network, so `caddy:80` resolves directly. If you run `cloudflared` on the host instead, use `http://localhost:80`. (Using Option B? Point the service at `api:3001` / `web:4321` per the ingress rules instead.)
+
+3. **Provide the tunnel credentials**
+
+   The bundled `tunnel` service reads its config from `/opt/breeze/cloudflared/config.yml`:
+
+   ```yaml
+   tunnel: <TUNNEL_ID>
+   credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
+   ingress:
+     - hostname: breeze.example.com
+       service: http://caddy:80
+     - service: http_status:404
+   ```
+
+   Place the matching `<TUNNEL_ID>.json` credentials file (downloaded from Cloudflare) in the same directory. Set `CLOUDFLARED_IMAGE_REF` in your `.env` to a digest-pinned `cloudflared` image.
+
+4. **Tell Breeze it sits behind a proxy**
+
+   Because every request now arrives from `cloudflared` → Caddy, both layers must be told which hop to trust for the real client IP. The traffic chain is `cloudflared (172.30.0.10) → caddy (172.30.0.11) → api`.
+
+   In your `.env`:
+
+   ```bash
+   # Caddy trusts the cloudflared hop for CF-Connecting-IP / X-Forwarded-For
+   CADDY_TRUSTED_PROXIES=172.30.0.10/32
+   CADDY_CLIENT_IP_HEADERS=CF-Connecting-IP X-Forwarded-For
+
+   # The API trusts the Caddy hop
+   TRUST_PROXY_HEADERS=true
+   TRUSTED_PROXY_CIDRS=172.30.0.11/32
+   ```
+
+   <Aside type="danger">
+     In production, when `TRUST_PROXY_HEADERS=true` the API refuses to boot unless `TRUSTED_PROXY_CIDRS` is set. This prevents header spoofing of client IPs (used by rate limiting and audit logs). See [Environment Variables](/deploy/environment/).
+   </Aside>
+
+   Using **Option B** (no Caddy)? The API's immediate upstream is now `cloudflared`, so set `TRUSTED_PROXY_CIDRS=172.30.0.10/32` and omit the `CADDY_*` variables.
+
+5. **Start the stack**
+
+   ```bash
+   docker compose up -d
+   ```
+
+   `cloudflared` connects outbound to Cloudflare and registers the hostname. You can now close all inbound ports on the host firewall.
+
+6. **Verify**
+
+   ```bash
+   curl https://breeze.example.com/health
+   ```
+
+   A `200` confirms traffic is flowing Internet → Cloudflare → tunnel → Caddy → API.
+
+</Steps>
+
+---
+
+## Restricting the Dashboard with Cloudflare Access
+
+Breeze has no built-in IP allowlist for the dashboard, so IP or identity restrictions belong at the proxy. With a tunnel already in place, [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/) is the cleanest way to gate the admin UI while leaving agent traffic open to the internet.
+
+The key constraint: agents connect from wherever your managed machines live (roaming laptops, customer sites, dynamic IPs), so you cannot allowlist the agents. Instead, protect everything **except** the agent paths.
+
+<Steps>
+
+1. **Create an Access application**
+
+   In **Zero Trust → Access → Applications**, add a **Self-hosted** application for `breeze.example.com`.
+
+2. **Bypass the paths that have no browser session**
+
+   The agent, its companion tools and the native viewer cannot complete an Access login. Add one or more further **Self-hosted** applications for the same hostname, limited to the paths below, each with a single policy: action **Bypass**, include *Everyone*. The more specific path wins over the application from step 1. Bypass only removes the Access login; Breeze still runs its own checks on every request.
+
+   Agent, watchdog and backup:
+
+   - `/api/v1/agents/*`: enrollment, heartbeat, commands, logs, certificate renewal, `install.sh` and binary downloads
+   - `/api/v1/agent-ws/*`: agent WebSocket (the live connection)
+   - `/api/v1/agent-versions/*`: signed update manifest and release checksums, for auto-update and the install scripts (needed regardless of `BINARY_SOURCE`)
+   - `/api/v1/backup/bmr/recover/*`: bare-metal recovery (recovery media, `bmr-recover`), authenticated by a recovery code or token
+   - `/api/v1/workspace/agent/*`: file indexing, only if you run the [Workspace extension](/features/extensions/)
+
+   Installers:
+
+   - `/api/v1/installer/bootstrap` and `/api/v1/installer/bootstrap/cancel`: the Windows and macOS installers exchange their one-time token here, and return it if enrollment fails
+   - `/s/*` and `/api/v1/enrollment-keys/public-download/*`: installer links opened on a machine that has no Access login
+   - `/api/v1/support/redeem`: the Quick Support client exchanges its code here
+
+   Breeze Assist:
+
+   - `/api/v1/helper/*`: chat, requests, screenshots and settings of the Assist app
+   - `/api/v1/workspace/helper/*`: file search in Assist, only if you run the Workspace extension
+
+   Native viewer:
+
+   - `/api/v1/desktop-ws/*`: remote desktop sessions
+   - `/api/v1/vnc-exchange/*`: exchanges the one-time code of a VNC link
+   - `/api/v1/vnc-viewer/*`: switches a session between WebRTC and VNC
+   - `/api/v1/tunnel-ws/*`: the VNC connection itself
+
+   The browser terminal (`/api/v1/remote/sessions/*`) is not in the list: only the dashboard calls it, and the dashboard already has an Access login.
+
+3. **Require identity for everything else**
+
+   Add an **Allow** policy on the application that requires your identity provider (Google Workspace, Okta, one-time PIN to an email domain, etc.). Now the dashboard and dashboard API require an Access login, while agents keep connecting normally.
+
+</Steps>
+
+<Aside type="caution">
+  Pages and endpoints meant for people and services outside your team are blocked too, until you add a bypass for the ones you use:
+
+  - **Customer portal and its quote, invoice, autopay, agreement and trust links:** `/portal`, `/portal/*`, `/api/v1/portal/*`, `/api/v1/quotes/public/*`, `/api/v1/invoices/public/*`, `/api/v1/autopay/public/*`, `/api/v1/agreements/public/*`, `/api/v1/trust/*`
+  - **Incoming webhooks:** `/api/v1/automations/webhooks/*`, `/api/v1/webhooks/flows/*`, `/api/v1/webhooks/edr/*`, `/api/v1/huntress/webhook`, `/api/v1/webhooks/stripe/connect`, `/api/v1/webhooks/quickbooks`, `/api/v1/webhooks/xero`, `/api/v1/webhooks/tickets/email-inbound`, `/api/v1/webhooks/email-provider/resend`
+  - **Other services:** `/api/v1/scim/portal/v2/*` (portal user provisioning), `/api/v1/email/unsubscribe` (unsubscribe links), `/health` (external uptime monitors and the check in step 6 of Setup)
+  - **Quick Support page and caller verification links:** `/quick`, `/api/v1/support/*`, `/verify/*`, `/api/v1/verify/*`, plus the dashboard assets that both pages load: `/_astro/*`, `/theme-bootstrap.js`, `/same-page-history.js`
+
+  The Breeze mobile app is blocked as well. It uses the same API paths as the dashboard, so no narrow bypass covers it.
+</Aside>
+
+### Plain IP filtering in Caddy instead
+
+Prefer plain IP filtering over Access? With Option A you can do the same split in Caddy with a `client_ip` matcher: allow the paths above from anywhere, and return `403` on every other path unless the source is one of your office/VPN CIDRs. Use `client_ip`, not `remote_ip`: `remote_ip` is the direct peer, which behind a tunnel is always `cloudflared`, while `client_ip` is the visitor's address from `CF-Connecting-IP`, which Caddy accepts from the proxies in `CADDY_TRUSTED_PROXIES` (set in step 4 of [Setup](#setup)).
+
+In `docker/Caddyfile.prod`, add this inside the `{$CADDY_SITE_ADDRESS::80}` block, directly above the `# --- SSE / streaming` comment, with your own CIDRs:
+
+```caddyfile
+@outsideOffice {
+	not client_ip 203.0.113.0/24 198.51.100.7/32
+	not path /api/v1/agents/* /api/v1/agent-ws/* /api/v1/agent-versions/*
+	not path /api/v1/backup/bmr/recover/*
+	not path /api/v1/installer/bootstrap /api/v1/installer/bootstrap/cancel
+	not path /s/* /api/v1/enrollment-keys/public-download/* /api/v1/support/redeem
+	not path /api/v1/helper/*
+	not path /api/v1/desktop-ws/* /api/v1/tunnel-ws/*
+	not path /api/v1/vnc-exchange/* /api/v1/vnc-viewer/*
+	# Only with the Workspace extension:
+	# not path /api/v1/workspace/agent/* /api/v1/workspace/helper/*
+}
+handle @outsideOffice {
+	respond "Forbidden" 403
+}
+```
+
+The public paths in the caution above need a `not path` line here as well if you use them. An upgrade that replaces `Caddyfile.prod` removes the block, so check for it after each upgrade.
+
+---
+
+## Troubleshooting
+
+**Client IP shows as a Cloudflare address in audit logs / rate limits**
+- Confirm `CADDY_TRUSTED_PROXIES` lists the `cloudflared` hop and `CADDY_CLIENT_IP_HEADERS` includes `CF-Connecting-IP`.
+- Confirm `TRUST_PROXY_HEADERS=true` and `TRUSTED_PROXY_CIDRS` lists the Caddy hop.
+
+**API container won't start after enabling proxy trust**
+- In production, `TRUST_PROXY_HEADERS=true` requires a non-empty `TRUSTED_PROXY_CIDRS`. Set it to the Caddy container's CIDR (default `172.30.0.11/32`).
+
+**Remote desktop fails behind the tunnel**
+- Expected if TURN runs on the same host. The tunnel can't carry UDP. Move TURN to a separate VPS — see [TURN Server](/deploy/turn-server/).
+
+**Agents can't connect after adding Cloudflare Access**
+- The Access bypass for `/api/v1/agents/*` and `/api/v1/agent-ws/*` is missing or too narrow. New installs also need `/api/v1/installer/bootstrap` and, for installer links, `/s/*`. Agents have no browser session and will be blocked by an identity policy.
+
+**Agents connect but never auto-update behind Cloudflare Access**
+- The Access bypass is missing `/api/v1/agent-versions/*`. The agent fetches its signed update manifest from this path before downloading a new binary; if Access challenges it, the update fails while the live connection keeps working. This applies to both `BINARY_SOURCE=github` and `BINARY_SOURCE=local`.
+
+**Assist, the native viewer or bare-metal recovery fails behind Cloudflare Access**
+- Each has its own paths: `/api/v1/helper/*` for Assist, `/api/v1/desktop-ws/*`, `/api/v1/vnc-exchange/*`, `/api/v1/vnc-viewer/*` and `/api/v1/tunnel-ws/*` for the viewer, `/api/v1/backup/bmr/recover/*` for recovery. Compare your bypass with the [full list](#restricting-the-dashboard-with-cloudflare-access).

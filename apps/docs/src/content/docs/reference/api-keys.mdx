@@ -1,0 +1,694 @@
+---
+title: API Keys & Enrollment Keys
+description: Generate and manage organization-scoped API keys for integration surfaces like the MCP server, plus enrollment keys for onboarding Breeze agents.
+sidebar:
+  order: 5
+  label: API Keys
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+Breeze RMM provides two distinct key types for different purposes:
+
+- **API Keys** grant programmatic access to a small set of integration surfaces (the MCP server, the dev-push endpoint, and device custom-field values -- see [Where API Keys Work](#where-api-keys-work)).
+- **Enrollment Keys** are short-lived tokens used to onboard new agents into a specific organization and (optionally) site.
+
+Both key types are organization-scoped and require appropriate permissions to manage.
+
+---
+
+## API Keys
+
+API keys allow external systems to authenticate against specific Breeze API surfaces without a user session. Each key is tied to a single organization and can be scoped to restrict which operations it may perform. They are **not** accepted by the general REST API -- see [Where API Keys Work](#where-api-keys-work) for the exact surfaces, and the [Partner API](/reference/api/#partner-api-service-principals) for broad machine-to-machine access.
+
+### Key Format
+
+API keys use the `brz_` prefix followed by 32 characters of base64url-encoded randomness:
+
+```
+brz_aBcDeFgHiJkLmNoPqRsTuVwXyZ012
+```
+
+Only the first 12 characters (the **key prefix**, e.g. `brz_aBcDeFgH`) are stored in plaintext for identification. The full key is SHA-256 hashed before storage and is only returned once at creation time.
+
+<Aside type="caution">
+  The full API key is shown exactly once when it is created (and again if rotated). Store it in a secure vault immediately. It cannot be retrieved later.
+</Aside>
+
+### Creating an API Key
+
+<Steps>
+1. Authenticate with a user session that has the `organizations:write` permission.
+2. Send a `POST` request to `/api/v1/api-keys` with the key configuration.
+3. Copy the `key` field from the response and store it securely.
+</Steps>
+
+```bash
+curl -X POST https://breeze.yourdomain.com/api/v1/api-keys \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "orgId": "ORG_UUID",
+    "name": "CI/CD Pipeline Key",
+    "scopes": ["devices:read", "ai:read"],
+    "expiresAt": "2099-12-31T23:59:59Z",
+    "rateLimit": 5000
+  }'
+```
+
+**Request body fields:**
+
+| Field | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `orgId` | `string (uuid)` | Yes | -- | Organization the key belongs to. |
+| `name` | `string` | Yes | -- | Human-readable label (1-255 characters). |
+| `scopes` | `string[]` | No | `[]` | Permissions granted to this key. |
+| `expiresAt` | `string (datetime)` | No | `null` (never) | ISO 8601 timestamp with a time and `Z` (e.g. `2099-12-31T23:59:59Z`); a bare date is rejected. Must be in the future. |
+| `rateLimit` | `integer` | No | `1000` | Maximum requests per hour (1-100,000). |
+| `mcpDomains` | `string[] \| null` | No | `null` (all tools) | Limit the key to MCP tool areas. See [MCP tool areas](#mcp-tool-areas-mcpdomains). |
+| `mcpToolListMode` | `"full" \| "progressive" \| null` | No | `null` (deployment default) | Which MCP tool list the key's clients are shown. See [MCP tool list](#mcp-tool-list-mcptoollistmode). |
+
+<Aside>
+  MFA verification is required to create, update, rotate, or revoke API keys. The requesting session must have completed MFA.
+</Aside>
+
+### Scopes
+
+Scopes restrict which API operations a key can perform. When a route is protected by `requireApiKeyScope()`, the key must include at least one of the required scopes.
+
+- A key with an **empty scopes array** (`[]`) can access unsecured endpoints but will be denied by any scope-protected route.
+- These scopes open something, and Settings offers only these for a new key:
+  - `ai:read`, `ai:write` and `ai:execute` for the [MCP server](/features/mcp-server/).
+  - `devices:read` and `devices:write` for the custom field values of a device.
+- `ai:execute_admin` and `devices:execute` also open something, but are given only through the API. In production, Tier 3 tools need `ai:execute_admin` as well as `ai:execute`, unless `MCP_REQUIRE_EXECUTE_ADMIN` is `false`. `devices:execute` is for pushing development builds of the agent.
+- Older keys may carry other scope names, such as `scripts:read` or `users:read`. They stay visible in Settings, but no endpoint uses them.
+- There is **no wildcard scope**. Requesting `"*"` as a scope is rejected with a 400 (`Wildcard API key scopes are not supported`) — list every scope the key needs explicitly.
+
+```json
+{
+  "scopes": ["devices:read", "devices:write", "ai:read"]
+}
+```
+
+Scopes can be updated after creation via the `PATCH` endpoint without rotating the key material.
+
+### MCP tool areas (`mcpDomains`)
+
+A key with an `ai:*` scope can be limited to specific tool areas on the [MCP server](/features/mcp-server/#limit-a-connection-to-tool-areas). `mcpDomains` is an array of area names, or `null` for all tools (the default, which also includes areas added later).
+
+Valid values: `devices`, `scripts`, `patching`, `monitoring`, `network`, `security`, `backup`, `tickets`, `billing`, `accounts`, `integrations`, `admin`, `ai`. Core tools are always included and are not listed. An empty array, `core` and unknown names are rejected with a 400. Duplicates are removed, and a list naming every area is stored as `null`.
+
+```bash
+curl -X POST https://breeze.yourdomain.com/api/v1/api-keys \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "orgId": "ORG_UUID",
+    "name": "Ticket assistant",
+    "scopes": ["ai:read", "ai:write"],
+    "mcpDomains": ["tickets", "devices"]
+  }'
+```
+
+- The limit applies only to the MCP server. REST API behavior of the key is unchanged.
+- It narrows access only. Scopes, roles, approvals and MFA still apply.
+- The create, `GET /api-keys` and `GET /api-keys/:id` responses include `mcpDomains`.
+- To change it, send `PATCH /api-keys/:id` with `{ "mcpDomains": ["tickets"] }`, or `{ "mcpDomains": null }` to allow all tools. Widening needs the same delegation rights as granting the key's scopes.
+- Rotating a key keeps its `mcpDomains`.
+- Partner service principal keys are always unrestricted in this release.
+
+### MCP tool list (`mcpToolListMode`)
+
+Which tool list a client using this key is shown by the [MCP server](/features/mcp-server/#tool-list-modes): `full` (every tool the key can call), `progressive` (a small core plus tool search), or `null` to follow the deployment default. It changes what is listed, never what the key may do, and it matters only for a key with an `ai:*` scope.
+
+- Values are exact. Anything else is rejected with a 400.
+- The create, update, rotate, `GET /api-keys` and `GET /api-keys/:id` responses include `mcpToolListMode` (the stored value) and `mcpToolListModeEffective` (`{ mode, source }`, where `source` is `credential` or `deployment_default`). The two `GET` responses also include `mcpToolListDefault`.
+- To change it, send `PATCH /api-keys/:id` with `{ "mcpToolListMode": "progressive" }`, or `{ "mcpToolListMode": null }` to follow the default again. The change is audited with the previous and the next value.
+- Rotating a key keeps it. Rotating an organization service principal's key copies it from the principal's most recent active key, or from its most recent key if none is active.
+- Keys created before this field existed are stored as `full`.
+- Partner service principal keys have no stored mode. They use `full` unless the request asks for another.
+
+### Authentication Flow
+
+To authenticate with an API key, include it in the `X-API-Key` header. Note
+that `brz_` keys only authenticate the surfaces listed under
+[Where API keys work](#where-api-keys-work) — for example, reading a device's
+custom-field values:
+
+```bash
+curl -H "X-API-Key: brz_aBcDeFgHiJkLmNoPqRsTuVwXyZ012" \
+  https://breeze.yourdomain.com/api/v1/devices/DEVICE_UUID/custom-fields
+```
+
+The middleware performs these steps in order:
+
+<Steps>
+1. Extract the key from the `X-API-Key` header.
+2. Validate the `brz_` prefix format.
+3. Compute the SHA-256 hash and look up the matching record.
+4. Verify the key status is `active` (not `revoked` or `expired`).
+5. Check the `expiresAt` timestamp; if expired, mark the key as `expired` in the database and reject the request.
+6. Enforce rate limiting via Redis sliding window (per key, 1-hour window).
+7. Update `lastUsedAt` and `usageCount` asynchronously.
+8. Set the organization context for row-level access control.
+</Steps>
+
+**Rate limit headers** are returned on every authenticated response:
+
+| Header | Description |
+|--------|-------------|
+| `X-RateLimit-Limit` | Maximum requests allowed per hour. |
+| `X-RateLimit-Remaining` | Requests remaining in the current window. |
+| `X-RateLimit-Reset` | Unix timestamp when the window resets. |
+| `Retry-After` | Seconds until the rate limit resets (only on 429 responses). |
+
+### Where API Keys Work
+
+A `brz_` API key is **not** a general-purpose credential for the REST API —
+most endpoints reject it with `401` and require a user JWT. It authenticates
+exactly three surfaces:
+
+| Surface | Method(s) | Required key scope |
+|---------|-----------|--------------------|
+| `/mcp/*` ([MCP server](/features/mcp-server/)) | `POST` | per-tool |
+| `/dev/push` (development push endpoint) | `POST` | -- |
+| `/devices/:id/custom-fields` | `GET` / `PATCH` | `devices:read` / `devices:write` |
+
+For scripted machine-to-machine access to tenancy data (device exports,
+provisioning, migrations), use the [Partner API](/reference/api/#partner-api-service-principals)
+with a partner service-principal key (`brz_sp_…`) instead — see
+[Partner Service Principal Scopes](#partner-service-principal-scopes) below.
+
+### Dual Authentication
+
+The device custom-field-value endpoints accept either a JWT bearer token or an API key. When both headers are present, the API key takes precedence: the route handler checks for `X-API-Key` first and authenticates via `apiKeyAuthMiddleware`, falling back to `authMiddleware` only when that header is absent.
+
+### Key Rotation
+
+Rotation generates new key material for an existing key record. The old key is immediately invalidated. Usage statistics (`usageCount`, `lastUsedAt`) are reset.
+
+```bash
+curl -X POST https://breeze.yourdomain.com/api/v1/api-keys/KEY_UUID/rotate \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+The response contains the new full key in the `key` field. All other attributes (name, scopes, rate limit, expiration) are preserved.
+
+Only the key's **creator** can rotate it: the key keeps acting with its creator's permissions, so another admin gets `403` with `code: "API_KEY_CREATOR_REQUIRED"` and should revoke the key instead. A key that belongs to an organization service principal is rotated from the service principal (`POST /service-principals/:id/rotate`). Rotating binds the key to the creator's current sign-in, the same way creating one does, so a key that stopped working after its creator's password or MFA change works again once the creator rotates it.
+
+### Revocation
+
+Revoking an API key performs a **soft delete** -- the record remains in the database with `status: "revoked"` but the key can no longer authenticate. Revoked keys cannot be rotated or updated.
+
+```bash
+curl -X DELETE https://breeze.yourdomain.com/api/v1/api-keys/KEY_UUID \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Key Statuses
+
+| Status | Meaning |
+|--------|---------|
+| `active` | Key can authenticate requests. |
+| `expired` | The `expiresAt` timestamp has passed. Set automatically on the next authentication attempt. |
+| `revoked` | Manually disabled via the `DELETE` endpoint. Permanent. |
+
+### When a key stops working because of its creator
+
+A key minted by a person is checked against that person's account on every request (v0.121.0+):
+
+- **The key stops working** when its creator's sign-in credential is replaced or voided: a password change or reset, accepting an invite (which sets a new password), an administrator changing the account's status, or a change to the creator's MFA factors. Mint a new key afterwards. Re-enabling a disabled account does not bring back keys minted before it was disabled.
+- **The key keeps working** when its creator signs out, or after a role change, an email change or an organization merge.
+- **A role downgrade or a removed membership takes effect immediately.** The key is limited to what its creator can still do, on every request.
+
+<Aside type="note">
+  On v0.120.0, signing out also stopped the creator's keys. Keys that stopped working that way are not revived by upgrading; mint a replacement.
+</Aside>
+
+---
+
+## Service Principals
+
+<BetaNote feature="org_service_principals" />
+
+A **service principal** is an API key that outlives the person who created it. Ordinary API keys are tied to the human who minted them: when that employee is off-boarded and loses their organization membership, keys they created stop working. That is the right default for interactive access, but it is wrong for a nightly backup script, a monitoring integration, or a CI pipeline that has to keep running after staff turnover. A service principal is the deliberate, audited home for that automation -- a first-class, organization-owned non-human identity that owns its own key, so the automation no longer depends on any one person's account staying alive.
+
+Service principals are managed through the API. Every operation is gated the same way as human key management: it requires a signed-in user session (a service-principal key can never reach its own management surface), the `organizations:write` permission, and a completed MFA challenge.
+
+### What a Service Principal Can Do
+
+| Action | Effect |
+|--------|--------|
+| **Create** | Register a named principal for an organization with a chosen set of scopes, then mint its first key. |
+| **Rotate** | Issue a fresh key and immediately revoke **every** active key on the principal, not only the one you mean to replace. There is never a window where two keys for the same principal are active at once. The new key is shown exactly once. |
+| **Disable** | Retire the principal and cascade-revoke every active key it owns in a single step. |
+| **Adopt an existing key** | Re-point an existing human-owned API key onto a service principal, so automation that has to outlive one person's account runs under a durable identity. You can adopt a key you created yourself: it keeps its secret, so the automation keeps running without a change. As an administrator, you can adopt a key whose creator is no longer an active member of the organization: that key gets a new secret and you become its creator. A key whose creator is still an active member can only be adopted by that creator. |
+
+<Aside type="caution">
+  A key stops authenticating as soon as its creator leaves the organization, and the automation that uses it stops with it. An administrator can then adopt the key: adoption issues a new secret, shown once, and the old secret stops working, so the new secret must be placed in the automation before it runs again. The key keeps its id, name and scopes, and the administrator becomes its creator. To keep an automation running without interruption, the creator moves the key onto a service principal before leaving: the key then keeps its secret.
+
+  Rotating a principal revokes every active key on that principal. If several integrations share one principal, each of them needs the new key after a rotation.
+
+  Over MCP, a service-principal key's tools act with the role of the person recorded as the key's owner: whoever adopted it or last rotated the principal. If that person is disabled or removed from the organization, the key's tools that need a permission are refused until an administrator adopts the key, which issues a new secret under the administrator's account.
+
+  An adopted secret is shown only in the response to the adoption. If that response is lost, nobody holds the new secret: rotate the principal to get a working key, and place the new key in every integration that uses the principal.
+</Aside>
+
+<Aside type="caution">
+  Just like a rotated API key, a newly minted or rotated service-principal key is returned **once**. Store it in your secrets manager immediately -- it cannot be retrieved later.
+</Aside>
+
+### Scope-Delegation Ceiling
+
+A service principal can never be handed authority that the person configuring it does not already hold. Every path that mints or re-points a live key -- create, rotate, and key adoption -- verifies that the acting user currently holds **every** scope being granted. A user cannot capture a broader-than-their-own credential by rotating a principal that a more privileged colleague set up, and when an existing key is adopted its scopes are narrowed to the intersection of the key's scopes and the principal's scopes.
+
+Because a service principal is organization-wide (it has no site dimension), a **site-restricted user cannot create or manage one** -- doing so would let their automation reach every site in the organization and escape their restriction. These users receive an explicit error.
+
+### Statuses
+
+| Status | Meaning |
+|--------|---------|
+| `active` | The principal and its current key can authenticate. |
+| `disabled` | The principal has been retired and all of its keys have been revoked. |
+
+### API Reference
+
+All routes are prefixed with `/api/v1/service-principals`, require JWT (user-session) authentication, `organizations:write` for mutations, and a completed MFA challenge for every create/rotate/disable/adopt operation. An API key alone cannot call these endpoints.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/service-principals` | List principals for accessible organizations. Accepts `page`, `limit`, `orgId`, and `status` (`active` or `disabled`) query parameters. |
+| `POST` | `/service-principals` | Create a principal. Body: `orgId`, `name`, `scopes[]`. Subject to the scope-delegation ceiling. |
+| `GET` | `/service-principals/:id` | Retrieve a single principal. |
+| `POST` | `/service-principals/:id/rotate` | Mint a new key and revoke every active key on the principal. Returns the new key once. |
+| `POST` | `/service-principals/:id/disable` | Disable the principal and cascade-revoke its keys. |
+| `POST` | `/service-principals/:id/migrate-key` | Adopt an existing key onto this principal. Body: `keyId`. The key must be an active, unexpired human key in the same organization, and either you created it or its creator is no longer an active member of the organization (their account is disabled or removed, or they no longer hold a role that reaches the organization). Its scopes are clamped to the principal's scopes. A key someone else created who is still an active member answers `404`, the same as a key that does not exist; a revoked or expired key, or a key on another service principal, answers `400`. A key already on this principal can be adopted again by an administrator once the person recorded as its owner is no longer an active member. When you adopt your own key it keeps its secret. When you adopt a key whose creator has left, the response carries the new secret in `key`, returned once; the old secret stops working and you become the key's creator. The response never includes the key's hash. |
+
+Every mutation is recorded in the audit log (`service_principal.create`, `service_principal.rotate_key`, `service_principal.disable`, `service_principal.migrate_key`) with the acting user, the principal, and -- for key operations -- the new key's prefix only. The raw key material is never logged.
+
+### Partner Service Principal Scopes
+
+**Partner** service principals (keys prefixed `brz_sp_`, managed from Settings → Partner Service Principals) authenticate the [Partner API](/reference/api/#partner-api-service-principals) and carry their own scope vocabulary:
+
+| Scope | Grants |
+|--------|--------|
+| `organizations:read` | Export organizations |
+| `sites:read` | Export sites |
+| `devices:read` | Export devices |
+| `inventory:read` | Export device inventory, software, and relationships |
+| `configuration:read` | Export configuration policies, assignments, and automations |
+| `scripts:read` | Export scripts |
+| `backup-configuration:read` | Export backup configuration |
+| `custom-fields:read` | Export custom field definitions and values |
+| `alerts:read` | Read the alerts feed across accessible organizations (opt-in, never a default scope) |
+| `device-status:read` | Read live device status, last-seen time and agent version across accessible organizations (opt-in, never a default scope, not implied by `devices:read`) |
+| `tickets:read` | Read the tickets feed, single tickets and ticket comments across accessible organizations, including every internal note (opt-in, never a default scope) |
+| `organizations:write` | Create organizations (bounded by the partner's organization cap) |
+| `sites:write` | Create sites in the principal's accessible organizations |
+| `enrollment-keys:write` | Create enrollment keys (raw key returned once) |
+| `contracts:write` | Create a contract, update header fields, add/patch/remove lines, and GET one contract. Does not grant activate/pause/cancel, documents, or the human JWT `/api/v1/contracts` surface. Line removal is contents, not tenancy deletion. |
+| `tickets:write` | Create, update, change status, assign and comment on tickets in accessible organizations. Does not grant delete, restore, moving a ticket between organizations, bulk actions, attachments, time entries, AI drafts or the ticket mailbox; the principal acts as itself, never as a person |
+| `alerts:write` | Acknowledge and resolve alerts as the principal in accessible organizations (opt-in, never a default or preset). Does not imply `alerts:read` or grant suppress, dismiss, delete, bulk actions, or rules |
+
+The `:write` scopes exist for unattended provisioning and integrations -- migration scripts, scheduled syncs, and partner-built tools. They are **opt-in at principal creation and never part of the default scope set**: a default-scoped principal stays read-only. Grant them only to credentials that genuinely need them, and prefer a dedicated principal so rotation and revocation stay surgical. Tenancy writes are create-only -- deleting organizations, sites, or enrollment keys remains a human, MFA-gated action.
+
+#### Who can manage a partner service principal
+
+Managing partner service principals needs a partner-wide admin (all-organization access) with `organizations:write` and a completed MFA challenge. Beyond that:
+
+- **Only the principal's owner** (the admin who created it) can issue or rotate its keys, re-enable it, add a scope, or remove or extend its expiry or source-CIDR restriction. Anyone else gets `403` with `code: "SERVICE_PRINCIPAL_OWNER_REQUIRED"`.
+- **Any partner-wide admin** can revoke a key, disable the principal, remove scopes, shorten its expiry, remove some of its source CIDRs, and rename it.
+- **Every scope is a delegation.** Whoever grants a scope, by creating the principal, adding the scope, or issuing, rotating or re-enabling a key that carries it, must hold the permission the dashboard requires for the same data: for example `tickets:read` needs `tickets.read`, `contracts:write` needs `contracts.write`, `alerts:write` needs `alerts.write`, `backup-configuration:read` needs `backup.read`, and `inventory:read`, `custom-fields:read` and `device-status:read` need `devices.read`.
+- **Keys end with the owner's sign-in credential**, the same way a person's own API keys do: the owner's password change or reset, an administrator changing the owner's account status, or a change to the owner's MFA factors stops every key issued before it, on both the Partner API and MCP. Signing out does not. The owner issues a new key afterwards.
+- **A principal never outranks its owner.** Every request, on the Partner API and over MCP, re-checks the owner's current access. The owner must still be an active member of the partner with all-organization access, and the owner's current role must still grant the permission behind every scope the principal uses on that surface (the Partner API scopes on the Partner API, the `ai:*` scopes over MCP). Removing the owner from the partner, narrowing them to selected organizations or none, or moving them to a role that no longer covers a scope refuses the next request with `401`. Access is never narrowed silently: the principal works in full or not at all. Restoring the owner's role or organization access restores the principal.
+- A principal that a platform administrator created for a partner (from the system scope, without being a member of that partner) works on the Partner API while its owner is still an active platform administrator. Over MCP its owner must be a partner member.
+
+If the owner leaves or changes role, create a new principal under another partner-wide admin who holds the needed permissions, move the integration to its key, and disable the old principal.
+
+<Aside type="caution" title="Partner API keys follow their owner's access">
+  After you upgrade to a version with the owner check above, a Partner API key stops working if its principal's owner is not a partner member with all-organization access, or if the owner's role no longer covers every scope the principal holds. Before upgrading, check each principal's owner on the **Service principals** page. Then either restore the owner's access or recreate the principal under an admin who holds that access.
+</Aside>
+
+<Aside type="caution" title="Upgrading to v0.122.1">
+  - **`tickets:*` grants take effect immediately.** Earlier versions let admins grant `tickets:read` and `tickets:write` before the ticket routes existed. After the upgrade, any principal holding them can read every ticket and comment (including internal notes) and create, update and comment on tickets, including customer-visible replies that email the requester. Review which principals hold `tickets:*` before upgrading.
+  - **Scopes granted before the upgrade are not re-checked** against the granting admin's permissions. Review principals whose scopes were granted by an admin who does not hold the matching permission.
+  - **Keys another admin issued on someone else's principal are refused over MCP** until the owner rotates them; the Partner API keeps accepting them. Have each principal's owner rotate such keys before upgrading. Existing keys are bound to their owner's current sign-in state on upgrade and keep working.
+  - **Plan for owner off-boarding:** an integration whose principal belongs to a departing admin stops when that admin is disabled or removed, so create the replacement principal first.
+</Aside>
+
+#### MCP scopes (partner-wide MCP access)
+
+A partner service principal can also authenticate the [MCP server](/features/mcp-server/#partner-service-principal-keys-partner-wide-automation) with the same `brz_sp_` key in `X-API-Key`. These scopes grant nothing on the Partner API:
+
+| Scope | Grants over MCP |
+|--------|--------|
+| `ai:read` | Required for any MCP access; Tier 1 (read) tools |
+| `ai:write` | Tier 2 tools |
+| `ai:execute` | Tier 3 tools (still approval-only unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS` as `partner_sp:<id>`) |
+| `ai:execute_admin` | Tier 3 tools in production when `MCP_REQUIRE_EXECUTE_ADMIN` is on |
+
+They are opt-in and never default, and `ai:write`, `ai:execute` and `ai:execute_admin` each require `ai:read`. Granting one requires the acting admin to hold the permissions an organization API key's creator needs for the same scope. Over MCP the principal reaches every organization of its partner; its per-tool permissions are its owner's (the admin who created it) live partner role, the owner must keep all-organization access, and only keys the owner issued are accepted.
+
+---
+
+## Enrollment Keys
+
+Enrollment keys are purpose-built tokens for agent onboarding. They are tied to an organization (and optionally a site) and enforce both a time-to-live (TTL) and a maximum usage count to limit exposure.
+
+### Key Format
+
+Enrollment keys are 64-character hex strings generated from 32 random bytes. Before storage, the key is hashed with SHA-256 using a server-side pepper configured via the `ENROLLMENT_KEY_PEPPER` environment variable. `APP_ENCRYPTION_KEY`, `SECRET_ENCRYPTION_KEY`, and `JWT_SECRET` are only consulted as legacy fallbacks when *verifying* keys hashed before an upgrade — new keys are always hashed with `ENROLLMENT_KEY_PEPPER`.
+
+<Aside type="danger">
+  In production, `ENROLLMENT_KEY_PEPPER` must be set. The server will refuse to start without it.
+</Aside>
+
+### Creating an Enrollment Key
+
+<Steps>
+1. Authenticate with a user session that has the `organizations:write` permission.
+2. Send a `POST` request to `/api/v1/enrollment-keys`.
+3. Copy the `key` field from the response and embed it in the agent installer or provisioning script.
+</Steps>
+
+```bash
+curl -X POST https://breeze.yourdomain.com/api/v1/enrollment-keys \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "orgId": "ORG_UUID",
+    "siteId": "SITE_UUID",
+    "name": "NYC Office Deployment",
+    "maxUsage": 50,
+    "expiresAt": "2026-03-01T00:00:00Z"
+  }'
+```
+
+**Request body fields:**
+
+| Field | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `orgId` | `string (uuid)` | Depends on scope | Inferred for org-scoped users | Target organization. Required for partner and system scopes. |
+| `siteId` | `string (uuid)` | No | `null` | Pin enrolled agents to a specific site. |
+| `name` | `string` | Yes | -- | Human-readable label (1-255 characters). |
+| `maxUsage` | `integer` | No | `1` | Maximum number of agents that can enroll with this key (1-100,000). |
+| `expiresAt` | `string (datetime)` | No | Now + TTL | ISO 8601 expiration. Defaults to the current time plus `ENROLLMENT_KEY_DEFAULT_TTL_MINUTES` (default: 30 days). |
+
+<Aside>
+  The default TTL can be changed by setting the `ENROLLMENT_KEY_DEFAULT_TTL_MINUTES` environment variable. If not set, enrollment keys expire 30 days (43200 minutes) after creation.
+</Aside>
+
+### TTL and Max Usage
+
+Enrollment keys have two expiration mechanisms:
+
+- **TTL (`expiresAt`)**: After this timestamp, the key cannot be used regardless of remaining usage. The default is 30 days from creation.
+- **Max usage (`maxUsage`)**: Limits the number of agents that can enroll with this key. Each successful enrollment increments `usageCount`. Once `usageCount` reaches `maxUsage`, the key is exhausted.
+
+These constraints work together. A key with `maxUsage: 50` and a 24-hour TTL will stop accepting enrollments when either 50 agents have used it or 24 hours have passed, whichever comes first.
+
+### Key Rotation
+
+Enrollment key rotation generates new key material in-place. The usage counter is reset to zero. You can optionally update `maxUsage` and `expiresAt` during rotation.
+
+```bash
+curl -X POST https://breeze.yourdomain.com/api/v1/enrollment-keys/KEY_UUID/rotate \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "maxUsage": 100,
+    "expiresAt": "2026-04-01T00:00:00Z"
+  }'
+```
+
+If `maxUsage` or `expiresAt` are omitted from the rotation request, the existing values are preserved.
+
+### Deletion
+
+Unlike API keys (which are soft-deleted), enrollment keys are **hard deleted** from the database:
+
+```bash
+curl -X DELETE https://breeze.yourdomain.com/api/v1/enrollment-keys/KEY_UUID \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
+## Multi-Tenant Access Control
+
+Both key types enforce the Breeze multi-tenant hierarchy:
+
+| Scope | API Keys | Enrollment Keys |
+|-------|----------|-----------------|
+| **Organization** | Can only manage keys for their own org. | Can only manage keys for their own org. `orgId` is inferred if omitted. |
+| **Partner** | Can manage keys for any org they have access to. | Must provide `orgId`. Limited to accessible orgs. |
+| **System** | Can manage keys for any org. | Must provide `orgId`. Unrestricted. |
+
+All management endpoints require the `organizations:read` permission for listing/viewing and `organizations:write` for creating, updating, rotating, and deleting.
+
+---
+
+## API Reference
+
+### API Key Endpoints
+
+All routes are prefixed with `/api/v1/api-keys`. All routes require JWT authentication and the noted permissions.
+
+#### `GET /api-keys`
+
+List API keys for accessible organizations. The `keyHash` is never returned.
+
+**Query parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `page` | `string` | Page number (default: `1`). |
+| `limit` | `string` | Results per page (default: `50`, max: `100`). |
+| `orgId` | `string (uuid)` | Filter by organization. |
+| `status` | `active \| revoked \| expired` | Filter by key status. The expiry date decides: a key whose `expiresAt` has passed is `expired`, not `active`, even before anybody tries it. A revoked key stays `revoked`. |
+| `search` | `string` | Only keys whose name or `keyPrefix` contains this text, over every page. Upper and lower case are the same. |
+
+**Required permission:** `organizations:read`
+
+---
+
+#### `POST /api-keys`
+
+Create a new API key. Returns the full key exactly once.
+
+**Required permission:** `organizations:write` + MFA
+
+**Response (201):**
+```json
+{
+  "id": "uuid",
+  "orgId": "uuid",
+  "name": "My Key",
+  "key": "brz_...",
+  "keyPrefix": "brz_aBcDeFgH",
+  "scopes": ["devices:read"],
+  "expiresAt": "2026-12-31T23:59:59.000Z",
+  "rateLimit": 1000,
+  "mcpDomains": null,
+  "createdBy": "uuid",
+  "createdAt": "2026-02-18T...",
+  "status": "active",
+  "warning": "Store this API key securely. It will not be shown again."
+}
+```
+
+---
+
+#### `GET /api-keys/:id`
+
+Retrieve metadata for a single API key. The `keyHash` is not included.
+
+**Required permission:** `organizations:read`
+
+---
+
+#### `PATCH /api-keys/:id`
+
+Update an active API key's name, scopes, rate limit, or MCP tool areas. Cannot update revoked or expired keys.
+
+**Required permission:** `organizations:write` + MFA
+
+**Request body (all fields optional):**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | `string` | New display name (1-255 characters). |
+| `scopes` | `string[]` | Replace the scopes array. |
+| `rateLimit` | `integer` | New rate limit (1-100,000 requests/hour). |
+| `mcpDomains` | `string[] \| null` | Limit the key to MCP tool areas, or `null` for all tools. Widening needs the same delegation rights as granting the key's scopes. |
+
+---
+
+#### `DELETE /api-keys/:id`
+
+Revoke an API key (soft delete). Sets status to `revoked`.
+
+**Required permission:** `organizations:write` + MFA
+
+---
+
+#### `POST /api-keys/:id/rotate`
+
+Generate new key material. The old key is immediately invalidated. Usage stats are reset. Returns the new full key once.
+
+**Required permission:** `organizations:write` + MFA
+
+---
+
+### Enrollment Key Endpoints
+
+All routes are prefixed with `/api/v1/enrollment-keys`. All routes require JWT authentication and the noted permissions.
+
+#### `GET /enrollment-keys`
+
+List enrollment keys for accessible organizations. The raw key value is never returned in list responses.
+
+**Query parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `page` | `string` | Page number (default: `1`). |
+| `limit` | `string` | Results per page (default: `50`, max: `100`). |
+| `orgId` | `string (uuid)` | Filter by organization. |
+| `expired` | `true \| false` | Filter by expiration status. |
+
+**Required permission:** `organizations:read`
+
+---
+
+#### `POST /enrollment-keys`
+
+Create a new enrollment key. Returns the raw key exactly once.
+
+**Required permission:** `organizations:write` + MFA
+
+**Response (201):**
+```json
+{
+  "id": "uuid",
+  "orgId": "uuid",
+  "siteId": "uuid or null",
+  "name": "NYC Office Deployment",
+  "usageCount": 0,
+  "maxUsage": 50,
+  "expiresAt": "2026-03-01T00:00:00.000Z",
+  "createdBy": "uuid",
+  "createdAt": "2026-02-18T...",
+  "key": "a1b2c3d4e5f6..."
+}
+```
+
+---
+
+#### `GET /enrollment-keys/:id`
+
+Retrieve metadata for a single enrollment key. The raw key is not included.
+
+**Required permission:** `organizations:read`
+
+---
+
+#### `POST /enrollment-keys/:id/rotate`
+
+Generate new key material in-place. Resets `usageCount` to zero. Optionally update `maxUsage` and `expiresAt`.
+
+**Required permission:** `organizations:write` + MFA
+
+**Request body (all fields optional):**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `maxUsage` | `integer \| null` | New max usage (1-100,000), or `null` for unlimited. |
+| `expiresAt` | `string (datetime)` | New expiration timestamp. |
+
+---
+
+#### `DELETE /enrollment-keys/:id`
+
+Permanently delete an enrollment key (hard delete).
+
+**Required permission:** `organizations:write` + MFA
+
+---
+
+## Audit Logging
+
+Every mutating operation on both key types is recorded in the audit log with:
+
+- **Actor**: The user ID and email of the person performing the action.
+- **Action**: `api_key.create`, `api_key.update`, `api_key.rotate`, `api_key.revoke`, `enrollment_key.create`, `enrollment_key.rotate`, `enrollment_key.delete`.
+- **Resource**: The key ID and name.
+- **Details**: Changed fields, scope updates, usage counts, and expiration changes.
+- **Request metadata**: IP address (from `X-Forwarded-For` or `X-Real-IP`) and user agent.
+
+---
+
+## Security Best Practices
+
+<Steps>
+1. **Use scoped keys.** Assign the minimum set of scopes needed for each integration. Avoid the wildcard `"*"` scope in production.
+2. **Set expiration dates.** Always set `expiresAt` on API keys to limit the blast radius of a leaked credential.
+3. **Rotate keys regularly.** Use the `/rotate` endpoint to generate new key material without changing the key ID or configuration.
+4. **Keep enrollment keys short-lived.** The default 60-minute TTL is intentional. Only extend it if your deployment workflow requires it.
+5. **Set tight `maxUsage` limits.** If you are deploying 10 agents, set `maxUsage: 10` rather than leaving it open.
+6. **Pin enrollment keys to a site.** Use `siteId` to ensure agents enroll into the correct location.
+7. **Store keys in a secrets manager.** Never commit API keys to version control or embed them in client-side code.
+8. **Monitor usage.** Review `lastUsedAt`, `usageCount`, and audit logs to detect anomalous key usage.
+9. **Revoke unused keys.** Periodically review active keys and revoke any that are no longer needed.
+10. **Require MFA.** Key management endpoints enforce MFA verification. Ensure all administrators have MFA enabled.
+</Steps>
+
+---
+
+## Troubleshooting
+
+### "Missing X-API-Key header" (401)
+
+The request did not include the `X-API-Key` header. Ensure the header name is exactly `X-API-Key` (case-sensitive in some HTTP clients).
+
+### "Invalid API key format" (401)
+
+The provided key does not start with `brz_`. Check that the full key is being sent, not the key prefix or key ID.
+
+### "Invalid API key" (401)
+
+The SHA-256 hash of the provided key does not match any record in the database. Possible causes:
+- The key was rotated and the old value is being used.
+- The key was copy-pasted incorrectly (trailing whitespace, truncation).
+
+### "API key is revoked" / "API key is expired" (401)
+
+The key exists but is no longer active. Create a new key or rotate an existing active key.
+
+### "Rate limit exceeded" (429)
+
+The key has exceeded its configured `rateLimit` within the current 1-hour window. Check the `Retry-After` response header for how long to wait. To increase the limit, update the key via `PATCH /api-keys/:id` with a higher `rateLimit` value.
+
+### "API key does not have required permissions" (403)
+
+The key's `scopes` array does not include any of the scopes required by the endpoint. Update the key's scopes or use a key with broader permissions.
+
+### "Organization context required" (403)
+
+An organization-scoped user attempted an operation without a valid `orgId` in their authentication context. This typically indicates a misconfigured user account.
+
+### "Cannot update revoked API key" (400)
+
+Only `active` keys can be updated or rotated. If you need to restore access, create a new key.
+
+### Enrollment key not working during agent enrollment
+
+- **Key expired**: Check `expiresAt`. The default TTL is 60 minutes. Create a new key or rotate the existing one.
+- **Usage exhausted**: Check `usageCount` against `maxUsage`. Rotate the key to reset the counter, or create a new key with a higher `maxUsage`.
+- **Wrong organization**: Verify the `orgId` on the enrollment key matches the target organization.
+- **Pepper mismatch**: If the server's pepper environment variable changed since the key was created, existing keys will fail validation. Rotate or recreate affected keys.
+
+### "No enrollment key pepper configured" (server startup error)
+
+In production, one of these environment variables must be set: `ENROLLMENT_KEY_PEPPER`, `APP_ENCRYPTION_KEY`, `SECRET_ENCRYPTION_KEY`, or `JWT_SECRET`. This protects enrollment key hashes from rainbow table attacks.

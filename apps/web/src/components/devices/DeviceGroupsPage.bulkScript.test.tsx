@@ -1,0 +1,772 @@
+import '@/lib/i18n';
+
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { GroupExecutionSummary, ScriptRunGroupPreview } from '@breeze/shared';
+
+import DeviceGroupsPage from './DeviceGroupsPage';
+import { useGroupScriptRun } from './GroupScriptRun';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { showToast } from '../shared/Toast';
+import { navigateTo } from '@/lib/navigation';
+import { reviewListHref } from './admissions/admissionHash';
+
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+}));
+
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/navigation')>(),
+  navigateTo: vi.fn(async () => 'soft'),
+}));
+
+vi.mock('../shared/Toast', () => ({
+  showToast: vi.fn(),
+}));
+
+vi.mock('../../hooks/useFilterPreview', () => ({
+  useFilterPreview: () => ({ preview: null, loading: false, error: undefined, refresh: vi.fn() }),
+}));
+
+const mockFetch = vi.mocked(fetchWithAuth);
+const mockToast = vi.mocked(showToast);
+
+const json = (body: unknown, status = 200) =>
+  ({ ok: status >= 200 && status < 300, status, json: async () => body }) as unknown as Response;
+
+const DEV_A = '11111111-1111-4111-8111-111111111111';
+const DEV_B = '22222222-2222-4222-8222-222222222222';
+const DEV_C = '33333333-3333-4333-8333-333333333333';
+
+const LIST_RESPONSES: Record<string, unknown> = {
+  '/device-groups': {
+    data: [
+      { id: 'group-1', name: 'Servers', type: 'static', deviceCount: 2, deviceIds: [DEV_A, DEV_B] },
+      { id: 'group-2', name: 'Workstations', type: 'static', deviceCount: 2, deviceIds: [DEV_B, DEV_C] },
+    ],
+    total: 2,
+  },
+  '/devices': { data: [], pagination: { page: 1, limit: 50, total: 0 } },
+  '/orgs/sites': { data: [], pagination: { page: 1, limit: 50, total: 0 } },
+  '/policies': { data: [], pagination: { page: 1, limit: 50, total: 0 } },
+  '/configuration-policies': { data: [], pagination: { page: 1, limit: 50, total: 0 } },
+  '/scripts': {
+    data: [
+      { id: 'script-1', name: 'Restart service', language: 'powershell', osTypes: ['windows'], runAs: 'user' },
+      {
+        id: 'script-2', name: 'Rename host', language: 'powershell', osTypes: ['windows'], runAs: 'system',
+        parameters: [{ name: 'suffix', type: 'string', required: true, defaultValue: 'lab' }],
+      },
+      { id: 'script-3', name: 'Mac only', language: 'bash', osTypes: ['macos'] },
+    ],
+    pagination: { page: 1, limit: 100, total: 3 },
+  },
+};
+
+type Handler = (url: string, init?: RequestInit) => Response | undefined;
+let override: Handler = () => undefined;
+
+const PREVIEW_URL = '/scripts/group-target/preview';
+const DIGEST = 'a'.repeat(64);
+const NEW_DIGEST = 'b'.repeat(64);
+
+const membersOf = (ids: string[]) => ({ data: ids.map((deviceId) => ({ deviceId, osType: 'windows' })), total: ids.length });
+
+type GroupPart = { groupId: string; count: number; refused?: boolean; execution?: GroupExecutionSummary };
+/** What the server answers for the two groups, with the parts a test changes. */
+function previewOf({ groups, ...rest }: Partial<Omit<ScriptRunGroupPreview, 'groups'>> & { groups?: GroupPart[] } = {}): ScriptRunGroupPreview {
+  const count = rest.count ?? 3;
+  return {
+    count,
+    previewDigest: count > 0 && count <= 500 ? DIGEST : null,
+    maxTargets: 500,
+    organizations: count > 0 && count <= 500 ? [{ orgId: 'org-1', count }] : [],
+    osTypes: ['windows'],
+    outsideSites: 0,
+    ...rest,
+    groups: (groups ?? [{ groupId: 'group-1', count: 2 }, { groupId: 'group-2', count: 2 }]).map((group) => ({
+      refused: false, execution: { source: 'members', memberCount: group.count }, ...group,
+    })),
+  };
+}
+
+/** The server's preview at this moment. */
+let present: ScriptRunGroupPreview;
+
+const previewAnswer = (preview: ScriptRunGroupPreview): Handler => (url) =>
+  url.split('?')[0] === PREVIEW_URL ? json({ data: preview }) : undefined;
+const executeAnswer = (body: unknown, status = 200): Handler => (url, init) =>
+  /\/execute$/.test(url.split('?')[0]) && init?.method === 'POST' ? json(body, status) : undefined;
+const changedTo = (preview: ScriptRunGroupPreview) =>
+  executeAnswer({ error: 'not the confirmed devices', code: 'GROUP_TARGET_CHANGED', count: preview.count, preview }, 409);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  override = () => undefined;
+  present = previewOf();
+  useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
+  useOrgStore.setState({
+    currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, error: null,
+    organizations: [{ id: 'org-1', partnerId: 'p-1', name: 'Customer One' } as never],
+  });
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    const custom = override(url, init);
+    if (custom) return custom;
+    const path = url.split('?')[0];
+    if (path === PREVIEW_URL) return json({ data: present });
+    // The static groups' own member lists on the page.
+    if (path === '/device-groups/group-1/devices') return json(membersOf([DEV_A, DEV_B]));
+    if (path === '/device-groups/group-2/devices') return json(membersOf([DEV_B, DEV_C]));
+    if (path in LIST_RESPONSES) return json(LIST_RESPONSES[path]);
+    return json({ error: 'Not Found', path }, 404);
+  });
+});
+
+const calls = () => mockFetch.mock.calls.map(([url, init]) => ({ url: String(url), init: init as RequestInit | undefined }));
+const executeCalls = () => calls().filter((c) => /^\/scripts\/[^/]+\/execute$/.test(c.url));
+const memberReads = () => calls().filter((c) => /^\/device-groups\/[^/]+\/devices/.test(c.url));
+const listReads = () => calls().filter((c) => c.url.startsWith('/device-groups?')).length;
+const previewCalls = () => calls().filter((c) => c.url === PREVIEW_URL);
+const bodyOf = (call: { init?: RequestInit }) => JSON.parse(String(call.init?.body)) as Record<string, unknown>;
+const errorToasts = () => mockToast.mock.calls.map(([toast]) => toast).filter((toast) => toast.type === 'error');
+
+/** Ticks groups (every group unless named) and presses Run script in the selection bar. */
+async function pressRunScript(only?: string) {
+  render(<DeviceGroupsPage />);
+  await screen.findByText('Servers');
+  // First checkbox is "select all groups".
+  const boxes = screen.getAllByRole('checkbox');
+  fireEvent.click(only ? boxes[['Servers', 'Workstations'].indexOf(only) + 1] : boxes[0]);
+  fireEvent.click(await screen.findByTestId('groups-run-script'));
+}
+
+/** Holds the answers to `path` until `release` is called. */
+function hold(path: RegExp) {
+  let open = () => {};
+  const gate = new Promise<void>((done) => { open = done; });
+  const serve = mockFetch.getMockImplementation()!;
+  mockFetch.mockImplementation(async (url, init) => {
+    if (path.test(String(url))) await gate;
+    return serve(url, init);
+  });
+  return async () => {
+    await act(async () => { open(); await gate; });
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+  };
+}
+
+/** Chooses a script in the shared dialog, up to the question. */
+async function chooseScript(scriptId = 'script-1', only?: string) {
+  await pressRunScript(only);
+  fireEvent.click(await screen.findByTestId(`script-picker-row-${scriptId}`));
+  return screen.findByTestId('group-script-confirm');
+}
+
+const confirm = () => fireEvent.click(screen.getByTestId('group-script-run'));
+const runButtonOff = () => expect(screen.getByTestId('group-script-run')).toHaveAttribute('aria-disabled', 'true');
+const runButtonOn = () => waitFor(() => expect(screen.getByTestId('group-script-run')).not.toHaveAttribute('aria-disabled', 'true'), { timeout: 3000 });
+
+const admitAll = executeAnswer({
+  requestId: 'r1',
+  status: 'queued',
+  targets: [DEV_A, DEV_B, DEV_C].map((id) => ({ requestedDeviceId: id, admission: 'admitted' })),
+}, 201);
+
+describe('DeviceGroupsPage runs a script on groups with the shared dialog (#3429)', () => {
+  it('names the script, the groups and the number of devices before anything is sent', async () => {
+    const question = await chooseScript();
+
+    expect(question).toHaveTextContent('Restart service');
+    expect(question).toHaveTextContent('3 devices');
+    expect(within(question).getByTestId('group-script-group-group-1')).toHaveTextContent('Servers');
+    expect(within(question).getByTestId('group-script-group-group-1')).toHaveTextContent('2 devices');
+    expect(within(question).getByTestId('group-script-group-group-2')).toHaveTextContent('Workstations');
+    expect(question).toHaveTextContent(/counted once/i);
+    expect(executeCalls()).toHaveLength(0);
+  });
+
+  it('asks the server for the number of devices of the chosen groups', async () => {
+    await chooseScript();
+    expect(previewCalls()).toHaveLength(1);
+    expect(previewCalls()[0].init?.method).toBe('POST');
+    expect(bodyOf(previewCalls()[0])).toEqual({ target: { type: 'groups', groupIds: ['group-1', 'group-2'] } });
+  });
+
+  it('sends the groups once, with the confirmed number and the run context the picker chose', async () => {
+    override = admitAll;
+    await chooseScript();
+    const reads = memberReads().length;
+    confirm();
+
+    await waitFor(() => expect(executeCalls()).toHaveLength(1));
+    expect(memberReads()).toHaveLength(reads);
+    expect(executeCalls()[0].url).toBe('/scripts/script-1/execute');
+    expect(bodyOf(executeCalls()[0])).toEqual({
+      target: { type: 'groups', groupIds: ['group-1', 'group-2'] },
+      confirmedCount: 3,
+      previewDigest: DIGEST,
+      runAs: 'user', // the script's saved context, as on the device list
+    });
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await waitFor(() => expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument());
+    // The selection is done with.
+    expect(screen.queryByTestId('groups-run-script')).not.toBeInTheDocument();
+  });
+
+  it('sends one group the same way', async () => {
+    present = previewOf({ count: 2, groups: [{ groupId: 'group-2', count: 2 }] });
+    override = admitAll;
+    const question = await chooseScript('script-1', 'Workstations');
+    expect(question).not.toHaveTextContent(/counted once/i);
+    confirm();
+
+    await waitFor(() => expect(executeCalls()).toHaveLength(1));
+    expect(bodyOf(previewCalls()[0])).toEqual({ target: { type: 'groups', groupIds: ['group-2'] } });
+    expect(bodyOf(executeCalls()[0])).toEqual({
+      target: { type: 'groups', groupIds: ['group-2'] }, confirmedCount: 2, previewDigest: DIGEST, runAs: 'user',
+    });
+  });
+
+  it('sends the parameters the person filled in', async () => {
+    override = admitAll;
+    await pressRunScript();
+    fireEvent.click(await screen.findByTestId('script-picker-row-script-2'));
+    fireEvent.change(await screen.findByDisplayValue('lab'), { target: { value: 'prod' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /run script/i }));
+    await screen.findByTestId('group-script-confirm');
+    confirm();
+
+    await waitFor(() => expect(executeCalls()).toHaveLength(1));
+    expect(executeCalls()[0].url).toBe('/scripts/script-2/execute');
+    expect(bodyOf(executeCalls()[0])).toMatchObject({ parameters: { suffix: 'prod' }, runAs: 'system' });
+  });
+
+  it('offers only scripts for the operating systems in the groups', async () => {
+    await pressRunScript();
+    await screen.findByTestId('script-picker-row-script-1');
+    expect(screen.queryByTestId('script-picker-row-script-3')).not.toBeInTheDocument();
+  });
+
+  it('links the message to the runs of the script', async () => {
+    override = admitAll;
+    await chooseScript();
+    confirm();
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    const toast = mockToast.mock.calls.map(([t]) => t).find((t) => t.type === 'success')!;
+    expect(toast.action?.label).toBe('View runs');
+    toast.action?.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/scripts/script-1/executions');
+  });
+
+  it('sends one request for two quick presses', async () => {
+    override = admitAll;
+    await chooseScript();
+    confirm();
+    confirm();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(executeCalls()).toHaveLength(1);
+  });
+
+  it('keeps the chosen groups when the list is read again behind the question', async () => {
+    override = admitAll;
+    await chooseScript();
+    // The filter hides the groups in the list; the question and the run keep them.
+    act(() => { window.location.hash = '#review=needs'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.getByTestId('group-script-group-group-2')).toHaveTextContent('Workstations');
+    confirm();
+    await waitFor(() => expect(executeCalls()).toHaveLength(1));
+    expect(bodyOf(executeCalls()[0]).target).toEqual({ type: 'groups', groupIds: ['group-1', 'group-2'] });
+    act(() => { window.history.replaceState(null, '', window.location.pathname); });
+  });
+
+  it('closes the question when the organization at the top changes', async () => {
+    await chooseScript();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+    await waitFor(() => expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('groups-run-script')).not.toBeInTheDocument();
+    expect(executeCalls()).toHaveLength(0);
+  });
+
+  it.each([
+    ['the number', undefined],
+    ['a refusal', () => json({ error: 'server text', code: 'GROUP_NOT_FOUND', groupIds: ['group-2'] }, 404)],
+  ])('opens nothing and says nothing when the organization changes before %s arrives', async (_what, answer) => {
+    if (answer) override = (url) => (url === PREVIEW_URL ? answer() : undefined);
+    const release = hold(/group-target\/preview$/);
+    await pressRunScript();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+    await release();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is cleared', () => fireEvent.click(screen.getByRole('button', { name: /clear selection/i }))],
+    ['loses a group', () => fireEvent.click(screen.getAllByRole('checkbox')[2])],
+  ])('opens nothing when the selection %s while the number is read', async (_what, change) => {
+    const release = hold(/group-target\/preview$/);
+    await pressRunScript();
+    expect(previewCalls()).toHaveLength(1);
+    change();
+    await release();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('takes a new press for the changed selection at once, and runs on that selection', async () => {
+    const release = hold(/group-target\/preview$/);
+    await pressRunScript();
+    expect(screen.getByTestId('groups-run-script')).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('checkbox')[2]);
+    expect(screen.getByTestId('groups-run-script')).toBeEnabled();
+    present = previewOf({ count: 2, groups: [{ groupId: 'group-1', count: 2 }] });
+    fireEvent.click(screen.getByTestId('groups-run-script'));
+    await release();
+    fireEvent.click(await screen.findByTestId('script-picker-row-script-1'));
+    const question = await screen.findByTestId('group-script-confirm');
+    expect(question).toHaveTextContent('will run on 2 devices');
+    expect(within(question).queryByTestId('group-script-group-group-2')).not.toBeInTheDocument();
+    expect(previewCalls().map((call) => bodyOf(call).target)).toEqual([
+      { type: 'groups', groupIds: ['group-1', 'group-2'] }, { type: 'groups', groupIds: ['group-1'] },
+    ]);
+  });
+
+  it('goes on when the list was read again and the same groups are ticked', async () => {
+    const release = hold(/group-target\/preview$/);
+    const props = (ids: string[]) => ({ selectedGroupIds: new Set(ids), organizationName: () => undefined, onRan: vi.fn(), onStale: vi.fn() });
+    const { result, rerender } = renderHook(useGroupScriptRun, { initialProps: props(['group-1', 'group-2']) });
+    act(() => void result.current.start([{ id: 'group-1', name: 'Servers' }, { id: 'group-2', name: 'Workstations' }]));
+    rerender(props(['group-2', 'group-1']));
+    expect(result.current.starting).toBe(true);
+    await release();
+    expect(result.current.starting).toBe(false);
+    expect(result.current.dialogs).toBeTruthy();
+  });
+
+  it('stays open, on Escape too, until the answer to the run is there', async () => {
+    override = admitAll;
+    const release = hold(/\/execute$/);
+    await chooseScript();
+    confirm();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('group-script-confirm')).toBeInTheDocument();
+    await release();
+    await waitFor(() => expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument());
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('does not offer the action to a person who may not run scripts', async () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'read' }, { resource: 'scripts', action: 'read' }] } as never });
+    render(<DeviceGroupsPage />);
+    await screen.findByText('Servers');
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    await screen.findByText('2 groups selected');
+    expect(screen.queryByTestId('groups-run-script')).not.toBeInTheDocument();
+  });
+
+  it('says which targets the server did not admit instead of reporting success', async () => {
+    override = executeAnswer({
+      requestId: 'r2',
+      status: 'partially_queued',
+      targets: [
+        { requestedDeviceId: DEV_A, admission: 'admitted' },
+        { requestedDeviceId: DEV_B, admission: 'excluded', reasonCode: 'os_incompatible' },
+        { requestedDeviceId: DEV_C, admission: 'denied', reasonCode: 'site_access_denied' },
+      ],
+    }, 201);
+    await chooseScript();
+    confirm();
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'warning',
+          message: expect.stringMatching(/1 of 3.*not compatible with this device's operating system.*access to this device's site/),
+          action: expect.objectContaining({ label: 'View runs' }),
+        }),
+      ),
+    );
+    expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('keeps the question open with the reason, and without a Run button to press, when no target was admitted', async () => {
+    override = executeAnswer({
+      requestId: 'r3',
+      status: 'rejected',
+      targets: [DEV_A, DEV_B, DEV_C].map((id) => ({ requestedDeviceId: id, admission: 'denied', reasonCode: 'script_org_mismatch' })),
+    }, 201);
+    await chooseScript();
+    confirm();
+    expect(await screen.findByText(/not queued on any device \(This script belongs to a different organization than the device\)/)).toBeInTheDocument();
+    expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(screen.getByTestId('group-script-confirm')).toBeInTheDocument();
+    runButtonOff();
+  });
+
+  it("shows the server's message for a refused run, takes no second press and keeps the selection", async () => {
+    override = executeAnswer({ error: 'Script is archived' }, 409);
+    await chooseScript();
+    confirm();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Script is archived');
+    expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(screen.getByTestId('groups-run-script')).toBeInTheDocument();
+    runButtonOff();
+    confirm();
+    expect(executeCalls()).toHaveLength(1);
+  });
+
+  it('lets the person press again when the server only asked to wait', async () => {
+    override = executeAnswer({ error: 'Too many requests' }, 429);
+    await chooseScript();
+    confirm();
+    await screen.findByRole('alert');
+    await runButtonOn();
+  });
+
+  it('says the result is not known when no answer came, reads again and does not send twice', async () => {
+    const serve = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url, init) => {
+      if (/\/execute$/.test(String(url))) throw new TypeError('Failed to fetch');
+      return serve(url, init);
+    });
+    await chooseScript();
+    const before = listReads();
+    confirm();
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: expect.stringMatching(/not known/),
+      action: expect.objectContaining({ label: 'View runs' }),
+    })));
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+    expect(executeCalls()).toHaveLength(1);
+    expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a plain error', { error: 'Internal Server Error' }, 500],
+    ['an error with a code', { error: 'Queue is down', code: 'QUEUE_UNAVAILABLE' }, 503],
+  ])('a server error with a body (%s) is not known, closes the question and points to the runs', async (_what, body, status) => {
+    override = executeAnswer(body, status);
+    await chooseScript();
+    confirm();
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/not known/), action: expect.objectContaining({ label: 'View runs' }),
+    })));
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('group-script-run')).not.toBeInTheDocument();
+    expect(executeCalls()).toHaveLength(1);
+  });
+
+  it('names the organizations a group reaches, with the devices of each', async () => {
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true,
+      organizations: [['org-1', 'Customer One'], ['org-2', 'Customer Two']].map(([id, name]) => ({ id, partnerId: 'p-1', name }) as never),
+    });
+    present = previewOf({ organizations: [{ orgId: 'org-2', count: 2 }, { orgId: 'org-1', count: 1 }] });
+    const question = await chooseScript();
+    const list = within(question).getByTestId('group-script-orgs');
+    expect(list).toHaveTextContent('In 2 organizations');
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Customer One1 device', 'Customer Two2 devices']);
+  });
+
+  it('counts the organizations whose name the page does not have', async () => {
+    present = previewOf({ organizations: [{ orgId: 'org-1', count: 1 }, { orgId: 'org-8', count: 1 }, { orgId: 'org-9', count: 1 }] });
+    const list = within(await chooseScript()).getByTestId('group-script-orgs');
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Customer One1 device', '2 organizations without a known name2 devices']);
+  });
+});
+
+describe('the devices are others than the ones the person confirmed', () => {
+  const four = previewOf({ count: 4, previewDigest: NEW_DIGEST, groups: [{ groupId: 'group-1', count: 2 }, { groupId: 'group-2', count: 3 }] });
+
+  it('asks again with the new number, and sends that number when it is confirmed', async () => {
+    await chooseScript();
+    override = changedTo(four);
+    confirm();
+
+    expect(await screen.findByTestId('group-script-changed')).toHaveTextContent(/Nothing ran\. There are now 4 devices/);
+    expect(screen.getByTestId('group-script-confirm')).toHaveTextContent('will run on 4 devices');
+    expect(screen.getByTestId('group-script-group-group-2')).toHaveTextContent('3 devices');
+    // The dialog says it; a message on top would say it twice.
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    override = admitAll;
+    await runButtonOn();
+    expect(executeCalls()).toHaveLength(1);
+    confirm();
+    await waitFor(() => expect(executeCalls()).toHaveLength(2));
+    expect(bodyOf(executeCalls()[1])).toMatchObject({
+      target: { type: 'groups', groupIds: ['group-1', 'group-2'] }, confirmedCount: 4, previewDigest: NEW_DIGEST,
+    });
+  });
+
+  it('asks again when another device took the place of one, although the number is the same', async () => {
+    await chooseScript();
+    override = changedTo(previewOf({ previewDigest: NEW_DIGEST }));
+    confirm();
+    expect(await screen.findByTestId('group-script-changed')).toHaveTextContent('There are now 3 devices');
+    expect(executeCalls()).toHaveLength(1);
+  });
+
+  it('takes no press on the question that came back for about a second, and announces the new number', async () => {
+    await chooseScript();
+    // The region is there before its text is, so that the text is read out.
+    const region = screen.getByTestId('group-script-status');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    override = changedTo(four);
+    confirm();
+    await screen.findByTestId('group-script-changed');
+    expect(screen.getByTestId('group-script-status')).toBe(region);
+    expect(region).toHaveTextContent('There are now 4 devices');
+
+    confirm();
+    await act(async () => { await new Promise((done) => setTimeout(done, 300)); });
+    confirm();
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(executeCalls()).toHaveLength(1);
+
+    await runButtonOn();
+    confirm();
+    await waitFor(() => expect(executeCalls()).toHaveLength(2));
+  });
+
+  it('says why and offers no Run when no device is left', async () => {
+    await chooseScript();
+    override = changedTo(previewOf({
+      count: 0,
+      groups: [
+        { groupId: 'group-1', count: 0 },
+        { groupId: 'group-2', count: 0, refused: true, execution: { source: 'refused', reason: 'unexplained_members', memberCount: 2 } },
+      ],
+    }));
+    confirm();
+    expect(await screen.findByTestId('group-script-changed')).toHaveTextContent(/Nothing ran/);
+    expect(screen.getByTestId('group-script-confirm')).toHaveTextContent('have no devices you can run a script on');
+    expect(screen.getByTestId('group-script-confirm')).not.toHaveTextContent('will run on');
+    await act(async () => { await new Promise((done) => setTimeout(done, 1100)); });
+    runButtonOff();
+  });
+
+  it('says why and offers no Run when there are more devices than a run takes', async () => {
+    await chooseScript();
+    override = changedTo(previewOf({ count: 512 }));
+    confirm();
+    await screen.findByTestId('group-script-changed');
+    expect(screen.getByTestId('group-script-confirm')).toHaveTextContent('contain 512 devices; a script can run on at most 500');
+    runButtonOff();
+  });
+
+  it('says that nothing ran and offers no Run when the answer holds no number', async () => {
+    await chooseScript();
+    override = executeAnswer({ error: 'changed', code: 'GROUP_TARGET_CHANGED' }, 409);
+    confirm();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed after you were asked\. Nothing ran/);
+    runButtonOff();
+  });
+
+  it('says that nothing ran when the organization at the top changed before the answer', async () => {
+    await chooseScript();
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    const serve = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url, init) => {
+      if (/\/execute$/.test(String(url))) { await held; return changedTo(four)(String(url), init as RequestInit)!; }
+      return serve(url, init);
+    });
+    confirm();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+    await act(async () => { release(); await held; });
+    await waitFor(() => expect(errorToasts().map((toast) => toast.message)).toEqual([expect.stringMatching(/Nothing ran/)]));
+    expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument();
+  });
+});
+
+describe('what the server leaves out or refuses is said on the page', () => {
+  const refusedGroup: GroupPart = {
+    groupId: 'group-2', count: 0, refused: true, execution: { source: 'refused', reason: 'unexplained_members', memberCount: 5 },
+  };
+
+  it('a group that may not be used as a target: no device of it, how many are left out and why', async () => {
+    present = previewOf({ count: 2, groups: [{ groupId: 'group-1', count: 2 }, refusedGroup] });
+    const row = within(await chooseScript()).getByTestId('group-script-group-group-2');
+    expect(row).toHaveTextContent('0 devices');
+    expect(row).toHaveTextContent('will skip this group');
+    expect(row).toHaveTextContent('holds members its definition does not explain');
+    expect(row).toHaveTextContent('5 devices of this group are left out.');
+    expect(within(screen.getByTestId('group-script-group-group-1')).queryByTestId('group-execution-notice-group-1')).not.toBeInTheDocument();
+  });
+
+  it('a reviewed group: how many devices are admitted, how many are not, and where to review them', async () => {
+    present = previewOf({
+      count: 3,
+      groups: [{ groupId: 'group-1', count: 2 }, { groupId: 'group-2', count: 1, execution: { source: 'admissions', memberCount: 5, admitted: 1, proposed: 4, removalProposed: 0 } }],
+    });
+    const row = within(await chooseScript()).getByTestId('group-script-group-group-2');
+    expect(row).toHaveTextContent('1 device');
+    expect(row).toHaveTextContent('Runs on 1 admitted device. 4 proposals are not admitted.');
+    expect(within(row).getByTestId('group-execution-review-link')).toHaveAttribute('href', reviewListHref('group-2', 'proposed'));
+  });
+
+  it('a partner-wide reviewed group: the numbers, without a link', async () => {
+    override = (url) => (url.split('?')[0] === '/device-groups' ? json({
+      data: [
+        { id: 'group-1', name: 'Servers', type: 'static', deviceCount: 2, deviceIds: [DEV_A, DEV_B] },
+        { id: 'group-2', name: 'All tagged devices', type: 'dynamic', ownerScope: 'partner', partnerId: 'p-1', orgId: null, deviceCount: 5 },
+      ],
+      total: 2,
+    }) : undefined);
+    present = previewOf({
+      groups: [{ groupId: 'group-1', count: 2 }, { groupId: 'group-2', count: 1, execution: { source: 'admissions', memberCount: 5, admitted: 1, proposed: 4, removalProposed: 0 } }],
+    });
+    const row = within(await chooseScript()).getByTestId('group-script-group-group-2');
+    expect(row).toHaveTextContent('Runs on 1 admitted device. 4 proposals are not admitted.');
+    expect(within(row).queryByTestId('group-execution-review-link')).not.toBeInTheDocument();
+  });
+
+  it('devices at sites the person has no access to', async () => {
+    present = previewOf({ outsideSites: 2 });
+    expect(await chooseScript()).toHaveTextContent('2 devices in these groups are at sites you have no access to. They are left out.');
+  });
+
+  it('opens a list of the reasons, with no script to choose, when every device is left out', async () => {
+    present = previewOf({
+      count: 0,
+      groups: [refusedGroup, { groupId: 'group-1', count: 0, execution: { source: 'admissions', memberCount: 3, admitted: 0, proposed: 3, removalProposed: 0 } }],
+    });
+    await pressRunScript();
+    const reasons = await screen.findByTestId('group-script-none');
+    expect(reasons).toHaveTextContent('have no devices you can run a script on');
+    expect(within(reasons).getByTestId('group-script-group-group-2')).toHaveTextContent('will skip this group');
+    expect(within(reasons).getByTestId('group-script-group-group-1')).toHaveTextContent('Runs on 0 devices until members are admitted.');
+    expect(screen.queryByTestId('script-picker-row-script-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('group-script-run')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('group-script-none-close'));
+    expect(screen.queryByTestId('group-script-none')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['is at other sites', { outsideSites: 2, groups: [{ groupId: 'group-1', count: 0 }, { groupId: 'group-2', count: 0 }] },
+      '2 devices in these groups are at sites you have no access to. They are left out.'],
+    ['waits for a person to admit it', { groups: [{ groupId: 'group-1', count: 0, execution: { source: 'admissions' as const, memberCount: 3, admitted: 0, proposed: 3, removalProposed: 0 } }, { groupId: 'group-2', count: 0 }] },
+      'Runs on 0 devices until members are admitted.'],
+  ])('opens the list of reasons when every device %s', async (_why, part, reason) => {
+    present = previewOf({ count: 0, ...part });
+    await pressRunScript();
+    expect(await screen.findByTestId('group-script-none')).toHaveTextContent(reason);
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing when the selected groups are empty', async () => {
+    present = previewOf({ count: 0, groups: [{ groupId: 'group-1', count: 0 }, { groupId: 'group-2', count: 0 }] });
+    await pressRunScript();
+    await waitFor(() => expect(errorToasts()).toEqual([expect.objectContaining({ message: expect.stringMatching(/have no devices you can run a script on/) })]));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('refuses more devices than a run takes before a script is chosen', async () => {
+    present = previewOf({ count: 501 });
+    await pressRunScript();
+    await waitFor(() => expect(errorToasts()).toEqual([
+      expect.objectContaining({ message: expect.stringMatching(/contain 501 devices; a script can run on at most 500/) }),
+    ]));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('refuses more groups than a run takes without asking the server', async () => {
+    const many = Array.from({ length: 501 }, (_, i) => ({ id: `group-${i}`, name: i === 0 ? 'Servers' : `Group ${i}`, type: 'static', deviceCount: 1, deviceIds: [DEV_A] }));
+    override = (url) => (url.split('?')[0] === '/device-groups' ? json({ data: many, total: many.length }) : undefined);
+    await pressRunScript();
+    await waitFor(() => expect(errorToasts()).toEqual([expect.objectContaining({ message: 'A run can target at most 500 groups.' })]));
+    expect(previewCalls()).toHaveLength(0);
+  }, 30_000);
+
+  const partnerRefusal = { error: 'server text', code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: ['group-2'] };
+  it.each([
+    ['a person without access to all organizations', partnerRefusal, 403, "Workstations: Running a script on a partner-wide device group requires access to all of the partner's organizations."],
+    ['a person of one organization', partnerRefusal, 400, 'Workstations: Partner-wide device groups cannot be used for this run.'],
+    ['a group that is gone', { error: 'server text', code: 'GROUP_NOT_FOUND', groupIds: ['group-2'] }, 404, 'This group no longer exists, or you have no access to it: Workstations. Nothing ran.'],
+  ])('names the group and the reason for %s, before a script is chosen and after the question', async (_who, body, status, message) => {
+    // A deleted group leaves the list as well: the page reads it again.
+    const readsAgain = status === 404 ? 1 : 0;
+    override = (url) => (url === PREVIEW_URL ? json(body, status) : undefined);
+    await pressRunScript();
+    await waitFor(() => expect(errorToasts().map((toast) => toast.message)).toEqual([message]));
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(listReads()).toBe(1 + readsAgain);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    override = executeAnswer(body, status);
+    fireEvent.click(await screen.findByTestId('groups-run-script'));
+    fireEvent.click(await screen.findByTestId('script-picker-row-script-1'));
+    await screen.findByTestId('group-script-confirm');
+    confirm();
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    runButtonOff();
+    // Said once, beside the button.
+    expect(errorToasts()).toHaveLength(1);
+    await waitFor(() => expect(listReads()).toBe(1 + 2 * readsAgain));
+  });
+
+  it.each([
+    ['the request fails', () => json({ error: 'Something else' }, 500), /Something else/],
+    ['the answer holds no preview', () => json({ data: { count: 3 } }), /Could not read the devices of the selected groups/],
+    ['the person has to sign in with MFA', () => json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403), /MFA|multi-factor/i],
+  ])('opens nothing and says so when %s', async (_what, answer, message) => {
+    override = (url) => (url === PREVIEW_URL ? answer() : undefined);
+    await pressRunScript();
+    await waitFor(() => expect(errorToasts()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(executeCalls()).toHaveLength(0);
+  });
+});
+
+describe('the script run of the Groups page', () => {
+  const src = resolve(__dirname, '../..');
+  const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
+  const resolveImport = (from: string, spec: string) => {
+    const base = spec.startsWith('@/') ? join(src, spec.slice(2)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
+    return base === null ? undefined : [base, `${base}.tsx`, `${base}.ts`, join(base, 'index.ts'), join(base, 'index.tsx')].find(isFile);
+  };
+  const source = (path: string) => readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+  /** Every module the page loads, with its source. */
+  function loadedModules() {
+    const modules = new Map<string, string>();
+    const queue = [join(src, 'components/devices/DeviceGroupsPage.tsx')];
+    while (queue.length > 0) {
+      const path = queue.shift()!;
+      if (modules.has(path)) continue;
+      const text = source(path);
+      modules.set(path, text);
+      for (const [, spec] of text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
+        const target = resolveImport(path, spec);
+        if (target && /\.tsx?$/.test(target)) queue.push(target);
+      }
+    }
+    return modules;
+  }
+
+  it('is posted by one module of the page, with the chosen groups', () => {
+    const modules = loadedModules();
+    const name = (path: string) => relative(src, path);
+    const page = [...modules].filter(([path]) => /^components\/devices\/[^/]*Group[^/]*\.tsx?$/.test(name(path)));
+    expect(page.length).toBeGreaterThan(3);
+
+    const posting = page.filter(([, text]) => /\/execute[`"']/.test(text));
+    expect(posting.map(([path]) => name(path))).toEqual(['components/devices/GroupScriptRun.tsx']);
+    expect(posting[0]![1]).not.toMatch(/deviceIds|\/device-groups\//);
+
+    // The page's other modules hand it the groups.
+    for (const [path, text] of page) {
+      expect(text, name(path)).not.toMatch(/\b(executeScript|postScriptExecute|useScriptRun)\s*\(/);
+    }
+  });
+});

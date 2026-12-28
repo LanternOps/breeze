@@ -1,0 +1,17 @@
+{
+  "quote": {
+    "title": "QUOTE",
+    "from": "FROM",
+    "billTo": "BILL TO",
+    "issued": "Issued: {{date}}",
+    "validUntil": "Valid until: {{date}}",
+    "description": "DESCRIPTION",
+    "qty": "QTY",
+    "amount": "AMOUNT",
+    "subtotal": "Subtotal",
+    "taxLabel": "Tax",
+    "taxWithRate": "Tax ({{rate}}%)",
+    "total": "Total",
+    "viewOnline": "View online:"
+  }
+}

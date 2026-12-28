@@ -1,0 +1,152 @@
+{
+  "peripheralPage": {
+    "title": "Peripheral Control",
+    "tabs": {
+      "policies": "Policies",
+      "activity": "Activity Log"
+    }
+  },
+  "peripheralActivityLog": {
+    "errors": {
+      "fetch": "Failed to fetch activity"
+    },
+    "allEvents": "All Events",
+    "events": {
+      "connected": "Connected",
+      "disconnected": "Disconnected",
+      "blocked": "Blocked",
+      "mounted_read_only": "Read Only",
+      "policy_override": "Policy Override"
+    },
+    "peripheralType": "Peripheral type",
+    "allTypes": "All types",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
+    "vendor": "Vendor",
+    "vendorExact": "Vendor (whole name)",
+    "from": "From",
+    "to": "To",
+    "period": {
+      "lastDay": "Showing the last 24 hours. Choose dates to see other days.",
+      "oneDay": "Showing only that day. Choose a first day to see more.",
+      "order": "The first day is after the last day. Choose an earlier first day.",
+      "tooLong": "At most {{days}} days can be shown at once. Choose a shorter period."
+    },
+    "empty": "No peripheral activity found.",
+    "columns": {
+      "occurredAt": "Occurred At",
+      "eventType": "Event Type",
+      "product": "Product",
+      "serialNumber": "Serial Number",
+      "device": "Device",
+      "policy": "Policy"
+    },
+    "pagination": "Showing {{from}}–{{to}} of {{total}}",
+    "prev": "Prev",
+    "eventFilterLabel": "Event type"
+  },
+  "peripheralPoliciesList": {
+    "errors": {
+      "fetch": "Failed to fetch policies"
+    },
+    "allClasses": "All Classes",
+    "classes": {
+      "storage": "Storage",
+      "all_usb": "All USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "allActions": "All Actions",
+    "actions": {
+      "allow": "Allow",
+      "block": "Block",
+      "read_only": "Read Only",
+      "alert": "Alert"
+    },
+    "switch": {
+      "off": "Switch off",
+      "on": "Switch on",
+      "offNamed": "Switch off {{name}}",
+      "onNamed": "Switch on {{name}}",
+      "offTitle": "Switch off “{{name}}”?",
+      "onTitle": "Switch on “{{name}}”?",
+      "offMessage": "The rule “{{deviceClass}}: {{action}}” no longer applies on the devices that this policy covers. The policy and its exceptions stay, and you can switch it on again.",
+      "onMessage": "The rule “{{deviceClass}}: {{action}}” applies again on the devices that this policy covers.",
+      "everyOrganization": "This policy covers devices in every organization.",
+      "offDone": "“{{name}}” is switched off",
+      "onDone": "“{{name}}” is switched on"
+    },
+    "allStatus": "All Status",
+    "createPolicy": "Create Policy",
+    "more": "Showing the first {{shown}} of {{total}} policies. Use the filters to find the others.",
+    "notListed": "The policy you opened is not in this list. It may be hidden by a filter, or it was removed.",
+    "partnerWideOnly": "“{{policy}}” applies to all organizations. Only someone who manages policies for all organizations can change it.",
+    "openFailed": "The policy could not be opened",
+    "empty": "No peripheral policies found. Create one to get started.",
+    "columns": {
+      "deviceClass": "Device Class",
+      "action": "Action",
+      "exceptions": "Exceptions",
+      "created": "Created"
+    },
+    "partnerWideTitle": "Partner-wide policy — enforced on devices in every organization",
+    "allOrgs": "Partner-wide",
+    "classFilterLabel": "Device class",
+    "actionFilterLabel": "Action",
+    "statusFilterLabel": "Status"
+  },
+  "peripheralPolicyForm": {
+    "errors": {
+      "save": "Failed to save policy",
+      "generic": "An error occurred"
+    },
+    "editTitle": "Edit Peripheral Policy",
+    "createTitle": "Create Peripheral Policy",
+    "scope": "Scope",
+    "allOrganizations": "All organizations",
+    "partnerWide": "(partner-wide policy)",
+    "thisOrganization": "This organization only",
+    "appliesTo": "Applies to",
+    "targets": {
+      "organization": "All devices",
+      "site": "Specific sites ({{total}})",
+      "group": "Specific device groups ({{total}})",
+      "device": "Specific devices ({{total}})"
+    },
+    "targetReadOnlyHint": "Targeting can't be changed in this form. Saving keeps the current targets.",
+    "deviceClass": "Device Class",
+    "classes": {
+      "storage": "Storage",
+      "all_usb": "All USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "action": "Action",
+    "actions": {
+      "allow": "Allow",
+      "block": "Block",
+      "read_only": "Read Only",
+      "alert": "Alert"
+    },
+    "exceptions": "Exceptions",
+    "addException": "Add Exception",
+    "noExceptions": "No exceptions configured.",
+    "exceptionNumber": "Exception {{number}}",
+    "removeException": "Remove exception {{number}}",
+    "exceptionBlank": "Exception {{number}} needs a vendor, a product or a serial number. Without one it matches nothing.",
+    "vendor": "Vendor",
+    "product": "Product",
+    "serialNumber": "Serial Number",
+    "allow": "Allow:",
+    "reason": "Reason",
+    "expiresAt": "Expires (your local time)",
+    "updatePolicy": "Update Policy",
+    "createPolicy": "Create Policy",
+    "saved": {
+      "created": "Policy created",
+      "updated": "Policy updated"
+    }
+  }
+}

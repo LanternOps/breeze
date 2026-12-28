@@ -1,0 +1,136 @@
+{
+  "schema": "breeze.perf.kpi/v1",
+  "profile": "nightly-200",
+  "gitSha": "b27d1e378888026364d9e52b7f3cce0ebb1b7c1e",
+  "runId": "20261213T053348Z-6fa0dc",
+  "measuredAt": "2026-12-13T05:57:35Z",
+  "hardware": {
+    "cpuModel": "Intel(R) Xeon(R) Platinum 8358 CPU @ 2.60GHz",
+    "cpus": 4,
+    "memGiB": 7,
+    "kernel": "6.8.0-147-generic",
+    "dockerVersion": "29.9.3",
+    "baselineGrade": true
+  },
+  "stack": {
+    "profile": "wt-stack-dev",
+    "role": "all",
+    "admissionMode": "observe",
+    "e2eMode": true,
+    "autoPrepare": "on"
+  },
+  "window": {
+    "start": "2026-12-13T05:37:08.850Z",
+    "end": "2026-12-13T05:57:08.850Z",
+    "seconds": 1200,
+    "agentMinutes": 4000
+  },
+  "kpis": {
+    "agentCostCpuMsPerAgentMin": 44.51672765102272,
+    "heartbeatP95Ms": 49.187388075573644,
+    "dbTxPerAgentMin": 12.58120590909091,
+    "heartbeatP50Ms": 25.58869237838564,
+    "heartbeatP99Ms": 77.5635560638688,
+    "idleCpuMsPerMin": 1907.4535714285698,
+    "requestsPerAgentMin": 2.48475,
+    "elu": {
+      "mean": 0.12830466456130515,
+      "max": 0.49055923637663745
+    },
+    "lagMaxSeconds": 0.212205567,
+    "poolWaitingMax": 0,
+    "dbTxByLabel": {
+      "unlabelled": 10.727539204545455,
+      "topology diagnostic intent discovery": 0.29977647727272727,
+      "agentWs.commandResult.finalize": 0.19969829545454548,
+      "topology collection candidates": 0.1500781818181818,
+      "topology repair candidates": 0.1500781818181818,
+      "topology template application pending discovery": 0.1500781818181818,
+      "callerVerification.publisher": 0.06000977272727273,
+      "topology diagnostic sweep": 0.06000977272727273,
+      "offlineEffects.due": 0.05980863636363637,
+      "offlineEffects.prune": 0.05980863636363637,
+      "agentWs.onClose.markOffline": 0.04022727272727273,
+      "topology alert transitions": 0.019951136363636362,
+      "topology monitoring assessment discovery": 0.019951136363636362,
+      "topology monitoring due policies": 0.019951136363636362,
+      "topology telemetry due arms": 0.019951136363636362
+    },
+    "dbTxUnattributedPerAgentMin": 0.3657520454545544,
+    "redis": {
+      "engine": "redis-8.10.3",
+      "cpuMsPerAgentMin": 4.229448330568181,
+      "usedMemoryMaxBytes": 9619608,
+      "usedMemoryRssMaxBytes": 20373504,
+      "maxmemoryBytes": 268435456,
+      "callsPerAgentMin": 218.01162488636356,
+      "commands": {
+        "evalsha": {
+          "callsPerAgentMin": 12.451567045454544,
+          "usecPerCall": 48.067783646070836
+        },
+        "exec": {
+          "callsPerAgentMin": 10.115082045454546,
+          "usecPerCall": 17.398559578932996
+        },
+        "eval": {
+          "callsPerAgentMin": 2.0663426136363636,
+          "usecPerCall": 60.15646232652499
+        },
+        "zadd": {
+          "callsPerAgentMin": 14.015237727272726,
+          "usecPerCall": 4.754466396849947
+        },
+        "get": {
+          "callsPerAgentMin": 17.183258977272725,
+          "usecPerCall": 2.4507774311703057
+        },
+        "zremrangebyscore": {
+          "callsPerAgentMin": 9.983945227272729,
+          "usecPerCall": 3.686516095078919
+        },
+        "bzpopmin": {
+          "callsPerAgentMin": 9.37883534090909,
+          "usecPerCall": 3.3993311899758445
+        },
+        "zrange": {
+          "callsPerAgentMin": 19.626495113636363,
+          "usecPerCall": 1.419957467397808
+        },
+        "set": {
+          "callsPerAgentMin": 5.714069659090909,
+          "usecPerCall": 3.9087651129400225
+        },
+        "expire": {
+          "callsPerAgentMin": 10.246218863636363,
+          "usecPerCall": 1.9888172716840136
+        },
+        "hmget": {
+          "callsPerAgentMin": 11.564589772727274,
+          "usecPerCall": 1.7263440838555075
+        },
+        "del": {
+          "callsPerAgentMin": 12.2579025,
+          "usecPerCall": 1.5638032096214889
+        },
+        "zrangebyscore": {
+          "callsPerAgentMin": 9.597848749999999,
+          "usecPerCall": 1.7954662638712282
+        },
+        "xadd": {
+          "callsPerAgentMin": 3.5975528409090907,
+          "usecPerCall": 4.17624458418941
+        },
+        "zrem": {
+          "callsPerAgentMin": 3.1256602272727276,
+          "usecPerCall": 4.12145953891196
+        }
+      }
+    }
+  },
+  "notes": [],
+  "sources": {
+    "agentsimReport": "agentsim.json",
+    "samples": "samples.csv"
+  }
+}

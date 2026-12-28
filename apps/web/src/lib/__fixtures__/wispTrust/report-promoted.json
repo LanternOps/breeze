@@ -1,0 +1,94 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orgId": "8780e4a6-1db0-489a-bd47-94f4e1a5aa3f",
+      "windowDays": 30,
+      "generatedAt": "2026-12-02T21:24:38.230Z",
+      "totals": {
+        "proposed": 0,
+        "notSent": 0,
+        "awaitingApproval": 0,
+        "acceptedByPerson": 0,
+        "acceptedByPolicy": 0,
+        "declined": 0,
+        "expiredOrWithdrawn": 0,
+        "notRunRunning": 0,
+        "notRunUnconfirmed": 0,
+        "notRunOther": 0,
+        "notRunWithdrawn": 0,
+        "notRunNotDelivered": 0,
+        "done": 0,
+        "failed": 0,
+        "indeterminate": 0,
+        "held": 0,
+        "didNotHold": 0,
+        "unknown": 0,
+        "checking": 0,
+        "notChecked": 0
+      },
+      "operations": [
+        {
+          "opKey": "manage_services:restart",
+          "counts": {
+            "proposed": 0,
+            "notSent": 0,
+            "awaitingApproval": 0,
+            "acceptedByPerson": 0,
+            "acceptedByPolicy": 0,
+            "declined": 0,
+            "expiredOrWithdrawn": 0,
+            "notRunRunning": 0,
+            "notRunUnconfirmed": 0,
+            "notRunOther": 0,
+            "notRunWithdrawn": 0,
+            "notRunNotDelivered": 0,
+            "done": 0,
+            "failed": 0,
+            "indeterminate": 0,
+            "held": 0,
+            "didNotHold": 0,
+            "unknown": 0,
+            "checking": 0,
+            "notChecked": 0
+          },
+          "graduation": {
+            "assessmentVerified": 0,
+            "bar": 6,
+            "blockedReason": "below_assessment_threshold",
+            "promoted": true
+          },
+          "adverseCount": 0,
+          "promotion": {
+            "creditedHeld": 0,
+            "bar": 6,
+            "earliestCreditedAt": null,
+            "blockedReason": "below_assessment_threshold",
+            "current": {
+              "id": "e9269d10-9301-4ab2-870d-64b2f6e24c97",
+              "promotedAt": "2026-12-02T21:24:38.199Z",
+              "requestedBy": "Requesting operator",
+              "approvedBy": "Approving operator",
+              "valid": true,
+              "invalidBy": null
+            },
+            "pendingRequest": null,
+            "requestRefusal": "promotion_not_removed",
+            "actingAvailable": false,
+            "acting": {
+              "available": false,
+              "policyOptIn": false,
+              "promotionValid": true,
+              "blocked": false,
+              "grantId": null,
+              "grantLevel": null,
+              "limitedBy": null
+            }
+          }
+        }
+      ],
+      "unclassified": 0,
+      "legacyRowsOmitted": 0
+    }
+  }
+}

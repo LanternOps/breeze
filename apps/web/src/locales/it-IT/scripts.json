@@ -1,0 +1,1461 @@
+{
+  "automationEditPage": {
+    "errors": {
+      "fetch": "Impossibile caricare l’attività",
+      "generic": "Si è verificato un errore",
+      "save": "Impossibile salvare l’attività",
+      "invalidTarget": "La destinazione dei dispositivi non è valida: {{detail}}"
+    },
+    "loading": "Caricamento attività...",
+    "breadcrumb": {
+      "automations": "Attività",
+      "new": "Nuova attività",
+      "edit": "Modifica attività"
+    },
+    "title": {
+      "create": "Crea attività",
+      "edit": "Modifica attività"
+    },
+    "description": {
+      "create": "Crea un’attività con un trigger, condizioni e azioni.",
+      "edit": "Modifica cosa fa l’attività e quando viene eseguita."
+    },
+    "managed": {
+      "title": "Gestita da un agente AI",
+      "description": "Questa attività è gestita dal suo agente AI. Configura invece l’agente."
+    },
+    "actions": {
+      "create": "Crea attività",
+      "saveChanges": "Salva modifiche",
+      "backToAutomations": "Torna ai lavori"
+    },
+    "saved": "Attività «{{name}}» salvata"
+  },
+  "automationForm": {
+    "cron": {
+      "invalid": "Espressione cron non valida",
+      "everyHourAtMinuteZero": "Ogni ora al minuto 0",
+      "everyFiveMinutes": "Ogni 5 minuti",
+      "everyFifteenMinutes": "Ogni 15 minuti",
+      "everyThirtyMinutes": "Ogni 30 minuti",
+      "everyDayAtMidnight": "Ogni giorno a mezzanotte",
+      "everyDayAtNine": "Ogni giorno alle 9:00",
+      "weekdaysAtNine": "Giorni feriali alle 9:00",
+      "everySundayAtMidnight": "Ogni domenica a mezzanotte",
+      "firstDayEveryMonth": "Primo giorno di ogni mese a mezzanotte",
+      "everyMinute": "Ogni minuto",
+      "everyNMinutes": "Ogni {{count}} minuti",
+      "everyHourAtMinute": "Ogni ora al minuto {{minute}}",
+      "timezone": "Fuso orario: {{timezone}}",
+      "quickPresets": "Preset rapidi:",
+      "presets": {
+        "everyFifteenMin": "Ogni 15 min",
+        "everyHour": "Ogni ora",
+        "dailyNine": "Ogni giorno alle 9:00",
+        "weekdaysNine": "Giorni feriali alle 9:00",
+        "weeklySunday": "Ogni domenica"
+      }
+    },
+    "alertWorkflow": {
+      "severity": "Gravità",
+      "kind": "Tipi di monitor",
+      "hint": "Lascia un gruppo vuoto per accettare qualsiasi valore. I filtri avanzati esistenti vengono conservati."
+    },
+    "validation": {
+      "valueRequired": "Il valore è obbligatorio",
+      "nameRequired": "Il nome dell’attività è obbligatorio",
+      "actionRequired": "È richiesta almeno un'azione",
+      "failureChannelRequired": "«Interrompi e notifica» richiede un canale. Scegline uno o seleziona un’altra opzione qui sopra."
+    },
+    "triggerTypes": {
+      "schedule": {
+        "label": "Pianificazione",
+        "description": "Esegui secondo una pianificazione cron"
+      },
+      "event": {
+        "label": "Evento",
+        "description": "Esegui quando si verifica un evento"
+      },
+      "webhook": {
+        "label": "Webhook",
+        "description": "Esegui tramite webhook HTTP"
+      },
+      "manual": {
+        "label": "Manuale",
+        "description": "Esegui solo manualmente"
+      }
+    },
+    "eventTypes": {
+      "deviceOnline": "Dispositivo online",
+      "deviceOffline": "Dispositivo offline",
+      "deviceEnrolled": "Dispositivo registrato",
+      "alertTriggered": "Avviso attivato",
+      "alertResolved": "Avviso risolto",
+      "scriptCompleted": "Script completato",
+      "scriptFailed": "Script non riuscito",
+      "policyViolation": "Violazione dei criteri",
+      "huntressIncidentCreated": "Incidente Huntress creato",
+      "huntressIncidentUpdated": "Incidente Huntress aggiornato",
+      "huntressAgentOffline": "Agente Huntress offline",
+      "sentinelOneThreatDetected": "Minaccia SentinelOne rilevata",
+      "sentinelOneDeviceIsolated": "Dispositivo SentinelOne isolato",
+      "sentinelOneThreatActionCompleted": "Azione sulla minaccia SentinelOne completata"
+    },
+    "conditionTypes": {
+      "group": "Gruppo",
+      "operatingSystem": "Sistema operativo",
+      "tag": "Tag"
+    },
+    "operators": {
+      "is": "È",
+      "isNot": "Non è",
+      "contains": "Contiene",
+      "doesNotContain": "Non contiene"
+    },
+    "actionTypes": {
+      "runScript": "Esegui script",
+      "sendNotification": "Invia notifica",
+      "createAlert": "Crea avviso",
+      "executeCommand": "Esegui comando",
+      "deploySoftware": "Distribuisci software",
+      "aiTriage": "Triage IA"
+    },
+    "severity": {
+      "critical": "Critica",
+      "high": "Alta",
+      "medium": "Media",
+      "low": "Bassa",
+      "info": "Info"
+    },
+    "failure": {
+      "stop": {
+        "label": "Interrompi esecuzione",
+        "description": "Se un’azione non può essere avviata su un dispositivo, le azioni rimanenti non vengono eseguite su quel dispositivo."
+      },
+      "continue": {
+        "label": "Continua",
+        "description": "Se un’azione non può essere avviata su un dispositivo, le azioni rimanenti vengono comunque eseguite su quel dispositivo."
+      },
+      "notify": {
+        "label": "Interrompi e notifica",
+        "description": "Se un’azione non può essere avviata su un dispositivo, le azioni rimanenti non vengono eseguite su quel dispositivo e viene avvisato il canale qui sotto.",
+        "alsoNotified": "Notificati anche:",
+        "removeChannel": "Non notificare più {{name}}"
+      },
+      "meaning": "Conta come non riuscita solo un’azione che non può essere avviata o inviata; un’azione saltata per un dispositivo offline (con l’opzione Salta), una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un’azione fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno. Dopo che un dispositivo offline è stato saltato con l’opzione Salta, le azioni rimanenti vengono eseguite su quel dispositivo solo con Continua."
+    },
+    "actions": {
+      "saveAutomation": "Salva attività",
+      "copyUrl": "Copia URL",
+      "addCondition": "Aggiungi condizione",
+      "addAction": "Aggiungi azione",
+      "removeAction": "Rimuovi azione"
+    },
+    "scope": {
+      "title": "Ambito",
+      "allOrganizations": "Tutte le organizzazioni",
+      "partnerWide": "(attività a livello di partner)",
+      "organizationOnly": "Solo questa organizzazione",
+      "orgUnset": "Prima di salvare, scegli l’organizzazione a cui appartiene questa attività."
+    },
+    "fields": {
+      "name": "Nome dell’attività",
+      "cronExpression": "Espressione cron",
+      "eventType": "Tipo di evento",
+      "webhookUrl": "URL webhook",
+      "webhookSecret": "Segreto webhook (facoltativo)",
+      "mode": "Modalità",
+      "script": "Script",
+      "runAs": "Esegui come",
+      "notificationChannel": "Canale di notifica",
+      "severity": "Gravità",
+      "message": "Messaggio",
+      "command": "Comando",
+      "whenOffline": "Se il dispositivo è offline",
+      "software": "Software",
+      "scheduleTimezone": "Fuso orario",
+      "failureNotificationChannel": "Canale di notifica errore",
+      "actionType": "Tipo di azione"
+    },
+    "options": {
+      "whenOffline": {
+        "queue": "Accoda (predefinito)",
+        "skip": "Salta"
+      }
+    },
+    "hints": {
+      "whenOffline": "Il lavoro in coda attende il dispositivo e viene eseguito alla connessione successiva, oppure scade dopo 7 giorni. Salta esclude il dispositivo: il passaggio viene registrato come saltato, non come non riuscito. Con Interrompi esecuzione o Interrompi e notifica, anche le azioni successive vengono saltate su quel dispositivo; con Continua vengono comunque eseguite."
+    },
+    "placeholders": {
+      "name": "Controllo manutenzione giornaliero",
+      "description": "Descrivi cosa fa questa automazione...",
+      "webhookSecret": "Lascia vuoto per generare automaticamente",
+      "value": "Valore",
+      "selectScript": "Seleziona uno script...",
+      "selectChannel": "Seleziona un canale...",
+      "alertMessage": "Messaggio avviso",
+      "selectSoftware": "Seleziona software..."
+    },
+    "sections": {
+      "trigger": "Trigger",
+      "deviceTargeting": "Targeting dispositivi (facoltativo)",
+      "deviceTargetingDescription": "Filtra i dispositivi a cui si applica questa automazione",
+      "actions": "Azioni",
+      "actionsDescription": "Definisci cosa accade quando questa automazione viene eseguita",
+      "onFailure": "Comportamento in caso di errore"
+    },
+    "webhook": {
+      "generatedAfterSaving": "Dopo il salvataggio verrà generato un URL webhook.",
+      "postHint": "Invia una richiesta POST a questo URL per attivare l'automazione"
+    },
+    "manual": {
+      "hint": "Questa automazione verrà eseguita solo quando viene attivata manualmente dall'interfaccia utente o dall'API."
+    },
+    "modes": {
+      "simple": "Semplice",
+      "advanced": "Avanzata"
+    },
+    "software": {
+      "installLatestHint": "Installa la versione più recente del software selezionato; ignora i dispositivi che l'hanno già."
+    },
+    "empty": {
+      "noActions": "Nessuna azione definita. Fai clic su \"Aggiungi azione\" per crearne una."
+    },
+    "partnerTargetBlocked": "Questa automazione a livello di partner ha come destinazione dispositivi specifici o gruppi di dispositivi di un'organizzazione, il che non è supportato. Rimuovili o cambia la destinazione in Tutti i dispositivi, nei gruppi di dispositivi del partner o in un filtro avanzato prima di salvare.",
+    "groupsTargetEmpty": "Seleziona almeno un gruppo di dispositivi o cambia la destinazione in Tutti i dispositivi o in un filtro avanzato prima di salvare.",
+    "channels": {
+      "loadFailed": "Impossibile caricare i canali di notifica.",
+      "removedAction": "Questo canale di notifica non esiste più. Scegline un altro o rimuovi l’azione prima di salvare.",
+      "removedFailure": "Questo canale di notifica non esiste più. Scegline un altro prima di salvare.",
+      "removedOther": "Non esiste più: rimuovilo prima di salvare."
+    },
+    "lists": {
+      "reading": "Lettura di altre voci: finora {{shown}} di {{total}}.",
+      "failedPart": "È stato possibile leggere solo {{shown}} voci su {{total}}. Le altre non sono proposte qui.",
+      "changed": "L’elenco è cambiato durante la lettura. Può mancare una voce."
+    },
+    "notInList": "{{name}} (non in elenco)"
+  },
+  "automationList": {
+    "elevated": "Privilegi elevati",
+    "relativeTime": {
+      "justNow": "Adesso",
+      "minutesAgo": "{{count}} min fa",
+      "hoursAgo": "{{count}} h fa",
+      "daysAgo": "{{count}} g fa"
+    },
+    "title": "Attività",
+    "summary": "{{shown}} di {{total}} attività",
+    "searchPlaceholder": "Cerca attività...",
+    "filters": {
+      "allTriggers": "Tutti i trigger",
+      "allStatus": "Tutti gli stati",
+      "triggerLabel": "Tipo di trigger",
+      "statusLabel": "Stato"
+    },
+    "trigger": {
+      "schedule": "Pianificazione",
+      "event": "Evento",
+      "webhook": "Webhook",
+      "manual": "Manuale"
+    },
+    "headers": {
+      "trigger": "Trigger",
+      "lastRun": "Ultima esecuzione"
+    },
+    "empty": "Nessuna attività trovata. Prova a modificare la ricerca o i filtri.",
+    "read": {
+      "reading": "Lettura delle attività: finora {{read}} di {{total}}.",
+      "limit": "Le {{read}} attività modificate più di recente, su {{total}}. Ricerca, schede e filtri cercano solo in queste.",
+      "monitors": "{{count}} di queste appartengono a un monitor e non sono elencate qui.",
+      "monitors_one": "{{count}} di queste appartiene a un monitor e non è elencata qui.",
+      "monitors_other": "{{count}} di queste appartengono a un monitor e non sono elencate qui.",
+      "failed": "È stato possibile leggere solo {{read}} attività su {{total}}. Ricerca, schede e filtri cercano solo in queste.",
+      "changed": "L’elenco è cambiato durante la lettura. Può mancare un’attività.",
+      "emptySoFar": "Nessun risultato nelle {{read}} attività lette finora. Il resto è ancora in lettura.",
+      "emptyPart": "Nessun risultato nelle {{read}} attività lette. Può essercene uno nelle altre."
+    },
+    "partnerWideTitle": "Attività a livello di partner: si applica a ogni organizzazione",
+    "allOrgs": "A livello di partner",
+    "managedByAgent": "Gestita da un agente AI",
+    "managedByAgentHint": "Questa attività è gestita dal suo agente AI. Configura invece l’agente.",
+    "never": "Mai",
+    "actions": {
+      "runNow": "Esegui ora",
+      "runHistory": "Cronologia esecuzioni",
+      "runNowNamed": "Esegui «{{name}}» ora",
+      "editNamed": "Modifica «{{name}}»",
+      "moreNamed": "Altre azioni per «{{name}}»",
+      "enabledNamed": "«{{name}}» è abilitata"
+    },
+    "pagination": {
+      "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
+      "page": "Pagina {{page}} di {{total}}"
+    },
+    "movedToFlows": "{{formatted}} altre spostate in Flussi",
+    "movedToFlows_one": "{{formatted}} altra spostata in Flussi",
+    "movedToFlows_other": "{{formatted}} altre spostate in Flussi",
+    "managedByAgents": "{{formatted}} altre gestite da agenti AI",
+    "managedByAgents_one": "{{formatted}} altra gestita da un agente AI",
+    "managedByAgents_other": "{{formatted}} altre gestite da agenti AI"
+  },
+  "automationRunHistory": {
+    "relativeTime": {
+      "justNow": "Adesso",
+      "minutesAgo": "{{count}} min fa",
+      "hoursAgo": "{{count}} h fa",
+      "daysAgo": "{{count}} g fa"
+    },
+    "deviceCount": "{{count}} dispositivi",
+    "resultCount": {
+      "passed": "{{count}} superati",
+      "failed": "{{count}} non riusciti",
+      "skipped": "{{count}} ignorati",
+      "cancelled": "{{count}} annullati"
+    },
+    "duration": "Durata: {{duration}}",
+    "progress": {
+      "finished": "{{finished}} di {{total}} dispositivi completati"
+    },
+    "deviceResults": {
+      "title": "Risultati dispositivi",
+      "loading": "Caricamento risultati dispositivi...",
+      "error": "Impossibile caricare i risultati dei dispositivi. Prova a riaprire l'esecuzione.",
+      "empty": "Nessun risultato per dispositivo registrato per questa esecuzione."
+    },
+    "actions": {
+      "hideLogs": "Nascondi log",
+      "viewLogs": "Visualizza log",
+      "cancelRun": "Annulla esecuzione",
+      "partnerScopeTooltip": "Questa esecuzione si applica a tutte le organizzazioni del tuo account partner. Chiedi a un amministratore partner completo di annullarla, oppure interrompi singole esecuzioni sui tuoi dispositivi.",
+      "confirmCancelRunTitle": "Annullare questa esecuzione?",
+      "confirmCancelRunMessage": "Breeze interromperà ogni esecuzione di script che questa esecuzione sta ancora attendendo. Le azioni già in corso potrebbero terminare prima di poter essere interrotte.",
+      "uncancellableActions_one": "{{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
+      "uncancellableActions_other": "{{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
+      "cancelRunSuccess_one": "Annullato — {{count}} esecuzione interrotta.",
+      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte.",
+      "loadMore": "Carica altro"
+    },
+    "timestamps": {
+      "started": "Avviata: {{date}}",
+      "completed": "Completata: {{date}}"
+    },
+    "title": "Cronologia esecuzioni",
+    "summary": "{{shown}} di {{total}} esecuzioni",
+    "filters": {
+      "allStatus": "Tutti gli stati",
+      "allTriggers": "Tutti i trigger",
+      "trigger": "Trigger",
+      "triggerLoadedOnly": "Il filtro del trigger riguarda le esecuzioni caricate finora. Carica altre esecuzioni per cercare tra quelle più vecchie."
+    },
+    "status": {
+      "success": "Completata",
+      "failed": "Non riuscita",
+      "partial": "Parziale",
+      "running": "In esecuzione",
+      "pending": "In sospeso",
+      "skipped": "Ignorata",
+      "cancelled": "Annullata"
+    },
+    "empty": "Nessuna cronologia esecuzioni disponibile.",
+    "triggeredBy": {
+      "scheduled": "Pianificata",
+      "event": "Attivata da evento",
+      "webhook": "Webhook",
+      "manual": "Manuale",
+      "api": "Chiamata API"
+    },
+    "scriptOutput": {
+      "show_one": "Mostra output dello script",
+      "show_other": "Mostra output degli script ({{count}})",
+      "hide_one": "Nascondi output dello script",
+      "hide_other": "Nascondi output degli script ({{count}})",
+      "exitCode": "Codice di uscita {{code}}",
+      "empty": "Nessun output",
+      "stderr": "stderr",
+      "untitled": "Script",
+      "awaiting": "In attesa della risposta dell'agente…",
+      "truncated": "Output troncato: consulta la cronologia degli script del dispositivo per il testo completo."
+    },
+    "commandOutput": {
+      "show_one": "Mostra output del comando",
+      "show_other": "Mostra output del comando ({{count}})",
+      "hide_one": "Nascondi output del comando",
+      "hide_other": "Nascondi output del comando ({{count}})",
+      "label": "Comando (azione {{index}})",
+      "truncated": "Output troncato: il testo completo non è mostrato in questa vista."
+    },
+    "errors": {
+      "cancelRun": "Impossibile annullare l'esecuzione.",
+      "load": "Impossibile caricare la cronologia delle esecuzioni.",
+      "forbidden": "Non hai l'autorizzazione per visualizzare la cronologia delle esecuzioni."
+    },
+    "skipReason": {
+      "no_target_devices": "Nessun dispositivo era destinatario.",
+      "no_admitted_members": "Il gruppo revisionato non ha dispositivi ammessi.",
+      "policy_inactive": "Il criterio di configurazione non è attivo.",
+      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione.",
+      "all_devices_covered": "Tutti i dispositivi di destinazione hanno già eseguito questa automazione nel periodo di quiete."
+    },
+    "notAdmitted_one": "{{count}} proposta non ammessa",
+    "notAdmitted_other": "{{count}} proposte non ammesse",
+    "summaryMore": "Esecuzioni mostrate: {{shown}}. Sono disponibili esecuzioni precedenti.",
+    "loading": "Caricamento…",
+    "noMatch": "Nessuna esecuzione caricata ha questo stato.",
+    "trigger": {
+      "label": "Trigger",
+      "daily": "ogni giorno alle {{time}}",
+      "schedule": "Pianificazione, {{when}}",
+      "scheduleBare": "Pianificazione",
+      "event": "Evento",
+      "webhook": "Webhook",
+      "manual": "Manuale",
+      "unknown": "Trigger sconosciuto",
+      "eventType": {
+        "cameOnline": "Tornato online",
+        "wentOffline": "Andato offline",
+        "enrolled": "Registrato",
+        "alertTriggered": "Avviso attivato",
+        "alertResolved": "Avviso risolto"
+      }
+    },
+    "counters": "{{covered}} eventi coperti, {{dropped}} scartati negli ultimi 7 giorni",
+    "countersUnavailable": "Il numero di eventi scartati non è al momento disponibile.",
+    "rateLimitWarning": "Il limite di frequenza ha scartato eventi nell'ultimo giorno",
+    "rateLimitNote": "I trigger di evento hanno un limite di frequenza. Gli eventi oltre il limite vengono scartati e conteggiati nella cronologia delle esecuzioni."
+  },
+  "automationsPage": {
+    "fallback": {
+      "untitled": "Attività senza titolo"
+    },
+    "errors": {
+      "fetch": "Impossibile caricare le attività",
+      "generic": "Si è verificato un errore",
+      "run": "Impossibile eseguire l’attività",
+      "enable": "Impossibile abilitare l’attività",
+      "disable": "Impossibile disabilitare l’attività",
+      "delete": "Impossibile eliminare l’attività"
+    },
+    "loading": "Caricamento attività...",
+    "refreshFailed": "Non è stato possibile rileggere l’elenco. Mostra le attività com’erano prima.",
+    "link": {
+      "missing": "L’attività di questo link non è qui. È stata eliminata, appartiene a un monitor oppure non hai accesso.",
+      "failed": "Non è stato possibile leggere l’attività di questo link."
+    },
+    "title": "Attività",
+    "description": "Attività pianificate, su richiesta, via webhook e basate su eventi.",
+    "actions": {
+      "new": "Nuova attività",
+      "deleting": "Eliminazione..."
+    },
+    "deleteDialog": {
+      "title": "Elimina attività",
+      "confirmPrefix": "Vuoi davvero eliminare",
+      "confirmSuffix": "Questa azione non può essere annullata."
+    },
+    "tabs": {
+      "ariaLabel": "Tipi di attività",
+      "all": "Tutte",
+      "scheduled": "Pianificate",
+      "on-demand": "Su richiesta",
+      "webhooks": "Webhook",
+      "event-rules": "Flussi degli avvisi"
+    },
+    "run": {
+      "started": "Esecuzione di “{{name}}” avviata.",
+      "starting": "Avvio in corso…",
+      "view": "Visualizza esecuzione",
+      "noAnswer": "Nessuna risposta per l’esecuzione di “{{name}}”. Potrebbe essere stata avviata: controlla la cronologia delle esecuzioni prima di eseguirla di nuovo.",
+      "viewHistory": "Visualizza cronologia esecuzioni"
+    },
+    "toast": {
+      "enabled": "«{{name}}» abilitata",
+      "disabled": "«{{name}}» disabilitata",
+      "deleted": "«{{name}}» eliminata",
+      "deletedWithFlow_one": "«{{name}}» eliminata. Il flusso da cui l’attività era stata riportata è disabilitato.",
+      "deletedWithFlow_other": "«{{name}}» eliminata. I {{count}} flussi da cui l’attività era stata riportata sono disabilitati."
+    }
+  },
+  "executionDetails": {
+    "output": {
+      "emptyMarker": "(vuoto)",
+      "noOutput": "Nessun output",
+      "loading": "Caricamento dell'output…",
+      "loadFailed": "Impossibile caricare l'output.",
+      "waiting": "Questa esecuzione non è terminata. L'output apparirà qui al termine.",
+      "purged": "Output rimosso dopo il periodo di conservazione ({{date}})",
+      "title": "Output",
+      "stdout": "Output standard (stdout)",
+      "stderr": "Errore standard (stderr)"
+    },
+    "customFields": {
+      "title": "Scritture di campi personalizzati",
+      "applied": "Applicati",
+      "rejected": "Rifiutati",
+      "none": "Nessuno",
+      "reasons": {
+        "unknown_field": "Nessuna definizione di campo corrispondente",
+        "not_script_writable": "Il campo non è scrivibile da script",
+        "not_applicable_to_device": "Il campo non si applica a questo tipo di dispositivo",
+        "device_not_found": "Dispositivo non trovato",
+        "invalid_type": "Il valore ha il tipo errato",
+        "out_of_range": "Il valore è fuori intervallo",
+        "not_a_choice": "Il valore non è una delle scelte consentite dal campo",
+        "too_long": "Il valore è troppo lungo",
+        "invalid_date": "Il valore non è una data valida",
+        "marker_unparseable": "Impossibile analizzare il marcatore come JSON",
+        "too_many_lines": "Troppe righe di marcatore in questa esecuzione",
+        "too_many_keys": "Troppe chiavi nel marcatore",
+        "marker_too_large": "Il marcatore ha superato il limite di dimensione",
+        "forbidden_key": "La chiave non è consentita",
+        "envelope_unparseable": "Impossibile analizzare il risultato strutturato",
+        "envelope_unsupported_version": "Il risultato strutturato usa una versione non supportata",
+        "too_short": "Il valore è più corto di quanto consentito dal campo",
+        "pattern_mismatch": "Il valore non rispetta il modello del campo",
+        "required": "Il campo è obbligatorio e non può essere svuotato"
+      }
+    },
+    "actions": {
+      "copyToClipboard": "Copia negli appunti",
+      "runAgain": "Esegui di nuovo"
+    },
+    "title": "Dettagli esecuzione",
+    "statusDescription": {
+      "running": "Lo script è attualmente in esecuzione...",
+      "completed": "Script completato correttamente",
+      "failed": "Esecuzione script non riuscita",
+      "timeout": "Esecuzione script scaduta",
+      "pending": "Lo script è in attesa di essere eseguito",
+      "queued": "Lo script è in coda per l'invio al dispositivo",
+      "queuedAwaitingPickup": "Nessuna sessione attiva dell'agente lo ha ancora preso in carico. Lo script verrà consegnato al prossimo contatto dell'agente del dispositivo.",
+      "deviceOffline": "Il dispositivo è offline. Lo script verrà consegnato quando si riconnetterà.",
+      "cancelling": "Interruzione richiesta: in attesa di conferma dal dispositivo.",
+      "cancelled": "È stato interrotto sul dispositivo",
+      "cancelledBeforeDelivery": "Annullato prima di raggiungere il dispositivo: non è stato eseguito nulla"
+    },
+    "fields": {
+      "startedAt": "Avviato il",
+      "duration": "Durata",
+      "durationNotRun": "Non eseguito",
+      "exitCode": "Codice di uscita",
+      "completedAt": "Completato il",
+      "runAs": "Contesto di esecuzione"
+    },
+    "status": {
+      "running": "In esecuzione...",
+      "pending": "In sospeso",
+      "completed": "Completato",
+      "failed": "Non riuscito",
+      "timeout": "Timeout",
+      "queued": "In coda",
+      "cancelling": "Interruzione…",
+      "cancelled": "Annullato",
+      "completedCancelTooLate": "Completato — la richiesta di interruzione è arrivata troppo tardi",
+      "failedCancelTooLate": "Non riuscito — la richiesta di interruzione è arrivata troppo tardi",
+      "timeoutCancelTooLate": "Timeout — la richiesta di interruzione è arrivata troppo tardi",
+      "cancelFailed": "Interruzione non riuscita — il dispositivo non è riuscito a interrompere il processo",
+      "queuedOffline": "In coda — dispositivo offline",
+      "queuedAwaitingPickup": "In coda — in attesa che il dispositivo lo prenda in carico"
+    }
+  },
+  "executionHistory": {
+    "relativeTime": {
+      "yesterday": "Ieri {{time}}"
+    },
+    "searchPlaceholder": "Cerca in questa pagina…",
+    "filters": {
+      "allStatus": "Tutti gli stati",
+      "allTime": "Tutto il periodo",
+      "lastHour": "Ultima ora",
+      "lastDay": "Ultime 24 ore",
+      "lastWeek": "Ultimi 7 giorni",
+      "lastMonth": "Ultimi 30 giorni",
+      "statusLabel": "Stato",
+      "dateLabel": "Intervallo di date"
+    },
+    "status": {
+      "pending": "In sospeso",
+      "running": "In esecuzione...",
+      "completed": "Completato",
+      "failed": "Non riuscito",
+      "timeout": "Timeout",
+      "queued": "In coda",
+      "cancelling": "Interruzione…",
+      "cancelled": "Annullato",
+      "completedCancelTooLate": "Completato — la richiesta di interruzione è arrivata troppo tardi",
+      "failedCancelTooLate": "Non riuscito — la richiesta di interruzione è arrivata troppo tardi",
+      "timeoutCancelTooLate": "Timeout — la richiesta di interruzione è arrivata troppo tardi",
+      "cancelFailed": "Interruzione non riuscita — il dispositivo non è riuscito a interrompere il processo",
+      "queuedOffline": "In coda — dispositivo offline",
+      "queuedAwaitingPickup": "In coda — in attesa di presa in carico"
+    },
+    "headers": {
+      "script": "Script",
+      "started": "Avviato",
+      "duration": "Durata",
+      "exitCode": "Codice di uscita"
+    },
+    "empty": "Nessuna esecuzione trovata. Prova a modificare i filtri.",
+    "requested": "Richiesta {{time}}",
+    "pageOnly": {
+      "note": "Ricerca, periodo, ordinamento e “Interruzione” riguardano solo le {{count}} esecuzioni di questa pagina: {{shown}} mostrate. Gli altri stati vengono cercati in tutte le esecuzioni.",
+      "empty": "Nessuna esecuzione in questa pagina corrisponde. Può essercene una nelle altre pagine."
+    },
+    "actions": {
+      "viewDetails": "Visualizza dettagli",
+      "runAgainOn": "Esegui di nuovo su {{device}}",
+      "stop": "Interrompi",
+      "forceStop": "Interrompi immediatamente",
+      "confirmStopTitle": "Interrompere questa esecuzione?",
+      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante.",
+      "confirmStopOnDevice": "Breeze chiederà al dispositivo di interrompere {{script}} su {{device}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
+    },
+    "errors": {
+      "noLongerCancellable": "Questa esecuzione è già terminata e non può più essere interrotta.",
+      "cancelFailed": "Impossibile interrompere l'esecuzione."
+    }
+  },
+  "scriptAiInput": {
+    "placeholder": {
+      "ready": "Descrivi lo script di cui hai bisogno...",
+      "opening": "Apertura di Breeze AI..."
+    },
+    "actions": {
+      "stopGenerating": "Interrompi generazione",
+      "sendMessage": "Invia messaggio"
+    }
+  },
+  "scriptAiMessages": {
+    "tool": {
+      "applyFailed": "Impossibile applicare all'editor",
+      "applied": "Applicato all'editor",
+      "call": "Chiamata strumento"
+    },
+    "approval": {
+      "title": "Approvazione richiesta",
+      "approve": "Approva",
+      "reject": "Rifiuta",
+      "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni.",
+      "openInApprovals": "Apri in Approvazioni"
+    },
+    "empty": {
+      "title": "Breeze AI",
+      "description": "Chiedi a Breeze AI di scrivere o rivedere questo script."
+    }
+  },
+  "scriptAiPanel": {
+    "title": "Breeze AI",
+    "actions": {
+      "redoTitle": "Riapplica modifica IA",
+      "redo": "Ripeti",
+      "revertTitle": "Annulla ultima modifica IA",
+      "revert": "Ripristina",
+      "dismiss": "Ignora"
+    }
+  },
+  "scriptCategoryTree": {
+    "errors": {
+      "fetch": "Impossibile recuperare gli script",
+      "generic": "Si è verificato un errore",
+      "rename": "Impossibile rinominare la categoria"
+    },
+    "allScripts": "Tutti gli script",
+    "selectedCategory": "Categoria selezionata",
+    "loading": "Caricamento categorie...",
+    "title": "Categorie script",
+    "description": "Organizza gli script in cartelle nidificate.",
+    "actions": {
+      "newCategory": "Nuova categoria",
+      "rename": "Rinomina",
+      "addSubcategory": "Aggiungi sottocategoria"
+    },
+    "empty": {
+      "categories": "Nessuna categoria trovata. Creane una per iniziare.",
+      "scripts": "Nessuno script trovato."
+    },
+    "highlightDescription": "Script taggati in {{category}} e nelle relative sottocategorie",
+    "selectDescription": "Seleziona una categoria per evidenziarne gli script.",
+    "idLabel": "ID: {{id}}",
+    "renameDialog": {
+      "title": "Rinomina categoria",
+      "description": "Aggiorna il titolo della categoria."
+    },
+    "newDialog": {
+      "title": "Nuova categoria",
+      "subcategoryTitle": "Aggiungi sottocategoria",
+      "description": "Crea una nuova categoria di primo livello.",
+      "subcategoryDescription": "Assegna un nome alla nuova sottocategoria."
+    },
+    "deleteDialog": {
+      "title": "Elimina categoria",
+      "description": "La categoria e le relative sottocategorie verranno rimosse. Gli script resteranno disponibili ma senza categoria."
+    },
+    "status": {
+      "active": "Attivo",
+      "draft": "Bozza",
+      "archived": "Archiviato"
+    }
+  },
+  "scriptEditPage": {
+    "errors": {
+      "fetch": "Impossibile recuperare lo script",
+      "save": "Impossibile salvare lo script",
+      "duplicate": "Impossibile duplicare lo script"
+    },
+    "toast": {
+      "created": "Script creato",
+      "saved": "Script salvato"
+    },
+    "object": "script",
+    "actions": {
+      "backToScripts": "Torna agli script",
+      "executionHistory": "Cronologia esecuzioni",
+      "duplicate": "Duplica",
+      "run": "Esegui sui dispositivi",
+      "create": "Crea script",
+      "saveChanges": "Salva modifiche"
+    },
+    "runUnsaved": "Salva le modifiche per eseguire lo script: l'esecuzione usa la versione salvata.",
+    "breadcrumb": {
+      "scripts": "Script",
+      "new": "Nuovo script",
+      "edit": "Modifica script"
+    },
+    "title": {
+      "new": "Nuovo script",
+      "edit": "Modifica script"
+    }
+  },
+  "scriptExecutionModal": {
+    "errors": {
+      "selectDevice": "Seleziona almeno un dispositivo",
+      "executionFailed": "Esecuzione non riuscita",
+      "sitesUnread": "Impossibile caricare i siti, quindi i dispositivi non possono essere filtrati per sito.",
+      "sitesForbidden": "Non hai accesso ai siti, quindi i dispositivi non possono essere filtrati per sito."
+    },
+    "title": "Esegui script",
+    "fields": {
+      "language": "Linguaggio",
+      "category": "Categoria",
+      "targetOs": "OS target",
+      "runAs": "Esegui come"
+    },
+    "runAs": {
+      "system": "Sistema",
+      "user": "Utente connesso",
+      "systemDescription": "Esegue nel contesto del servizio agent.",
+      "userDescription": "Esegue nel contesto dell'utente attualmente connesso quando è collegato un helper utente."
+    },
+    "sections": {
+      "selectDevices": "Seleziona dispositivi"
+    },
+    "actions": {
+      "selectAllOnline": "Seleziona tutti gli online",
+      "clear": "Cancella ({{count}})",
+      "advancedFilters": "Filtri avanzati",
+      "executing": "Esecuzione...",
+      "started": "Avviato!",
+      "queued": "In coda",
+      "reviewResult": "Rivedi risultato",
+      "confirmExecute": "Conferma esecuzione",
+      "execute": "Esegui"
+    },
+    "searchPlaceholder": "Cerca per hostname...",
+    "filters": {
+      "allSites": "Tutti i siti",
+      "allStatus": "Tutti gli stati"
+    },
+    "status": {
+      "maintenance": "Manutenzione"
+    },
+    "advancedFilter": {
+      "incomplete": "Completa ogni condizione per applicare il filtro, oppure chiudi Filtri avanzati per scegliere senza. Fino ad allora non è possibile scegliere dispositivi né eseguire lo script.",
+      "outside": "Fuori dai filtri",
+      "notLoaded": "Non tra i dispositivi caricati finora",
+      "selectedOutside_one": "{{count}} dispositivo selezionato è fuori dai filtri. Resta selezionato e lo script verrà eseguito su di esso.",
+      "selectedOutside_other": "{{count}} dispositivi selezionati sono fuori dai filtri. Restano selezionati e lo script verrà eseguito su di essi.",
+      "listChanged": "I dispositivi corrispondenti sono cambiati durante il caricamento. Riprova.",
+      "tooLarge": "Questo filtro ha troppe condizioni o troppi gruppi annidati per essere applicato qui. Rimuovine alcuni.",
+      "removedOutside_one": "{{count}} dispositivo selezionato fuori dai filtri è stato rimosso dalla selezione.",
+      "removedOutside_other": "{{count}} dispositivi selezionati fuori dai filtri sono stati rimossi dalla selezione.",
+      "tooManyConditions": "Filtri avanzati può contenere qui al massimo {{left}} condizioni. Un filtro ne ha al massimo {{max}} e la ricerca, lo stato e il sistema operativo usano le altre. Rimuovi alcune condizioni."
+    },
+    "matchCount": "{{count}} corrispondenza",
+    "empty": {
+      "noCompatibleDevices": "Nessun dispositivo compatibile trovato. Questo script richiede {{os}}.",
+      "offlineFiltered_one": "Nessun dispositivo {{status}} corrisponde. {{count}} dispositivo compatibile è nascosto dal filtro di stato — mostra tutti i dispositivi per includerlo.",
+      "offlineFiltered_other": "Nessun dispositivo {{status}} corrisponde. {{count}} dispositivi compatibili sono nascosti dal filtro di stato — mostra tutti i dispositivi per includerli.",
+      "showAllDevices": "Mostra tutti i dispositivi"
+    },
+    "leftOut": {
+      "some": "Sono elencati solo i dispositivi con stato “{{status}}”.",
+      "counted_one": "Sono elencati solo i dispositivi con stato “{{status}}”. {{formatted}} altro dispositivo può eseguire questo script.",
+      "counted_other": "Sono elencati solo i dispositivi con stato “{{status}}”. Altri {{formatted}} dispositivi possono eseguire questo script."
+    },
+    "orSeparator": " oppure ",
+    "progress": {
+      "submitting": "Invio a {{count}} dispositivi...",
+      "submitted": "Inviato a {{count}} dispositivi",
+      "admitted": "{{admitted}} dispositivi su {{count}} ammessi alla coda",
+      "submittingTarget": "Invio in corso"
+    },
+    "admission": {
+      "allAdmitted": "Tutti i dispositivi selezionati sono stati ammessi e messi in coda.",
+      "partiallyAdmitted": "Alcuni dispositivi sono stati ammessi e messi in coda. Esamina le destinazioni rimanenti.",
+      "rejected": "Nessun dispositivo è stato ammesso. Esamina i motivi qui sotto.",
+      "queued": "In coda",
+      "reasons": {
+        "not_found_or_inaccessible": "Dispositivo non trovato o non accessibile",
+        "site_access_denied": "Non hai accesso al sito di questo dispositivo",
+        "script_org_mismatch": "Lo script appartiene a un'organizzazione diversa da quella del dispositivo",
+        "os_incompatible": "Lo script non è compatibile con il sistema operativo di questo dispositivo",
+        "device_decommissioned": "Il dispositivo è stato dismesso",
+        "maintenance_suppressed": "Saltato: il dispositivo è in una finestra di manutenzione",
+        "secret_delivery_unavailable": "La consegna dei segreti non è configurata su questo server (nessuna chiave di cifratura dei segreti attiva); script non eseguito",
+        "secrets_unsupported_run_as": "Questo script usa variabili segrete, che richiedono l'esecuzione nel contesto di sistema; è configurato per l'esecuzione come utente e non è stato eseguito",
+        "secret_gate_unavailable": "Il server non ha potuto verificare la capacità di consegna dei segreti di questo dispositivo e questo script usa variabili segrete; script non eseguito",
+        "agent_upgrade_required": "Aggiornamento dell'agente richiesto: questo script usa variabili segrete e l'agente del dispositivo non supporta la consegna sicura dei segreti; script non eseguito",
+        "agent_upgrade_required_recorded": "Aggiornamento dell'agente richiesto: questo script usa variabili segrete e l'agente del dispositivo non supporta la consegna sicura dei segreti; script non eseguito",
+        "unresolved_variables": "Questo script fa riferimento a variabili non definite per questo dispositivo; script non eseguito",
+        "unresolved_parameters": "Questo script ha parametri che non è stato possibile compilare; script non eseguito",
+        "unknown": "Il server ha rifiutato di eseguire questo script su questo dispositivo",
+        "device_offline": "Il dispositivo è offline; script non messo in coda",
+        "device_pending_assignment": "Il dispositivo è in attesa di assegnazione a un'organizzazione; script non messo in coda",
+        "maintenance_check_failed": "Il server non ha potuto controllare le finestre di manutenzione di questo dispositivo; script non messo in coda",
+        "insert_failed": "Il server non ha potuto registrare questa esecuzione dello script; script non messo in coda",
+        "delivery_cancelled_recorded": "Il dispositivo non è più idoneo a ricevere questo script; esecuzione annullata",
+        "requester_no_authority": "Il tuo account non ha alcuna appartenenza a un partner o a un’organizzazione che gli consenta di eseguire script su questo dispositivo"
+      }
+    },
+    "confirm": {
+      "title": "Conferma esecuzione",
+      "description": "Esegui \"{{name}}\" su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati e iniziano l'esecuzione immediatamente.",
+      "descriptionOffline": "Esegui “{{name}}” su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online."
+    },
+    "selectedCount": "{{count}} dispositivo/i selezionato/i",
+    "executeBlocked": "L’esecuzione non è disponibile: un dispositivo selezionato non può eseguire questo script qui (potrebbe appartenere a un’organizzazione diversa da quella mostrata o non essere più accessibile).",
+    "languages": {
+      "powershell": "PowerShell",
+      "bash": "Bash",
+      "python": "Python",
+      "cmd": "CMD"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "toasts": {
+      "runsWhenOnline": "Viene eseguito quando il dispositivo è online",
+      "someRunWhenOnline": "{{formatted}} dispositivi su {{total}} non sono online: lo script verrà eseguito lì appena lo saranno",
+      "someRunWhenOnline_one": "{{formatted}} dispositivo su {{total}} non è online: lo script verrà eseguito lì appena lo sarà",
+      "someRunWhenOnline_other": "{{formatted}} dispositivi su {{total}} non sono online: lo script verrà eseguito lì appena lo saranno"
+    },
+    "targetMode": {
+      "label": "Esegui su",
+      "devices": "Dispositivi",
+      "groups": "Gruppi di dispositivi"
+    },
+    "groups": {
+      "title": "Seleziona gruppi di dispositivi",
+      "searchPlaceholder": "Cerca gruppi",
+      "selectedCount": "{{count}} gruppo/i selezionato/i",
+      "dynamic": "Dinamico",
+      "deviceCount": "{{count}} dispositivo/i",
+      "loading": "Caricamento dei gruppi di dispositivi...",
+      "loadFailed": "Impossibile caricare i gruppi di dispositivi.",
+      "retry": "Riprova",
+      "empty": "Nessun gruppo di dispositivi trovato.",
+      "tooManyGroups": "Un'esecuzione può avere al massimo {{max}} gruppi come destinazione.",
+      "countingMembers": "Conteggio dei membri...",
+      "countFailed": "Impossibile contare i membri dei gruppi selezionati. Il server verifica il limite durante l'esecuzione.",
+      "summaryUnique": "{{count}} dispositivo/i univoco/i nei gruppi selezionati",
+      "summaryCompatible": "{{count}} possono eseguire questo script (sistema operativo compatibile)",
+      "summaryOffline": "{{count}} di questi sono offline e verranno eseguiti quando il dispositivo sarà online",
+      "membershipNote": "L'appartenenza ai gruppi dinamici è quella dell'ultima valutazione e viene riletta all'avvio dell'esecuzione.",
+      "overCap": "Questi gruppi contengono {{count}} dispositivi univoci, oltre il limite di {{max}} per esecuzione. Deseleziona un gruppo o suddividi l'esecuzione.",
+      "submitting": "Invio a {{count}} gruppo/i...",
+      "warningsTitle": "Note del server",
+      "confirmDescription": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono messi in coda e iniziano subito.",
+      "confirmDescriptionOffline": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online.",
+      "confirmMembers": "In questo momento {{count}} dispositivo/i univoco/i fanno parte di questi gruppi; l'appartenenza viene riletta alla conferma.",
+      "confirmMembersUnknown": "Il numero di dispositivi non è ancora noto; l'appartenenza viene letta alla conferma.",
+      "errors": {
+        "selectGroup": "Seleziona almeno un gruppo di dispositivi",
+        "tooManyTargets": "Questi gruppi corrispondono a {{count}} dispositivi, oltre il limite di {{max}} per esecuzione. Deseleziona un gruppo o suddividi l'esecuzione.",
+        "perGroup": "Dispositivi per gruppo: {{groups}}.",
+        "groupNotFound": "{{count}} gruppo/i selezionato/i non esiste/esistono più o non è/sono accessibile/i. Ricarica l'elenco e riprova.",
+        "noTargets": "I gruppi selezionati non contengono dispositivi che questa esecuzione possa raggiungere; non è stato eseguito nulla.",
+        "partnerGroupNeedsAllOrgs": "Per eseguire uno script su un gruppo di dispositivi a livello di partner è necessario l'accesso a tutte le organizzazioni del partner.",
+        "partnerGroupNotForThisRun": "I gruppi di dispositivi a livello di partner non possono essere usati per questa esecuzione."
+      }
+    },
+    "overDeviceCap": "Sono selezionati {{count}} dispositivi, oltre il limite di {{max}} per esecuzione. Deseleziona alcuni dispositivi o suddividi l’esecuzione."
+  },
+  "secretParameters": {
+    "requiresSystemContext": "Questo script usa variabili segrete, consegnate solo alle esecuzioni nel contesto di sistema senza sessione di destinazione. Con \"Utente connesso\", o quando si sceglie una sessione specifica, i dispositivi falliranno con \"non eseguito\"."
+  },
+  "scriptExecutionsPage": {
+    "errors": {
+      "fetchScript": "Impossibile recuperare lo script",
+      "fetchExecutions": "Impossibile recuperare le esecuzioni",
+      "openRun": "Impossibile aprire l’esecuzione di questo link.",
+      "execute": "Impossibile eseguire lo script"
+    },
+    "loading": "Caricamento esecuzioni...",
+    "actions": {
+      "backToScripts": "Torna agli script",
+      "runScript": "Esegui script"
+    },
+    "breadcrumb": {
+      "scripts": "Script",
+      "script": "Script",
+      "executions": "Esecuzioni"
+    },
+    "title": "Cronologia esecuzioni",
+    "fields": {
+      "language": "Linguaggio",
+      "category": "Categoria",
+      "targetOs": "OS target"
+    },
+    "languages": {
+      "powershell": "PowerShell",
+      "bash": "Bash",
+      "python": "Python",
+      "cmd": "CMD"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "status": {
+      "active": "Attivo",
+      "draft": "Bozza",
+      "archived": "Archiviato"
+    }
+  },
+  "scriptForm": {
+    "editor": {
+      "loadError": "Impossibile caricare l'editor di codice. Prova ad aggiornare la pagina.",
+      "refreshPage": "Aggiorna pagina",
+      "loading": "Caricamento editor..."
+    },
+    "unsavedConfirm": "Sono presenti modifiche non salvate. Vuoi lasciare questa pagina?",
+    "actions": {
+      "saveScript": "Salva script",
+      "removeParameter": "Rimuovi parametro",
+      "addParameter": "Aggiungi parametro",
+      "removeMapping": "Rimuovi mappatura",
+      "addExitCode": "Aggiungi codice di uscita"
+    },
+    "availability": {
+      "title": "Disponibile per",
+      "description": "Modifica quali organizzazioni possono vedere ed eseguire questo script. \"Tutte le mie organizzazioni\" lo rende disponibile a livello di partner.",
+      "partner": "Tutte le mie organizzazioni",
+      "organization": "Un'organizzazione specifica",
+      "selectOrganization": "Seleziona un'organizzazione",
+      "requiresFullPartnerAccess": "Richiede l'accesso completo alle organizzazioni del partner. Rivolgiti a un amministratore partner con accesso a tutte le organizzazioni.",
+      "partnerWideReadOnly": "Questo script si applica a tutte le tue organizzazioni. Per modificarlo è necessario l'accesso completo alle organizzazioni del partner."
+    },
+    "fields": {
+      "name": "Nome script",
+      "category": "Categoria",
+      "language": "Linguaggio",
+      "targetOs": "OS target",
+      "defaultValue": "Valore predefinito",
+      "options": "Opzioni",
+      "timeoutSeconds": "Timeout (secondi)",
+      "runAs": "Esegui come",
+      "exitCode": "Codice di uscita",
+      "severity": "Gravità",
+      "source": "Origine",
+      "fallbackValue": "Valore di riserva"
+    },
+    "categoriesUnread": "Non è stato possibile caricare le categorie degli altri script, quindi sono disponibili solo quelle standard.",
+    "placeholders": {
+      "name": "Cancella file temporanei",
+      "description": "Descrivi cosa fa questo script...",
+      "parameterName": "paramName",
+      "defaultValue": "Predefinito",
+      "options": "option1, option2, option3",
+      "exitCode": "es. 1"
+    },
+    "sections": {
+      "content": "Contenuto script",
+      "parameters": "Parametri",
+      "executionSettings": "Impostazioni esecuzione",
+      "exitCodeSeverity": "Gravità codice di uscita"
+    },
+    "ai": {
+      "toggleTitle": "Attiva/disattiva Breeze AI (⌘⇧I)",
+      "button": "Breeze AI"
+    },
+    "parameters": {
+      "emptyPrefix": "Non ci sono ancora parametri. I parametri consentono agli utenti di fornire valori in fase di esecuzione - referenziali nello script come",
+      "emptyMiddle": "(PowerShell/Bash) o",
+      "emptySuffix": "(Python).",
+      "sourceAriaLabel": "Origine del parametro {{index}}"
+    },
+    "execution": {
+      "timeoutHint": "Lo script viene terminato dopo questa durata. Il valore predefinito di 300 s (5 min) è adatto alla maggior parte delle attività. Massimo 3600 s (1 ora).",
+      "elevatedHint": "Usa sudo su macOS/Linux, runas su Windows."
+    },
+    "exitCodeSeverity": {
+      "emptyPrefix": "Mappa codici di uscita specifici a gravità degli avvisi. Quando un'esecuzione non presidiata (pianificata, automazione, criterio o attivata da un avviso) restituisce uno di questi codici, viene generato un avviso con la gravità configurata; le esecuzioni manuali non ne generano mai. Un'esecuzione successiva che termina correttamente lo risolve. Scegli",
+      "suppressAlert": "Sopprimi avviso",
+      "emptySuffix": "per contrassegnare un codice come informativo (nessun avviso). Un codice diverso da zero non elencato usa la gravità del codice inferiore elencato più vicino, oppure media.",
+      "suppressHint": "Sopprimi avviso - il codice di uscita viene trattato come informativo, nessun incidente generato."
+    },
+    "keyboardSave": "{{shortcut}} per salvare",
+    "languages": {
+      "powershell": "PowerShell",
+      "bash": "Bash",
+      "python": "Python",
+      "cmd": "CMD (Batch)"
+    },
+    "runAs": {
+      "system": {
+        "label": "Sistema",
+        "description": "Esegui come account system/root"
+      },
+      "user": {
+        "label": "Utente corrente",
+        "description": "Esegui come utente connesso"
+      },
+      "elevated": {
+        "label": "Elevato",
+        "description": "Esegui con privilegi di amministratore"
+      }
+    },
+    "parameterTypes": {
+      "string": "Testo",
+      "number": "Numero",
+      "boolean": "Booleano",
+      "select": "Selezione"
+    },
+    "severity": {
+      "critical": "Critica",
+      "high": "Alta",
+      "medium": "Media",
+      "low": "Bassa",
+      "info": "Info",
+      "__suppress__": "Sopprimi avviso"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "variables": {
+      "button": "Variabili",
+      "insertTitle": "Inserisci una variabile",
+      "empty": "Ancora nessuna variabile.",
+      "secretUnavailable": "Segreto: collegalo tramite un parametro con origine \"Da una variabile segreta\".",
+      "unknown": "Non esiste alcuna variabile per {{keys}}: i dispositivi selezionati falliranno finché non la crei.",
+      "unread": "Non è stato possibile caricare le variabili, quindi quelle sconosciute nello script non vengono segnalate.",
+      "forbidden": "Non hai accesso alle variabili, quindi quelle sconosciute nello script non vengono segnalate."
+    },
+    "parameterSources": {
+      "runtime": "Richiesto all’esecuzione",
+      "tenantVariable": "Da una variabile",
+      "deviceCustomField": "Da un campo personalizzato del dispositivo",
+      "builtin": "Da una proprietà del dispositivo",
+      "tenantSecret": "Da una variabile segreta (variabile d’ambiente)"
+    },
+    "parameterBinding": {
+      "variableLabel": "Chiave della variabile",
+      "variablePlaceholder": "es. vendor_token",
+      "fieldLabel": "Chiave del campo personalizzato",
+      "fieldPlaceholder": "es. asset_tag",
+      "fieldHelp": "Inserisci la Chiave del campo mostrata in Impostazioni → Campi personalizzati (distingue maiuscole e minuscole). Lettura: il valore risolto viene consegnato allo script come variabile d’ambiente BREEZE_PARAM_<KEY> (nome del parametro in maiuscolo con trattini bassi) e come segnaposto {{paramName}} — non viene mostrato alcun prompt. Scrittura: stampa ::breeze:custom-fields:: {\"key\": \"value\"} su stdout per un campo con «Consenti agli script di scrivere questo campo» abilitato. Vedi «Leggere e scrivere i campi personalizzati» sotto l’editor per un esempio.",
+      "fieldHelpAriaLabel": "Informazioni sull'associazione del campo personalizzato del dispositivo",
+      "builtinLabel": "Proprietà",
+      "chooseTitle": "Scegli una variabile",
+      "secretRejected": "\"{{key}}\" è segreta: il salvataggio verrà rifiutato. Scegli una variabile non segreta.",
+      "notSecret": "\"{{key}}\" non è segreta. Scegli una variabile segreta oppure cambia l’origine in \"Da una variabile\".",
+      "notSecretRow": "Non è segreta: usa \"Da una variabile\"",
+      "secretHint": "Consegnata solo come variabile d’ambiente {{env}}: non viene mai scritta nello script. Richiede l’esecuzione nel contesto di sistema e un agent che supporti la consegna sicura dei segreti.",
+      "secretRequiredHelp": "Non selezionato: se questa variabile segreta non è definita per l’organizzazione del dispositivo, lo script viene comunque eseguito e {{env}} non viene impostata. Una variabile segreta che esiste ma non può essere letta fa comunque fallire l’esecuzione.",
+      "hint": "Viene risolto per ogni dispositivo di destinazione all’esecuzione dello script: nessuno deve indicarlo."
+    },
+    "securityReview": {
+      "title": "Verifica di sicurezza",
+      "blockedHint_one": "Questo script corrisponde a 1 pattern che l'agente rifiuta di eseguire senza una conferma.",
+      "blockedHint_other": "Questo script corrisponde a {{count}} pattern che l'agente rifiuta di eseguire senza una conferma. Conferma ciascuno che intendi consentire.",
+      "clearedHint": "Tutti i pattern rilevati sono stati confermati.",
+      "willBlock": "Non confermato — l'agente rifiuterà di eseguire questo script.",
+      "footnote": "Una conferma si applica solo a questo script e copre solo i pattern elencati qui. Se in seguito aggiungi un'altra operazione rischiosa, verrà bloccata finché non confermi anche quella."
+    },
+    "customFieldHelp": {
+      "title": "Leggere e scrivere i campi personalizzati",
+      "readLabel": "Lettura:",
+      "read": "associa un parametro a un campo personalizzato (origine «Da un campo personalizzato del dispositivo»). Il valore arriva come variabile d’ambiente",
+      "readPlaceholders": "e come segnaposto",
+      "writeLabel": "Scrittura:",
+      "write": "stampa una riga su stdout nella forma",
+      "writeGate": "Il campo deve avere «Consenti agli script di scrivere questo campo» abilitato in Impostazioni → Campi personalizzati. I valori sono convalidati rispetto al tipo del campo; le chiavi rifiutate sono elencate nei dettagli dell’esecuzione.",
+      "secretCaveat": "Il valore scritto compare anche nell’output salvato dello script — non scrivere mai un segreto in questo modo. Usa invece una variabile segreta.",
+      "insertExample": "Inserisci esempio",
+      "docsLink": "Documentazione dei campi personalizzati"
+    }
+  },
+  "scriptFilters": {
+    "category": "Dettagli dello script",
+    "search": "Cerca script",
+    "builtIn": "Script integrati",
+    "unknownOrganization": "Organizzazione sconosciuta",
+    "includesNeverRun": "Include gli script mai eseguiti",
+    "orNever": "{{condition}}, o mai",
+    "wholeMonths": "Per i mesi sono ammessi solo numeri interi",
+    "notHere": "L’elenco degli script non può essere filtrato in base a questo"
+  },
+  "scriptList": {
+    "never": "Mai",
+    "relativeTime": {
+      "justNow": "Adesso",
+      "minutesAgo": "{{count}} min fa",
+      "hoursAgo": "{{count}} h fa",
+      "daysAgo": "{{count}} g fa"
+    },
+    "filters": {
+      "allCategories": "Tutte le categorie",
+      "allLanguages": "Tutti i linguaggi"
+    },
+    "languages": {
+      "powershell": "PowerShell",
+      "bash": "Bash",
+      "python": "Python",
+      "cmd": "CMD"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux"
+    },
+    "headers": {
+      "language": "Linguaggio",
+      "category": "Categoria",
+      "os": "OS",
+      "lastRun": "Ultima esecuzione"
+    },
+    "actions": {
+      "duplicateTitle": "Duplica script"
+    },
+    "bulk": {
+      "changeCategory": "Cambia categoria",
+      "deleteTitle": "Elimina script",
+      "deleteMessage": "Eliminare gli script selezionati ({{formatted}})? Gli script che non possono essere eliminati vengono saltati e indicati dopo.",
+      "categoryTitle": "Cambia categoria",
+      "categoryMessage": "Imposta la categoria degli script selezionati ({{formatted}}).",
+      "categoryPlaceholder": "Scegli o digita una categoria",
+      "failed": "Impossibile modificare gli script",
+      "codes": {
+        "NOT_FOUND": "Non trovato",
+        "SYSTEM_SCRIPT_READ_ONLY": "Gli script di sistema sono di sola lettura",
+        "PARTNER_WIDE_FORBIDDEN": "Serve il permesso per gli script a livello di partner",
+        "ACTIVE_EXECUTIONS": "Ha esecuzioni attive"
+      }
+    },
+    "status": {
+      "active": "Attivo",
+      "draft": "Bozza",
+      "archived": "Archiviato"
+    }
+  },
+  "scriptParametersForm": {
+    "validation": {
+      "required": "Il parametro \"{{name}}\" è obbligatorio",
+      "number": "Il parametro \"{{name}}\" deve essere un numero valido"
+    },
+    "title": "Parametri",
+    "selectPlaceholder": "Seleziona...",
+    "allSupplied": "Tutti i parametri vengono forniti automaticamente: non c'è nulla da compilare.",
+    "suppliedBy": {
+      "tenantVariable": "Fornito automaticamente dalla variabile {{key}}",
+      "deviceCustomField": "Fornito automaticamente dal campo personalizzato del dispositivo {{key}}",
+      "builtin": "Fornito automaticamente da {{key}}",
+      "tenantSecret": "Fornito in modo sicuro dalla variabile segreta {{key}} come variabile d’ambiente"
+    }
+  },
+  "scriptTagManager": {
+    "errors": {
+      "fetch": "Impossibile recuperare gli script",
+      "generic": "Si è verificato un errore",
+      "add": "Impossibile aggiungere il tag",
+      "delete": "Impossibile eliminare il tag",
+      "assign": "Impossibile assegnare i tag"
+    },
+    "loading": "Caricamento tag...",
+    "title": "Tag script",
+    "summary": "{{tagCount}} tag su {{scriptCount}} script",
+    "description": "Gestisci etichette riutilizzabili",
+    "sections": {
+      "allTags": "Tutti i tag",
+      "addNew": "Aggiungi nuovo tag",
+      "bulkAssign": "Assegnazione tag in blocco"
+    },
+    "empty": {
+      "tags": "Nessun tag trovato. Creane uno qui sotto.",
+      "scripts": "Nessuno script trovato."
+    },
+    "usedOn": "Usato su {{count}} script",
+    "actions": {
+      "deleteTag": "Elimina tag",
+      "applyTags": "Applica tag agli script selezionati"
+    },
+    "placeholders": {
+      "tagName": "Nome tag"
+    },
+    "bulkDescription": "Seleziona gli script, quindi scegli i tag da applicare.",
+    "deleteDialog": {
+      "title": "Elimina tag",
+      "confirmPrefix": "Eliminare il tag",
+      "confirmSuffix": "? Questo lo rimuoverà da tutti gli script."
+    }
+  },
+  "scriptTemplateGallery": {
+    "errors": {
+      "fetch": "Impossibile recuperare i modelli",
+      "load": "Impossibile caricare i modelli"
+    },
+    "title": "Galleria modelli",
+    "description": "Sfoglia modelli di script riutilizzabili.",
+    "searchPlaceholder": "Cerca modelli",
+    "languages": {
+      "powershell": "PowerShell",
+      "bash": "Bash",
+      "python": "Python",
+      "cmd": "CMD"
+    },
+    "empty": "Nessun modello trovato corrispondente ai criteri.",
+    "downloadCount": "{{count}} download",
+    "actions": {
+      "useTemplate": "Usa modello"
+    }
+  },
+  "scriptVersionHistory": {
+    "errors": {
+      "fetch": "Impossibile recuperare le versioni dello script",
+      "generic": "Si è verificato un errore",
+      "rollback": "Impossibile eseguire il rollback dello script",
+      "rollbackFailed": "Rollback non riuscito"
+    },
+    "currentVersion": "Versione corrente",
+    "loading": "Caricamento cronologia versioni...",
+    "title": "Cronologia versioni",
+    "description": "Traccia le revisioni degli script e confronta le modifiche.",
+    "activeVersion": "Versione attiva:",
+    "empty": "Nessuna cronologia versioni disponibile.",
+    "actions": {
+      "rollback": "Rollback",
+      "rollingBack": "Rollback in corso...",
+      "confirmRollback": "Conferma rollback"
+    },
+    "compare": {
+      "title": "Confronta versioni",
+      "onlyOne": "È disponibile una sola versione. Apporta modifiche per vedere le differenze.",
+      "selectTwo": "Seleziona due versioni per visualizzare una differenza."
+    },
+    "rollbackDialog": {
+      "title": "Rollback script",
+      "confirmPrefix": "Ripristina alla versione",
+      "confirmSuffix": "Questa diventerà la revisione attiva."
+    }
+  },
+  "scriptsPage": {
+    "errors": {
+      "fetch": "Impossibile recuperare gli script",
+      "execute": "Impossibile eseguire lo script",
+      "delete": "Impossibile eliminare lo script",
+      "deleteTryAgain": "Impossibile eliminare lo script. Riprova.",
+      "alreadyInLibrary": "\"{{name}}\" è già nella tua libreria",
+      "import": "Impossibile importare lo script",
+      "duplicate": "Impossibile duplicare lo script",
+      "runLink": "Lo script di questo link non è nell’elenco, quindi non può essere eseguito da qui.",
+      "linkForbidden": "Non hai l'autorizzazione richiesta da questo link."
+    },
+    "toast": {
+      "deleting": "Eliminazione di \"{{name}}\"...",
+      "deleteCancelled": "Eliminazione script annullata",
+      "deleteTooLate": "Troppo tardi per annullare: “{{name}}” è già in fase di eliminazione",
+      "deleted": "\"{{name}}\" eliminato"
+    },
+    "loading": "Caricamento script...",
+    "title": "Libreria script",
+    "description": "Gestisci ed esegui script su tutti i dispositivi.",
+    "actions": {
+      "importFromLibrary": "Importa dalla libreria",
+      "newScript": "Nuovo script",
+      "createScript": "Crea script",
+      "deleting": "Eliminazione..."
+    },
+    "empty": {
+      "title": "Ancora nessuno script",
+      "description": "Crea il tuo primo script per automatizzare attività su tutto il parco dispositivi."
+    },
+    "deleteDialog": {
+      "title": "Elimina script",
+      "confirmPrefix": "Vuoi davvero eliminare",
+      "confirmSuffix": "Questa azione non può essere annullata."
+    },
+    "library": {
+      "target": "Importa in",
+      "allOrgs": "Tutte le organizzazioni del partner",
+      "chooseOrg": "Scegli un’organizzazione",
+      "partnerPermission": "Non puoi importare script per tutte le organizzazioni. Scegli un’organizzazione.",
+      "importSuccess": "«{{name}}» importato",
+      "title": "Libreria script di sistema",
+      "description": "Importa script nella tua organizzazione",
+      "searchPlaceholder": "Cerca script di sistema...",
+      "empty": "Nessuno script di sistema disponibile",
+      "loadFailed": "Impossibile caricare la libreria degli script",
+      "noMatches": "Nessuno script corrisponde alla ricerca",
+      "imported": "Importato",
+      "import": "Importa",
+      "availableCount": "{{count}} script disponibili"
+    }
+  },
+  "bundle": {
+    "exportButton": "Esporta",
+    "importButton": "Importa bundle",
+    "exportTitle": "Esporta bundle di script",
+    "exportDescription": "Seleziona gli script da scaricare come bundle JSON portatile.",
+    "selectAll": "Seleziona tutto",
+    "clearSelection": "Annulla selezione",
+    "exportSelected": "Esporta {{count}} selezionati",
+    "exportEmpty": "Nessuno script disponibile per l'esportazione.",
+    "incomplete": "Questo elenco non è completo: mostra {{shown}} script e ce ne sono altri. “Seleziona tutto” prende solo gli script mostrati.",
+    "loadFailed": "Impossibile caricare gli script",
+    "exportFailed": "Impossibile esportare gli script",
+    "importTitle": "Importa bundle di script",
+    "importDescription": "Carica un bundle (.json) o singoli file di script (.ps1, .sh, .py, .bat).",
+    "systemWarning": "Gli script importati possono essere eseguiti come SYSTEM sui dispositivi gestiti. Importa bundle solo da fonti attendibili.",
+    "chooseFiles": "Scegli file",
+    "chooseFolder": "Scegli cartella",
+    "parseErrors": "Impossibile leggere alcuni file",
+    "previewFailed": "Anteprima del bundle non riuscita",
+    "importFailed": "Importazione del bundle non riuscita",
+    "nameColumn": "Nome",
+    "previewTitle": "Stato",
+    "statusNew": "Nuovo",
+    "statusConflict": "Conflitto di nome",
+    "statusConflictPartnerWide": "Esiste a livello partner",
+    "partnerWideConflictHint": "Uno script condiviso a livello partner usa già questo nome. Qui è di sola lettura: ignoralo o rinominalo.",
+    "modeLabel": "Quando esiste già uno script con lo stesso nome",
+    "modeSkip": "Salta",
+    "modeRename": "Importa con un nuovo nome",
+    "modeNewVersion": "Aggiungi come nuova versione dello script esistente",
+    "tagLegacy": "Contrassegna come importazione legacy",
+    "tagLegacyHint": "Aggiunge il tag legacy-import così un Fleet Design può inventariare a cosa servivano questi script.",
+    "partnerWide": "Rendi disponibile per tutte le organizzazioni (a livello di partner)",
+    "importCommit_one": "Importa {{count}} script",
+    "importCommit_other": "Importa {{count}} script",
+    "resultSummary": "{{imported}} importati, {{renamed}} rinominati, {{versioned}} versionati, {{skipped}} saltati, {{failed}} non riusciti",
+    "scriptCount": "{{count}} script nel bundle",
+    "statusInvalid": "Non valido",
+    "exportLimit": "Puoi esportare fino a {{max}} script per bundle.",
+    "importDoneTitle": "Importazione completata",
+    "importDoneNothing": "Non è stato importato nulla",
+    "importDonePartly": "È stata importata solo una parte degli script. I motivi sono indicati sotto.",
+    "importDoneFailed": "Nessuno script è stato importato. I motivi sono indicati sotto.",
+    "importDoneSkipped": "Non è stato importato nulla: tutti gli script sono stati ignorati.",
+    "importDoneOpen": "Apri script",
+    "resultActionImported": "Importato",
+    "resultActionRenamed": "Rinominato da {{name}}",
+    "resultActionVersioned": "Aggiunto come nuova versione",
+    "resultOpen": "Apri"
+  },
+  "testRunner": {
+    "title": "Esecuzione di prova",
+    "devicePlaceholder": "Seleziona un dispositivo di prova…",
+    "noDevices": "Nessun dispositivo compatibile",
+    "devicesLoadFailed": "Impossibile caricare i dispositivi",
+    "deviceStatus": {
+      "offline": "non in linea",
+      "maintenance": "manutenzione"
+    },
+    "run": "Esegui prova",
+    "saveAndRun": "Salva ed esegui prova",
+    "saveFirst": "Salva lo script una volta per abilitare le esecuzioni di prova.",
+    "requiredParams": "Parametri obbligatori senza valori predefiniti ({{params}}) — usa invece la finestra Esegui script.",
+    "offlineWarning": "Il dispositivo selezionato è offline — l'esecuzione attenderà la riconnessione.",
+    "sessionsUnread": "Non è stato possibile caricare le sessioni di questo dispositivo, quindi non è possibile sceglierne una.",
+    "exitCode": "codice {{code}}",
+    "viewHistory": "Vedi cronologia",
+    "runAgain": "Esegui di nuovo",
+    "viewOnDevice": "Visualizza sul dispositivo",
+    "status": {
+      "pending": "In coda",
+      "running": "In esecuzione",
+      "completed": "Completata",
+      "failed": "Non riuscita",
+      "timeout": "Tempo scaduto",
+      "queued": "In coda",
+      "cancelled": "Annullata",
+      "cancelling": "Interruzione…"
+    },
+    "errors": {
+      "execute": "Impossibile avviare l'esecuzione di prova",
+      "save": "Salvataggio non riuscito: correggi quanto segnalato dal modulo e riprova.",
+      "notStarted": "L'esecuzione non è stata avviata (il dispositivo potrebbe essere in manutenzione).",
+      "pollDeadline": "Ancora nessun risultato — controlla la cronologia delle esecuzioni.",
+      "pollFailed": "Impossibile leggere il risultato — l'esecuzione potrebbe essere stata eliminata o il tuo accesso è cambiato."
+    },
+    "deviceSelectLabel": "Dispositivo di test"
+  },
+  "provenance": {
+    "origin": "Origine",
+    "originHuman": "Umano",
+    "originAiProposal": "Proposta dell'IA",
+    "originImported": "Importato",
+    "originSystem": "Integrato",
+    "reviewed": "Revisionato",
+    "editedSinceReview": "Modificato dopo la revisione",
+    "notReviewed": "Non revisionato",
+    "notReviewedDetail": "Creato dall'IA e approvato da una persona, ma su questa versione non è stata eseguita alcuna revisione del modello.",
+    "provenanceTitle": "Provenienza",
+    "reviewSummary": "Riepilogo della revisione",
+    "approvedBy": "Approvato da",
+    "evidenceErased": "Prove della revisione eliminate"
+  },
+  "scriptProposalDetail": {
+    "loading": "Caricamento…",
+    "loadError": "Impossibile caricare questa proposta.",
+    "object": "proposta di script",
+    "evidenceErased": "Le prove di revisione di questa proposta sono state cancellate (l'organizzazione di origine è stata unita o il periodo di conservazione è scaduto). L'esecuzione dello script risultante è ancora visibile nella cronologia del dispositivo.",
+    "statusLabel": "Stato",
+    "riskTierLabel": "Livello di rischio",
+    "reviewSummaryLabel": "Riepilogo del revisore",
+    "savedScript": "Salvato nella libreria",
+    "openSavedScript": "Apri lo script",
+    "noReview": "Per questo script non è registrata alcuna revisione IA.",
+    "dangerousPatterns": "Modelli pericolosi trovati nello script",
+    "scanHits": "Perché la scansione di sicurezza ha rifiutato lo script",
+    "runs": "Esecuzioni",
+    "noRuns": "Questo script non è stato eseguito su nessun dispositivo che puoi vedere.",
+    "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
+    "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
+    "deviceUnnamed": "Dispositivo senza nome",
+    "riskLow": "Basso",
+    "riskMedium": "Medio",
+    "riskHigh": "Alto",
+    "riskCritical": "Critico",
+    "reviewInApprovals": "Rivedi in Approvazioni",
+    "status": {
+      "proposed": "In attesa di revisione",
+      "scan_rejected": "Rifiutato dalla scansione di sicurezza",
+      "review_failed": "Revisione AI non riuscita",
+      "reviewed": "Revisionato",
+      "approved": "Approvato",
+      "rejected": "Rifiutato",
+      "changes_requested": "Modifiche richieste",
+      "expired": "Scaduto",
+      "superseded": "Sostituito",
+      "executed": "Eseguito",
+      "verified": "Verificato",
+      "verification_failed": "Verifica non riuscita",
+      "promoted": "Salvato nella libreria"
+    }
+  }
+}

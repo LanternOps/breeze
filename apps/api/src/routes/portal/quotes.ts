@@ -1,0 +1,267 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { zValidator } from '../../lib/validation';
+import { and, desc, eq, ne } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { quotes, quoteBlocks, quoteRecipients, quoteAcceptances } from '../../db/schema/quotes';
+import { acceptQuoteSchema, declineQuoteSchema, ERROR_CODES } from '@breeze/shared';
+import { markQuoteViewed, declineQuoteByActor } from '../../services/quoteLifecycle';
+import { acceptQuote, emitAcceptInvoiceIssued, autoEmailAcceptedInvoice } from '../../services/quoteAcceptService';
+import { notifyQuoteOutcome } from '../../services/quoteOutcomeNotify';
+import { createQuotePayLink } from '../../services/quotePay';
+import { readQuoteImage, loadCustomerLineImage } from '../../services/quoteImageStorage';
+import { QuoteServiceError } from '../../services/quoteTypes';
+import { loadContractBlockRenderData } from '../../services/contractTemplateRender';
+import { assembleCustomerQuoteDocument } from '../../services/customerQuoteDocument';
+import { ContractTemplateServiceError } from '../../services/contractTemplateService';
+import { PdfMergeError } from '../../services/pdfMerge';
+import { renderCustomerQuotePdf, customerQuotePdfFilename } from '../../services/customerQuotePdf';
+import { InvoiceServiceError } from '../../services/invoiceTypes';
+import { CUSTOMER_SAFE_CURRENCY_UNSUPPORTED_MESSAGE } from '../../services/stripeCheckoutErrors';
+import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { normalizeEmail, portalFinancialMutationGuard } from './helpers';
+
+export const quoteRoutes = new Hono();
+quoteRoutes.use('*', portalFinancialMutationGuard);
+const idParam = z.object({ id: z.string().guid() });
+const imageParam = z.object({ id: z.string().guid(), imageId: z.string().guid() });
+const lineImageParam = z.object({ id: z.string().guid(), lineId: z.string().guid() });
+const blockFileParam = z.object({ id: z.string().guid(), blockId: z.string().guid() });
+
+// GET /quotes — list (drafts filtered; org defense-in-depth atop RLS).
+quoteRoutes.get('/quotes', async (c) => {
+  const auth = c.get('portalAuth');
+  const conditions = and(eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'));
+  const data = await db.select({
+    id: quotes.id, quoteNumber: quotes.quoteNumber, title: quotes.title, status: quotes.status, currencyCode: quotes.currencyCode,
+    issueDate: quotes.issueDate, expiryDate: quotes.expiryDate, total: quotes.total,
+  }).from(quotes).where(conditions).orderBy(desc(quotes.issueDate), desc(quotes.createdAt)).limit(200);
+  return c.json({ data, pagination: { page: 1, limit: 200, total: data.length } });
+});
+
+// GET /quotes/:id — detail (+ blocks + customer-visible lines). Stamps viewed.
+quoteRoutes.get('/quotes/:id', zValidator('param', idParam), async (c) => {
+  const auth = c.get('portalAuth'); const { id } = c.req.valid('param');
+  const [quote] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId))).limit(1);
+  if (!quote || quote.status === 'draft') return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  try {
+    // The customer document (#9418, D19): the same assembler and header
+    // allowlist as the public link — never the raw quote row. 'portal' keeps
+    // the raw status and serves a superseded quote (the page's "Replaced"
+    // notice). The locale it renders contract clauses in is the /pdf route's
+    // (quote stamp → partner language), so the two never disagree.
+    const doc = await assembleCustomerQuoteDocument(quote, 'portal', {
+      assets: {
+        lineImage: (l) => `/portal/quotes/${id}/line-image/${l.id}`,
+        contractFile: (blockId) => `/portal/quotes/${id}/contract-file/${blockId}`,
+      },
+    });
+    // Cosmetic view-stamping only — must never fail the render.
+    try { await markQuoteViewed(id, auth.user.orgId); } catch (err) { console.error('[portal] quote markViewed failed', { id, err }); }
+    const { theme, pageSize } = doc.branding;
+    // Draft successors stay private until sent; customers must not learn that a
+    // revision is still being prepared for them.
+    const [successor] = await db.select({ id: quotes.id }).from(quotes)
+      .where(and(eq(quotes.revisionOfQuoteId, quote.id), ne(quotes.status, 'draft'))).limit(1);
+    // Origin ONLY. The method and the reference are the MSP's internal evidence
+    // trail — free text a tech wrote about this customer — and publishing them
+    // in the customer's own portal would be a disclosure, not a courtesy.
+    const [acceptance] = await db
+      .select({ origin: quoteAcceptances.origin })
+      .from(quoteAcceptances)
+      .where(and(eq(quoteAcceptances.quoteId, id), eq(quoteAcceptances.orgId, auth.user.orgId)))
+      .orderBy(desc(quoteAcceptances.signedAt))
+      .limit(1);
+    // Beside the document: the three fields the logged-in page reads that the
+    // public link has no use for. acceptedAt is the one raw column it keeps.
+    return c.json({ data: {
+      quote: { ...doc.quote, supersededByQuoteId: successor?.id ?? null, acceptanceOrigin: acceptance?.origin ?? null, acceptedAt: quote.acceptedAt },
+      blocks: doc.blocks,
+      lines: doc.lines,
+      branding: { ...doc.branding, partnerName: doc.branding.partnerName ?? 'Proposal' },
+      presentation: { theme, pageSize },
+      documentLocale: doc.documentLocale,
+    } });
+  } catch (err) {
+    if (err instanceof ContractTemplateServiceError) return c.json({ error: err.message, code: err.code }, err.status);
+    throw err;
+  }
+});
+
+// GET /quotes/:id/pdf — the shared customer PDF (also behind the public link's
+// Download PDF, #9860), rendered on this request's org context.
+quoteRoutes.get('/quotes/:id/pdf', zValidator('param', idParam), async (c) => {
+  const auth = c.get('portalAuth'); const { id } = c.req.valid('param');
+  try {
+    const [quote] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId))).limit(1);
+    if (!quote || quote.status === 'draft') return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+    const finalPdf = await renderCustomerQuotePdf(quote);
+    const filename = customerQuotePdfFilename(quote);
+    return new Response(new Uint8Array(finalPdf), { status: 200, headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${filename}"`, 'Content-Length': String(finalPdf.length) } });
+  } catch (err) {
+    // A legacy encrypted/corrupt uploaded contract PDF surfaces as a typed 4xx here
+    // (matching the admin route's handleServiceError) instead of an uncaught 500.
+    if (err instanceof PdfMergeError) return c.json({ error: err.message, code: err.code }, err.status);
+    throw err;
+  }
+});
+
+// GET /quotes/:id/images/:imageId
+quoteRoutes.get('/quotes/:id/images/:imageId', zValidator('param', imageParam), async (c) => {
+  const auth = c.get('portalAuth'); const { id, imageId } = c.req.valid('param');
+  const [quote] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'))).limit(1);
+  if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  const img = await readQuoteImage(imageId, id);
+  if (!img) return c.json({ error: 'Image not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  return new Response(new Uint8Array(img.data), { status: 200, headers: { 'Content-Type': img.mime, 'Content-Length': String(img.byteSize), 'Cache-Control': 'private, max-age=300' } });
+});
+
+// GET /quotes/:id/line-image/:lineId — per-line product thumbnail (uploaded image
+// or the line's snapshotted catalog item image), the customer-facing counterpart
+// to the in-app /catalog/:id/image route. The line lookup is quote-scoped
+// (id AND quoteId, customer-visible), closing the cross-quote case exactly like
+// the /images/:imageId route. The catalog-image branch reads a PARTNER-axis table
+// invisible to this org scope (#1375), so resolve under SYSTEM scope — ownership
+// is already established by the org-scoped quote lookup + the quote-scoped line.
+quoteRoutes.get('/quotes/:id/line-image/:lineId', zValidator('param', lineImageParam), async (c) => {
+  const auth = c.get('portalAuth'); const { id, lineId } = c.req.valid('param');
+  const [quote] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'))).limit(1);
+  if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  const img = await runOutsideDbContext(() => withSystemDbAccessContext(() => loadCustomerLineImage(id, lineId)));
+  if (!img) return c.json({ error: 'Image not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  return new Response(new Uint8Array(img.data), { status: 200, headers: { 'Content-Type': img.mime, 'Content-Length': String(img.byteSize), 'Cache-Control': 'private, max-age=300' } });
+});
+
+// GET /quotes/:id/contract-file/:blockId — uploaded contract PDF bytes, mirroring
+// the /quotes/:id/images/:imageId asset route. eq(quoteBlocks.quoteId, id) closes
+// the same-org cross-quote case (a contract block belonging to a different quote
+// in this org 404s here, same as a cross-quote image id).
+quoteRoutes.get('/quotes/:id/contract-file/:blockId', zValidator('param', blockFileParam), async (c) => {
+  const auth = c.get('portalAuth'); const { id, blockId } = c.req.valid('param');
+  const [quote] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'))).limit(1);
+  if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  const [block] = await db.select().from(quoteBlocks).where(and(eq(quoteBlocks.id, blockId), eq(quoteBlocks.quoteId, id), eq(quoteBlocks.blockType, 'contract'))).limit(1);
+  if (!block) return c.json({ error: 'Contract file not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  const [renderData] = await loadContractBlockRenderData([block], { includeFileData: true });
+  if (!renderData || renderData.sourceType !== 'uploaded' || !renderData.fileData) return c.json({ error: 'Contract file not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  return new Response(new Uint8Array(renderData.fileData), { status: 200, headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(renderData.fileData.length), 'Cache-Control': 'private, max-age=300' } });
+});
+
+// POST /quotes/:id/accept — signer types their full name (electronic signature)
+// in the portal's signature panel; we record it as signerName. Falls back to the
+// authenticated identity if the body omits it (older clients).
+quoteRoutes.post('/quotes/:id/accept', zValidator('param', idParam), zValidator('json', acceptQuoteSchema.partial()), async (c) => {
+  const auth = c.get('portalAuth'); const { id } = c.req.valid('param');
+  const signerName = c.req.valid('json').signerName?.trim() || auth.user.name || auth.user.email;
+  const [quote] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'))).limit(1);
+  if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  const [recipient] = await db.select({ id: quoteRecipients.id }).from(quoteRecipients).where(and(
+    eq(quoteRecipients.quoteId, id),
+    eq(quoteRecipients.orgId, auth.user.orgId),
+    eq(quoteRecipients.email, normalizeEmail(auth.user.email)),
+  )).limit(1);
+  if (!recipient) return c.json({ error: 'You are not authorized to accept this quote', code: ERROR_CODES.ACCESS_DENIED }, 403);
+  try {
+    // Pre-fetch the contract-block render data BEFORE the accept transaction:
+    // loadContractBlockRenderData resolves the pinned template versions under a
+    // SYSTEM context (the dual-axis template rows are invisible to this org scope),
+    // and the executed-document snapshot must read immutable version content from
+    // outside the org-scoped accept transaction. acceptQuote's guard hard-fails if
+    // any contract block is missing from this set.
+    const blocks = await db.select({ id: quoteBlocks.id, blockType: quoteBlocks.blockType, content: quoteBlocks.content })
+      .from(quoteBlocks).where(eq(quoteBlocks.quoteId, id)).orderBy(quoteBlocks.sortOrder);
+    const contractRenderData = await loadContractBlockRenderData(blocks, { includeFileData: true });
+    // Run in a system sub-context: acceptQuote now auto-issues the converted
+    // invoice, which writes the partner-axis partner_invoice_sequences counter.
+    // This portal context is org-scoped with NO partner access (auth.ts:
+    // accessiblePartnerIds: []), so a bare call would hit an RLS WITH CHECK
+    // violation on that insert (#1375 class) and roll the whole accept back.
+    // Org ownership is already verified by the org-scoped lookup above. The
+    // public path (quotesPublic.ts) wraps acceptQuote the same way.
+    const res = await runOutsideDbContext(() => withSystemDbAccessContext(() => acceptQuote({
+      quoteId: id, orgIds: [auth.user.orgId], signerName, signerEmail: auth.user.email,
+      ipAddress: getTrustedClientIpOrUndefined(c) ?? null, userAgent: c.req.header('user-agent') ?? null, actorUserId: null,
+      contractRenderData,
+    })));
+    // Post-commit (outside the DB context): emit invoice.issued + enqueue the PDF
+    // render, matching invoiceService.issueInvoice. Fire-and-forget; never fails the
+    // accept the customer already completed.
+    await emitAcceptInvoiceIssued(res, auth.user.id);
+    // Auto-email the issued invoice (public-link CTA) — same recovery/record
+    // email the public accept path sends; partner-gated inside, best-effort.
+    // UNAWAITED with notifyQuoteOutcome below: both end in SMTP round trips
+    // and must never delay the accept response; both swallow their own errors.
+    void autoEmailAcceptedInvoice(res);
+    void notifyQuoteOutcome({ quoteId: id, outcome: 'accepted', source: 'customer', signerName });
+    return c.json({ data: { invoiceId: res.invoiceId, status: res.quote.status, pax8OrderId: res.pax8OrderId } });
+  } catch (err) {
+    if (err instanceof QuoteServiceError) return c.json({ error: err.message, code: err.code }, err.status);
+    // loadContractBlockRenderData throws this when a contract block references a
+    // missing/mismatched template version (404 VERSION_NOT_FOUND).
+    if (err instanceof ContractTemplateServiceError) return c.json({ error: err.message, code: err.code }, err.status);
+    throw err;
+  }
+});
+
+// POST /quotes/:id/decline
+quoteRoutes.post('/quotes/:id/decline', zValidator('param', idParam), zValidator('json', declineQuoteSchema), async (c) => {
+  const auth = c.get('portalAuth'); const { id } = c.req.valid('param'); const { reason } = c.req.valid('json');
+  const [quote] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'))).limit(1);
+  if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  const [recipient] = await db.select({ id: quoteRecipients.id }).from(quoteRecipients).where(and(
+    eq(quoteRecipients.quoteId, id),
+    eq(quoteRecipients.orgId, auth.user.orgId),
+    eq(quoteRecipients.email, normalizeEmail(auth.user.email)),
+  )).limit(1);
+  if (!recipient) return c.json({ error: 'You are not authorized to decline this quote', code: ERROR_CODES.ACCESS_DENIED }, 403);
+  // Route through declineQuoteByActor so the portal shares the same status +
+  // read-time expiry (410) guards as the public/internal decline paths — an
+  // inline update here previously let an authed portal user decline an
+  // expired-but-not-yet-swept quote, diverging from "expired is terminal".
+  try {
+    const updated = await declineQuoteByActor(id, reason ?? undefined, { userId: auth.user.id, partnerId: null, accessibleOrgIds: [auth.user.orgId] }, 'customer');
+    return c.json({ data: { status: updated.status } });
+  } catch (err) {
+    if (err instanceof QuoteServiceError) {
+      // getQuote throws 404 QUOTE_NOT_FOUND / 403 ORG_DENIED for a non-owned id.
+      return c.json({ error: err.message, code: err.code }, err.status);
+    }
+    throw err;
+  }
+});
+
+// POST /quotes/:id/pay — mint a Stripe checkout link for an accepted (converted)
+// quote's invoice.
+//
+// #1448 — this route opts out of the auth middleware's auto request-transaction
+// (see selfManagedDbContextRoutes.ts), so there is NO ambient DB context here,
+// exactly like POST /portal/invoices/:id/pay. The ownership read below runs in
+// its own short system context (org isolation is the explicit `auth.user.orgId`
+// filter, not RLS scope), and createQuotePayLink is called with NO enclosing
+// context: it and createInvoicePayLink open short system contexts around each
+// DB step (quote read, invoice read, partner-axis Stripe key read, mapping
+// write) and run checkout.sessions.create truly outside any transaction. Never
+// wrap the call in withSystemDbAccessContext — that pins a pooled connection
+// idle-in-transaction across the Stripe round-trip (#1105 class; #3777 review F2).
+quoteRoutes.post('/quotes/:id/pay', zValidator('param', idParam), async (c) => {
+  const auth = c.get('portalAuth'); const { id } = c.req.valid('param');
+  const [quote] = await withSystemDbAccessContext(() =>
+    db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId))).limit(1));
+  if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  try {
+    const link = await createQuotePayLink(id, { userId: null, partnerId: null, accessibleOrgIds: [auth.user.orgId] });
+    return c.json({ data: { url: link.url } });
+  } catch (err) {
+    if (err instanceof QuoteServiceError || err instanceof InvoiceServiceError) {
+      // Customer-facing path (spec §10): the partner-facing message names their
+      // Stripe account setup — answer with the customer-safe wording instead,
+      // exactly like POST /portal/invoices/:id/pay and the public link.
+      if (err.code === 'STRIPE_CURRENCY_UNSUPPORTED') {
+        console.error('[portal/quotes] Stripe rejected currency', { quoteId: id, message: err.message });
+        return c.json({ error: CUSTOMER_SAFE_CURRENCY_UNSUPPORTED_MESSAGE, code: err.code }, 409);
+      }
+      return c.json({ error: err.message, code: err.code }, err.status);
+    }
+    throw err;
+  }
+});

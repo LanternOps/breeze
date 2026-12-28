@@ -1,0 +1,426 @@
+{
+  "titles": {
+    "adminMonitorConversion": "Conversión de alertas heredadas",
+    "notFound": "Página no encontrada",
+    "serverError": "Algo salió mal",
+    "acceptInvite": "Aceptar invitación",
+    "accountConnectedApps": "Aplicaciones conectadas",
+    "accountDelete": "Eliminar cuenta",
+    "accountDevices": "Dispositivos de confianza",
+    "accountInactive": "Comenzar",
+    "accountTestApproval": "Probar aprobación",
+    "adminAccountDeletionRequestsDetail": "Solicitud de eliminación de cuenta",
+    "adminAccountDeletionRequests": "Solicitudes de eliminación de cuenta",
+    "adminAiKillSwitch": "Interruptor de emergencia de IA",
+    "adminPreviewFeatures": "Funciones en vista previa",
+    "adminConnectedApps": "Aplicaciones conectadas (admin)",
+    "adminLlmProviderCatalog": "Catálogo de proveedores de LLM",
+    "adminQuarantined": "Dispositivos en cuarentena",
+    "adminSystem": "Sistema",
+    "adminThirdPartyCatalog": "Catálogo de terceros",
+    "adminTrustAct": "Acción de confianza del socio",
+    "adminTrustQueue": "Cola de confianza del socio",
+    "adminSendingDomains": "Dominios de envío del socio",
+    "adminUsersDetailDevices": "Dispositivos del usuario",
+    "aiAgentsImpact": "Impacto de IA",
+    "aiAgentsFixMemory": "Memoria de correcciones",
+    "flows": "Flujos",
+    "flowDetail": "Flujo",
+    "flowRun": "Ejecución de flujo",
+    "aiAgentsRunsDetail": "Detalle de ejecución",
+    "aiAgentsRuns": "Ejecuciones de agentes",
+    "aiForOffice": "Breeze AI for Office",
+    "aiRisk": "Gobernanza de IA",
+    "alertsDelivery": "Alertas – Entrega",
+    "alertsCorrelations": "Correlaciones de alertas",
+    "alertsDetail": "Detalles de la alerta",
+    "alertsMonitors": "Alertas – Monitores",
+    "alertsMonitorDetail": "Alertas – Monitor",
+    "alerts": "Alertas",
+    "analytics": "Analítica",
+    "approvals": "Aprobaciones de acciones",
+    "auditBaselinesDetail": "Línea base de cumplimiento",
+    "auditBaselines": "Líneas base de cumplimiento",
+    "audit": "Pista de auditoría",
+    "auth": "Inicia sesión o crea una cuenta",
+    "authConnectSso": "Conecta tu acceso",
+    "authMfaSetup": "Configurar MFA",
+    "authVerifyEmail": "Verificar correo electrónico",
+    "jobsDetail": "Editar trabajo",
+    "jobs": "Trabajos",
+    "jobsNew": "Nuevo trabajo",
+    "backup": "Respaldo de dispositivos",
+    "billingInvoices": "Facturas",
+    "billingInvoicesDetail": "Factura",
+    "billingQuotes": "Cotizaciones",
+    "billingQuotesDetail": "Cotización",
+    "c2c": "Copia de seguridad en la nube",
+    "cisHardening": "CIS Benchmarks",
+    "configurationPoliciesDefaults": "Valores predeterminados de Breeze",
+    "configurationPoliciesDetail": "Política de configuración",
+    "configurationPolicies": "Políticas de configuración",
+    "configurationPoliciesNew": "Nueva política de configuración",
+    "contracts": "Contratos",
+    "contractsDetail": "Contrato",
+    "contractsNew": "Nuevo contrato",
+    "devicesCompare": "Comparación de dispositivos",
+    "devicesGroups": "Grupos de dispositivos",
+    "devicesUnassigned": "Dispositivos sin asignar",
+    "devicesDetail": "Detalles del dispositivo",
+    "devices": "Dispositivos y activos",
+    "devicesNetworkDetail": "Detalles del activo de red",
+    "devicesPosture": "Postura de la flota",
+    "discovery": "Descubrimiento de red",
+    "dnsSecurity": "DNS Seguridad",
+    "dr": "Recuperación ante desastres",
+    "extensionsNamePath": "Extensión",
+    "fleet": "Hallazgos",
+    "forgotPassword": "Olvidé mi contraseña",
+    "incidentsDetail": "Detalle del incidente",
+    "incidents": "Respuesta de seguridad",
+    "dashboard": "Panel",
+    "integrations": "Integraciones",
+    "integrationsPsa": "Integraciones PSA",
+    "integrationsWebhooks": "Webhooks",
+    "login": "Iniciar sesión",
+    "logs": "Registros",
+    "monitoring": "Red",
+    "printers": "Impresoras",
+    "oauthConsent": "Autorizar acceso",
+    "oauthError": "No se pudo conectar la app",
+    "onedrive": "OneDrive",
+    "organizations": "Organizaciones",
+    "organizationsDetail": "Organización",
+    "pam": "Acceso privilegiado",
+    "partner": "Resumen del socio",
+    "patches": "Parches",
+    "peripherals": "Control de periféricos",
+    "quick": "Soporte rápido",
+    "verify": "Revisa una solicitud de soporte",
+    "registerPartner": "Registra tu empresa",
+    "remoteFilesDevice": "Administrador de archivos remoto",
+    "remoteFiles": "Iniciar transferencia de archivos",
+    "remote": "Acceso remoto",
+    "remoteProxyTunnel": "Proxy de red",
+    "remoteQuickSupport": "Soporte rápido",
+    "remoteSessions": "Historial de sesiones",
+    "remoteDesktopDevice": "Escritorio remoto",
+    "remoteTerminalDevice": "Terminal remota",
+    "remoteTerminal": "Iniciar sesión de terminal",
+    "remoteTools": "Herramientas remotas",
+    "remoteVncTunnel": "Escritorio remoto VNC",
+    "reportsBuilder": "Generador de informes",
+    "reportsAdhoc": "Informe ad hoc",
+    "reportsDetailEdit": "Editar informe",
+    "reports": "Informes",
+    "reportsNew": "Crear informe",
+    "reportsSeriesEdit": "Editar informe multiorganización",
+    "reportsTemplates": "Plantillas de informes",
+    "resetPassword": "Restablecer contraseña",
+    "scriptsDetail": "Editar script",
+    "scriptsDetailExecutions": "Historial de ejecuciones",
+    "scripts": "Scripts",
+    "scriptsNew": "Nuevo script",
+    "securityAdminAudit": "Auditoría de cuentas de administrador",
+    "securityAntivirus": "Cobertura de antivirus",
+    "securityEdr": "EDR",
+    "securityEncryption": "Estado de cifrado",
+    "securityFirewall": "Estado del firewall",
+    "security": "Seguridad",
+    "securityPasswordPolicy": "Política de contraseñas",
+    "securityRecommendations": "Recomendaciones de seguridad",
+    "securityScore": "Puntuación de seguridad",
+    "securityTrends": "Tendencias de seguridad",
+    "securityUserRisk": "Riesgo del usuario",
+    "securityVulnerabilities": "Amenazas",
+    "sensitiveData": "Datos confidenciales",
+    "settingsAccessReviews": "Revisiones de acceso",
+    "settingsAiAgents": "Agentes de IA",
+    "settingsAiUsage": "Uso de IA",
+    "settingsAiScriptAuthoring": "Creación de scripts",
+    "settingsToolSources": "Fuentes de herramientas",
+    "settingsApiKeys": "Claves de API",
+    "settingsBilling": "Configuración de facturación",
+    "settingsCatalog": "Catálogo de productos",
+    "settingsConnectedApps": "Aplicaciones conectadas",
+    "settingsDeliverableTemplates": "Plantillas de entregables",
+    "settingsCustomFields": "Campos personalizados",
+    "settingsEnrollmentKeys": "Claves de inscripción",
+    "settings": "Configuración",
+    "settingsOfficeAddinBindings": "Vínculos del complemento de Outlook",
+    "settingsOrganizationsDetail": "Configuración de la organización",
+    "settingsOrganizationsDetailBilling": "Facturación de la organización",
+    "settingsOrganizations": "Organizaciones",
+    "settingsPartner": "Configuración del socio",
+    "settingsPartnerServicePrincipals": "Entidades de servicio",
+    "settingsProfile": "Configuración de perfil",
+    "settingsRoles": "Roles",
+    "settingsSitesDetail": "Configuración del sitio",
+    "settingsSites": "Sitios",
+    "settingsSso": "Inicio de sesión único (SSO)",
+    "settingsUsers": "Usuarios",
+    "settingsVariables": "Variables",
+    "settingsWebhooks": "Webhooks",
+    "setup": "Configuración inicial",
+    "software": "Biblioteca de software",
+    "softwareInventory": "Software",
+    "softwarePolicies": "Software",
+    "ticketsDetail": "Ticket",
+    "tickets": "Tickets",
+    "ticketsNew": "Crear ticket",
+    "timesheet": "Hoja de tiempo",
+    "vulnerabilities": "Vulnerabilidades",
+    "aiAgentsFleetDesign": "Diseño de flota",
+    "agreementTemplates": "Plantillas de acuerdo",
+    "agreementTemplateDetail": "Plantilla de acuerdo",
+    "agreementTemplateNew": "Nueva plantilla de acuerdo",
+    "signedAgreements": "Acuerdos firmados",
+    "settingsTicketing": "Configuración de tickets",
+    "securityScans": "Escaneos de IOC",
+    "devicesTime": "Sincronización de hora",
+    "adminAiModels": "Modelos de IA",
+    "adminWisp": "Wisp",
+    "billingAutopay": "Pagos automáticos",
+    "endpointMessages": "Mensajes al equipo",
+    "securityDetectionRules": "Reglas de detección",
+    "settingsPlan": "Plan y funciones",
+    "settingsWispMemory": "Memoria de Wisp",
+    "wispThread": "Hilo de Wisp",
+    "wisp": "Wisp",
+    "wispChat": "Breeze AI",
+    "aiTasks": "Tareas de IA",
+    "aiTask": "Tarea de IA",
+    "settingsAi": "Configuración de IA",
+    "settingsFlowLimits": "Límites de flujos",
+    "ticketsImport": "Importar tickets",
+    "adminPatchAdvisories": "Avisos de parches"
+  },
+  "layout": {
+    "metaDescription": "Breeze RMM - Monitoreo y Gestión Remota",
+    "metaDescriptionSetup": "Breeze RMM - Configuración Inicial"
+  },
+  "authShell": {
+    "tagline": "La plataforma RMM moderna creada para velocidad, claridad y escala."
+  },
+  "authFooter": {
+    "reportAbuse": "Reportar abuso",
+    "security": "Seguridad"
+  },
+  "errorPage": {
+    "notFoundBody": "La página que buscas no existe o pudo haber sido movida.",
+    "serverErrorBody": "Ocurrió un error inesperado de nuestro lado. Nuestro equipo fue notificado — intenta de nuevo en un momento.",
+    "referenceIdLabel": "ID de referencia:",
+    "dashboardLink": "Ir al panel",
+    "signInLink": "Iniciar sesión"
+  },
+  "oauthErrorPage": {
+    "invalidClient": {
+      "heading": "Esta app no se puede conectar",
+      "body": "Breeze no reconoce la app que lo envió aquí, o la app no tiene permiso para conectarse a este servidor de Breeze. Verifique que la app esté configurada con la dirección de este servidor e inténtelo nuevamente."
+    },
+    "invalidRedirectUri": {
+      "heading": "La dirección de retorno de esta app no está registrada",
+      "body": "La app pidió a Breeze que lo enviara de regreso a una dirección que nunca registró, así que Breeze se detuvo aquí para proteger su cuenta. El desarrollador de la app o su administrador debe corregir la URL de redireccionamiento de la app."
+    },
+    "sessionExpired": {
+      "heading": "Este inicio de sesión expiró",
+      "body": "La conexión tardó demasiado o se inició en otro navegador. Regrese a la app y conéctese nuevamente."
+    },
+    "invalidRequest": {
+      "heading": "La app envió una solicitud que Breeze no puede aceptar",
+      "body": "La solicitud de conexión de la app estaba incompleta o pedía algo que este servidor no admite. Regrese a la app e inténtelo nuevamente. Si sigue ocurriendo, comuníquese con el desarrollador de la app."
+    },
+    "serverError": {
+      "heading": "Breeze no pudo completar la conexión",
+      "body": "Ocurrió un error de nuestro lado. Espere unos minutos, luego regrese a la app e inténtelo nuevamente."
+    },
+    "generic": {
+      "heading": "No se pudo completar esta conexión",
+      "body": "Regrese a la app e inicie la conexión nuevamente. Si sigue ocurriendo, comuníquese con su administrador de Breeze."
+    },
+    "nextStep": "No se otorgó ningún acceso. Puede cerrar esta página."
+  },
+  "settingsIndex": {
+    "heading": "Configuración",
+    "description": "Cuentas, facturación, dispositivos, IA e integraciones: todas las páginas de configuración, agrupadas y con búsqueda.",
+    "cards": {
+      "ticketing": {
+        "title": "Tickets",
+        "description": "Configura los estados de tickets, SLAs de prioridad, categorías y valores predeterminados de exportación."
+      },
+      "catalog": {
+        "title": "Catálogo de productos",
+        "description": "Gestiona artículos de hardware, software y servicios, precios y paquetes."
+      },
+      "billing": {
+        "title": "Facturación",
+        "description": "Moneda de facturación, impuestos, numeración, términos y pie de página predeterminados."
+      },
+      "billingPayments": {
+        "description": "Recordatorios de pago, pago automático y comisiones de tarjeta."
+      },
+      "organizations": {
+        "title": "Organizaciones",
+        "description": "Gestiona organizaciones, contratos y configuración de cuentas."
+      },
+      "users": {
+        "title": "Usuarios",
+        "description": "Invita usuarios, gestiona roles y controla los permisos de acceso."
+      },
+      "roles": {
+        "description": "Define qué puede ver y cambiar cada rol."
+      },
+      "sso": {
+        "title": "Inicio de sesión único",
+        "description": "Configura proveedores de SSO, verifica dominios de correo y exige el inicio de sesión mediante SSO."
+      },
+      "accessReviews": {
+        "title": "Revisiones de acceso",
+        "description": "Ejecuta certificaciones periódicas de acceso de usuarios y exporta registros de certificación."
+      },
+      "connectedApps": {
+        "title": "Aplicaciones conectadas",
+        "description": "Revisa y revoca los clientes de IA autorizados para acceder a tu tenant."
+      },
+      "integrations": {
+        "description": "Conecte Microsoft 365, contabilidad, seguridad, copias de seguridad y otros servicios."
+      },
+      "officeAddinBindings": {
+        "title": "Vínculos del complemento de Outlook",
+        "description": "Gestiona los técnicos vinculados al complemento de Outlook y revoca el acceso."
+      },
+      "sites": {
+        "title": "Sitios",
+        "description": "Configura ubicaciones, zonas horarias y ajustes específicos de cada sitio."
+      },
+      "deliverableTemplates": {
+        "title": "Plantillas de entregables",
+        "description": "Define un nivel de servicio una vez y aplica sus entregables a cualquier cliente."
+      },
+      "enrollmentKeys": {
+        "description": "Claves que agregan dispositivos nuevos a un sitio al instalar el agente."
+      },
+      "customFields": {
+        "description": "Campos adicionales para sus dispositivos, como una etiqueta de activo o una fecha de compra."
+      },
+      "variables": {
+        "description": "Valores y secretos que los scripts leen al ejecutarse."
+      },
+      "ticketChecklistTemplates": {
+        "title": "Plantillas de lista de verificación de tickets",
+        "description": "Listas de pasos reutilizables que tus técnicos pueden aplicar a cualquier ticket."
+      },
+      "profile": {
+        "title": "Mi perfil",
+        "description": "Su nombre, contraseña, verificación en dos pasos, idioma y dispositivos de aprobación."
+      },
+      "apiKeys": {
+        "title": "Claves de API",
+        "description": "Cree y revoque claves que los scripts y otros sistemas usan para llamar a la API de Breeze."
+      },
+      "partnerServicePrincipals": {
+        "title": "Entidades de servicio",
+        "description": "Cuentas para software que trabaja en sus organizaciones sin que una persona inicie sesión."
+      },
+      "plan": {
+        "title": "Plan y funciones",
+        "description": "Tu plan, qué funciones incluye y de dónde proviene cada una."
+      },
+      "wispMemory": {
+        "title": "Memoria de Wisp",
+        "description": "Revisa, confirma y retira lo que Wisp recuerda."
+      },
+      "aiAgents": {
+        "description": "Active o desactive agentes de IA y defina qué pueden hacer por su cuenta."
+      },
+      "aiUsage": {
+        "description": "Mensajes, tokens y costo de IA, por organización."
+      },
+      "aiModels": {
+        "description": "Conecte proveedores de IA, defina precios de modelos y elija el modelo predeterminado."
+      },
+      "aiScriptAuthoring": {
+        "description": "Qué puede hacer la IA al escribir y ejecutar scripts."
+      },
+      "toolSources": {
+        "description": "Conecte herramientas externas que los agentes de IA y los flujos pueden usar."
+      },
+      "knowledgeSources": {
+        "description": "Documentos y páginas web que la IA lee para responder preguntas."
+      },
+      "flowLimits": {
+        "title": "Límites de flujos",
+        "description": "Límites mensuales de ejecuciones y límite de tokens de IA para los flujos."
+      }
+    },
+    "groups": {
+      "account": "Cuenta y acceso",
+      "billing": "Facturación y mesa de ayuda",
+      "devices": "Dispositivos e inscripción",
+      "data": "Automatización y datos",
+      "ai": "IA",
+      "integrations": "Integraciones"
+    },
+    "search": {
+      "label": "Buscar configuraciones",
+      "placeholder": "Buscar configuraciones…"
+    },
+    "noResults": "Ninguna configuración coincide con tu búsqueda.",
+    "noResultsAi": "Ninguna configuración de IA coincide con la búsqueda.",
+    "openAll": "Abrir toda la configuración"
+  },
+  "settingsBillingPage": {
+    "heading": "Configuración de facturación",
+    "description": "Moneda de facturación, impuestos, numeración, términos y pie de página para tus clientes."
+  },
+  "settingsConnectedAppsPage": {
+    "heading": "Aplicaciones conectadas",
+    "description": "Clientes de IA autorizados para acceder a los datos de tu partner mediante OAuth. Revoca el acceso en cualquier momento: el token de la aplicación será rechazado en un plazo de 10 minutos."
+  },
+  "settingsOrganizationBillingPage": {
+    "backLink": "← Configuración de la organización",
+    "heading": "Configuración de facturación",
+    "description": "Identidad fiscal y dirección de facturación usadas en las facturas de esta organización."
+  },
+  "alertsCorrelationsPage": {
+    "description": "Revisa incidentes de alertas agrupados, evidencia compartida y RCA bajo demanda."
+  },
+  "reportsBuilderPage": {
+    "breadcrumbReports": "Informes",
+    "breadcrumbBuilder": "Generador",
+    "heading": "Generador de informes",
+    "description": "Diseña, programa y distribuye informes con vistas previas en tiempo real."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Informes",
+    "breadcrumbAdhoc": "Ad hoc"
+  },
+  "reportsNewPage": {
+    "breadcrumbReports": "Informes",
+    "breadcrumbNew": "Nuevo informe",
+    "heading": "Crear informe",
+    "description": "Configura un nuevo informe para monitorear y analizar tu infraestructura."
+  },
+  "remoteToolsPage": {
+    "loading": "Cargando herramientas remotas...",
+    "loadingHint": "Selecciona un dispositivo para acceder a las herramientas de gestión remota"
+  },
+  "remoteDesktopPage": {
+    "loading": "Cargando el escritorio remoto..."
+  },
+  "remoteTerminalPage": {
+    "loading": "Cargando terminal remota...",
+    "loadingDeviceName": "Cargando dispositivo..."
+  },
+  "authLayout": {
+    "tagline": "Monitoreo y Gestión Remota"
+  },
+  "authPage": {
+    "description": "Breeze RMM - Inicia sesión o crea tu cuenta",
+    "tagline": "Inicia sesión o crea tu cuenta para comenzar."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "Esta función está en beta. Funciona, pero puede cambiar y no se ha probado en todas las configuraciones."
+  }
+}

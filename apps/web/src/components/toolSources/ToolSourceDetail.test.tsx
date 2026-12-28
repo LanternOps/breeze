@@ -1,0 +1,360 @@
+/**
+ * Tool catalog W01 PR C (#5216) — the detail page's lifecycle actions.
+ *
+ * The one behaviour that cannot be inferred from the components below it:
+ * discovery is an async BullMQ job, so queuing it and stopping there would
+ * leave a stale tool list under a button that looks like it worked. The page
+ * polls the source row until `lastDiscoveredAt` moves, bounded.
+ */
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getToolSource: vi.fn(),
+  listSourceTools: vi.fn(),
+  discoverToolSource: vi.fn(),
+  deleteToolSource: vi.fn(),
+  patchSourceTool: vi.fn(),
+  bulkTools: vi.fn(),
+  testSourceTool: vi.fn(),
+  createToolSource: vi.fn(),
+  updateToolSource: vi.fn(),
+}));
+vi.mock('./api', () => api);
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: { user: { canManagePartnerWide: boolean } }) => unknown) =>
+    selector({ user: { canManagePartnerWide: true } }),
+}));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) =>
+    selector({ currentOrgId: 'org-1', organizations: [] }),
+}));
+vi.mock('../../hooks/useDefaultOwnerScope', () => ({
+  useDefaultOwnerScope: () => ({ isPartnerScope: true, defaultOwnerScope: 'partner' }),
+}));
+
+import { showToast } from '../shared/Toast';
+import ToolSourceDetail from './ToolSourceDetail';
+
+function source(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 's-1',
+    orgId: null,
+    partnerId: 'p-1',
+    slug: 'hudu',
+    name: 'Hudu',
+    kind: 'mcp',
+    endpointUrl: 'https://hudu.example.test/mcp',
+    credentialOrigin: 'https://hudu.example.test',
+    authKind: 'bearer',
+    hasCredential: true,
+    status: 'active',
+    lastDiscoveredAt: '2026-10-16T00:00:00.000Z',
+    lastError: null,
+    rateLimitPerMinute: 120,
+    toolCount: 1,
+    enabledToolCount: 0,
+    createdAt: '2026-10-16T00:00:00.000Z',
+    updatedAt: '2026-10-16T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getToolSource.mockResolvedValue(source());
+  api.listSourceTools.mockResolvedValue([]);
+  api.discoverToolSource.mockResolvedValue(undefined);
+  api.deleteToolSource.mockResolvedValue(undefined);
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe('ToolSourceDetail', () => {
+  it('warns without polling when re-discovery was not queued', async () => {
+    api.discoverToolSource.mockResolvedValueOnce({ warning: 'discovery_not_queued' });
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({
+      type: 'warning', message: 'Discovery could not be queued. Try again.',
+    });
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(api.getToolSource).toHaveBeenCalledTimes(1);
+    expect((screen.getByTestId('tool-source-rediscover') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('renders the source facts and its partner-wide badge', async () => {
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+    expect(screen.getByTestId('scope-badge')).toBeTruthy();
+    expect(screen.getByTestId('tool-source-status-active')).toBeTruthy();
+  });
+
+  it('surfaces the discovery failure reason when the source is in error', async () => {
+    api.getToolSource.mockResolvedValue(source({ status: 'error', lastError: 'connect ECONNREFUSED' }));
+    render(<ToolSourceDetail sourceId="s-1" />);
+    expect((await screen.findByTestId('tool-source-last-error')).textContent).toContain('ECONNREFUSED');
+  });
+
+  it('re-discover queues the job and then POLLS until lastDiscoveredAt moves', async () => {
+    // fireEvent + manual timer advances, not userEvent: userEvent's own
+    // waiting interacts badly with fake timers here, and the thing under test
+    // IS the timer loop.
+    api.getToolSource
+      .mockResolvedValueOnce(source())
+      .mockResolvedValueOnce(source())
+      .mockResolvedValue(source({ lastDiscoveredAt: '2026-10-16T02:00:00.000Z' }));
+
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.discoverToolSource).toHaveBeenCalledWith(expect.anything(), 's-1');
+
+    const callsAfterQueue = api.getToolSource.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(3100);
+    await vi.advanceTimersByTimeAsync(3100);
+    // It kept asking rather than leaving a stale list under a button that
+    // looked like it worked.
+    expect(api.getToolSource.mock.calls.length).toBeGreaterThan(callsAfterQueue);
+    // …and it STOPS once the timestamp moves (bounded, not a forever-spin).
+    const callsAfterMove = api.getToolSource.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(9300);
+    expect(api.getToolSource.mock.calls.length).toBe(callsAfterMove);
+  });
+
+  it('stops polling when the page is unmounted mid-loop', async () => {
+    api.getToolSource.mockResolvedValue(source()); // never moves
+    const { unmount } = render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await vi.advanceTimersByTimeAsync(3100);
+    const callsBeforeUnmount = api.getToolSource.mock.calls.length;
+
+    unmount();
+    await vi.advanceTimersByTimeAsync(12000);
+
+    expect(api.getToolSource.mock.calls.length).toBe(callsBeforeUnmount);
+  });
+
+  it('delete asks for confirmation first, and only then calls the API', async () => {
+    const user = userEvent.setup();
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+
+    await user.click(screen.getByTestId('tool-source-delete'));
+    expect(api.deleteToolSource).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId('tool-source-delete-confirm'));
+    await waitFor(() => expect(api.deleteToolSource).toHaveBeenCalledWith(expect.anything(), 's-1'));
+  });
+
+  it('shows a load failure instead of an empty page', async () => {
+    api.getToolSource.mockRejectedValue(new Error('boom'));
+    render(<ToolSourceDetail sourceId="s-1" />);
+    expect(await screen.findByTestId('tool-source-detail-error')).toBeTruthy();
+  });
+});
+
+describe('ToolSourceDetail — openapi diagnostics (#5217)', () => {
+  const summary = (overrides: Record<string, unknown> = {}) => ({
+    version: 1,
+    at: '2026-10-16T00:00:00.000Z',
+    operationCount: 10,
+    skipped: [],
+    skippedTotal: 0,
+    warnings: [],
+    ...overrides,
+  });
+
+  it('shows the spec URL next to the endpoint for an openapi source', async () => {
+    api.getToolSource.mockResolvedValue(
+      source({ kind: 'openapi', specUrl: 'https://api.example.test/openapi.json', lastDiscoverySummary: null }),
+    );
+    render(<ToolSourceDetail sourceId="s-1" />);
+    const el = await screen.findByTestId('tool-source-spec-url');
+    expect(el.textContent).toContain('https://api.example.test/openapi.json');
+  });
+
+  it('renders no spec URL, skipped or warnings for an mcp source with no summary', async () => {
+    api.getToolSource.mockResolvedValue(source({ specUrl: null, lastDiscoverySummary: null }));
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+    expect(screen.queryByTestId('tool-source-spec-url')).toBeNull();
+    expect(screen.queryByTestId('tool-source-skipped')).toBeNull();
+    expect(screen.queryByTestId('tool-source-warnings')).toBeNull();
+  });
+
+  it('renders nothing for a summary with empty lists', async () => {
+    api.getToolSource.mockResolvedValue(source({ kind: 'openapi', specUrl: 'https://a.test/o.json', lastDiscoverySummary: summary() }));
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+    expect(screen.queryByTestId('tool-source-skipped')).toBeNull();
+    expect(screen.queryByTestId('tool-source-warnings')).toBeNull();
+  });
+
+  it('lists skipped operations with method, path and a localized reason, and the truncation line', async () => {
+    api.getToolSource.mockResolvedValue(
+      source({
+        kind: 'openapi',
+        specUrl: 'https://a.test/o.json',
+        lastDiscoverySummary: summary({
+          skipped: [
+            { name: 'uploadFile', method: 'POST', path: '/files', reason: 'unsupported_request_body' },
+            { name: 'weird', reason: 'name_not_addressable' },
+          ],
+          skippedTotal: 7,
+        }),
+      }),
+    );
+    render(<ToolSourceDetail sourceId="s-1" />);
+    const box = await screen.findByTestId('tool-source-skipped');
+    expect(box.textContent).toContain('uploadFile');
+    expect(box.textContent).toContain('POST');
+    expect(box.textContent).toContain('/files');
+    expect(box.textContent).toContain('Request body is not JSON');
+    expect(box.textContent).toContain('weird');
+    expect(box.textContent).toContain('Name does not fit the 64-character tool-name limit');
+    expect(box.textContent).toContain('Showing 2 of 7');
+  });
+
+  it('omits the "Showing" line when nothing is truncated', async () => {
+    api.getToolSource.mockResolvedValue(
+      source({
+        kind: 'openapi',
+        specUrl: 'https://a.test/o.json',
+        lastDiscoverySummary: summary({
+          skipped: [{ name: 'a', reason: 'unsupported_method' }],
+          skippedTotal: 1,
+        }),
+      }),
+    );
+    render(<ToolSourceDetail sourceId="s-1" />);
+    const box = await screen.findByTestId('tool-source-skipped');
+    expect(box.textContent).not.toContain('Showing');
+  });
+
+  it('renders the origin-mismatch warning with its origins, even when the source is not in error', async () => {
+    api.getToolSource.mockResolvedValue(
+      source({
+        kind: 'openapi',
+        status: 'active',
+        specUrl: 'https://a.test/o.json',
+        lastDiscoverySummary: summary({
+          warnings: [{ code: 'server_origin_mismatch', origins: ['https://evil.example.test', 'https://other.example.test'] }],
+        }),
+      }),
+    );
+    render(<ToolSourceDetail sourceId="s-1" />);
+    const box = await screen.findByTestId('tool-source-warnings');
+    expect(box.textContent).toContain('other origins');
+    expect(box.textContent).toContain('https://evil.example.test');
+    expect(box.textContent).toContain('https://other.example.test');
+  });
+
+  it('treats summary strings as plain text, never markup', async () => {
+    api.getToolSource.mockResolvedValue(
+      source({
+        kind: 'openapi',
+        specUrl: 'https://a.test/o.json',
+        lastDiscoverySummary: summary({
+          skipped: [{ name: '<img src=x onerror=alert(1)>', reason: 'unsupported_method' }],
+          skippedTotal: 1,
+        }),
+      }),
+    );
+    render(<ToolSourceDetail sourceId="s-1" />);
+    const box = await screen.findByTestId('tool-source-skipped');
+    expect(box.querySelector('img')).toBeNull();
+    expect(box.textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+
+  it('says which discovery run the skips and warnings come from (a failed run keeps the old summary)', async () => {
+    api.getToolSource.mockResolvedValue(
+      source({
+        kind: 'openapi',
+        status: 'error',
+        lastError: 'spec_fetch_failed: HTTP 503',
+        specUrl: 'https://a.test/o.json',
+        lastDiscoverySummary: summary({
+          skipped: [{ name: 'a', reason: 'unsupported_method' }],
+          skippedTotal: 1,
+          warnings: [{ code: 'server_origin_mismatch', origins: ['https://x.example.test'] }],
+        }),
+      }),
+    );
+    render(<ToolSourceDetail sourceId="s-1" />);
+    expect((await screen.findByTestId('tool-source-skipped-at')).textContent).toMatch(/^From the discovery run at .+\.$/);
+    expect(screen.getByTestId('tool-source-warnings-at').textContent).toMatch(/^From the discovery run at /);
+  });
+
+  it('falls back to the raw code for a skip reason or warning this build does not know', async () => {
+    api.getToolSource.mockResolvedValue(
+      source({
+        kind: 'openapi',
+        specUrl: 'https://a.test/o.json',
+        lastDiscoverySummary: summary({
+          skipped: [{ name: 'a', reason: 'some_future_reason' }],
+          skippedTotal: 1,
+          warnings: [{ code: 'some_future_warning', origins: [] }],
+        }),
+      }),
+    );
+    render(<ToolSourceDetail sourceId="s-1" />);
+    expect((await screen.findByTestId('tool-source-skipped')).textContent).toContain('some_future_reason');
+    expect(screen.getByTestId('tool-source-warnings').textContent).toContain('some_future_warning');
+  });
+});
+
+describe('ToolSourceDetail — a discovery that takes its time', () => {
+  async function startDiscovery() {
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  }
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('keeps the page when one read fails, says so, and drops the note with the next answer', async () => {
+    api.getToolSource.mockResolvedValueOnce(source()).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(source());
+    await startDiscovery();
+    await pass(3100);
+    expect(screen.getByTestId('tool-source-detail')).toBeInTheDocument();
+    expect(screen.getByTestId('tool-source-refresh-failed')).toBeInTheDocument();
+    await pass(3100);
+    expect(screen.queryByTestId('tool-source-refresh-failed')).toBeNull();
+  });
+
+  it('says after a minute that it goes on, and can be asked again', async () => {
+    await startDiscovery();
+    await pass(61_000);
+    const note = screen.getByTestId('tool-source-still-discovering');
+    expect(note).toHaveTextContent('Discovery is taking longer than a minute and goes on in the background.');
+    api.getToolSource.mockResolvedValue(source({ lastDiscoveredAt: '2026-10-16T02:00:00.000Z' }));
+    fireEvent.click(screen.getByTestId('tool-source-check-again'));
+    await pass(0);
+    expect(screen.queryByTestId('tool-source-still-discovering')).toBeNull();
+  });
+
+  it('stops, and does not say that it goes on, when the discovery failed', async () => {
+    await startDiscovery();
+    api.getToolSource.mockResolvedValue(source({ status: 'error', lastError: 'refused', updatedAt: '2026-10-16T02:00:00.000Z' }));
+    await pass(3100);
+    const calls = api.getToolSource.mock.calls.length;
+    await pass(61_000);
+    expect(api.getToolSource.mock.calls.length).toBe(calls);
+    expect(screen.queryByTestId('tool-source-still-discovering')).toBeNull();
+    expect(screen.getByTestId('tool-source-last-error')).toHaveTextContent('refused');
+  });
+});

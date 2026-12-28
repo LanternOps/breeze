@@ -1,0 +1,1024 @@
+{
+  "managed": {
+    "readOnly": "Von einem Monitor verwaltet",
+    "description": "Dieser Datensatz wird von einem Monitor erzeugt und kann nicht direkt bearbeitet werden. Verwalten Sie ihn stattdessen über den Monitor.",
+    "open": "Monitor öffnen",
+    "badge": "Monitor-verwaltet",
+    "badgeHint": "Von einem Monitor verwaltet — bearbeiten Sie ihn stattdessen über den Monitor.",
+    "monitorLabel": "Monitor"
+  },
+  "list": {
+    "views": {
+      "ariaLabel": "Monitoransichten",
+      "all": "Alle Monitore",
+      "needsConversion": "Konvertierung erforderlich"
+    },
+    "title": "Monitore",
+    "description": "Überwachen Sie eine Bedingung, reagieren Sie auf dem Gerät, benachrichtigen Sie und eskalieren Sie, wenn sie wiederholt auftritt.",
+    "new": "Neuer Monitor",
+    "empty": "Noch keine Monitore.",
+    "emptyDescription": "Erstellen Sie einen Monitor, der eine Bedingung auf Ihren Geräten überwacht und eine Warnung auslöst, wenn sie erfüllt ist.",
+    "columns": {
+      "name": "Name",
+      "kind": "Art",
+      "severity": "Schweregrad",
+      "deployedTo": "Bereitgestellt für",
+      "enabled": "Aktiviert",
+      "owner": "Verantwortlich"
+    },
+    "allOrgs": "Alle Orgs",
+    "policiesCount_one": "{{count}} Konfigurationsrichtlinie",
+    "policiesCount_other": "{{count}} Konfigurationsrichtlinien",
+    "policiesTitle": "Konfigurationsrichtlinien mit „{{name}}“",
+    "policiesHidden": "Hier nicht aufgeführt: {{total}}",
+    "notDeployed": "Nicht bereitgestellt",
+    "toggleEnabled": "Aktiviert: {{name}}",
+    "switchedOn": "Monitor {{name}} aktiviert",
+    "switchedOff": "Monitor {{name}} deaktiviert",
+    "deleted": "Monitor {{name}} gelöscht",
+    "errors": {
+      "fetch": "Monitore konnten nicht geladen werden",
+      "delete": "Monitor konnte nicht gelöscht werden",
+      "toggle": "Monitor konnte nicht aktualisiert werden"
+    },
+    "deleteConfirm": "Monitor {{name}} löschen? Die zugehörige Alarmregel und die Reaktionsautomatisierung werden ebenfalls entfernt.",
+    "bulk": {
+      "codeNotFound": "Nicht mehr vorhanden oder nicht zugänglich",
+      "codeOwnershipForbidden": "Mit Ihren Zugriffsrechten nicht erlaubt",
+      "codeHasDependents": "Wird noch verwendet",
+      "codeValidationFailed": "Die gespeicherten Einstellungen sind nicht mehr gültig",
+      "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
+      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "disableTitle_one": "Diesen Monitor deaktivieren?",
+      "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
+      "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
+      "attached_one": "{{formatted}} davon ist an Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+      "attached_other": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien.",
+      "disableTitle": "{{formatted}} Monitore deaktivieren?",
+      "attached": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien."
+    },
+    "builtIn": "Integriert",
+    "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
+    "recommended": {
+      "title": "Empfohlen",
+      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen."
+    },
+    "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
+    "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
+    "attachedOne": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
+  },
+  "monitorFilters": {
+    "searchScope": "Monitore nach Name, Art, Schweregrad, Bereitstellung oder Verantwortlichen durchsuchen",
+    "disabled": "Deaktiviert",
+    "notHere": "Die Monitorliste kann hiernach nicht gefiltert werden",
+    "ownerNotKnown": "Organisation nicht bekannt",
+    "leftEnabled": "{{name}} ist jetzt aktiviert und entspricht nicht mehr dem Filter",
+    "leftDisabled": "{{name}} ist jetzt deaktiviert und entspricht nicht mehr dem Filter",
+    "noOrgNames": "Organisationsnamen sind nicht verfügbar, daher findet die Suche keinen Monitor über seine Organisation.",
+    "attachesHidden_one": "Hängt {{formatted}} Monitor an, den der Filter ausblendet.",
+    "attachesHidden_other": "Hängt {{formatted}} Monitore an, die der Filter alle ausblendet.",
+    "attachesHidden": "Hängt {{formatted}} Monitore an, die der Filter alle ausblendet.",
+    "attachesSomeHidden_one": "Hängt {{total}} Monitore an, von denen der Filter {{formatted}} ausblendet.",
+    "attachesSomeHidden_other": "Hängt {{total}} Monitore an, von denen der Filter {{formatted}} ausblendet.",
+    "attachesSomeHidden": "Hängt {{total}} Monitore an, von denen der Filter {{formatted}} ausblendet."
+  },
+  "lifecycle": {
+    "autoResolveOn": "Ein",
+    "autoResolveOff": "Aus",
+    "rearmLabel": "Wiederaktivierung",
+    "rearmNewEvidence": "Neue Hinweise",
+    "rearmAfterDelay": "Nach N Minuten",
+    "rearmAfterMinutes_one": "Nach {{count}} Minute",
+    "rearmAfterMinutes_other": "Nach {{count}} Minuten",
+    "rearmDelayLabel": "Wiederaktivieren nach (Minuten)",
+    "rearmHelp": "Neue Hinweise: Nur ein Ereignis, das der geschlossene Alarm noch nicht gesehen hat, öffnet ihn erneut. Nach N Minuten: Auch ältere Ereignisse können ihn erneut öffnen, sobald seit dem Schließen N Minuten vergangen sind.",
+    "inheritOption": "Erben ({{value}}, {{source}})",
+    "inheritOptionPlain": "Erben",
+    "sources": {
+      "org": "Organisationsstandard",
+      "partner": "Partnerstandard",
+      "builtin": "Integrierter Standard"
+    },
+    "errors": {
+      "cooldown": "Geben Sie eine ganze Zahl von 0 bis 1440 ein.",
+      "cooldownOrInherit": "Geben Sie eine ganze Zahl von 0 bis 1440 ein oder lassen Sie das Feld leer, um den Wert zu erben.",
+      "rearmDelay": "Geben Sie eine ganze Anzahl von Minuten von 1 bis 1440 ein."
+    }
+  },
+  "lifecycleDefaults": {
+    "title": "Lebenszyklus-Standards",
+    "descriptionPartner": "Der Standard für die Monitore aller Organisationen. Eine Organisation kann ihn überschreiben, und die eigene Einstellung eines Monitors hat Vorrang vor beiden.",
+    "descriptionOrg": "Überschreibt den Partnerstandard für diese Organisation. Lassen Sie ein Feld leer, um ihn zu erben. Die eigene Einstellung eines Monitors hat Vorrang.",
+    "readOnly": "Sie haben keine Berechtigung, den Partnerstandard zu ändern.",
+    "saved": "Lebenszyklus-Standards gespeichert",
+    "saveAction": "Standards speichern",
+    "overrideCount_one": "{{count}} Monitor überschreibt dies",
+    "overrideCount_other": "{{count}} Monitore überschreiben dies",
+    "errors": {
+      "load": "Die Lebenszyklus-Standards konnten nicht geladen werden.",
+      "save": "Die Lebenszyklus-Standards konnten nicht gespeichert werden."
+    },
+    "readOnlyOrg": "Sie haben keine Berechtigung, diese Standardwerte zu ändern."
+  },
+  "editor": {
+    "attachedToPolicy": "Monitor erstellt und der Richtlinie zugeordnet",
+    "titleNew": "Neuer Monitor",
+    "titleEdit": "Monitor bearbeiten",
+    "breadcrumb": {
+      "monitors": "Monitore",
+      "new": "Neuer Monitor"
+    },
+    "sections": {
+      "watch": "Was überwacht werden soll",
+      "lifecycle": "Alarm-Lebenszyklus",
+      "respond": "Reagieren",
+      "notify": "Benachrichtigen",
+      "escalate": "An eine Person eskalieren",
+      "deployed": "Bereitgestellt für"
+    },
+    "lifecycle": {
+      "overrides": {
+        "org": "Dieser Monitor überschreibt den Organisationsstandard ({{value}})",
+        "partner": "Dieser Monitor überschreibt den Partnerstandard ({{value}})",
+        "builtin": "Dieser Monitor überschreibt den integrierten Standard ({{value}})",
+        "unknown": "Dieser Monitor überschreibt den geerbten Standard."
+      },
+      "partnerWideHint": "Eine Organisation mit eigenem Standard verwendet diesen statt des hier angezeigten geerbten Werts.",
+      "inheritedUnavailable": "Die geerbten Werte konnten nicht geladen werden. Sie können trotzdem speichern.",
+      "windowWarning": "Das Ereignisfenster ({{window}} Min.) ist kürzer als die Abklingzeit ({{cooldown}} Min.). Ein neues Ereignis während der Abklingzeit kann aus dem Fenster herausfallen, bevor der Alarm erneut geöffnet wird."
+    },
+    "tabs": {
+      "settings": "Einstellungen",
+      "activity": "Aktivität"
+    },
+    "kindFixed": "Die Art wird beim Erstellen eines Monitors festgelegt. Um etwas anderes zu überwachen, erstellen Sie einen neuen Monitor.",
+    "fields": {
+      "match": "Bedingung",
+      "name": "Name",
+      "description": "Beschreibung",
+      "kind": "Art",
+      "severity": "Schweregrad",
+      "cooldownMinutes": "Abklingzeit (Minuten)",
+      "autoResolve": "Automatisch auflösen, wenn die Bedingung nicht mehr zutrifft",
+      "deliveryMode": "Zustellung",
+      "channels": "Kanäle",
+      "escalationPolicy": "Eskalationsrichtlinie",
+      "recurrenceThreshold": "Eskalieren nach",
+      "recurrenceWindowDays": "Vorfällen innerhalb (Tagen)",
+      "pauseResponses": "Automatische Reaktionen anhalten, bis eine Person sie zurücksetzt",
+      "aiAgent": "KI-Agent (aktiviert KI-Triage-Reaktionen)",
+      "psaBoard": "PSA-Board für Alarm-Tickets"
+    },
+    "deliveryModes": {
+      "inherit": "Routing-Regeln verwenden",
+      "channels": "Routing-Regeln plus diese Kanäle",
+      "none": "Nicht benachrichtigen"
+    },
+    "responsesHint": "Reaktionen laufen der Reihe nach auf dem Gerät, auf dem die Verletzung aufgetreten ist.",
+    "recurrenceHint": "Wird in Verletzungsvorfällen gezählt: Ein neuer Vorfall beginnt erst, nachdem sich die Bedingung wieder normalisiert hat.",
+    "ownerScope": {
+      "legend": "Eigentümer",
+      "partner": "Alle Organisationen (partnerweit)",
+      "organization": "Nur diese Organisation"
+    },
+    "actions": {
+      "save": "Monitor speichern",
+      "saving": "Wird gespeichert…",
+      "create": "Monitor erstellen",
+      "test": "Auf einem Gerät testen",
+      "delete": "Löschen"
+    },
+    "errors": {
+      "load": "Monitor konnte nicht geladen werden",
+      "save": "Monitor konnte nicht gespeichert werden",
+      "delete": "Monitor konnte nicht gelöscht werden",
+      "test": "Test fehlgeschlagen",
+      "generic": "Ein Fehler ist aufgetreten",
+      "invalidCondition": "Einige Bedingungswerte fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
+      "invalidResponses": "Einige Reaktionseinstellungen fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
+      "restartServiceRequiresName": "Der Dienstneustart erfordert einen Dienstnamen.",
+      "attachments": "Die Liste der Richtlinien konnte nicht aktualisiert werden."
+    },
+    "saved": "Monitor gespeichert",
+    "deleted": "Monitor gelöscht",
+    "detached": "Monitor gelöst",
+    "loading": "Monitor wird geladen…",
+    "noAttachments": "Noch keiner Konfigurationsrichtlinie zugewiesen.",
+    "testResult": {
+      "triggered": "Bedingung erfüllt auf {{device}}",
+      "notTriggered": "Bedingung nicht erfüllt auf {{device}}"
+    },
+    "testDialog": {
+      "title": "Auf einem Gerät testen",
+      "selectDevice": "Gerät",
+      "run": "Test ausführen",
+      "saveToTest": "Speichern, um Ihre Änderungen zu testen"
+    },
+    "deliveryPreview": {
+      "selectOrg": "Wählen Sie eine Organisation für die Zustellungsvorschau.",
+      "failed": "Zustellungsvorschau fehlgeschlagen.",
+      "loading": "Zustellung wird ermittelt…",
+      "disabled": "{{name}} (deaktiviert)",
+      "unavailable": "Kanal nicht verfügbar",
+      "destination": "Zustellung bei {{severity}}: {{channels}}",
+      "partnerRule": "Partnerregel: {{name}}",
+      "orgRule": "Organisationsregel: {{name}}",
+      "partnerDefault": "Partnerstandard: {{name}}",
+      "orgDefault": "Organisationsstandard: {{name}}",
+      "everythingElse": "Alles andere",
+      "inboxOnly": "Nur Posteingang",
+      "monitorOverride": "Monitorüberschreibung",
+      "escalation": "Eskaliert über {{name}}",
+      "withoutSite": "Kein Standort ausgewählt; standortspezifische Regeln werden ausgeschlossen.",
+      "testRules": "Diesen Regelsatz testen",
+      "kind": "Monitorart",
+      "noKind": "Keine Monitorart",
+      "site": "Standort",
+      "noSite": "Kein Standort",
+      "sitesFailed": "Standorte konnten nicht geladen werden.",
+      "manage": "Zustellung verwalten",
+      "draft": "Die Vorschau verwendet die aktuellen Editorwerte.",
+      "skipped": "Übersprungen {{name}}: {{reason}}",
+      "skippedUnknown": "Einen Kanal übersprungen, der nicht in dieser Liste steht: {{reason}}",
+      "skipReasons": {
+        "disabled": "deaktiviert",
+        "unavailable": "nicht verfügbar"
+      }
+    },
+    "composite": {
+      "children": "Teilbedingungen",
+      "add": "Bedingung hinzufügen",
+      "matchLabel": "Übereinstimmung"
+    },
+    "restart": {
+      "label": "Dienst auf dem Gerät neu starten",
+      "maxAttempts": "Maximale Neustartversuche",
+      "cooldownSeconds": "Neustartwartezeit (Sekunden)"
+    },
+    "networkCheckAsset": {
+      "label": "Gerät",
+      "unbound": "Keine Asset-Bindung",
+      "failed": "Assets konnten nicht geladen werden",
+      "orgRequired": "Wählen Sie eine Organisation als Eigentümer, um ein Asset zu binden.",
+      "pingName": "Ping für {{label}}"
+    },
+    "psaBoardDefault": "Standard-Board der Verbindung verwenden",
+    "psaBoardHelp": "Alarm-Tickets für diesen Monitor werden in diesem Board statt im Standard-Board der Verbindung erstellt.",
+    "psaBoardReadOnly": "Alarm-Tickets gehen an PSA-Board #{{id}}",
+    "psaBoardUnavailable": "PSA-Boards konnten nicht geladen werden, daher ist die Board-Überschreibung derzeit nicht verfügbar.",
+    "clearsWhen": {
+      "title": "Wird aufgehoben, wenn",
+      "hint": "Wird nur durch ein Ereignis aufgehoben, das nach dem auslösenden Ereignis des Alarms protokolliert wurde.",
+      "noneHint": "Es ist keine Wiederherstellungsbedingung festgelegt. Der Alarm wird aufgehoben, sobald der Auslöser nicht mehr zutrifft.",
+      "add": "Wiederherstellungsbedingung hinzufügen",
+      "removeCondition": "Entfernen",
+      "keepCustom": "Benutzerdefinierte Bedingung behalten",
+      "customTitle": "Benutzerdefinierte Wiederherstellungsbedingung (API)",
+      "customHint": "Diese Bedingung wurde über die API festgelegt und kann hier nicht bearbeitet werden. Beim Speichern bleibt sie unverändert.",
+      "replaceCustom": "Ersetzen",
+      "invalid": "Einer der Werte der Wiederherstellungsbedingung ist ungültig.",
+      "customUnusable": "Diese Bedingung kann nicht ausgewertet werden, daher werden die Alarme dieses Monitors nicht automatisch aufgehoben. Ersetzen Sie sie, um das zu beheben."
+    },
+    "load": {
+      "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
+      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
+      "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
+    },
+    "pickers": {
+      "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
+      "softwareFailed": "Die Softwaretitel konnten nicht geladen werden.",
+      "aiAgentsFailed": "Die KI-Agenten konnten nicht geladen werden.",
+      "testDevicesFailed": "Die Geräte konnten nicht geladen werden.",
+      "truncated": "Nur die ersten {{shown}} Einträge werden aufgeführt.",
+      "unknownPolicy": "Unbekannte Eskalationsrichtlinie ({{id}})"
+    }
+  },
+  "kinds": {
+    "composite": "Kombiniert (alle oder eine von mehreren)",
+    "cpu": "CPU-Auslastung",
+    "memory": "Arbeitsspeicherauslastung",
+    "disk": "Festplattennutzung",
+    "offline": "Gerät offline",
+    "event_log": "Ereignisprotokoll",
+    "patch_compliance": "Patch-Compliance",
+    "service": "Dienst gestoppt",
+    "process": "Prozess gestoppt",
+    "process_resource": "Prozessressource",
+    "cert_expiry": "Zertifikatsablauf",
+    "bandwidth": "Bandbreite",
+    "disk_io": "Festplatten-E/A",
+    "network_errors": "Netzwerkfehler",
+    "antivirus": "Virenschutz",
+    "software_presence": "Softwarevorhandensein",
+    "backup_continuity": "Backup-Kontinuität",
+    "script": "Skriptprüfung",
+    "network_check": "Netzwerkprüfung",
+    "hardware_health": "Hardwarezustand",
+    "time_sync": "Zeitsynchronisierung",
+    "container_image_currency": "Aktualität von Container-Images",
+    "disk_runway": "Datenträger läuft voraussichtlich voll"
+  },
+  "fields": {
+    "operator": "Vergleich",
+    "value": "Wert",
+    "durationMinutes": "Für mindestens (Minuten)",
+    "category": "Kategorie",
+    "level": "Ebene",
+    "sourcePattern": "Quelle entspricht",
+    "messagePattern": "Nachricht entspricht",
+    "eventIds": "Windows-Ereignis-IDs",
+    "eventIdsHint": "Optional. Durch Kommas getrennt, zum Beispiel 4625, 4740. Es werden nur Windows-Ereignisse mit diesen IDs gezählt; leer lassen, um jedes Ereignis zu zählen.",
+    "eventIdsInvalid": "Geben Sie ganze Zahlen von 0 bis 65535 ein, durch Kommas getrennt.",
+    "countThreshold": "Vorkommen",
+    "windowMinutes": "Innerhalb (Minuten)",
+    "serviceName": "Dienstname",
+    "processName": "Prozessname",
+    "consecutiveFailures": "Aufeinanderfolgende Fehlschläge",
+    "resource": "Ressource",
+    "withinDays": "Läuft ab innerhalb (Tagen)",
+    "direction": "Richtung",
+    "errorType": "Fehlerrichtung",
+    "interfaceName": "Schnittstelle (optional)",
+    "check": "Prüfung",
+    "staleAfterDays": "Veraltet nach (Tagen)",
+    "minThreatCount": "Mindestanzahl Bedrohungen",
+    "softwareName": "Softwarename",
+    "vendor": "Hersteller (optional)",
+    "presence": "Vorhandensein",
+    "version": "Versionsnummer",
+    "backupCheck": "Prüfung",
+    "maxAgeHours": "Maximales Alter (Stunden)",
+    "failureCount": "Anzahl Fehlschläge",
+    "script": "Skript",
+    "scriptSelectPlaceholder": "Skript auswählen…",
+    "scriptLoadError": "Skripte konnten nicht geladen werden",
+    "intervalMinutes": "Ausführen alle (Minuten)",
+    "timeoutSeconds": "Zeitlimit (Sekunden)",
+    "breachOnNonZeroExit": "Verstoß bei Exit-Code ungleich null",
+    "scriptDurationHint": "Optional. Alarmiert erst, wenn das Skript so lange durchgehend fehlschlägt, gemessen vom ersten bis zum letzten fehlgeschlagenen Lauf. Eine Dauer unter dem Ausführungsintervall bedeutet zwei Fehlschläge in Folge.",
+    "checkType": "Prüfungstyp",
+    "target": "Ziel",
+    "port": "Portnummer",
+    "expectStatus": "Erwarteter Statuscode",
+    "pollingIntervalSeconds": "Abfrage alle (Sekunden)",
+    "match": "Übereinstimmung",
+    "pingCount": "Echo-Anfragen",
+    "expectBanner": "Erwartetes Banner",
+    "httpMethod": "HTTP-Methode",
+    "expectedBody": "Antwort muss enthalten",
+    "followRedirects": "Weiterleitungen folgen",
+    "verifySsl": "TLS-Zertifikat prüfen",
+    "recordType": "Eintragstyp",
+    "expectedValue": "Erwarteter Wert",
+    "nameserver": "DNS-Server",
+    "degradedIsFailure": "Beeinträchtigt als Ausfall werten",
+    "maxResponseMs": "Fehler bei Antwort langsamer als (ms)",
+    "eventLogCollectionNoSource": "Anwendungsereignisse der Stufen Information und Warnung werden nur von {{providers}} erfasst. Ereignisse anderer Quellen entsprechen dieser Regel nur bei Fehler oder Kritisch, sofern die Quelle nicht in einer Ereignisprotokoll-Konfigurationsrichtlinie aufgeführt ist (Konfigurationsrichtlinie → Ereignisprotokolle → Anwendungsanbieter).",
+    "eventLogCollectionSourceNotCollected": "Der Agent erfasst keine Anwendungsereignisse der Stufen Information oder Warnung von „{{source}}“, sofern die Quelle nicht in einer Ereignisprotokoll-Konfigurationsrichtlinie aufgeführt ist (Konfigurationsrichtlinie → Ereignisprotokolle → Anwendungsanbieter). Andernfalls entspricht diese Regel nur ihren Fehler- oder kritischen Ereignissen. Integrierte Anbieter: {{providers}}."
+  },
+  "operators": {
+    "gt": "größer als",
+    "gte": "mindestens",
+    "lt": "kleiner als",
+    "lte": "höchstens",
+    "eq": "gleich",
+    "neq": "ungleich"
+  },
+  "severities": {
+    "critical": "Kritisch",
+    "high": "Hoch",
+    "medium": "Mittel",
+    "low": "Niedrig",
+    "info": "Infos"
+  },
+  "eventCategories": {
+    "security": "Sicherheit",
+    "hardware": "Hardware",
+    "application": "Anwendung",
+    "system": "System"
+  },
+  "eventLevels": {
+    "info": "Informationen",
+    "warning": "Warnung",
+    "error": "Fehler",
+    "critical": "Kritisch"
+  },
+  "resources": {
+    "cpu": "CPU",
+    "memory": "Arbeitsspeicher"
+  },
+  "directions": {
+    "in": "Eingehend",
+    "out": "Ausgehend",
+    "read": "Lesen",
+    "write": "Schreiben",
+    "total": "Gesamt"
+  },
+  "compositeMatch": {
+    "all": "Alle Bedingungen",
+    "any": "Beliebige Bedingung"
+  },
+  "antivirusChecks": {
+    "not_protected": "Nicht geschützt",
+    "definitions_stale": "Definitionen veraltet",
+    "realtime_disabled": "Echtzeitschutz deaktiviert",
+    "threats_present": "Bedrohungen vorhanden"
+  },
+  "presences": {
+    "installed": "Installiert",
+    "not_installed": "Nicht installiert",
+    "version_below": "Version unter"
+  },
+  "backupChecks": {
+    "no_successful_backup": "Kein erfolgreiches Backup",
+    "consecutive_failures": "Aufeinanderfolgende Fehlschläge",
+    "completed_with_errors": "Mit Dateifehlern abgeschlossen"
+  },
+  "checkTypes": {
+    "icmp_ping": "ICMP-Ping",
+    "tcp_port": "TCP-Port",
+    "http_check": "HTTP-Prüfung",
+    "dns_check": "DNS-Prüfung"
+  },
+  "deploy": {
+    "title": "An Konfigurationsrichtlinie anhängen",
+    "monitor": "Anzuhängender Monitor",
+    "monitorCount_one": "{{formatted}} Monitor",
+    "monitorCount_other": "{{formatted}} Monitore",
+    "selectMonitor": "Wählen Sie einen Monitor aus",
+    "noMonitorsForPartnerGroup": "Kein Monitor kann diese Gruppe überwachen. Eine partnerweite Gruppe nimmt nur partnerweite Monitore an, und es gibt keine.",
+    "noMonitorsForOrganizationGroup": "Kein Monitor kann diese Gruppe überwachen. Eine Organisationsgruppe nimmt nur Monitore dieser Organisation und partnerweite Monitore an, und es gibt keine.",
+    "partnerWideMonitorsHidden": "Partnerweite Monitore werden nicht aufgeführt: Um sie anzuhängen, ist vollständiger Partnerzugriff erforderlich.",
+    "partnerWidePoliciesRefused": "Sie können Konfigurationsrichtlinien für alle Organisationen nicht ändern. Deshalb lässt sich hier keine davon auswählen oder erstellen.",
+    "noPolicyFits": "Keine Konfigurationsrichtlinie kann dies aufnehmen. Erstellen Sie unten eine.",
+    "existingPolicy": "An eine vorhandene Konfigurationsrichtlinie anhängen",
+    "newPolicy": "Konfigurationsrichtlinie erstellen für",
+    "levels": {
+      "organization": "diese Organisation",
+      "site": "einen Standort",
+      "device_group": "eine Gerätegruppe"
+    },
+    "selectPolicy": "Konfigurationsrichtlinie",
+    "attachToPolicy": "An Konfigurationsrichtlinie anhängen…",
+    "selectTarget": "Ziel",
+    "noOrgSelected": "Wählen Sie zuerst eine Organisation aus.",
+    "unknownOrganization": "Unbekannte Organisation",
+    "policyName": "Name der Konfigurationsrichtlinie",
+    "defaultName": "Monitore – {{target}}",
+    "attach": "Anhängen",
+    "attached": "Monitor angehängt",
+    "attachedCount_one": "{{formatted}} Monitor an „{{policy}}“ angehängt",
+    "attachedCount_other": "{{formatted}} Monitore an „{{policy}}“ angehängt",
+    "progress": "Erledigte Monitore: {{done}} von {{total}}",
+    "stopping": "Wird angehalten…",
+    "report": {
+      "some": "{{attached}} von {{total}} Monitoren an „{{policy}}“ angehängt",
+      "none": "Es wurde kein Monitor angehängt.",
+      "created": "Die Konfigurationsrichtlinie „{{policy}}“ wurde erstellt.",
+      "monitorGone": "Der Monitor existiert nicht mehr.",
+      "policyGone": "Die Konfigurationsrichtlinie existiert nicht mehr. Wählen Sie eine andere.",
+      "noAnswer": "Der Server hat nicht geantwortet. Der Monitor ist möglicherweise trotzdem angehängt.",
+      "noAnswerNew": "Der Server hat nicht geantwortet. Die Konfigurationsrichtlinie besteht möglicherweise trotzdem: Suchen Sie sie unter den vorhandenen, bevor Sie eine weitere erstellen.",
+      "notSent": "Nicht gesendet: {{names}}",
+      "before": "Bereits vorher angehängt: {{names}}"
+    },
+    "cancel": "Abbrechen",
+    "detachConfirm": "Von {{policy}} lösen?",
+    "detach": "Lösen",
+    "detachFrom": "Von {{policy}} lösen",
+    "detachMessage": "Der Monitor „{{name}}“ überwacht die Geräte nicht mehr, die ihn über „{{policy}}“ erhalten: Seine Alarme enden dort, sofern ihn keine andere Konfigurationsrichtlinie mehr zuweist.",
+    "errors": {
+      "loadGroups": "Gerätegruppen konnten nicht geladen werden.",
+      "loadSites": "Standorte konnten nicht geladen werden.",
+      "attach": "Monitor konnte nicht angehängt werden",
+      "detach": "Monitor konnte nicht gelöst werden",
+      "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
+      "notAttachable": "Dieser Monitor kann nicht an diese Konfigurationsrichtlinie angehängt werden. Eine Richtlinie für alle Organisationen nimmt nur Monitore für alle Organisationen auf, und die Richtlinie einer Organisation keinen Monitor einer anderen.",
+      "notAttachableShort": "Diese Konfigurationsrichtlinie nimmt sie nicht an, weil sie zu einer anderen Organisation oder zu allen gehört",
+      "mixedOwners": "Diese Monitore gehören zu verschiedenen Organisationen, und eine einzige Konfigurationsrichtlinie kann nicht alle aufnehmen. Hängen Sie die Monitore jeder Organisation getrennt an.",
+      "loadMonitors": "Monitore konnten nicht geladen werden.",
+      "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
+    },
+    "partnerWideGroups": "Alle Org. (partnerweit)",
+    "organizationGroups": "Organisationsgruppen"
+  },
+  "policyTab": {
+    "title": "Monitore",
+    "description": "Monitore, die dieser Richtlinie zugeordnet sind. Deaktivierte Zeilen schalten einen Monitor für den Geltungsbereich dieser Richtlinie aus; Überschreibungen ändern dessen Schwellenwerte.",
+    "attachExisting": "Vorhandenen anhängen",
+    "createNew": "Monitor erstellen",
+    "empty": "Keine Monitore zugeordnet.",
+    "columns": {
+      "monitor": "Monitor",
+      "kind": "Art",
+      "enabled": "Aktiviert",
+      "overrides": "Überschreibungen",
+      "source": "Quelle"
+    },
+    "inherited": "Vom übergeordneten Element vererbt",
+    "overrideEditor": {
+      "title": "Überschreibung für diese Richtlinie",
+      "clear": "Überschreibungen entfernen"
+    },
+    "save": "Speichern",
+    "errors": {
+      "save": "Monitore konnten nicht gespeichert werden"
+    }
+  },
+  "legacy": {
+    "title": "Ältere Alarmregeln",
+    "description": "Eigenständige Alarmregeln, die nicht von einem Monitor verwaltet werden. Konvertieren Sie sie, um Reaktionen, Zustellung und Eskalation an einem Ort zu erhalten.",
+    "empty": "Keine eigenständigen Alarmregeln müssen konvertiert werden.",
+    "columns": {
+      "name": "Name",
+      "template": "Vorlage",
+      "target": "Ziel",
+      "owner": "Verantwortlich",
+      "active": "Aktiv"
+    },
+    "targets": {
+      "all": "Alle Geräte",
+      "org": "Organisation",
+      "group": "Gerätegruppe",
+      "device": "Gerät"
+    },
+    "convert": "In Monitor umwandeln",
+    "converted": "Umgewandelt",
+    "notConvertible": "Die Bedingungen dieser Regel können nicht als einzelner Monitor ausgedrückt werden.",
+    "systemManaged": "Systemverwaltete Regel. Breeze löst diesen Alarm selbst aus, daher gibt es nichts zu konvertieren.",
+    "errors": {
+      "fetch": "Alarmregeln konnten nicht geladen werden",
+      "convert": "Regel konnte nicht umgewandelt werden"
+    },
+    "truncated": "Nicht alle Regeln werden aufgeführt. Konvertieren Sie die hier angezeigten Regeln und öffnen Sie diese Liste dann erneut, um die übrigen zu sehen."
+  },
+  "builtInRules": {
+    "title": "Integrierte Alarme",
+    "description": "Alarme, die Breeze selbst auslöst. Schalten Sie eine Regel aus, um diesen Alarm für ihre Organisation zu beenden; bereits offene Alarme bleiben offen, bis Sie sie auflösen.",
+    "columns": {
+      "name": "Bezeichnung",
+      "organization": "Organisation",
+      "active": "Aktiv"
+    },
+    "kinds": {
+      "policyViolation": "Richtlinienverstöße: {{subject}}",
+      "configCompliance": "Konfigurationskonformität: {{subject}}"
+    },
+    "toggle": "{{name}} ein- oder ausschalten",
+    "switchedOn": "{{name}} eingeschaltet",
+    "switchedOff": "{{name}} ausgeschaltet",
+    "errors": {
+      "fetch": "Integrierte Alarme konnten nicht geladen werden",
+      "toggle": "Integrierter Alarm konnte nicht aktualisiert werden"
+    }
+  },
+  "devices": {
+    "title": "Geräte",
+    "count": "Geräte ({{formatted}})",
+    "columns": {
+      "enabled": "Aktiviert",
+      "overrides": "Überschreibungen",
+      "source": "Quellrichtlinie"
+    },
+    "empty": "Diesem Monitor sind noch keine Geräte zugeordnet.",
+    "openPolicy": "Richtlinie öffnen",
+    "errors": {
+      "fetch": "Geräte konnten nicht geladen werden"
+    }
+  },
+  "activity": {
+    "title": "Aktivität",
+    "columns": {
+      "state": "Status",
+      "openSince": "Offen seit",
+      "episodesInWindow": "Episoden im Zeitfenster",
+      "escalated": "Eskaliert",
+      "responses": "Reaktionen"
+    },
+    "state": {
+      "ok": "Normal",
+      "breach": "Verletzung",
+      "unknown": "Unbekannt"
+    },
+    "responses": {
+      "active": "Aktiv",
+      "paused": "Reaktionen pausiert bis zum Zurücksetzen"
+    },
+    "reset": {
+      "button": "Eskalation zurücksetzen",
+      "confirm": "Eskalation für {{device}} zurücksetzen? Dies setzt den Wiederholungszähler zurück und nimmt automatische Reaktionen wieder auf. Die offene Episode wird dadurch nicht geschlossen und der Alarm nicht aufgelöst.",
+      "success": "Eskalation zurückgesetzt",
+      "error": "Eskalation konnte nicht zurückgesetzt werden"
+    },
+    "filters": {
+      "search": "Geräte nach Name oder Standort suchen",
+      "responsesPaused": "Reaktionen pausiert",
+      "notHere": "Die Geräte eines Monitors können hiernach nicht gefiltert werden"
+    },
+    "loadFailed": "Die Aktivität dieses Monitors konnte nicht geladen werden.",
+    "factsFailed": "Status, Betriebssystem und Standort der Geräte konnten nicht geladen werden.",
+    "episodes": {
+      "title": "Episoden",
+      "titleOf": "Episoden auf {{device}}",
+      "show": "Episoden anzeigen",
+      "empty": "Noch keine Episoden auf diesem Gerät.",
+      "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
+      "openAlert": "Alarm öffnen",
+      "noAlert": "Kein Alarm",
+      "endReason": {
+        "recovered": "Erholt",
+        "monitorDetached": "Monitor getrennt"
+      },
+      "outcome": {
+        "queued": "Eingereiht",
+        "completed": "Abgeschlossen",
+        "failed": "Fehlgeschlagen",
+        "skippedPaused": "Übersprungen (Reaktionen pausiert)",
+        "skippedNoResponse": "Übersprungen (keine Reaktion konfiguriert)"
+      }
+    }
+  },
+  "conversion": {
+    "banner": {
+      "rowsCount_one": "{{count}} Altregel",
+      "rowsCount_other": "{{count}} Altregeln",
+      "policiesCount_one": "{{count}} Konfigurationsrichtlinie",
+      "policiesCount_other": "{{count}} Konfigurationsrichtlinien",
+      "text": "{{rows}} in {{policies}} wurden noch nicht in Monitore konvertiert.",
+      "review": "Prüfen",
+      "convertEverything": "Alles konvertieren…",
+      "confirmTitle": "Alle Altregeln, Überwachungen und alarmausgelösten Automatisierungen in allen Ihren Konfigurationsrichtlinien konvertieren?",
+      "confirmBody": "{{rows}} in {{policies}} des gesamten Partners. Konvertierte Zeilen werden stillgelegt. Nicht konvertierbare Zeilen bleiben jetzt zur Prüfung oder manuellen Stilllegung; eine künftige Version konvertiert Reste und legt nicht konvertierbare still.",
+      "confirmRun": "Alles konvertieren",
+      "convertedAll": "{{rows}} in {{policies}} konvertiert; {{unconvertible}} nicht konvertierbar.",
+      "errors": {
+        "convertAll": "Konvertierung aller Einträge fehlgeschlagen"
+      }
+    },
+    "pendingPolicies": {
+      "title": "Richtlinien mit Altregeln",
+      "loading": "Richtlinien werden geladen…",
+      "empty": "Keine Richtlinie enthält Inline-Alarmregeln, Überwachungen oder alarmausgelöste Automatisierungen.",
+      "error": "Die Richtlinien mit Legacy-Regeln konnten nicht geladen werden."
+    },
+    "title": "Konvertierung erforderlich",
+    "description": "Inline-Alarmregeln, Dienst-/Prozessüberwachungen und alarmausgelöste Automatisierungen dieser Richtlinie wurden noch nicht in Monitore konvertiert. Beim Konvertieren wird die Quellzeile an Ort und Stelle stillgelegt; nichts wird gelöscht.",
+    "checking": "Geräte werden geprüft…",
+    "devicesChecked_one": "{{count}} Gerät auf identisches Verhalten geprüft.",
+    "devicesChecked_other": "{{count}} Geräte auf identisches Verhalten geprüft.",
+    "blocked": {
+      "parent_unconverted": "Konvertieren Sie zuerst die übergeordnete Richtlinie — ihre Inline-Regeln bestimmen, was diese Richtlinie erbt.",
+      "prerequisite_missing": "Eine erforderliche Korrektur ist auf diesem Server noch nicht bereitgestellt. Die Konvertierung ist bis dahin deaktiviert."
+    },
+    "refusedTitle_one": "Konvertierung abgelehnt: {{count}} Gerät würde sein Verhalten ändern.",
+    "refusedTitle_other": "Konvertierung abgelehnt: {{count}} Geräte würden ihr Verhalten ändern.",
+    "convert": "Konvertieren",
+    "convertAll_one": "{{count}} konvertierbare konvertieren",
+    "convertAll_other": "Alle {{count}} konvertierbaren konvertieren",
+    "retire": "Stilllegen",
+    "converted": "{{rows}} Altzeilen in {{monitors}} Monitore konvertiert.",
+    "retired": "{{name}} stillgelegt.",
+    "undone_one": "{{count}} Konvertierung rückgängig gemacht.",
+    "undone_other": "{{count}} Konvertierungen rückgängig gemacht.",
+    "openAlerts_one": "{{count}} offener Alarm wechselt zum Monitor",
+    "openAlerts_other": "{{count}} offene Alarme wechseln zum Monitor",
+    "sourceTables": {
+      "config_policy_alert_rules": "Inline-Alarmregel",
+      "config_policy_monitoring_watches": "Dienst-/Prozessüberwachung",
+      "alert_templates": "Alarmvorlage",
+      "automations": "Alarmausgelöste Automatisierung",
+      "config_policy_automations": "Richtlinienautomatisierung",
+      "network_monitors": "Netzwerkprüfung"
+    },
+    "outcomes": {
+      "convertible": "Konvertierbar",
+      "unconvertible": "Nicht konvertierbar"
+    },
+    "roles": {
+      "primary": "Überwachungsmonitor",
+      "resource_cpu": "CPU-Monitor",
+      "resource_memory": "Speicher-Monitor",
+      "response": "Reaktion"
+    },
+    "reasons": {
+      "unknown": "Nicht konvertierbar ({{code}}).",
+      "nested_group": "Die Regel verschachtelt Bedingungsgruppen; ein zusammengesetzter Monitor ist eine flache Gruppe.",
+      "no_condition": "Die Vorlage hat keine auswertbare Bedingung und hat nie ausgelöst.",
+      "escalation_policy_axis": "Die Eskalationsrichtlinie gehört einer Organisation, die Richtlinie ist aber partnerweit.",
+      "custom": "Benutzerdefinierte Bedingungen haben keine Monitorart.",
+      "process_count": "Prozessanzahl-Bedingungen haben keine Monitorart."
+    },
+    "errors": {
+      "preview": "Konvertierungsvorschau konnte nicht geladen werden",
+      "convert": "Konvertierung fehlgeschlagen",
+      "retire": "Stilllegen fehlgeschlagen",
+      "revert": "Konvertierung konnte nicht rückgängig gemacht werden"
+    },
+    "ledger": {
+      "title": "Konvertierungsverlauf",
+      "undo": "Rückgängig",
+      "more": "Mehr laden",
+      "empty": "Kein Konvertierungsverlauf.",
+      "loadFailed": "Der Konvertierungsverlauf konnte nicht geladen werden.",
+      "system": "Automatisches System",
+      "unknownUser": "Unbekannter Benutzer",
+      "reverted": "Rückgängig gemacht",
+      "deadline": "Rückgängig ist nach Entfernung der Quelllaufzeit durch die Stilllegung der Legacy-Benachrichtigungen nicht verfügbar."
+    },
+    "errorCodes": {
+      "preview_stale": "Die Richtlinie wurde seit dieser Vorschau geändert. Erstellen Sie vor der Konvertierung erneut eine Vorschau.",
+      "conversion_contended": "Gleichzeitige Änderungen haben die Konvertierung unterbrochen. Es wurde nichts geändert. Versuchen Sie es erneut.",
+      "preview_failed": "Die Vorschau konnte nicht erstellt werden. Versuchen Sie es später erneut.",
+      "equivalence_delta": "Die konvertierten Monitore würden sich nicht auf jedem Gerät wie die Legacy-Regeln verhalten. Prüfen Sie die Vorschau vor der Konvertierung.",
+      "CONVERSION_PREREQUISITE_MISSING": "Ein erforderliches Plattform-Update wurde noch nicht bereitgestellt, daher ist keine Konvertierung möglich.",
+      "blocked": "Diese Konvertierung ist blockiert. Konvertieren Sie zuerst die übergeordnete Richtlinie und versuchen Sie es dann erneut.",
+      "already_converted": "Diese Regeln wurden bereits konvertiert. Aktualisieren Sie, um den aktuellen Stand zu sehen.",
+      "partner_wide_denied": "Zum Konvertieren partnerweiter Richtlinien ist voller Partnerzugriff erforderlich.",
+      "policy_not_found": "Die Richtlinie wurde nicht gefunden. Möglicherweise wurde sie gelöscht.",
+      "source_not_found": "Die Legacy-Regel wurde nicht gefunden. Möglicherweise wurde sie bereits konvertiert oder gelöscht.",
+      "conversion_not_found": "Diese Konvertierung wurde nicht gefunden.",
+      "conversion_revert_unavailable": "Diese Konvertierung kann nicht mehr rückgängig gemacht werden.",
+      "invalid_reason": "Dieser Stilllegungsgrund ist ungültig.",
+      "unknown": "Die Konvertierung ist fehlgeschlagen. Versuchen Sie es erneut."
+    },
+    "retirement": {
+      "summary_one": "{{count}} alte Regel konnte nicht in einen Monitor umgewandelt werden – bitte prüfen.",
+      "summary_other": "{{count}} alte Regeln konnten nicht in Monitore umgewandelt werden – bitte prüfen.",
+      "review": "Prüfen",
+      "dismiss": "Ausblenden",
+      "openAlertsNote": "Diese Regeln lösen nicht mehr aus. Ihre offenen Warnungen bleiben offen, bis jemand sie löst; legen Sie die Bedingung bei Bedarf als Monitor neu an.",
+      "reasons": {
+        "custom_condition": "benutzerdefinierte Bedingung",
+        "nested_group": "verschachtelte Bedingungsgruppe",
+        "no_condition": "keine auswertbare Bedingung",
+        "equivalence_delta": "Umwandlung würde ändern, was auf einigen Geräten auslöst",
+        "escalation_policy_axis": "Eskalationsrichtlinie gehört zu einer einzelnen Organisation",
+        "parent_unconverted": "übergeordnete Richtlinie wurde nicht umgewandelt",
+        "policy_inactive": "Richtlinie ist inaktiv oder archiviert",
+        "prerequisite_missing": "auf diesem Server fehlt eine vorausgesetzte Korrektur",
+        "metric_without_kind": "für die Metrik gibt es keinen Monitortyp",
+        "child_kind_not_composable": "Bedingung ist nicht für zusammengesetzte Monitore geeignet",
+        "too_many_conditions": "zu viele Bedingungen",
+        "too_many_responses": "mehr als zehn Reaktionen wären erforderlich",
+        "auto_resolve_conditions": "benutzerdefinierte Auflösungsbedingungen können nicht beibehalten werden",
+        "target_unconvertible": "das Reaktionsziel kann nicht konvertiert werden",
+        "already_managed": "wird bereits von einem Monitor verwaltet",
+        "no_org": "Prüfung gehört zu keiner Organisation",
+        "asset_missing": "das verknüpfte erkannte Asset existiert nicht mehr",
+        "condition_invalid": "Prüfungseinstellungen ergeben keine gültige Monitorbedingung",
+        "no_active_rules": "Prüfung hat keine aktive Alarmregel",
+        "multiple_network_rules": "Prüfung hat mehr als eine aktive Alarmregel",
+        "network_predicate_unsupported": "Alarmbedingung hat keine Entsprechung bei Monitoren",
+        "network_threshold_out_of_range": "Fehlerschwelle liegt außerhalb des zulässigen Bereichs (höchstens 100 aufeinanderfolgende Fehler)",
+        "site_binding_unrepresentable": "standortgebundene Prüfung ist mit keinem erkannten Asset verknüpft",
+        "config_override_unrepresentable": "benutzerdefiniertes Ziel oder Zeitlimit kann nicht übernommen werden",
+        "built_in": "integrierte Systemregel; sie alarmiert weiterhin selbstständig",
+        "no_rules": "Vorlage hat keine zu konvertierenden Regeln",
+        "target_or_owner": "Ziel oder Besitzer einer Regel weicht von ihrer Vorlage ab",
+        "blocked": "Konvertierung ist blockiert",
+        "disabled_response_automation": "Reaktionsautomatisierung ist deaktiviert",
+        "alert_workflow_kept": "Alarm-Workflow bleibt unverändert",
+        "unknown": "Konvertierung abgelehnt; Quelle prüfen"
+      }
+    }
+  },
+  "device": {
+    "title": "Wirksame Monitore",
+    "empty": "Für dieses Gerät gelten keine Monitore.",
+    "error": "Wirksame Monitore konnten nicht geladen werden.",
+    "monitor": "Monitorname",
+    "kind": "Art",
+    "policy": "Quellrichtlinie",
+    "state": "Zustand",
+    "episode": "Offene Episode",
+    "escalation": "Eskalation"
+  },
+  "monitors": {
+    "fields": {
+      "hardware_health": {
+        "componentTypes": "Komponenten",
+        "minHealth": "Mindestzustand",
+        "includePredictiveFailure": "Vorhergesagte Ausfälle einbeziehen",
+        "consecutiveSnapshots": "Aufeinanderfolgende Momentaufnahmen",
+        "componentTypeOptions": {
+          "controller": "Controller",
+          "virtual_disk": "Virtuelle Datenträger",
+          "physical_disk": "Physische Datenträger",
+          "cache_battery": "Cache-Batterien",
+          "enclosure": "Gehäuse",
+          "collector": "Überwachungstools"
+        },
+        "minHealthOptions": {
+          "warning": "Warnung",
+          "critical": "Kritisch"
+        }
+      },
+      "time_sync": {
+        "findings": "Befunde",
+        "consecutiveSnapshots": "Aufeinanderfolgende Momentaufnahmen",
+        "findingOptions": {
+          "pdc_no_external_source": "Der PDC der Gesamtstruktur-Stammdomäne hat keine externe Quelle",
+          "source_local_clock": "Lokale Uhr wird verwendet",
+          "dc_vm_host_sync": "Domänencontroller synchronisiert mit dem VM-Host",
+          "ntp_server_unresolvable": "NTP-Servername ist ungültig oder nicht auflösbar",
+          "ntp_peer_unreachable": "NTP-Gegenstelle ist nicht erreichbar",
+          "domain_source_unavailable": "Domänenzeitquelle nicht verfügbar",
+          "member_not_on_hierarchy": "Domänenhierarchie wird nicht verwendet",
+          "sync_disabled": "Zeitsynchronisierung ist deaktiviert",
+          "sync_stale": "Keine aktuelle erfolgreiche Synchronisierung",
+          "correction_refused": "Zeitkorrektur wurde abgelehnt",
+          "timezone_mismatch": "Zeitzone weicht von der erwarteten Zeitzone ab",
+          "policy_not_applied": "Zeitrichtlinie wurde nicht angewendet",
+          "policy_conflict_gpo": "Gruppenrichtlinie steuert die Zeiteinstellungen"
+        }
+      },
+      "container_image_currency": {
+        "minDaysBehind": "Mindestanzahl Tage veraltet"
+      },
+      "disk_runway": {
+        "withinDays": "Voraussichtlich voll innerhalb von (Tagen)",
+        "withinDaysHint": "Wird einmal täglich nach der nächtlichen Speicherprognose geprüft. Nur Volumes mit etwa drei Wochen aufgezeichnetem Verlauf und einem stetigen Trend können einen Alarm auslösen."
+      }
+    }
+  },
+  "httpMethods": {
+    "GET": "GET (abrufen)",
+    "HEAD": "HEAD (nur Kopfzeilen)",
+    "POST": "POST (senden)",
+    "PUT": "PUT (ersetzen)",
+    "OPTIONS": "OPTIONS (Funktionen)"
+  },
+  "dnsRecordTypes": {
+    "A": "A (IPv4-Adresse)",
+    "AAAA": "AAAA (IPv6-Adresse)",
+    "MX": "MX (Mailserver)",
+    "CNAME": "CNAME (Aliasname)",
+    "TXT": "TXT (Texteintrag)",
+    "NS": "NS (DNS-Server)"
+  },
+  "printers": {
+    "pages30dPartial": "Die Messwerte decken nicht die vollen 30 Tage ab",
+    "title": "Drucker",
+    "subtitle": "Tonerstände, Reichweitenschätzungen und Seitenzähler Ihrer Drucker.",
+    "loading": "Drucker werden geladen…",
+    "cards": {
+      "monitored": "Überwacht",
+      "low": "Verbrauchsmaterial knapp",
+      "runsOutSoon": "Leer in 14 Tagen",
+      "notReporting": "Keine Meldung",
+      "notMonitored": "Nicht überwacht"
+    },
+    "tabs": {
+      "supplies": "Verbrauchsmaterial",
+      "usage": "Nutzung"
+    },
+    "filters": {
+      "allSites": "Alle Standorte",
+      "allStates": "Alle Drucker",
+      "search": "Drucker suchen",
+      "clear": "Filter zurücksetzen",
+      "site": "Nach Standort filtern",
+      "state": "Nach Zustand filtern"
+    },
+    "columns": {
+      "printer": "Drucker",
+      "organization": "Organisation",
+      "site": "Standort",
+      "supplies": "Verbrauchsmaterial",
+      "lowest": "Niedrigster Stand",
+      "runsOut": "Leer in",
+      "pages30d": "Seiten, 30 Tage",
+      "lastReading": "Letzte Messung"
+    },
+    "state": {
+      "notMonitored": "Nicht überwacht",
+      "noSupplyData": "Keine Materialdaten",
+      "notReporting": "Keine Meldung",
+      "paused": "Überwachung pausiert",
+      "notReportingSince": "Keine Meldung seit {{date}}"
+    },
+    "reason": {
+      "failing": "Abfrage schlägt fehl",
+      "noAgent": "Kein Agent kann ihn erreichen",
+      "noTemplate": "Keine SNMP-Vorlage",
+      "assetMoved": "Der Drucker wurde verschoben",
+      "neverPolled": "Noch nicht abgefragt"
+    },
+    "supply": {
+      "ok": "Noch vorhanden",
+      "unknown": "Füllstand unbekannt",
+      "spaceLeft": "{{percent}} % Platz frei",
+      "level": "{{label}}: noch {{percent}} %"
+    },
+    "asOf": "Stand {{date}}",
+    "flags": {
+      "lowToner": "Toner niedrig",
+      "noToner": "Toner leer"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} Tag",
+      "days_other": "~{{count}} Tage",
+      "days_many": "~{{count}} Tage",
+      "capped": "180+ Tage",
+      "basis": "{{from}} % auf {{to}} % in {{days}} Tagen",
+      "learning": "Benötigt Messwerte aus mindestens 7 Tagen",
+      "historyTooLong": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen"
+    },
+    "actions": {
+      "setUp": "Überwachung einrichten",
+      "exportCsv": "CSV exportieren",
+      "retry": "Erneut versuchen"
+    },
+    "empty": {
+      "noPrinters": "Noch keine Drucker gefunden",
+      "noPrintersHint": "Führen Sie eine Netzwerkerkennung aus, um Drucker zu finden",
+      "noMatch": "Keine Drucker entsprechen diesen Filtern",
+      "runsOutUnknown": "Es ist nicht bekannt, bei welchen Druckern in 14 Tagen etwas aufgebraucht ist"
+    },
+    "truncated": "Die ersten {{count}} Drucker werden angezeigt, und die Zahlen oben zählen nur diese.",
+    "narrow": {
+      "orgOrSite": "Wählen Sie eine Organisation oder einen Standort, um alles zu sehen.",
+      "site": "Wählen Sie einen Standort, um alles zu sehen."
+    },
+    "error": "Drucker konnten nicht geladen werden",
+    "errors": {
+      "forbidden": "Sie haben in diesem Bereich keinen Zugriff auf Drucker."
+    },
+    "export": {
+      "truncated": "Dieser Export enthält nur die ersten {{count}} Drucker. Schränken Sie Organisation oder Standort ein, um den Rest zu exportieren.",
+      "noEstimates": "Dieser Export enthält keine Schätzungen zum Aufbrauchen: Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen."
+    },
+    "usage": {
+      "period": {
+        "label": "Zeitraum",
+        "last30": "Letzte 30 Tage",
+        "thisMonth": "Dieser Monat",
+        "lastMonth": "Letzter Monat",
+        "last90": "Letzte 90 Tage",
+        "custom": "Benutzerdefiniert"
+      },
+      "from": "Von",
+      "to": "Bis",
+      "pickRange": "Wählen Sie ein Start- und Enddatum; der Start darf nicht nach dem Ende liegen.",
+      "utcHint": "Tage werden in UTC gezählt.",
+      "columns": {
+        "serial": "Seriennummer",
+        "startCount": "Anfangsstand",
+        "endCount": "Endstand",
+        "pages": "Seiten",
+        "perDay": "Pro Tag",
+        "replaced": "Ersetzt",
+        "coverage": "Abdeckung"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} Seite",
+        "pages_other": "{{formatted}} Seiten",
+        "pages_many": "{{formatted}} Seiten",
+        "printers_one": "{{formatted}} Drucker",
+        "printers_other": "{{formatted}} Drucker",
+        "printers_many": "{{formatted}} Drucker",
+        "replaced_one": "{{formatted}} Verbrauchsmaterial ersetzt",
+        "replaced_other": "{{formatted}} Verbrauchsmaterialien ersetzt",
+        "replaced_many": "{{formatted}} Verbrauchsmaterialien ersetzt"
+      },
+      "coverage": "{{covered}} von {{days}} Tagen",
+      "partial": "Messwerte ab {{date}}",
+      "withoutReadings_one": "{{count}} Drucker hat in diesem Zeitraum keine Messwerte und ist nicht aufgeführt.",
+      "withoutReadings_other": "{{count}} Drucker haben in diesem Zeitraum keine Messwerte und sind nicht aufgeführt.",
+      "withoutReadings_many": "{{count}} Drucker haben in diesem Zeitraum keine Messwerte und sind nicht aufgeführt.",
+      "break": {
+        "reset": "Zähler am {{date}} zurückgesetzt",
+        "implausibleJump": "Zählersprung am {{date}}, nicht gezählt"
+      },
+      "empty": "Keine Messwerte in diesem Zeitraum",
+      "truncated": "Ein Teil dieses Berichts wird angezeigt.",
+      "error": "Der Nutzungsbericht konnte nicht geladen werden",
+      "tooLarge": "Dieser Bericht ist zu groß. Wählen Sie einen kürzeren Zeitraum (höchstens 366 Tage) oder beschränken Sie ihn auf eine Organisation oder einen Standort."
+    },
+    "csv": {
+      "organization": "Organisation",
+      "site": "Standort",
+      "printer": "Drucker",
+      "model": "Modell",
+      "serial": "Seriennummer",
+      "state": "Zustand",
+      "lowestSupply": "Niedrigstes Material",
+      "lowestPercent": "Niedrigster Prozentwert",
+      "runsOutDays": "Leer in Tagen",
+      "pages30d": "Seiten, 30 Tage",
+      "lifeCount": "Gesamtseitenzahl",
+      "lastReading": "Letzte Messung",
+      "startCount": "Anfangsstand",
+      "endCount": "Endstand",
+      "pages": "Gedruckte Seiten",
+      "pagesPerDay": "Seiten pro Tag",
+      "daysCovered": "Tage mit Messwerten",
+      "partial": "Teilzeitraum",
+      "replaced": "Ersetztes Material",
+      "notes": "Zählerhinweise"
+    },
+    "estimatesMissing": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen, daher wird keine Schätzung zum Aufbrauchen angezeigt. Niedrige Bestände werden nur nach ihrem Füllstand gezählt."
+  }
+}

@@ -1,0 +1,49 @@
+---
+title: Regional Settings
+description: Partner-level localization defaults — timezone, date/time format, and console language — that cascade to new organizations and sites.
+sidebar:
+  order: 11
+  label: Regional Settings
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The **Regional** tab in Partner Settings holds partner-level localization defaults: timezone, date and time format, and console language. These are the defaults **new organizations and sites inherit** when they are created under the partner, so setting them once establishes a consistent baseline across the tenant.
+
+Reach it at **Settings → Partner → Regional** (the tab is anchored at `#regional`). Changes are saved to the partner's `settings` JSONB via `PATCH /orgs/partners/me`, where the keys are merged rather than replaced. The timezone additionally populates the first-class `partners.timezone` column.
+
+---
+
+## Regional Settings
+
+| Setting | Options | Default | Notes |
+|---|---|---|---|
+| **Timezone** | Any IANA timezone, via a searchable picker (~400+ zones) | `UTC` | The canonical timezone default for the partner. |
+| **Date Format** | `MM/DD/YYYY` (US), `DD/MM/YYYY` (International), `YYYY-MM-DD` (ISO), or **Not set** | Not set | Used in [report PDFs](/features/reports/) and in the emails that send reports. |
+| **Time Format** | 12-hour, 24-hour, or **Not set** | Not set | Used in the same places as the date format. |
+| **Language** | **English** (`en`), **Português (Brasil)** (`pt-BR`), **Español (Latinoamérica)** (`es-419`), **Français (France)** (`fr-FR`), **Français (Canada)** (`fr-CA`), **Deutsch (Deutschland)** (`de-DE`), **Italiano (Italia)** (`it-IT`), or **Türkçe (Türkiye)** (`tr-TR`), or **Not set** | Not set | The console display language. |
+
+<Aside type="note">
+  Non-English catalogs are machine drafts pending native review. The console falls back to English for any string not yet translated.
+</Aside>
+
+<Aside type="note">
+  **Business hours are not on this tab.** The calendars that SLA deadlines are counted on now live at **Settings → Ticketing → Priorities & SLAs → Business hours**. See [Ticketing → Business hours](/features/ticketing/#business-hours).
+</Aside>
+
+<Aside type="note">
+  **Currency is not on this tab.** Your billing currency lives at **Settings → Billing** (the setup wizard also asks for it during the Regional step). New organizations are stamped with the partner currency when they are created and are *not* rewritten if you change it later. See [Invoices → Where the currency comes from](/features/invoices/#where-the-currency-comes-from).
+</Aside>
+
+---
+
+## How it cascades
+
+The Regional tab sets **partner defaults**. New organizations and sites created under the partner inherit these values as their starting point. Existing records are not retroactively rewritten when the partner defaults change — update those individually if needed. Sites also carry their own `timezone` field (defaulting to `UTC`) that can override the inherited value per location.
+
+---
+
+## Related
+
+- [Partner Management](/reference/partner-management/) — the partner record, self-registration, and the `settings` JSONB these values live in.
+- [Organizations & Sites](/reference/organizations-and-sites/) — the hierarchy that inherits these regional defaults, including per-site timezone.

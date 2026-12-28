@@ -1,0 +1,158 @@
+import type { BillingOutcomeStamp } from '../components/time/BillingOutcome';
+import { fetchWithAuth } from '../stores/auth';
+import { runAction } from './runAction';
+import { watchOutcome } from './billingWrite';
+import { requireApiAnswer } from './unknownOutcome';
+import { i18n } from './i18n';
+import { navigateTo } from './navigation';
+import { formatMinutes } from './timeFormat';
+import { showToast } from '../components/shared/Toast';
+import { timesheetDayOf, timesheetWeekOf } from '../components/time/timeEntryDay';
+
+export const TIMER_CHANGED_EVENT = 'breeze:timer-changed';
+export const BILLING_CHANGED_EVENT = 'breeze:billing-changed';
+
+export function broadcastBillingChanged(): void {
+  window.dispatchEvent(new CustomEvent(BILLING_CHANGED_EVENT));
+}
+
+/** Subscribe to billing-affecting changes (parts/time mutations); returns unsubscribe. */
+export function onBillingChanged(cb: () => void): () => void {
+  window.addEventListener(BILLING_CHANGED_EVENT, cb);
+  return () => window.removeEventListener(BILLING_CHANGED_EVENT, cb);
+}
+
+export interface RunningTimer extends BillingOutcomeStamp {
+  id: string;
+  ticketId: string | null;
+  startedAt: string;
+  description: string | null;
+  isBillable: boolean;
+  ticketNumber: string | null;
+  ticketSubject: string | null;
+}
+
+function broadcastTimerChanged(): void {
+  window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT));
+}
+
+export async function fetchRunningTimer(): Promise<RunningTimer | null> {
+  const res = await fetchWithAuth('/time-entries/running');
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => null)) as { data?: RunningTimer | null } | null;
+  return body?.data ?? null;
+}
+
+const FRIENDLY_MESSAGES: Record<string, string> = {
+  NO_RUNNING_TIMER: 'No timer is currently running.',
+  TICKET_NOT_FOUND: 'That ticket no longer exists.',
+  APPROVED_IMMUTABLE: 'Approved entries can only be changed by an admin.',
+  ENTRY_RUNNING: 'A timer is already running — stop it first.',
+  TICKET_WRONG_PARTNER: 'That ticket belongs to a different partner.',
+};
+
+const friendly = (code: string): string | undefined => FRIENDLY_MESSAGES[code];
+
+/** Subscribe to timer changes; returns an unsubscribe function for effect cleanup. */
+export function onTimerChanged(cb: () => void): () => void {
+  window.addEventListener(TIMER_CHANGED_EVENT, cb);
+  return () => window.removeEventListener(TIMER_CHANGED_EVENT, cb);
+}
+
+/**
+ * @throws {ActionError} Failures are already toasted by runAction — callers should swallow
+ * ActionError (return early on 401) and only toast non-ActionError.
+ */
+export async function startTimerAction(
+  input: { ticketId?: string; description?: string; workTypeId?: string | null; isBillable?: boolean } = {},
+  friendlyOverride?: (code: string) => string | undefined,
+  toastText?: (message: string) => string,
+): Promise<void> {
+  await runAction({
+    toastText,
+    request: () => fetchWithAuth('/time-entries/start', { method: 'POST', body: JSON.stringify(input) }),
+    errorFallback: 'Failed to start timer',
+    successMessage: 'Timer started',
+    friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
+  });
+  broadcastTimerChanged();
+}
+
+/** A timer that ran for longer than this was probably forgotten. */
+const LONG_TIMER_MS = 8 * 60 * 60_000;
+
+interface StoppedEntry { id?: string; startedAt?: string; endedAt?: string }
+
+/** The message for a timer that ran long, with a link to its entry. False for any other. */
+function saidLongTimer({ id, startedAt, endedAt }: StoppedEntry): boolean {
+  if (!id || !startedAt || !endedAt) return false;
+  const ran = Date.parse(endedAt) - Date.parse(startedAt);
+  if (!(ran > LONG_TIMER_MS)) return false;
+  const week = timesheetWeekOf(timesheetDayOf(startedAt));
+  showToast({
+    type: 'warning',
+    message: i18n.t('common:longTail.time.TimerWidget.longTimer', { duration: formatMinutes(Math.floor(ran / 60_000)) }),
+    // Until it is dismissed: the person may have to think about when they stopped working.
+    duration: 0,
+    action: {
+      label: i18n.t('common:longTail.time.TimerWidget.openEntry'),
+      onClick: () => void navigateTo(`/timesheet#week=${week}&entry=${encodeURIComponent(id)}`),
+    },
+  });
+  return true;
+}
+
+/**
+ * The stop request takes no end time. After a long run the message links to the
+ * entry on the timesheet, where its end can be corrected.
+ * @throws {ActionError} Failures are already toasted by runAction — callers should swallow
+ * ActionError (return early on 401) and only toast non-ActionError.
+ */
+export async function stopTimerAction(input: { description?: string; isBillable?: boolean } = {}): Promise<void> {
+  await runAction<{ data?: StoppedEntry | null } | null>({
+    request: () => fetchWithAuth('/time-entries/stop', { method: 'POST', body: JSON.stringify(input) }),
+    errorFallback: 'Failed to stop timer',
+    // Empty: `saidLongTimer` has said it already.
+    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : 'Time entry saved'),
+    friendly,
+  });
+  broadcastTimerChanged();
+}
+
+/**
+ * #8133: delete one time entry. The server decides who may (the owner of an
+ * unapproved entry, or a manage-all admin) and refuses an invoiced entry with
+ * ENTRY_BILLED.
+ *
+ * Exactly ONE event fires. Deleting the running timer fires the timer event:
+ * the header timer must clear, and the ticket rail and workbench already
+ * reload on it. Any other entry fires the billing event. Firing both would
+ * reload every listener subscribed to both (rail, workbench) twice.
+ * @throws {ActionError} Failures are already toasted, "no answer came" as not
+ * known. Callers read the entries again, and only toast a non-ActionError.
+ */
+export async function deleteTimeEntryAction(
+  entry: { id: string; endedAt: string | null },
+  messages: { errorFallback: string; successMessage: string },
+  friendlyOverride?: (code: string) => string | undefined,
+  toastText?: (message: string) => string,
+): Promise<void> {
+  const outcome = watchOutcome(toastText);
+  try {
+    await runAction({
+      toastText,
+      request: () => fetchWithAuth(`/time-entries/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }),
+      errorFallback: messages.errorFallback,
+      successMessage: messages.successMessage,
+      friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
+      parseSuccess: requireApiAnswer,
+      suppressErrorToast: outcome.suppressErrorToast,
+    });
+  } catch (err) {
+    // It may be gone: the header timer has to look again.
+    if (outcome.saidNotKnown() && entry.endedAt == null) broadcastTimerChanged();
+    throw err;
+  }
+  if (entry.endedAt == null) broadcastTimerChanged();
+  else broadcastBillingChanged();
+}

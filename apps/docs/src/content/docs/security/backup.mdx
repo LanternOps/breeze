@@ -1,0 +1,241 @@
+---
+title: Backup & Restore
+description: "Back up and restore Breeze RMM deployments: database dumps, object storage, encrypted configuration, cron scheduling, retention, and offsite copies."
+sidebar:
+  order: 3
+  label: "Backup & Restore"
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+## What Persists, and What to Back Up
+
+A Compose deployment keeps state in six named Docker volumes, plus your object storage bucket and your configuration files. `scripts/backup.sh` has a flag for only three of those locations, and just one of the six volumes. The table below covers every location and gives each one a verdict, so nothing is left out silently.
+
+| Persistent location | Back it up? | Script flag | Details |
+|---|---|---|---|
+| `postgres_data` (or `postgres_data_alt` when `POSTGRES_DATA_VOLUME` selects it) | Yes. This is the critical backup. | `--db` | PostgreSQL data at `/var/lib/postgresql/data` |
+| Object storage | Yes, when configured. | `--storage` | The bucket configured by `S3_ENDPOINT` and `S3_BUCKET` |
+| Configuration | Yes. | `--config` | `.env`, certificates, and Compose files. Encrypted with `tar` and `openssl` |
+| `api_data` | Yes. | `--data` (included in `--all` since 2026-09-03) | Patch compliance report CSV files at `/data/patch-reports` |
+| `redis_data` | No. Preserve the volume, but do not back it up and do not restore a snapshot. | None | Rebuildable Redis state at `/data` |
+| `binaries` | No. | None | Agent, viewer, and helper binaries at `/data/binaries`, mounted read-only. Refilled on every start |
+| `caddy_data` | Usually no. | None | Caddy's ACME account key and issued TLS certificates. See the note below |
+| `caddy_config` | No. | None | Caddy's autosaved runtime config, rewritten from `docker/Caddyfile.prod` on start |
+
+`./scripts/backup.sh --all` runs `--db`, `--storage`, and `--config`. It does not touch any of the named volumes.
+
+<Aside type="note">
+  On a fresh `caddy_data` volume, Caddy registers a new ACME account and re-issues certificates from Let's Encrypt, so nothing is permanently lost. Let's Encrypt does rate-limit duplicate certificates, so if you rebuild a host repeatedly, or you terminate TLS with certificates Caddy did not issue, keep a copy of this volume as well.
+</Aside>
+
+## The `api_data` Volume
+
+The `api_data` volume is mounted at `/data` on the `api` service, and on the `worker` service when you run the `worker-split` profile. Its only persistent content is patch compliance reports, written as plain CSV files under `/data/patch-reports`. PostgreSQL stores the path to each file, so if the volume is lost the database keeps report rows whose files no longer exist and downloading one fails.
+
+A report can be run again, but the replacement uses the current patch state. It does not reproduce the historical snapshot captured by the original CSV file.
+
+`scripts/backup.sh --data` (also part of `--all`) copies this volume out with a throwaway container into the same `$BACKUP_DIR` as the other artifacts, as `api_data_<timestamp>.tar.gz`. It auto-detects the volume name (`*_api_data`) or takes `API_DATA_VOLUME` explicitly, and needs access to the Docker socket. The equivalent manual command, if you are on a release before the flag existed:
+
+```bash
+docker run --rm -v breeze_api_data:/data -v "${BACKUP_DIR:-/var/backups/breeze}":/backup alpine \
+  tar czf /backup/api_data_$(date +%Y%m%d).tar.gz -C /data .
+```
+
+Compose prefixes the volume with the project name. The example assumes `COMPOSE_PROJECT_NAME=breeze`. Confirm the actual name before running the command:
+
+```bash
+docker volume ls
+```
+
+<Aside type="caution">
+  These archives are not pruned by `BACKUP_RETENTION_DAYS`. That retention applies only to what `scripts/backup.sh` writes. If you add this command to the cron job below, prune the archives yourself, and always use an absolute path for the destination: cron does not run from your shell's working directory.
+</Aside>
+
+Restore with the stack stopped. Extracting a `tar` archive over a volume overwrites the files it contains but does not delete anything else, so any report written after the backup was taken survives the restore and ends up mixed in with the restored files. Clear the directory first if you want the volume to match the archive exactly:
+
+```bash
+export API_DATA_ARCHIVE="${BACKUP_DIR:-/var/backups/breeze}/api_data_YYYYMMDD.tar.gz"
+docker compose down
+
+# Optional: start from an empty directory so the restore is exact.
+docker run --rm -v breeze_api_data:/data alpine \
+  sh -c 'rm -rf /data/patch-reports'
+
+docker run --rm -v breeze_api_data:/data -v "$(dirname "$API_DATA_ARCHIVE")":/backup alpine \
+  tar xzf "/backup/$(basename "$API_DATA_ARCHIVE")" -C /data
+docker compose up -d
+```
+
+Both commands run as root inside the throwaway `alpine` container, so `tar` preserves the numeric owner and the API process (uid 1001) can still read the files afterwards.
+
+<Aside type="caution">
+  User uploads do not live on `api_data`, so backing up this volume is not a substitute for the database dump. Avatars, product and catalog images, and proposal and quote images are stored in PostgreSQL and are covered by `--db`. Software package uploads require object storage: without it the API returns `503` and the web UI grays the upload control out, rather than storing the package on local disk. Upload chunks, screenshots, installer media, recovery media, and BMR media are written to `/tmp`, which the shipped Compose file mounts as a 64 MB `tmpfs`. Breeze Backup storage targets are the S3 buckets or local and NAS paths you configure separately, not this volume.
+</Aside>
+
+Custom deployments must set `PATCH_REPORT_STORAGE_PATH` to a persistent location. Its default, `./data/patch-reports`, is relative, so it resolves against the API process's working directory rather than against the volume. In the published image that working directory is `/app/apps/api`, putting the reports in the container's own writable layer, where they are lost the moment the container is replaced. The shipped Compose files set the absolute `/data/patch-reports`, and that override is what places the files on `api_data`.
+
+## The `redis_data` Volume
+
+The `redis_data` volume is mounted at `/data` on Redis. Redis uses AOF persistence, so the volume survives container restarts. Preserve it across upgrades, and do not run `docker compose down -v`.
+
+Do not add `redis_data` to a backup rotation, and do not restore it from a snapshot. PostgreSQL and Redis do not have a consistent snapshot mechanism. Restoring stale Redis state can reintroduce jobs that PostgreSQL records as complete.
+
+Starting Redis empty loses:
+
+- Queued and in-flight jobs, including work waiting for a retry. The next scheduled tick re-derives work from PostgreSQL, so this delays work instead of causing permanent data loss.
+- Access-token revocation entries. A revoked but unexpired access token can be accepted again for at most 15 minutes for a normal session or 2 hours for a remote-desktop or viewer token.
+- Rate-limit counters.
+- Redis pub/sub messages that were in flight.
+
+Starting Redis empty does not lose recurring schedules. They live in PostgreSQL and are registered again when the API and worker start. It also does not lose refresh-token family revocation, which is durable in PostgreSQL and is preserved by a database backup.
+
+If the access-token window matters, such as after off-boarding an administrator, sign the affected users out again after the stack starts. This writes fresh revocation entries to the new Redis state.
+
+## The `binaries` Volume
+
+Do not back up the `binaries` volume. The `binaries-init` container rebuilds it on every `docker compose up -d`, and the API mounts it read-only. With the default `BINARY_SOURCE=github`, the API syncs binaries from GitHub Releases instead of using this volume.
+
+## Prerequisites
+
+The client tools must be the same major version as your Postgres server or newer: a `pg_dump` older than the server refuses to dump it. After a move to Postgres 17 or 18 (see [PostgreSQL 16 to 18](/deploy/upgrades/#postgresql-16-to-18)), install the matching client, and take a backup the same day to prove it works.
+
+```bash
+# PostgreSQL client tools: the server's major version or newer
+sudo apt-get install postgresql-client-16
+
+# psql is used by the restore verification step
+psql --version
+
+# MinIO Client (for --storage)
+curl -O https://dl.min.io/client/mc/release/linux-amd64/mc
+chmod +x mc && sudo mv mc /usr/local/bin/
+
+# openssl (typically pre-installed)
+openssl version
+```
+
+## Environment Variables
+
+Set before running backup scripts:
+
+```bash
+# Required for --db
+export DATABASE_URL="postgresql://breeze:password@localhost:5432/breeze"
+
+# Required for --config
+export BACKUP_ENCRYPTION_KEY="a-strong-passphrase-at-least-32-chars"
+
+# Required for --storage
+export S3_ENDPOINT="http://localhost:9000"
+export S3_BUCKET="breeze"
+export S3_ACCESS_KEY="<your-access-key>"
+export S3_SECRET_KEY="<your-secret-key>"
+
+# Optional
+export BACKUP_DIR="/var/backups/breeze"       # default: /var/backups/breeze
+export BACKUP_RETENTION_DAYS="30"             # default: 30
+```
+
+<Aside type="caution">
+  Do not run the object store with its default credentials (such as `minioadmin`): anyone can guess them. Create your own access key pair and use it here.
+</Aside>
+
+<Aside type="danger">
+  Store `BACKUP_ENCRYPTION_KEY` separately from your backups. Without it, config backups cannot be decrypted.
+</Aside>
+
+## Manual Backup
+
+```bash
+# Back up all script-managed components
+./scripts/backup.sh --all
+
+# Database only
+./scripts/backup.sh --db
+
+# Object storage only
+./scripts/backup.sh --storage
+
+# Configuration only (encrypted)
+./scripts/backup.sh --config
+```
+
+Backups are stored in `$BACKUP_DIR` with timestamps:
+
+```
+/var/backups/breeze/
+├── db_20260211_120000.dump
+├── storage_20260211_120000/
+└── config_20260211_120000.tar.gz.enc
+```
+
+## Automated Backups
+
+Add a cron job for daily backups:
+
+```bash
+# Edit crontab
+crontab -e
+
+# Daily backup of all script-managed components at 2 AM
+0 2 * * * /path/to/breeze/scripts/backup.sh --all >> /var/log/breeze-backup.log 2>&1
+```
+
+## Restore
+
+```bash
+# Restore database
+./scripts/restore.sh --db /var/backups/breeze/db_20260211_120000.dump
+
+# Restore storage directory
+./scripts/restore.sh --storage /var/backups/breeze/storage_20260211_120000
+
+# Restore configuration (prompts for encryption key)
+./scripts/restore.sh --config /var/backups/breeze/config_20260211_120000.tar.gz.enc
+```
+
+`restore.sh` covers the same three components as `backup.sh`. To restore the `api_data` volume, use the `tar` command in [The `api_data` Volume](#the-api_data-volume). Do not restore `redis_data`.
+
+If the restored server runs beside the live one, for example to test a restore, set `BACKUP_SNAPSHOT_CLEANUP_CRON=off` in its `.env` before you start it. It knows the same device backups and would otherwise let them expire in the storage that the live server uses.
+
+### Restoring into a new Postgres cluster
+
+Roles and role memberships belong to the Postgres cluster, not to a database, so a `pg_dump` does not contain them. Breeze uses three: `breeze_app` (the API request role), `breeze_audit_admin` (deletes append-only audit and evidence rows) and `breeze_search`. A restore into a new cluster, such as a Postgres 16 to 18 move, starts without them.
+
+`./scripts/restore.sh --db` creates the three roles before it runs `pg_restore`. The `DATABASE_URL` user needs `CREATEROLE` only when those roles are missing (for example after a database-only restore into a new cluster); if they already exist, it does not. If it cannot create them, the script stops before restoring anything and tells you to restore globals first. After `pg_restore`, any `role "..." does not exist` error is a failure that names the missing roles. It is no longer a warning.
+
+If you restore by hand, copy the globals first. On the old cluster:
+
+```bash
+pg_dumpall --globals-only > globals.sql   # contains role passwords: treat as a secret
+psql -d postgres -f globals.sql           # on the new cluster, before restoring the dump
+```
+
+Restore the roles before the database. If the dump was restored into a cluster where `breeze_app` did not exist, the row-level security policies scoped to `breeze_app` were dropped, and the API cannot recreate them. At boot it logs a `[cluster-roles]` error when it finds none. Create the roles, then restore again into an empty database.
+
+### If permanent delete fails with 42501 after a restore
+
+A permanent device delete that fails with SQLSTATE 42501 means `breeze_app` is no longer a member of `breeze_audit_admin`. As the Postgres superuser, run:
+
+```sql
+GRANT breeze_audit_admin TO breeze_app;
+```
+
+It takes effect at once, with no restart. On boot the API also recreates `breeze_audit_admin` and `breeze_search` if they are missing, re-grants their privileges, and restores the membership when the migration role is allowed to. It restores the membership only when `AUDIT_ADMIN_DATABASE_URL` is unset, so a deliberate revoke is never undone. If the migration role lacks the privilege, the API logs a `[cluster-roles]` warning with the exact SQL to run as a superuser, and boot continues. If `AUDIT_ADMIN_DATABASE_URL` is set and its login fails after a restore, recreate it with `ALTER ROLE breeze_audit_admin LOGIN PASSWORD '...'`.
+
+## Retention
+
+Backups older than `BACKUP_RETENTION_DAYS` (default: 30) are automatically pruned during each backup run.
+
+## Offsite Backups
+
+For disaster recovery, sync backups to a remote location:
+
+```bash
+# Sync to S3/R2
+aws s3 sync /var/backups/breeze s3://breeze-backups/ --delete
+
+# Sync to remote server
+rsync -avz /var/backups/breeze/ backup-server:/backups/breeze/
+```

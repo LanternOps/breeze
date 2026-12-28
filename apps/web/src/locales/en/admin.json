@@ -1,0 +1,1740 @@
+{
+  "admin": {
+    "accountDeletionRequestDetail": {
+      "back": "Back to deletion requests",
+      "retry": "Try again",
+      "errors": {
+        "network": "Network error",
+        "requestFailed": "Request failed ({{status}})"
+      },
+      "toast": {
+        "emailMismatch": "The email you typed does not match.",
+        "rejectNoteRequired": "A note is required when rejecting.",
+        "actionFailed": "Action failed ({{status}})",
+        "approved": "Request approved and queued for processing.",
+        "rejected": "Request rejected. The user has been notified."
+      },
+      "unauthorized": {
+        "title": "Not allowed",
+        "description": "You don't have permission to review this request."
+      },
+      "notFound": {
+        "title": "Request not found",
+        "description": "It may have been removed or it doesn't exist in your tenant."
+      },
+      "header": {
+        "title": "Account deletion request",
+        "reference": "Reference"
+      },
+      "user": {
+        "title": "Requesting user",
+        "name": "Name",
+        "email": "Email",
+        "joined": "Joined",
+        "userId": "User ID"
+      },
+      "request": {
+        "title": "Request details",
+        "status": "Status",
+        "requested": "Requested",
+        "processBy": "Process by",
+        "processed": "Processed",
+        "reasonFromUser": "Reason from user",
+        "noReasonGiven": "No reason given",
+        "adminNote": "Admin note"
+      },
+      "status": {
+        "pending": "Pending",
+        "processing": "Processing",
+        "completed": "Completed",
+        "cancelled": "Cancelled"
+      },
+      "actions": {
+        "reject": "Reject",
+        "approveAndQueue": "Approve and queue for processing"
+      },
+      "processedNotice": {
+        "processing": "Approved and queued for processing.",
+        "cancelled": "Rejected. User has been notified.",
+        "completed": "Completed.",
+        "processed": "Processed {{time}}."
+      },
+      "confirm": {
+        "approveTitle": "Approve deletion?",
+        "rejectTitle": "Reject deletion?",
+        "close": "Close",
+        "approveDescription": "Approving queues this account for deletion. The actual deletion runs out-of-band; you can't undo this from the UI once it picks the request up.",
+        "rejectDescription": "Rejecting cancels the request. The user will be emailed your note explaining why their request was declined.",
+        "emailLabel": "Type the user's email to confirm",
+        "noteLabel": "Note",
+        "optionalSuffix": "(optional)",
+        "approvePlaceholder": "Optional internal context for the audit log…",
+        "rejectPlaceholder": "Why are you declining? This is emailed to the user.",
+        "cancel": "Cancel",
+        "approving": "Approving…",
+        "rejecting": "Rejecting…",
+        "approve": "Approve",
+        "reject": "Reject"
+      }
+    },
+    "accountDeletionRequestsList": {
+      "title": "Account deletion requests",
+      "description": "Users in your tenant who've asked to delete their Breeze account. Approve to queue them for processing, or reject with a note explaining why.",
+      "filterLabel": "Filter by status",
+      "refresh": "Refresh",
+      "retry": "Try again",
+      "errors": {
+        "network": "Network error",
+        "requestFailed": "Request failed ({{status}})"
+      },
+      "status": {
+        "pending": "Pending",
+        "processing": "Processing",
+        "cancelled": "Cancelled",
+        "completed": "Completed"
+      },
+      "unauthorized": {
+        "title": "Not allowed",
+        "prefix": "You don't have the",
+        "suffix": "permission required to review account deletion requests."
+      },
+      "empty": {
+        "title": "No {{status}} requests",
+        "description": "You're all caught up."
+      },
+      "table": {
+        "user": "User",
+        "requested": "Requested",
+        "processBy": "Process by",
+        "reason": "Reason",
+        "status": "Status",
+        "action": "Action"
+      },
+      "noReasonGiven": "No reason given",
+      "review": "Review",
+      "pagination": {
+        "showing": "Showing {{from}}–{{to}} of {{total}}",
+        "previous": "Previous",
+        "next": "Next"
+      }
+    },
+    "orgConnectedAppsPage": {
+      "title": "Connected apps (org-wide)",
+      "description": {
+        "prefix": "AI clients that users in",
+        "yourOrganization": "your organization",
+        "suffix": "have authorized. Block any client to immediately revoke every active grant."
+      },
+      "refresh": "Refresh",
+      "retry": "Try again",
+      "noOrg": "Pick an organization from the org switcher to view its connected apps.",
+      "thisOrganization": "this organization",
+      "errors": {
+        "network": "Network error",
+        "requestFailed": "Request failed ({{status}})"
+      },
+      "toast": {
+        "reasonRequired": "Reason is required.",
+        "blockFailed": "Block failed ({{status}})",
+        "blocked": "{{name}} blocked for the organization. Users will sign out within their token TTL (≤15 min).",
+        "unblockFailed": "Unblock failed ({{status}})",
+        "unblocked": "{{name}} unblocked. Users must re-authorize before tokens are issued again."
+      },
+      "unauthorized": {
+        "title": "Not allowed",
+        "prefix": "You don't have the",
+        "suffix": "permission required to manage org-wide connected app blocks."
+      },
+      "empty": {
+        "title": "No authorized clients yet",
+        "description": "When a user in this org authorizes an MCP client, it'll show up here."
+      },
+      "table": {
+        "app": "App",
+        "activeUsers": "Active users",
+        "lastUsed": "Last used",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "everUsers": "{{count}} ever",
+      "blockReasonTitle": "Reason: {{reason}}",
+      "status": {
+        "blocked": "Blocked",
+        "until": "until {{time}}",
+        "allowed": "Allowed"
+      },
+      "actions": {
+        "unblock": "Unblock",
+        "blockOrgWide": "Block org-wide"
+      },
+      "blockDialog": {
+        "title": "Block {{name}}?",
+        "close": "Close",
+        "descriptionPrefix": "This blocks",
+        "descriptionMiddle": "for every user in",
+        "descriptionSuffix": "All active grants and refresh tokens are revoked immediately. Users will see a sign-out within their access-token TTL (~15 min). They cannot re-authorize until you unblock.",
+        "authorizedUsers": "users currently authorized — they'll lose access in this app.",
+        "authorizedUsers_one": "user currently authorized — they'll lose access in this app.",
+        "authorizedUsers_other": "users currently authorized — they'll lose access in this app.",
+        "reason": "Reason",
+        "reasonPlaceholder": "Vendor risk review, suspected compromise, policy change…",
+        "cancel": "Cancel",
+        "blocking": "Blocking…",
+        "blockOrgWide": "Block org-wide"
+      },
+      "unblockDialog": {
+        "title": "Unblock {{name}}?",
+        "close": "Close",
+        "descriptionPrefix": "Users in this organization will be able to authorize",
+        "descriptionSuffix": "again. Existing grants stay revoked — every user must sign in fresh through the OAuth flow.",
+        "cancel": "Cancel",
+        "unblocking": "Unblocking…",
+        "unblock": "Unblock"
+      }
+    },
+    "quarantinedDevices": {
+      "title": "Quarantined Devices",
+      "description": "Devices quarantined due to expired or invalid mTLS certificates. Approve to re-issue certificates or deny to decommission.",
+      "loading": "Loading quarantined devices...",
+      "refresh": "Refresh",
+      "retry": "Try again",
+      "success": {
+        "approve": "Approved {{hostname}}.",
+        "approveNoName": "Device approved.",
+        "deny": "Denied {{hostname}}.",
+        "denyNoName": "Device denied."
+      },
+      "errors": {
+        "fetch": "Failed to fetch quarantined devices",
+        "generic": "An error occurred",
+        "approve": "Failed to approve device",
+        "deny": "Failed to deny device"
+      },
+      "empty": {
+        "title": "No quarantined devices",
+        "description": "All devices have valid mTLS certificates. Devices with expired or revoked certificates will appear here for review."
+      },
+      "table": {
+        "hostname": "Hostname",
+        "agentId": "Agent ID",
+        "os": "OS",
+        "quarantinedAt": "Quarantined At",
+        "reason": "Reason",
+        "actions": "Actions"
+      },
+      "actions": {
+        "approve": "Approve",
+        "deny": "Deny"
+      },
+      "count": "{{count}} quarantined device",
+      "count_one": "{{count}} quarantined device",
+      "count_other": "{{count}} quarantined devices",
+      "denyDialog": {
+        "title": "Deny Device",
+        "descriptionPrefix": "Are you sure you want to deny",
+        "descriptionSuffix": "This will permanently decommission the device and revoke its certificate. The agent will stop reporting and the device will no longer be managed.",
+        "cancel": "Cancel",
+        "confirm": "Deny & Decommission"
+      }
+    },
+    "thirdPartyCatalog": {
+      "title": "Third-Party Package Catalog",
+      "description": "Breeze-curated metadata for third-party software detected by winget on agents.",
+      "scopeNote": "This catalog only supplies a friendly name, vendor, category and default severity for a third-party patch that a device reports. It does not decide which apps are updated, and apps that are not listed here still appear in Patches. Updates come from a configuration policy's patch sources, an update ring, and what winget, Chocolatey or Homebrew reports on the device. Per-user winget installs are detected but never upgraded.",
+      "totalEntries": "Total entries:",
+      "refresh": "Refresh",
+      "addPackage": "Add package",
+      "searchPlaceholder": "Search by name, vendor, or winget ID…",
+      "breezeTestedOnly": "Breeze-tested only",
+      "breezeTested": "Breeze-tested",
+      "dismiss": "Dismiss",
+      "loading": "Loading catalog…",
+      "empty": "No catalog entries match the current filters.",
+      "confirmDelete": "Delete \"{{name}}\" from the catalog?",
+      "errors": {
+        "load": "Failed to load catalog",
+        "queueTestStatus": "Failed to queue test ({{status}})",
+        "queueTest": "Failed to queue test",
+        "deleteEntry": "Failed to delete entry",
+        "delete": "Failed to delete"
+      },
+      "notice": {
+        "testComplete": "Test complete — {{summary}}",
+        "testQueued": "Test queued for {{name}}. Polling for result…"
+      },
+      "prompt": {
+        "runSmokeTest": "Run smoke test for {{name}} at which version?"
+      },
+      "platformAdmin": {
+        "title": "Platform-admin access required",
+        "prefix": "The third-party catalog is managed by Breeze platform admins. Your account",
+        "role": "an org/partner admin",
+        "suffix": "can view the curated catalog through normal patch flows but cannot edit it directly."
+      },
+      "table": {
+        "vendor": "Vendor",
+        "package": "Package",
+        "wingetId": "Winget ID",
+        "severity": "Severity",
+        "status": "Status",
+        "lastTest": "Last test",
+        "actions": "Actions"
+      },
+      "severity": {
+        "critical": "critical",
+        "important": "important",
+        "moderate": "moderate",
+        "low": "low",
+        "unknown": "unknown"
+      },
+      "test": {
+        "running": "running…",
+        "versionTitle": "v{{version}}",
+        "pass": "pass",
+        "fail": "fail",
+        "inconclusive": "inconclusive",
+        "skipped": "skipped"
+      },
+      "actions": {
+        "retest": "Re-test",
+        "runSmokeTest": "Run smoke test",
+        "edit": "Edit",
+        "delete": "Delete"
+      }
+    },
+    "thirdPartyCatalogEditor": {
+      "title": {
+        "edit": "Edit catalog entry",
+        "add": "Add catalog entry"
+      },
+      "errors": {
+        "saveStatus": "Save failed ({{status}})",
+        "save": "Failed to save"
+      },
+      "fields": {
+        "packageId": "Winget package ID",
+        "vendor": "Vendor",
+        "friendlyName": "Friendly name",
+        "defaultSeverity": "Default severity",
+        "breezeTested": "Breeze-tested",
+        "homepageUrl": "Homepage URL",
+        "notes": "Notes"
+      },
+      "placeholders": {
+        "packageId": "e.g. Mozilla.Firefox",
+        "vendor": "Mozilla",
+        "friendlyName": "Mozilla Firefox",
+        "homepageUrl": "https://example.com"
+      },
+      "severity": {
+        "critical": "critical",
+        "important": "important",
+        "moderate": "moderate",
+        "low": "low",
+        "unknown": "unknown"
+      },
+      "packageIdLocked": "Package ID cannot be changed once saved.",
+      "cancel": "Cancel",
+      "saveChanges": "Save changes",
+      "addPackage": "Add package"
+    },
+    "userDevicesPage": {
+      "title": "Trusted devices",
+      "backToUsers": "Back to users",
+      "retry": "Try again",
+      "unknownDevice": "Unknown device",
+      "thisUser": "this user",
+      "blockThisDevice": "Block this device",
+      "empty": "This user has no paired devices.",
+      "auditLink": "See related audit events",
+      "auditSuffix": "for a full history of approvals, sign-ins, and blocks.",
+      "errors": {
+        "missingUserId": "Missing user id",
+        "requestFailed": "Request failed ({{status}})",
+        "network": "Network error"
+      },
+      "toast": {
+        "reasonRequired": "Reason is required.",
+        "blockFailed": "Block failed ({{status}})",
+        "blocked": "Device blocked. {{name}} can no longer approve from this device until they re-pair."
+      },
+      "unauthorized": {
+        "title": "Not allowed",
+        "description": "You don't have permission to manage this user. Make sure you're signed in as an org or partner admin and that this user is in your tenant."
+      },
+      "description": {
+        "prefix": "Mobile devices paired by",
+        "suffix": "Blocking a device clears its push tokens and forces a re-pair."
+      },
+      "selfWarning": {
+        "prefix": "This is",
+        "own": "your own",
+        "middle": "account. Use",
+        "suffix": "to manage your own devices — admin block can't target self."
+      },
+      "status": {
+        "active": "Active",
+        "blocked": "Blocked"
+      },
+      "fields": {
+        "platform": "Platform",
+        "appVersion": "app {{version}}",
+        "lastActive": "Last active",
+        "paired": "Paired",
+        "blocked": "Blocked",
+        "installId": "Install ID"
+      },
+      "blockDialog": {
+        "title": "Block device",
+        "close": "Close",
+        "descriptionPrefix": "This will block",
+        "descriptionMiddle": "for",
+        "descriptionSuffix": "Push tokens are wiped immediately and the user will need to re-pair before approving anything from their phone.",
+        "reason": "Reason",
+        "reasonPlaceholder": "Lost phone, employee offboarded, suspected compromise…",
+        "reasonRequired": "A reason is required for the audit log.",
+        "cancel": "Cancel",
+        "blocking": "Blocking…",
+        "blockDevice": "Block device"
+      }
+    },
+    "llmProviderCatalog": {
+      "title": "LLM Provider Catalog",
+      "description": "Platform-vetted endpoints partners may route their AI traffic through.",
+      "totalEntries": "Total entries:",
+      "refresh": "Refresh",
+      "addEntry": "Add provider",
+      "loading": "Loading catalog…",
+      "empty": "No catalog entries yet.",
+      "noRevisions": "No revisions yet.",
+      "dismiss": "Dismiss",
+      "platformAdmin": {
+        "title": "Platform-admin access required",
+        "prefix": "The LLM provider catalog is managed by Breeze platform admins. Your account",
+        "role": "an org/partner admin",
+        "suffix": "cannot view or edit it directly."
+      },
+      "errors": {
+        "load": "Failed to load catalog",
+        "createEntry": "Failed to create provider",
+        "createRevision": "Failed to create revision",
+        "activate": "Failed to activate revision",
+        "setStatus": "Failed to update status",
+        "verify": "Verification request failed",
+        "loadModels": "The models that can be mapped could not be loaded"
+      },
+      "notice": {
+        "entryCreated": "Provider \"{{name}}\" created.",
+        "revisionCreated": "New revision created for \"{{name}}\".",
+        "activated": "Revision activated.",
+        "statusUpdated": "Status updated to {{status}}."
+      },
+      "status": {
+        "draft": "Draft",
+        "listed": "Listed",
+        "delisted": "Delisted"
+      },
+      "table": {
+        "slug": "Slug",
+        "name": "Name",
+        "status": "Status",
+        "activeRevision": "Active revision",
+        "revisions": "Revisions",
+        "actions": "Actions"
+      },
+      "actions": {
+        "expand": "Show revisions",
+        "collapse": "Hide revisions",
+        "addRevision": "Add revision",
+        "activate": "Activate",
+        "list": "List",
+        "delist": "Delist",
+        "verify": "Run verification"
+      },
+      "confirmDelist": "Delist \"{{name}}\"? Partners already using it keep working, but it disappears from selection for new setups.",
+      "revision": {
+        "baseUrl": "Base URL",
+        "authMode": "Auth mode",
+        "dataNote": "Data handling note",
+        "createdAt": "Created",
+        "notVerified": "Not verified",
+        "verified": "Verified",
+        "activateBlocked": "Every mapped model needs a passing verification before this revision can be activated.",
+        "listBlocked": "Every mapped model on the active revision needs a passing verification before this provider can be listed."
+      },
+      "authModeOptions": {
+        "x-api-key": "API key header",
+        "bearer": "Bearer token"
+      },
+      "entryForm": {
+        "title": "Add provider",
+        "fields": {
+          "slug": "Slug",
+          "name": "Name",
+          "notes": "Notes"
+        },
+        "placeholders": {
+          "slug": "openrouter",
+          "name": "OpenRouter",
+          "notes": "Internal notes about this provider…"
+        },
+        "submit": "Create provider",
+        "cancel": "Cancel"
+      },
+      "revisionForm": {
+        "title": "Add revision for \"{{name}}\"",
+        "fields": {
+          "baseUrl": "Base URL",
+          "authMode": "Auth mode",
+          "dataNote": "Data handling note"
+        },
+        "placeholders": {
+          "baseUrl": "https://openrouter.ai/api/anthropic",
+          "dataNote": "What this endpoint does with request data…"
+        },
+        "modelMap": {
+          "title": "Model mapping and pricing",
+          "description": "Only mapped models are selectable by partners. Prices are cents per million tokens.",
+          "included": "Include this model",
+          "providerModel": "Provider model id",
+          "inputPrice": "Input",
+          "outputPrice": "Output",
+          "cacheReadPrice": "Cache read",
+          "cacheWritePrice": "Cache write"
+        },
+        "submit": "Create revision",
+        "cancel": "Cancel",
+        "errors": {
+          "noModelsMapped": "Map at least one model before creating a revision.",
+          "priceMissing": "Enter every price as a whole number of cents. Type 0 only if the model costs nothing."
+        }
+      },
+      "verifyForm": {
+        "title": "Run verification — {{model}}",
+        "description": "The key is used only for this request and is never stored.",
+        "apiKeyLabel": "Test API key",
+        "apiKeyPlaceholder": "Paste a transient test key",
+        "submit": "Run",
+        "cancel": "Cancel",
+        "running": "Running…",
+        "passed": "Passed",
+        "failed": "Failed"
+      }
+    },
+    "aiKillSwitch": {
+      "title": "AI Kill Switch",
+      "description": "Platform-wide emergency stop for unattended AI agent activity. Flipping it affects every partner at once — this is a platform operation, not a per-tenant setting.",
+      "refresh": "Refresh",
+      "loading": "Loading kill switch state…",
+      "impactNote": "Killing the switch stops unattended AI actions for every partner within about 5 seconds. Existing in-flight actions are not interrupted.",
+      "platformAdmin": {
+        "title": "Platform-admin access required",
+        "description": "The AI kill switch is a platform-wide control managed by Breeze platform admins. Your account cannot view or change it."
+      },
+      "status": {
+        "active": "Unattended AI actions active",
+        "killed": "Unattended AI actions killed"
+      },
+      "fields": {
+        "epoch": "Epoch",
+        "updatedBy": "Last changed by",
+        "updatedAt": "Last changed at",
+        "lastReason": "Last reason",
+        "none": "—"
+      },
+      "actions": {
+        "kill": "Kill AI actions platform-wide",
+        "restore": "Restore AI actions"
+      },
+      "confirm": {
+        "killTitle": "Kill AI actions platform-wide?",
+        "killDescription": "This immediately stops unattended AI agent activity for every partner on Breeze. Use this only for an active incident.",
+        "restoreTitle": "Restore AI actions?",
+        "restoreDescription": "This re-enables unattended AI agent activity for every partner on Breeze.",
+        "reasonLabel": "Reason (required, for the audit log)",
+        "reasonPlaceholder": "Describe the incident or reason for this change…",
+        "cancel": "Cancel",
+        "killSubmit": "Kill AI actions",
+        "restoreSubmit": "Restore AI actions"
+      },
+      "notice": {
+        "killed": "AI actions killed platform-wide.",
+        "restored": "AI actions restored platform-wide."
+      },
+      "errors": {
+        "load": "Failed to load kill switch state",
+        "generic": "An error occurred",
+        "flip": "Failed to update the kill switch",
+        "mfaRequired": "Flipping the AI kill switch requires multi-factor authentication. Enable MFA in your profile security settings, then try again."
+      }
+    },
+    "wisp": {
+      "title": "Wisp",
+      "description": "Per-partner overview of Wisp grants and today's activity. Read-only.",
+      "refresh": "Refresh",
+      "retry": "Retry",
+      "loading": "Loading...",
+      "empty": "No partners have Wisp grants yet",
+      "disabled": "Wisp is not enabled on this deployment (BREEZE_WISP_ENABLED).",
+      "errors": {
+        "load": "Failed to load the Wisp overview"
+      },
+      "platformAdmin": {
+        "title": "Platform admin only",
+        "description": "The Wisp overview is available to platform administrators."
+      },
+      "table": {
+        "partner": "Partner",
+        "plan": "Plan",
+        "activeGrants": "Active grants",
+        "pausedGrants": "Paused grants",
+        "assessmentsToday": "Checks today",
+        "specialistRequestsToday": "Specialist requests today",
+        "openConcerns": "Open concerns",
+        "budgetExhaustedToday": "Budget-exhausted grants today"
+      },
+      "grants": {
+        "loading": "Loading grants...",
+        "error": "Failed to load grants",
+        "empty": "This partner has no grants",
+        "grantor": "Grantor",
+        "scope": "Scope",
+        "status": "Status",
+        "pausedReason": "Paused reason",
+        "expires": "Expires",
+        "budget": "Budget (cents/day)",
+        "tickMinutes": "Tick (min)",
+        "assessmentsToday": "Checks today",
+        "partnerWide": "Partner-wide"
+      },
+      "status": {
+        "active": "Active",
+        "paused": "Paused",
+        "revoked": "Revoked",
+        "expired": "Expired"
+      },
+      "pausedReason": {
+        "budget_exhausted": "Budget exhausted",
+        "grantor_suspended": "Grantor suspended",
+        "grantor_access_lost": "Grantor lost access",
+        "factor_expired": "Factor expired",
+        "entitlement_lost": "Entitlement lost",
+        "user_paused": "Paused by user",
+        "partner_disabled": "Partner disabled"
+      }
+    },
+    "systemPage": {
+      "title": "System",
+      "description": "Deployment-wide status for platform administrators. This page is read-only.",
+      "tabs": {
+        "label": "System sections",
+        "connections": "Connections",
+        "deprecations": "Deprecations",
+        "health": "Health"
+      },
+      "connections": {
+        "enabledMeaning": "Enabled means configured. Breeze does not contact the service to check that it responds.",
+        "footnote": "Shows the API container's environment only. The web, portal and worker containers are not included.",
+        "meta": "Running version {{version}} · {{mode}}",
+        "versionMismatch": "This API image is {{running}}, but BREEZE_VERSION is {{configured}}. Changing BREEZE_VERSION does not change a digest-pinned image, and agents are offered the BREEZE_VERSION release. Upgrade with guided-setup.sh --upgrade, or set BREEZE_VERSION back to {{running}}.",
+        "deployMode": {
+          "hosted": "Hosted",
+          "self_host": "Self-hosted"
+        },
+        "refresh": "Refresh",
+        "loading": "Loading connection status…",
+        "errors": {
+          "load": "Could not load connection status."
+        },
+        "platformAdmin": {
+          "title": "Platform admin access required",
+          "description": "Connection status covers the whole deployment, so only platform administrators can view it."
+        },
+        "summaryLabel": "Connection summary",
+        "problemsOnly": "Show problems only",
+        "noProblems": "No problems found. Every connection is enabled or disabled.",
+        "empty": "No connections are registered.",
+        "status": {
+          "enabled": "Enabled",
+          "disabled": "Disabled",
+          "misconfigured": "Misconfigured",
+          "required_missing": "Required, missing"
+        },
+        "var": {
+          "set": "set",
+          "notSet": "not set",
+          "secret": "Secret value, never shown"
+        },
+        "docs": "Read the docs",
+        "groups": {
+          "core": "Core services",
+          "email": "Email",
+          "storage-backups": "Storage and backups",
+          "ai": "AI",
+          "billing": "Billing",
+          "microsoft-365": "Microsoft 365",
+          "identity-sso": "Identity and SSO",
+          "remote-access": "Remote access",
+          "agent-releases": "Agent releases",
+          "observability": "Observability",
+          "security-abuse": "Security and abuse",
+          "integrations": "Integrations"
+        },
+        "probe": {
+          "checkNow": "Check now",
+          "checking": "Checking…",
+          "failed": "Could not run the executor check.",
+          "notConfigured": "Executor URL is not set.",
+          "reachable": "Reachable · {{ms}} ms",
+          "unreachable": "Not reachable",
+          "route": "Route /v1/{{route}}: {{state}}",
+          "version": "Version {{version}} ({{sha}})",
+          "versionMismatch": "Version {{version}} ({{sha}}) differs from this API",
+          "versionUnavailable": "Version not reported (older build)",
+          "state": {
+            "present": "Present",
+            "missing": "Missing",
+            "unknown": "Unknown"
+          }
+        }
+      },
+      "connectionHealthJobs": {
+        "title": "Connection health background jobs",
+        "description": "Shows whether the jobs that watch connection health are running. Checked from Redis heartbeats.",
+        "jobs": {
+          "reconcile": {
+            "label": "Incident reconciler",
+            "description": "Opens and resolves connection health incidents every 15 minutes."
+          },
+          "digest": {
+            "label": "Daily digest email",
+            "description": "Sends the connection health digest; runs hourly."
+          }
+        },
+        "state": {
+          "ok": "OK",
+          "stale": "Stale",
+          "missing": "No heartbeat",
+          "failing": "Failing"
+        },
+        "lastRun": "Last run {{relative}}",
+        "neverRun": "No heartbeat recorded",
+        "kindsHeading": "Health sources",
+        "lastOk": "Last OK {{relative}}",
+        "neverOk": "Never succeeded",
+        "failureStreak": "Consecutive failures: {{count}}",
+        "redisUnavailable": "Job status can't be read because Redis is unavailable. This does not mean the jobs have stopped.",
+        "errors": {
+          "load": "Could not load job status."
+        },
+        "retry": "Retry"
+      },
+      "health": {
+        "coverage": "Shared background work only: queue counts and scheduled-job heartbeats, read from Redis. This tab shows no overall verdict. Per-process and per-host health is at /health/ready and in the monitoring overlay.",
+        "loading": "Loading background-work status…",
+        "refresh": "Refresh",
+        "never": "never",
+        "errors": {
+          "load": "Could not load background-work status."
+        },
+        "status": {
+          "operational": "Operational",
+          "degraded": "Degraded",
+          "unavailable": "Unavailable",
+          "unknown": "Unknown",
+          "disabled": "Disabled"
+        },
+        "detail": {
+          "redis_unavailable": "Redis is unavailable, so this could not be read.",
+          "read_failed": "The read failed.",
+          "timeout": "The read timed out.",
+          "stale": "The last heartbeat is older than expected.",
+          "missing": "No heartbeat has been recorded.",
+          "no_threshold": "Counts only. No health threshold is defined for this queue yet."
+        },
+        "queues": {
+          "title": "Queues",
+          "description": "Pending work in each shared queue. Counts are not a health verdict.",
+          "items": {
+            "connection-health-reconcile": "Connection health reconciler",
+            "connection-health-digest": "Connection health digest",
+            "alerts": "Alerts",
+            "event-dispatch": "Event dispatch"
+          },
+          "counts": {
+            "waiting": "Waiting",
+            "prioritized": "Prioritized",
+            "delayed": "Delayed",
+            "active": "Active"
+          }
+        },
+        "jobs": {
+          "title": "Scheduled jobs",
+          "description": "Last recorded run of each connection-health job.",
+          "items": {
+            "reconcile": "Connection health reconciler",
+            "digest": "Connection health digest"
+          },
+          "kind": "Connection check: {{kind}}",
+          "lastRun": "Last run: {{when}}",
+          "failureStreak": "Failure streak: {{count}}"
+        }
+      }
+    },
+    "aiModels": {
+      "title": "AI models",
+      "subtitle": "Models the platform knows from Anthropic discovery. New models arrive unpriced and are offered to no one until you price and offer them.",
+      "refresh": "Refresh models",
+      "requiresPlatformAdmin": "Platform administrator access is required to manage AI models.",
+      "empty": "No models yet. Refresh to discover models with the platform key.",
+      "newBadge": "New",
+      "notSeen": "Not yet seen by discovery",
+      "unpriced": "Unpriced",
+      "yes": "Yes",
+      "no": "No",
+      "edit": "Edit",
+      "columns": {
+        "model": "Model",
+        "status": "Status",
+        "thinking": "Thinking",
+        "price": "Input / output per MTok",
+        "offered": "Offered",
+        "default": "Platform default",
+        "actions": "Actions"
+      },
+      "lifecycle": {
+        "available": "Available",
+        "missing": "Missing",
+        "retired": "Retired"
+      },
+      "thinkingMode": {
+        "adaptive": "Adaptive",
+        "budget": "Budget",
+        "none": "None",
+        "unknown": "Unverified"
+      },
+      "thinkingDisplay": {
+        "omitted": "Omitted",
+        "summarized": "Summarized",
+        "updates": "Progress updates"
+      },
+      "promptProfile": {
+        "claude-frontier": "Frontier",
+        "claude-standard": "Standard",
+        "claude-small": "Small",
+        "generic": "Generic"
+      },
+      "drawer": {
+        "title": "Edit {{name}}",
+        "prices": "Prices (US dollars per million tokens)",
+        "storedPrice": "Stored: {{value}}",
+        "priceChangeTitle": "Confirm large price change",
+        "priceChangeIntro": "These prices differ from the stored values by more than 10×. Check the unit: you are entering dollars per million tokens.",
+        "priceChangeRow": "{{group}} · {{field}}: {{stored}} → {{next}}",
+        "priceChangeConfirm": "Confirm and save",
+        "priceChangeBack": "Go back",
+        "priceGroupStandard": "Standard",
+        "priceGroupFast": "Fast mode",
+        "fastPrices": "Fast mode prices (optional)",
+        "fastPricesHint": "Fast mode can't be selected until all four fast prices are set.",
+        "inputCentsPerM": "Input",
+        "outputCentsPerM": "Output",
+        "cacheReadCentsPerM": "Cache read",
+        "cacheWriteCentsPerM": "Cache write",
+        "effort": "Effort levels",
+        "thinkingDisplay": "Thinking display",
+        "fast": "Fast mode supported",
+        "inferenceGeo": "Inference geographies",
+        "inferenceGeoHint": "Comma-separated values confirmed against the Anthropic API, for example us, global.",
+        "minPlan": "Minimum plan",
+        "allPlans": "All plans",
+        "promptProfile": "Prompt profile",
+        "offered": "Offered on the platform key",
+        "offeredHint": "Requires all four prices.",
+        "isDefault": "Platform default",
+        "defaultHint": "Recorded for the upcoming per-feature model resolver. Until it ships, the deployment default comes from ANTHROPIC_MODEL or the built-in default.",
+        "defaultLocked": "This is the platform default. Make another model the default to change it.",
+        "save": "Save",
+        "cancel": "Cancel"
+      },
+      "notice": {
+        "saved": "Model saved.",
+        "refreshQueued": "Model refresh queued."
+      },
+      "errors": {
+        "load": "Couldn't load AI models.",
+        "save": "Couldn't save the model.",
+        "refresh": "Couldn't queue a model refresh.",
+        "invalidRates": "Enter all four prices as non-negative numbers, or leave all four blank."
+      },
+      "variants": {
+        "title": "Prompt variants",
+        "subtitle": "Guidance appended to a feature's system prompt for one model family, compared with the base prompt across every partner. Variants change by release.",
+        "range": "{{from}} to {{to}}.",
+        "base": "Base prompt",
+        "columns": {
+          "variant": "Variant",
+          "state": "State",
+          "conversations": "Conversations",
+          "flagRate": "Flag rate",
+          "refusalRate": "Refusal rate",
+          "leftRate": "Left for another model",
+          "turns": "Turns to resolve",
+          "costPerConversation": "Cost / conversation"
+        },
+        "states": {
+          "staged": "Staged",
+          "candidate": "Candidate",
+          "active": "Active",
+          "retired": "Retired"
+        },
+        "lowSample": "Fewer than {{min}} conversations — too few to compare",
+        "incumbent": "Incumbent",
+        "loading": "Loading prompt variants…",
+        "empty": "No prompt variants are registered.",
+        "error": "Couldn't load the prompt variant report."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "More partners could not be loaded"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "Suspended {{domain}}",
+      "unsuspended": "Unsuspended {{domain}}",
+      "forceReleased": "Force released {{domain}}",
+      "suspendConfirm": {
+        "title": "Suspend {{domain}}?",
+        "message": "Mail that {{partner}} sends from {{domain}} is held from now on and does not go out. It can go out again after you unsuspend the domain.",
+        "confirm": "Suspend"
+      },
+      "releaseConfirm": {
+        "title": "Force release {{domain}}?",
+        "message": "This drops Breeze's claim on {{domain}} and removes the row for {{partner}}. It cannot be undone.",
+        "confirm": "Force release"
+      }
+    }
+  },
+  "audit": {
+    "actions": {
+      "audit.entry.corrected": "Correction of an earlier entry",
+      "script.execute_group_target": "Requested a script run on device groups",
+      "automation.run.cancel": "Cancelled an automation run",
+      "alert.suppress": "Suppressed an alert",
+      "deployment.create": "Created a deployment",
+      "deployment.start": "Started a deployment",
+      "deployment.cancel": "Cancelled a deployment",
+      "software.deployment.create": "Created a software deployment",
+      "software.deployment.cancel": "Cancelled a software deployment",
+      "software.uninstall.queue": "Queued a software uninstall",
+      "patch.approve": "Approved a patch",
+      "patch.decline": "Declined a patch",
+      "patch.defer": "Deferred a patch",
+      "patch.bulk_approve": "Approved several patches",
+      "discovery.scan.queue": "Queued a discovery scan",
+      "admin.device.approve": "Approved a device",
+      "admin.device.deny": "Denied a device",
+      "monitor.check.queue": "Queued a monitor check",
+      "agent.heartbeat.state_change": "Device state changed",
+      "agent.mtls.renewed": "Agent certificate renewed",
+      "agent.mtls.quarantined": "Quarantined device: certificate",
+      "agent.recovery_keys.submit": "Escrowed recovery keys",
+      "agent.command.install_patches": "Queued command: Install patches",
+      "agent.command.rollback_patches": "Queued command: Roll back patches",
+      "agent.command.script": "Queued command: Run script",
+      "agent.command.script_cancel": "Queued command: Cancel script",
+      "agent.command.software_uninstall": "Queued command: Uninstall software",
+      "agent.command.software_update": "Queued command: Update software",
+      "device.command.queue": "Queued a command",
+      "device.command.cancel": "Cancelled a command",
+      "device.agent_recovery.request": "Requested an agent restart through the watchdog",
+      "device.agent_token.rotate": "Rotated the agent token",
+      "device.move_org.source": "Moved device to another organization",
+      "device.move_org.target": "Received device from another organization",
+      "device.move_org.failed": "Move to another organization failed",
+      "device.site_move": "Moved device to another site",
+      "device.site_assignment_confirmed": "Confirmed the site assignment",
+      "device.site_assignment_unconfirmed": "Cleared the site assignment confirmation",
+      "device.decommission": "Removed device",
+      "device.permanent_delete": "Permanently deleted device",
+      "device.restore": "Restored device",
+      "device.reinstall_suspected": "Possible reinstall detected",
+      "device.reinstall.requested": "Requested reattaching a reinstalled machine",
+      "device.reinstall.staged": "Reattach staged by the new install",
+      "device.reinstall.cancelled": "Reattach cancelled",
+      "device.reinstall.expired": "Reattach request expired",
+      "device.reinstall.reattached": "Reattached a reinstalled machine",
+      "device.tpm_baseline.mismatch_accepted": "Accepted a new TPM key as the baseline",
+      "device.tpm_baseline.mismatch_dismissed": "Dismissed a held TPM key change",
+      "device.patch.install.queue": "Queued a patch installation",
+      "device.patch.rollback.queue": "Queued a patch rollback",
+      "device.software.uninstall.queue": "Queued a software uninstall",
+      "device.software.update.queue": "Queued a software update",
+      "device.filesystem.scan": "Started a filesystem scan",
+      "device.filesystem.cleanup.preview": "Previewed a disk cleanup",
+      "device.filesystem.cleanup.execute": "Ran a disk cleanup",
+      "device.maintenance.enable": "Turned on maintenance mode",
+      "device.maintenance.extend": "Extended maintenance mode",
+      "device.maintenance.disable": "Turned off maintenance mode",
+      "device.reliability.baseline_set": "Set the reliability baseline",
+      "device.reliability.baseline_cleared": "Cleared the reliability baseline",
+      "device.reboot.user_postponed": "Restart postponed at the device",
+      "device.reboot.user_restart_now": "Restart now chosen at the device",
+      "device.reboot.expired": "Scheduled restart expired, not performed",
+      "device.reboot.expired_audit_log_disabled": "Scheduled restart expired, not performed: audit log disabled",
+      "device.reboot.bitlocker_suspended": "BitLocker suspended for a restart",
+      "device.reboot.bitlocker_not_needed": "BitLocker suspension not needed for a restart",
+      "device.reboot.bitlocker_suspend_failed": "Restart stopped: BitLocker could not be suspended",
+      "device.reboot.bitlocker_resumed": "BitLocker protection back on",
+      "device.reboot.bitlocker_released": "BitLocker left as found",
+      "device.reboot.bitlocker_resume_failed": "BitLocker could not be switched back on",
+      "device.reboot.bitlocker_other": "BitLocker restart report",
+      "device.reboot.bitlocker_agent_too_old": "Restart not sent: the agent is too old for BitLocker suspension",
+      "device.reboot.bitlocker_policy_unavailable": "BitLocker policy could not be read; restarted as usual",
+      "script.execution.cancel": "Cancelled a script run",
+      "script.execution.cancel.unconfirmed": "Script stop could not be confirmed",
+      "config_policy.assign": "Assigned configuration policy",
+      "config_policy.unassign": "Unassigned configuration policy",
+      "config_policy.assignment_update": "Changed configuration policy assignment",
+      "backup.job.run": "Started a backup",
+      "backup.job.cancel": "Cancelled a backup",
+      "maintenance_occurrence.start": "Maintenance window started",
+      "maintenance_occurrence.end": "Maintenance window ended",
+      "agent.sessions.submit": "Reported sessions",
+      "agent.security_status.submit": "Reported security status",
+      "agent.management_posture.submit": "Reported management posture",
+      "agent.patches.submit": "Reported patches",
+      "agent.eventlogs.submit": "Reported event logs",
+      "agent.reliability.submit": "Reported reliability",
+      "agent.command.result.submit": "Submitted command result",
+      "agent.command.*": "Queued command: {command}",
+      "agent.filesystem.threshold_scan.queued": "Filesystem scan queued",
+      "agent.enroll": "Agent enrolled",
+      "api.fallback.post": "Submitted {target}",
+      "api.fallback.put": "Updated {target}",
+      "api.fallback.patch": "Updated {target}",
+      "api.fallback.delete": "Deleted {target}",
+      "user.login": "Signed in",
+      "user.logout": "Signed out",
+      "session_initiated": "Session initiated",
+      "session_offer_submitted": "Session offer submitted",
+      "session_consent_granted": "Remote session consent granted",
+      "session_consent_denied": "Remote session declined by user",
+      "remote.session.ended_by_user": "Remote session ended by the user",
+      "session_consent_blocked_unanswered": "Remote session blocked: consent prompt not answered",
+      "session_consent_blocked_unavailable": "Remote session blocked: consent prompt unavailable",
+      "session_consent_bypassed": "Remote session started without an answer to the consent prompt",
+      "screen_access_consent_blocked": "Screen access blocked: device requires user consent",
+      "device.wake_on_lan": "Sent Wake-on-LAN",
+      "device.recovery_key.reveal": "Revealed a recovery key",
+      "device.recovery_key.rotate": "Rotated a recovery key",
+      "device.create": "Added device",
+      "device.update": "Updated device",
+      "device.delete": "Removed device",
+      "device.archive": "Archived device",
+      "organization.create": "Created organization",
+      "organization.update": "Updated organization",
+      "organization.delete": "Deleted organization",
+      "site.create": "Created site",
+      "site.update": "Updated site",
+      "site.delete": "Deleted site",
+      "alert.create": "Raised alert",
+      "alert.resolve": "Resolved alert",
+      "alert.acknowledge": "Acknowledged alert",
+      "alert.dismiss": "Dismissed alert",
+      "enrollment_key.create": "Created enrollment key",
+      "enrollment_key.revoke": "Revoked enrollment key",
+      "partner.settings.update": "Updated partner settings",
+      "ai.message.send": "Sent AI message",
+      "backup.restore.create": "Started a restore",
+      "backup.restore.cancel": "Cancelled a restore",
+      "backup.restore.unattested_override": "Confirmed restore of an unverified snapshot",
+      "ai.tool_approval.update": "Updated AI tool approval",
+      "ai.tool.*": "AI tool: {tool}",
+      "ai.session.create": "Started a Breeze AI conversation",
+      "ai.session.close": "Closed a Breeze AI conversation",
+      "ai.session.flag": "Flagged a Breeze AI conversation",
+      "ai.session.unflag": "Unflagged a Breeze AI conversation",
+      "ai.message.interrupt": "Stopped AI response",
+      "ai.command.executed": "AI ran a command",
+      "ai.script.executed": "AI ran a script",
+      "ai.external_tool.call": "AI called an external tool",
+      "ai.plan_approval.update": "Updated AI plan approval",
+      "ai.plan.abort": "Aborted AI plan",
+      "ai.security.prompt_injection_detected": "AI: prompt injection detected",
+      "ai.budget.update": "Updated AI budget",
+      "mcp.initialize": "MCP: initialize",
+      "mcp.notifications.initialized": "MCP: initialized notifications",
+      "mcp.tools.list": "MCP: list tools",
+      "mcp.tools.call": "MCP: call tool",
+      "mcp.resources.list": "MCP: list resources",
+      "terminal.session.summary": "Terminal session summary",
+      "script.run": "Ran script",
+      "script.execute": "Ran script on device",
+      "script.create": "Created script",
+      "script.update": "Updated script",
+      "script.delete": "Deleted script",
+      "automation.create": "Created automation",
+      "automation.update": "Updated automation",
+      "automation.delete": "Deleted automation",
+      "ticket.assist_conversation.view": "Opened the assistant conversation",
+      "unifi.controller.register": "Registered UniFi controller",
+      "unifi.controller.remove": "Removed UniFi controller",
+      "unifi.site.map": "Mapped UniFi site",
+      "unifi.site.unmap": "Unmapped UniFi site",
+      "unifi.key.add": "Added UniFi API key",
+      "unifi.key.update": "Updated UniFi API key",
+      "unifi.key.remove": "Removed UniFi API key"
+    },
+    "resourceTypes": {
+      "abuse_signal": "Abuse signal",
+      "access_review": "Access review",
+      "access_review_item": "Access review item",
+      "accounting_connection": "Accounting connection",
+      "accounting_entity_mapping": "Accounting record mapping",
+      "accounting_mapping": "Accounting mapping",
+      "action_intent": "Action intent",
+      "agent_version": "Agent version",
+      "agreement_request": "Agreement request",
+      "ai_action_plan": "AI action plan",
+      "ai_agent": "AI agent",
+      "ai_agent_impact": "AI agent impact",
+      "ai_agent_impact_weights": "AI agent impact weights",
+      "ai_agent_run": "AI agent run",
+      "ai_agent_schedule": "AI agent schedule",
+      "ai_alert_verdict": "AI alert verdict",
+      "ai_budget": "AI budget",
+      "ai_credit_debit": "AI credit charge",
+      "ai_data_policies": "AI data policies",
+      "ai_execution": "AI execution",
+      "ai_kill_state": "AI kill switch",
+      "ai_memory_blocks": "AI memory",
+      "ai_operator_task": "AI operator task",
+      "ai_platform_model": "AI platform model",
+      "ai_script_lane_state": "AI script lane",
+      "ai_script_policies": "AI script policies",
+      "ai_session": "AI conversation",
+      "ai_tool_execution": "AI tool run",
+      "alert": "Alert",
+      "alert_correlation": "Alert correlation",
+      "alert_notification": "Alert notification",
+      "alert_rule": "Alert rule",
+      "alert_templates": "Alert template",
+      "analytics_dashboard": "Analytics dashboard",
+      "analytics_query": "Analytics query",
+      "analytics_widget": "Analytics widget",
+      "api_key": "API key",
+      "api_process": "API process",
+      "approval_request": "Approval request",
+      "asset_checkout": "Asset checkout",
+      "audit_baseline": "Audit baseline",
+      "audit_baseline_apply_approval": "Audit baseline approval",
+      "audit_log": "Audit log",
+      "automation": "Automation",
+      "automation_policy": "Automation policy",
+      "automation_run": "Automation run",
+      "automations": "Automation (legacy)",
+      "backup_config": "Backup configuration",
+      "backup_job": "Backup job",
+      "backup_profile": "Backup profile",
+      "backup_provider_connection": "Backup provider connection",
+      "backup_provider_customer": "Backup provider customer",
+      "backup_provider_device": "Backup provider device",
+      "backup_seed_series": "Backup seed series",
+      "backup_sla_config": "Backup SLA",
+      "backup_snapshot": "Backup snapshot",
+      "backup_storage_credential": "Backup storage credential",
+      "backup_verification": "Backup verification",
+      "bare_metal_recovery": "Bare-metal recovery",
+      "billing_export": "Billing export",
+      "billing_profile": "Billing profile",
+      "browser_policy": "Browser policy",
+      "business_calendar": "Business calendar",
+      "c2c_backup_config": "Cloud backup configuration",
+      "c2c_backup_job": "Cloud backup job",
+      "c2c_connection": "Cloud backup connection",
+      "c2c_restore_job": "Cloud restore job",
+      "caller_verification": "Caller verification",
+      "change": "Change",
+      "circuit": "Circuit",
+      "cis_baseline": "CIS baseline",
+      "cis_remediation_action": "CIS remediation",
+      "client_ai_org_policy": "Client AI organization policy",
+      "client_ai_prompt_template": "Client AI prompt template",
+      "client_ai_session": "Client AI conversation",
+      "client_ai_tenant_mapping": "Client AI tenant mapping",
+      "client_ai_usage": "Client AI usage",
+      "config_policy_alert_rules": "Policy alert rule",
+      "config_policy_automations": "Policy automation",
+      "config_policy_feature_link": "Policy feature link",
+      "config_policy_monitoring_watches": "Policy monitoring watch",
+      "configuration_policy": "Configuration policy",
+      "contact": "Contact",
+      "contract": "Contract",
+      "contract_document": "Contract document",
+      "contract_template": "Contract template",
+      "custom_field": "Custom field",
+      "customer_email_domain": "Customer email domain",
+      "deployment": "Deployment",
+      "deployment_invite": "Deployment invite",
+      "deployment_target": "Deployment target",
+      "device": "Device",
+      "device_bulk_purge": "Device bulk purge",
+      "device_command": "Device command",
+      "device_file": "Device file",
+      "device_group": "Device group",
+      "device_link_group": "Linked device group",
+      "device_vulnerability": "Device vulnerability",
+      "diagnostic_access_grant": "Diagnostic access grant",
+      "discovered_asset": "Discovered asset",
+      "discovery_job": "Discovery job",
+      "discovery_profile": "Discovery profile",
+      "dns_integration": "DNS integration",
+      "dns_policy": "DNS policy",
+      "dr_execution": "Disaster recovery run",
+      "dr_plan": "Disaster recovery plan",
+      "edr_action": "EDR action",
+      "edr_connection": "EDR connection",
+      "edr_endpoint": "EDR endpoint",
+      "edr_tenant": "EDR tenant",
+      "elevation_audit": "Elevation audit",
+      "elevation_request": "Elevation request",
+      "encryption_key": "Encryption key",
+      "endpoint_conversation": "Device chat",
+      "endpoint_message": "Device chat message",
+      "enrollment_key": "Enrollment key",
+      "escalation_policy": "Escalation policy",
+      "fix_instructions": "Fix instructions",
+      "fix_memory": "Fix memory",
+      "fleet_finding": "Fleet finding",
+      "flow": "Flow",
+      "flow_automation_conversion": "Automation-to-flow conversion",
+      "flow_run": "Flow run",
+      "google_workspace_connection": "Google Workspace connection",
+      "huntress_integration": "Huntress integration",
+      "huntress_org_mapping": "Huntress organization mapping",
+      "hyperv_vm": "Hyper-V VM",
+      "incident": "Incident",
+      "installer_bootstrap_token": "Installer bootstrap token",
+      "integration": "Integration",
+      "invoice": "Invoice",
+      "invoice_payment": "Invoice payment",
+      "link_health": "Link health",
+      "llm_provider_catalog": "LLM provider catalog",
+      "local_vault": "Local vault",
+      "m365_connection": "Microsoft 365 connection",
+      "maintenance_occurrence": "Maintenance occurrence",
+      "maintenance_window": "Maintenance window",
+      "manual_asset": "Manual asset",
+      "mcp_request": "MCP request",
+      "mcp_tool_execution": "MCP tool run",
+      "mcp_transport": "MCP transport",
+      "metric_anomaly_episode": "Metric anomaly",
+      "migration_window": "Migration window",
+      "mobile_device": "Mobile device",
+      "monitor_conversion": "Monitor conversion",
+      "monitor_definition": "Monitor",
+      "network_baseline": "Network baseline",
+      "network_change_event": "Network change",
+      "network_monitor": "Network monitor",
+      "network_monitors": "Network monitor (legacy)",
+      "node": "Node",
+      "notification": "Notification",
+      "notification_channel": "Notification channel",
+      "notification_routing_rule": "Notification routing rule",
+      "oauth_client": "OAuth client",
+      "observation": "Observation",
+      "office_addin_binding": "Office add-in binding",
+      "office_addin_session": "Office add-in session",
+      "org_document": "Organization document",
+      "organization": "Organization",
+      "organization_external_link": "Organization external link",
+      "pam_org_config": "PAM organization settings",
+      "pam_rule": "PAM rule",
+      "pam_signer_group": "PAM signer group",
+      "partner": "Partner",
+      "partner_deploy_key": "Partner deploy key",
+      "partner_entitlement": "Partner entitlement",
+      "partner_export": "Partner export",
+      "partner_feature_preview": "Partner preview feature",
+      "partner_login_branding": "Partner sign-in branding",
+      "partner_sender_identity": "Partner sender identity",
+      "partner_sending_domain": "Partner sending domain",
+      "partner_service_principal": "Partner service principal",
+      "partner_service_principal_key": "Partner service principal secret",
+      "patch": "Patch",
+      "patch_job": "Patch job",
+      "patch_compliance_report": "Patch compliance report",
+      "patch_version_hold": "Patch version hold",
+      "patch_advisory": "Patch advisory",
+      "pax8_company_mapping": "Pax8 company mapping",
+      "pax8_integration": "Pax8 integration",
+      "pax8_order": "Pax8 order",
+      "pax8_subscription_snapshot": "Pax8 subscription snapshot",
+      "peripheral_policy": "Peripheral policy",
+      "platform_admin": "Platform admin",
+      "plugin": "Plugin",
+      "policy": "Policy",
+      "portal_access_request": "Portal access request",
+      "portal_auth": "Portal sign-in",
+      "portal_directory_run": "Portal directory run",
+      "portal_scim_token": "Portal provisioning token",
+      "portal_user": "Portal user",
+      "psa_connection": "PSA connection",
+      "psa_ticket_mapping": "PSA ticket mapping",
+      "quote": "Quote",
+      "recovery_media_artifact": "Recovery media",
+      "recovery_token": "Recovery token",
+      "refresh_token_family": "Sign-in session",
+      "relationship": "Relationship",
+      "remediation_suggestion": "Remediation suggestion",
+      "remote_session": "Remote session",
+      "report": "Report",
+      "report_run": "Report run",
+      "report_series": "Report series",
+      "restore_job": "Restore job",
+      "role": "Role",
+      "s1_action": "SentinelOne action",
+      "s1_integration": "SentinelOne integration",
+      "s1_org_mapping": "SentinelOne organization mapping",
+      "saved_filter": "Saved view",
+      "script": "Script",
+      "script_bundle": "Script bundle",
+      "script_category": "Script category",
+      "script_execution": "Script run",
+      "script_proposal": "Script proposal",
+      "script_tag": "Script tag",
+      "security_policy": "Security policy",
+      "security_recommendation": "Security recommendation",
+      "security_scan": "Security scan",
+      "security_scan_sweep": "Security scan sweep",
+      "sensitive_data_finding": "Sensitive data finding",
+      "sensitive_data_policy": "Sensitive data policy",
+      "sensitive_data_scan": "Sensitive data scan",
+      "service_catalog": "Service catalog",
+      "service_catalog_item": "Service catalog item",
+      "service_principal": "Service principal",
+      "site": "Site",
+      "sla_definition": "SLA definition",
+      "snmp_template": "SNMP template",
+      "software_catalog": "Software catalog",
+      "software_catalog_item": "Software catalog item",
+      "software_deployment": "Software deployment",
+      "software_deployment_request": "Software deployment request",
+      "software_install_method": "Software install method",
+      "software_policy": "Software policy",
+      "software_removal_run": "Software removal",
+      "software_version": "Software version",
+      "sso_provider": "SSO provider",
+      "sso_verified_domain": "SSO verified domain",
+      "system": "System",
+      "td_synnex_sftp_integration": "TD SYNNEX SFTP integration",
+      "tenant_variable": "Tenant variable",
+      "ticket": "Ticket",
+      "ticket_approval_request": "Ticket approval request",
+      "ticket_category": "Ticket category",
+      "ticket_comment": "Ticket comment",
+      "ticket_customer_email_domain": "Ticket customer domain",
+      "ticket_email_inbound": "Inbound ticket email",
+      "ticket_form": "Ticket form",
+      "ticket_import_run": "Ticket import run",
+      "ticket_import_source": "Ticket import source",
+      "ticket_mailbox_connection": "Ticket mailbox",
+      "ticket_priority_settings": "Ticket priority settings",
+      "ticket_response_template": "Ticket response template",
+      "ticket_routing_rule": "Ticket routing rule",
+      "ticket_status": "Ticket status",
+      "time_entry": "Time entry",
+      "time_suggestion": "Time suggestion",
+      "tool_source": "Tool source",
+      "tool_source_tool": "Tool source tool",
+      "topology_interface": "Topology interface",
+      "topology_layout": "Topology layout",
+      "topology_manual_edge": "Topology manual link",
+      "topology_manual_node": "Topology manual node",
+      "topology_monitor_binding": "Topology monitor binding",
+      "topology_monitoring_policy": "Topology monitoring policy",
+      "topology_node": "Topology node",
+      "topology_relationship": "Topology relationship",
+      "topology_site": "Topology site",
+      "topology_telemetry_arm": "Topology telemetry",
+      "topology_template": "Topology template",
+      "topology_template_application": "Topology template application",
+      "topology_view_exclusion": "Topology view exclusion",
+      "trust_page": "Trust Center page",
+      "trust_page_access_request": "Trust Center access request",
+      "trust_page_template": "Trust Center template",
+      "tunnel_allowlist": "Tunnel allowlist",
+      "tunnel_session": "Tunnel session",
+      "unifi_collector": "UniFi controller",
+      "unifi_integration_key": "UniFi API key",
+      "unifi_site_mapping": "UniFi site mapping",
+      "update_ring": "Update ring",
+      "user": "User",
+      "user_risk_policy": "User risk policy",
+      "vulnerability_source": "Vulnerability source",
+      "webhook": "Webhook",
+      "wisp_concern": "Wisp concern",
+      "wisp_grant": "Wisp grant",
+      "wisp_operation_promotion": "Wisp promotion",
+      "wisp_thread": "Wisp thread",
+      "wisp_thread_attachment": "Wisp thread attachment",
+      "wisp_watch": "Wisp watch",
+      "work_type": "Work type",
+      "workspace_file": "Workspace file",
+      "workspace_org_settings": "Workspace organization settings",
+      "workspace_source": "Workspace source",
+      "ws_ticket": "Live connection ticket",
+      "yara_rule": "YARA rule",
+      "yara_rule_set": "YARA rule set"
+    },
+    "auditExport": {
+      "title": "Export Audit Logs",
+      "description": "Download entries using the current filters and columns.",
+      "dateRange": "Date Range",
+      "defaultRange": "Last 30 days",
+      "format": "Format",
+      "columns": "Columns",
+      "includeDetails": "Include details & changes",
+      "exporting": "Exporting...",
+      "exportFormat": "Export {{format}}",
+      "formats": {
+        "csv": "CSV",
+        "json": "JSON"
+      },
+      "columnLabels": {
+        "timestamp": "Timestamp",
+        "user": "User",
+        "action": "Action",
+        "resource": "Resource",
+        "details": "Details",
+        "ipAddress": "IP Address"
+      },
+      "errors": {
+        "status": "{{status}} {{statusText}}",
+        "export": "Failed to export audit logs"
+      }
+    },
+    "auditFilters": {
+      "title": "Audit Filters",
+      "description": "Refine audit entries by user, action, and resource.",
+      "dateRange": "Date Range",
+      "start": "Start",
+      "end": "End",
+      "user": "User",
+      "searchUsers": "Search users",
+      "loadingUsers": "Loading users...",
+      "noUsersFound": "No users found",
+      "filteringBy": "Filtering by",
+      "clear": "Clear",
+      "actionTypes": "Action Types",
+      "resourceTypes": "Resource Types",
+      "searchDetails": "Search Details",
+      "searchDetailsPlaceholder": "Search activity details",
+      "applyFilters": "Apply Filters",
+      "clearAll": "Clear All",
+      "presets": {
+        "today": "Today",
+        "last7Days": "Last 7 days",
+        "last30Days": "Last 30 days",
+        "custom": "Custom",
+        "any": "Any time"
+      },
+      "actions": {
+        "login": "login",
+        "update": "update",
+        "delete": "delete",
+        "create": "create",
+        "export": "export",
+        "access": "access"
+      },
+      "resources": {
+        "policy": "policy",
+        "report": "report",
+        "dataset": "dataset",
+        "identity": "identity",
+        "automation": "automation",
+        "asset": "asset"
+      },
+      "userNotPicked": "Pick the user from the list. The filter is not applied.",
+      "result": "Result"
+    },
+    "auditLogDetail": {
+      "title": "Audit Log Detail",
+      "subtitle": "{{action}} on {{resource}}",
+      "activitySummary": "Activity Summary",
+      "changesSnapshot": "Changes Snapshot",
+      "before": "Before",
+      "after": "After",
+      "noFieldChanges": "No field changes were recorded for this action.",
+      "userInfo": "User Info",
+      "requestMetadata": "Request Metadata",
+      "fields": {
+        "timestamp": "Timestamp:",
+        "action": "Action:",
+        "resource": "Resource:",
+        "details": "Details:",
+        "ip": "IP:",
+        "userAgent": "User Agent:",
+        "session": "Session:",
+        "result": "Result:"
+      }
+    },
+    "correction": {
+      "notSaved": "Request not saved",
+      "unknown": "Request outcome unknown",
+      "notSavedSentence": "The request that recorded this did not save its database changes.",
+      "partNotSavedSentence": "The part of the request that recorded this did not save its database changes.",
+      "unknownSentence": "It is not known whether the request that recorded this saved its database changes.",
+      "correctsAction": "Corrects the entry: {{action}}",
+      "showCorrecting": "Show the correcting entry",
+      "showCorrected": "Show the corrected entry",
+      "loadFailed": "The other entry could not be loaded.",
+      "totalWithCorrected_one": "{{total}}, {{count}} corrected",
+      "totalWithCorrected_other": "{{total}}, {{count}} corrected"
+    },
+    "auditLogViewer": {
+      "title": "Audit Trail",
+      "description": "Track user actions, sensitive operations, and system changes.",
+      "filters": "Filters",
+      "clear": "Clear",
+      "exportLogs": "Export Logs",
+      "empty": "No audit logs found.",
+      "viewDetails": "View details",
+      "errors": {
+        "export": "Failed to export audit logs",
+        "fetch": "Failed to fetch audit logs"
+      },
+      "columns": {
+        "timestamp": "Timestamp",
+        "user": "User",
+        "action": "Action",
+        "resource": "Resource",
+        "details": "Details",
+        "ipAddress": "IP",
+        "result": "Result"
+      },
+      "expanded": {
+        "fullDetails": "Full Details",
+        "session": "Session",
+        "changes": "Changes",
+        "fieldsUpdated": "{{count}} fields updated",
+        "fieldsUpdated_one": "{{count}} field updated",
+        "fieldsUpdated_other": "{{count}} fields updated",
+        "reviewFullSnapshot": "Review full snapshot"
+      },
+      "results": {
+        "success": "Succeeded",
+        "failure": "Failed",
+        "denied": "Denied",
+        "dispatched": "Sent"
+      },
+      "object": "audit logs",
+      "exportCut": "{{total}} lines match. The export writes only the newest {{limit}} and says so in the file. Filter by a shorter date range to get the rest.",
+      "exportLimit": "An export writes at most the newest {{limit}} lines. If more match, the file says so.",
+      "timeout": {
+        "addDates": "A date range makes the search faster.",
+        "lastSevenDays": "Show the last 7 days",
+        "shortenDates": "Choose a shorter date range to make the search faster."
+      }
+    },
+    "userActivityReport": {
+      "title": "User Activity Report",
+      "description": "Review activity trends and export history.",
+      "allUsers": "All users",
+      "unknown": "Unknown",
+      "retry": "Try again",
+      "exportActivity": "Export Activity",
+      "selectedActivity": "{{user}} activity",
+      "totalActions": "Total Actions",
+      "topAction": "Top Action",
+      "notApplicable": "n/a",
+      "occurrences": "{{count}} occurrences",
+      "occurrences_one": "{{count}} occurrence",
+      "occurrences_other": "{{count}} occurrences",
+      "distinctActions": "Distinct Actions",
+      "activityTimeline": "Activity Timeline",
+      "noActivity": "No activity found.",
+      "actionsByType": "Actions by Type",
+      "noActionsRecorded": "No actions recorded.",
+      "recentActions": "Recent Actions",
+      "noRecentActions": "No recent actions found.",
+      "errors": {
+        "fetchUsers": "Failed to fetch users",
+        "fetchActivity": "Failed to fetch activity",
+        "loadData": "Failed to load data"
+      },
+      "table": {
+        "time": "Time",
+        "action": "Action",
+        "resource": "Resource",
+        "ip": "IP"
+      }
+    }
+  },
+  "previewFeatures": {
+    "title": "Preview features",
+    "description": "Switch an unfinished feature on for one partner. Previews are unsupported.",
+    "serverCount_one": "Server: {{count}} preview on for everyone",
+    "serverCount_other": "Server: {{count}} previews on for everyone",
+    "partnerLabel": "Partner",
+    "searchPartners": "Search partners…",
+    "noPartner": {
+      "title": "No partner selected",
+      "description": "Choose a partner to see its previews and switch them on or off."
+    },
+    "columns": {
+      "feature": "Feature",
+      "everyone": "Everyone",
+      "thisPartner": "This partner",
+      "switchedOn": "Switched on"
+    },
+    "everyone": {
+      "on": "On (server)",
+      "off": "Off"
+    },
+    "thisPartner": {
+      "onForAll": "On for all",
+      "notYet": "Not yet",
+      "switchLabel": "{{feature}} for this partner"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · \"{{reason}}\"",
+      "none": "–",
+      "unknownUser": "Unknown user"
+    },
+    "where": {
+      "title": "Where previews are on",
+      "partnerCount_one": "{{count}} partner",
+      "partnerCount_other": "{{count}} partners",
+      "serverWide": "On for everyone (server)",
+      "serverOnly": "Server-wide only for now"
+    },
+    "dialog": {
+      "onTitle": "Switch {{feature}} on for {{partner}}?",
+      "onConfirm": "Switch on",
+      "unsupported": "Unsupported preview: it may not work and may change",
+      "offTitle": "Switch {{feature}} off for {{partner}}?",
+      "offConfirm": "Switch off",
+      "offMessage": "The feature disappears for this partner. Its data is kept, and work already running finishes.",
+      "reasonLabel": "Reason",
+      "reasonHint": "At least {{min}} characters. The reason is kept in the audit log."
+    },
+    "notice": {
+      "on": "{{feature}} is on for {{partner}}",
+      "off": "{{feature}} is off for {{partner}}"
+    },
+    "errors": {
+      "load": "Could not load preview features.",
+      "loadPartner": "Could not load this partner's previews.",
+      "search": "Could not search partners.",
+      "partnerNotFound": "That partner was not found. It may have been deleted.",
+      "save": "Could not change the preview.",
+      "mfaRequired": "Switching a preview feature on or off requires multi-factor authentication. Enable MFA in your profile security settings, then try again.",
+      "notPreviewable": "This feature cannot be switched on per partner yet.",
+      "unknownFeature": "This server does not know that feature."
+    },
+    "accessDenied": "Only platform administrators can switch preview features.",
+    "features": {
+      "c2c_backup": {
+        "name": "Cloud Backup",
+        "description": "Cloud-to-cloud backup of Microsoft 365 data."
+      },
+      "device_compare": {
+        "name": "Device comparison",
+        "description": "Compare the hardware and software of selected devices side by side."
+      },
+      "session_recording": {
+        "name": "Session recording link",
+        "description": "A link to a remote session's recording in session history."
+      },
+      "asset_circuits": {
+        "name": "Asset circuits",
+        "description": "WAN circuits on devices and network assets, with provider and served sites."
+      },
+      "backup_client_encryption": {
+        "name": "Backup encryption",
+        "description": "The Encryption tab of the backup page."
+      },
+      "backup_vm_restore_new": {
+        "name": "VM restore",
+        "description": "Restore a backup as a new Hyper-V virtual machine."
+      },
+      "backup_instant_boot": {
+        "name": "Instant boot",
+        "description": "Start a virtual machine directly from a backup."
+      },
+      "hp_warranty_collection": {
+        "name": "HP warranty collection",
+        "description": "Collect HP warranty details from the device."
+      }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Patch advisories",
+    "description": "Versions that fail on devices across several partners. Candidates appear here for review.",
+    "note": "Candidates are computed for review and are not enforced until activated. An active advisory shows to every partner that has the package in its fleet until it expires or is withdrawn.",
+    "loading": "Loading patch advisories",
+    "loadFailed": "Patch advisories could not be loaded.",
+    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "unauthorized": "Patch advisories are available to platform admins only.",
+    "empty": "No advisories yet.",
+    "columns": {
+      "package": "Package",
+      "version": "Version",
+      "severity": "Severity",
+      "state": "State",
+      "partners": "Partners",
+      "devices": "Devices",
+      "expires": "Expires",
+      "actions": "Actions"
+    },
+    "severity": {
+      "removes_app": "Removes the app",
+      "fails_to_install": "Fails to install"
+    },
+    "state": {
+      "candidate": "Candidate",
+      "active": "Active",
+      "withdrawn": "Withdrawn",
+      "expired": "Expired"
+    },
+    "activate": "Activate",
+    "withdraw": "Withdraw",
+    "activateRow": "Activate {{packageId}} {{version}}",
+    "withdrawRow": "Withdraw {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Activate this advisory?",
+      "message": "{{packageId}} {{version}} will show as a Breeze advisory to every partner that has this package in its fleet."
+    },
+    "withdrawDialog": {
+      "title": "Withdraw this advisory",
+      "explain": "{{packageId}} {{version}} stops showing to partners. Say why, for the audit log.",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Why this advisory is withdrawn",
+      "reasonHint": "At least {{min}} characters.",
+      "submit": "Withdraw advisory"
+    },
+    "toasts": {
+      "activated": "Activated advisory for {{packageId}} {{version}}",
+      "withdrawn": "Withdrew advisory for {{packageId}} {{version}}",
+      "published": "Approved advisory for publication: {{packageId}} {{version}}",
+      "unpublished": "Revoked publication approval for {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activating or withdrawing an advisory requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "activateFailed": "Could not activate the advisory",
+      "withdrawFailed": "Could not withdraw the advisory",
+      "publishFailed": "Could not approve the advisory for publication",
+      "unpublishFailed": "Could not revoke the publication approval"
+    },
+    "publish": "Approve for publication",
+    "unpublish": "Revoke approval",
+    "publishRow": "Approve {{packageId}} {{version}} for publication",
+    "unpublishRow": "Revoke publication approval for {{packageId}} {{version}}",
+    "publishedLabel": "Approved for publication",
+    "publishConfirm": {
+      "title": "Approve this advisory for publication?",
+      "message": "{{packageId}} {{version}} will be included the next time the signed advisory feed is published. Every Breeze install that pulls the feed will then hold this version. Publication still needs the feed workflow to be run."
+    }
+  }
+}

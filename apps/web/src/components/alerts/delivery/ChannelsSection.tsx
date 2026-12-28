@@ -1,0 +1,428 @@
+import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Plus } from 'lucide-react';
+import NotificationChannelList, { type NotificationChannel } from '../NotificationChannelList';
+import NotificationChannelForm, { type NotificationChannelFormValues } from '../NotificationChannelForm';
+import { ActionError } from '../../../lib/runAction';
+import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannelTest, type ChannelRoutingImpact } from './deliveryActions';
+import { formSecretValue, isRedactedSecret } from '../../../lib/redactedSecret';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { Drawer } from '../../shared/Drawer';
+import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { useRecordForm } from './useDeliveryHash';
+
+/** PagerDuty takes the key under either name, and uses `routingKey` when both are there. */
+function pagerDutyKeyInUse(config: Record<string, unknown>): 'routingKey' | 'integrationKey' {
+  return formSecretValue(config.routingKey).trim() ? 'routingKey' : 'integrationKey';
+}
+
+/** The API also takes one address as text, and the addresses under `to`. */
+function storedRecipients(config: Record<string, unknown>): string[] {
+  const stored = config.recipients || config.to;
+  const list = (Array.isArray(stored) ? stored : [stored]).filter((value): value is string => typeof value === 'string');
+  return list.length > 0 ? list : [''];
+}
+
+/** The settings that the form writes itself, for each type. `to` is the older name of `recipients`. */
+const FORM_SETTINGS: Record<NotificationChannelFormValues['type'], readonly string[]> = {
+  email: ['recipients', 'to'],
+  slack: ['webhookUrl', 'channel'],
+  teams: ['webhookUrl'],
+  pagerduty: ['integrationKey', 'routingKey', 'severity'],
+  webhook: ['url', 'method', 'headers', 'authType', 'authUsername', 'authPassword', 'authToken'],
+  sms: ['phoneNumbers', 'from', 'messagingServiceSid'],
+  pushover: ['token', 'user', 'device', 'sound', 'priority'],
+};
+
+/**
+ * The stored settings that the form has no field for (a timeout, retries, a payload template). The API replaces
+ * the whole configuration, so they are sent back as they came. A secret among them is left out: the API keeps a
+ * stored secret that the request does not name, and it treats `headers` as secret on every type.
+ */
+function settingsWithoutField({ type, config }: NotificationChannel): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(config).filter(([name, value]) =>
+    name !== 'headers' && !FORM_SETTINGS[type].includes(name) && !isRedactedSecret(value)));
+}
+
+export default function ChannelsSection({ channels, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+  channels: NotificationChannel[];
+  currentOrgId: string | null;
+  isPartnerScope: boolean;
+  defaultOwnerScope: 'organization' | 'partner';
+  onChanged: () => Promise<void>;
+  onUnauthorized: () => void;
+}) {
+  const { t } = useTranslation('alerts');
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<NotificationChannel | null>(null);
+  // The channel whose form is open is in the address, so a link can open it.
+  const form = useRecordForm('channel', id => channels.find(channel => channel.id === id));
+  const editing = form.record;
+  const formOpen = creating || editing !== null;
+  const [dirty, setDirty] = useState(false);
+  const [askingDiscard, setAskingDiscard] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string>();
+  const [channelOwnerScope, setChannelOwnerScope] = useState<'organization' | 'partner'>('organization');
+  // 'pending' and 'failed' keep the dialog from deleting silently before the routing check has answered (#12002).
+  const [impact, setImpact] = useState<{ channelId: string; result: ChannelRoutingImpact | 'pending' | 'failed' } | null>(null);
+  const handleCreate = () => {
+    setChannelOwnerScope(defaultOwnerScope);
+    setError(undefined);
+    setCreating(true);
+  };
+
+  const handleEdit = (channel: NotificationChannel) => {
+    setError(undefined);
+    form.open(channel.id);
+  };
+
+  const handleDelete = (channel: NotificationChannel) => {
+    setError(undefined);
+    setDeleting(channel);
+    setImpact({ channelId: channel.id, result: 'pending' });
+    void fetchChannelRoutingImpact(channel.id).then((data) => setImpact({ channelId: channel.id, result: data ?? 'failed' }));
+  };
+  const ruleNames = (rules: ChannelRoutingImpact['emptied']) =>
+    rules.map((rule) => (rule.isDefault ? t('deliveryPage.routing.everythingElse') : rule.name)).join(', ');
+  const impactResult = impact && impact.channelId === deleting?.id ? impact.result : 'pending';
+  const shownImpact = typeof impactResult === 'object' ? impactResult : null;
+
+  const handleTest = async (channel: NotificationChannel) => {
+    await runChannelTest(channel, {
+      fetchChannels: onChanged,
+      onUnauthorized,
+    });
+  };
+
+  const closeForm = () => {
+    setAskingDiscard(false);
+    setCreating(false);
+    setDirty(false);
+    form.close();
+  };
+  const { setUnsaved } = form;
+  const handleDirtyChange = useCallback((value: boolean) => {
+    setDirty(value);
+    setUnsaved(value && !creating);
+  }, [creating, setUnsaved]);
+  const requestClose = () => { if (dirty) setAskingDiscard(true); else closeForm(); };
+
+  const transformFormToPayload = (values: NotificationChannelFormValues) => {
+    const base = {
+      name: values.name,
+      type: values.type,
+      enabled: values.enabled
+    };
+
+    let config: Record<string, unknown> = {};
+
+    switch (values.type) {
+      case 'email':
+        config = {
+          recipients: values.emailRecipients?.map(r => r.value.trim()).filter(Boolean) ?? []
+        };
+        break;
+      case 'slack':
+        config = {
+          webhookUrl: values.slackWebhookUrl,
+          channel: values.slackChannel
+        };
+        break;
+      case 'teams':
+        config = {
+          webhookUrl: values.teamsWebhookUrl
+        };
+        break;
+      case 'pagerduty':
+        config = {
+          // The name under which the channel holds the key it uses; the other one stays as it is stored.
+          [creating || !editing ? 'integrationKey' : pagerDutyKeyInUse(editing.config)]: values.pagerdutyIntegrationKey,
+          severity: values.pagerdutySeverity
+        };
+        break;
+      case 'webhook':
+        config = {
+          url: values.webhookUrl,
+          method: values.webhookMethod,
+          // The form models headers as a repeatable [{key,value}] list, but the
+          // API requires a Record<string,string> and rejects anything else with
+          // "Headers must be an object" — so every webhook channel save 400'd.
+          // Convert at the boundary rather than reshaping the field array,
+          // which is the right UI model for add/remove rows.
+          headers: Object.fromEntries(
+            (values.webhookHeaders ?? []).filter(h => h.key).map(h => [h.key, h.value])
+          ),
+          authType: values.webhookAuthType,
+          authUsername: values.webhookAuthUsername,
+          authPassword: values.webhookAuthPassword,
+          authToken: values.webhookAuthToken
+        };
+        break;
+      case 'sms':
+        config = {
+          phoneNumbers: values.smsPhoneNumbers
+            ?.map(p => p.value.trim())
+            .filter(v => v) ?? []
+        };
+        if (values.smsFrom?.trim()) {
+          config.from = values.smsFrom.trim();
+        }
+        if (values.smsMessagingServiceSid?.trim()) {
+          config.messagingServiceSid = values.smsMessagingServiceSid.trim();
+        }
+        break;
+      case 'pushover':
+        config = {
+          user: values.pushoverUser?.trim() ?? ''
+        };
+        if (values.pushoverToken?.trim()) {
+          config.token = values.pushoverToken.trim();
+        } else if (!creating) {
+          // The server restores a secret that is left out; empty means that the token of the partner is used.
+          config.token = '';
+        }
+        if (values.pushoverDevice?.trim()) {
+          config.device = values.pushoverDevice.trim();
+        }
+        if (values.pushoverSound?.trim()) {
+          config.sound = values.pushoverSound.trim();
+        }
+        if (typeof values.pushoverPriority === 'number') {
+          config.priority = values.pushoverPriority;
+        }
+        break;
+    }
+
+    if (!creating && editing) config = { ...settingsWithoutField(editing), ...config };
+
+    // Per-channel templates
+    const templates: Record<string, string> = {};
+    if (values.templateTriggered?.trim()) {
+      templates.alert_triggered = values.templateTriggered.trim();
+    }
+    if (values.templateResolved?.trim()) {
+      templates.alert_resolved = values.templateResolved.trim();
+    }
+
+    // Always sent, even when empty, so clearing both fields clears the stored
+    // templates (#14411).
+    return { ...base, config, templates };
+  };
+
+  const transformChannelToForm = (channel: NotificationChannel): Partial<NotificationChannelFormValues> => {
+    const base: Partial<NotificationChannelFormValues> = {
+      name: channel.name,
+      type: channel.type,
+      enabled: channel.enabled
+    };
+
+    // Per-channel templates
+    const channelTemplates = (channel as NotificationChannel & { templates?: Record<string, string> }).templates;
+    if (channelTemplates) {
+      base.templateTriggered = channelTemplates.alert_triggered ?? '';
+      base.templateResolved = channelTemplates.alert_resolved ?? '';
+    }
+
+    const config = channel.config;
+    // Secret keys arrive as redaction markers, never strings; formSecretValue
+    // maps them to the masked string the API reads as "keep what is stored"
+    // (#4983). Which keys are secret: `secretKeysForType` in
+    // apps/api/src/services/notificationChannelSecrets.ts.
+
+    switch (channel.type) {
+      case 'email':
+        base.emailRecipients = storedRecipients(config).map(value => ({ value }));
+        break;
+      case 'slack':
+        base.slackWebhookUrl = formSecretValue(config.webhookUrl);
+        base.slackChannel = config.channel as string;
+        break;
+      case 'teams':
+        base.teamsWebhookUrl = formSecretValue(config.webhookUrl);
+        break;
+      case 'pagerduty':
+        base.pagerdutyIntegrationKey = formSecretValue(config[pagerDutyKeyInUse(config)]);
+        base.pagerdutySeverity = config.severity as 'critical' | 'error' | 'warning' | 'info';
+        break;
+      case 'webhook':
+        base.webhookUrl = formSecretValue(config.url);
+        base.webhookMethod = config.method as 'POST' | 'PUT' | 'PATCH';
+        // Mirror of the outbound conversion. The array branch is kept because
+        // any channel saved before the fix — or hand-written via the API —
+        // may still carry the old shape.
+        // Every header value is secret, so each one is a redaction marker too.
+        base.webhookHeaders = Array.isArray(config.headers)
+          ? (config.headers as { key: string; value: unknown }[]).map(({ key, value }) => ({
+              key,
+              value: formSecretValue(value),
+            }))
+          : config.headers && typeof config.headers === 'object'
+            ? Object.entries(config.headers as Record<string, unknown>).map(([key, value]) => ({
+                key,
+                value: formSecretValue(value),
+              }))
+            : [];
+        base.webhookAuthType = config.authType as NotificationChannelFormValues['webhookAuthType'];
+        base.webhookAuthUsername = config.authUsername as string;
+        base.webhookAuthPassword = formSecretValue(config.authPassword);
+        base.webhookAuthToken = formSecretValue(config.authToken);
+        break;
+      case 'sms':
+        base.smsPhoneNumbers = Array.isArray(config.phoneNumbers)
+          ? (config.phoneNumbers as string[]).map(v => ({ value: v }))
+          : [{ value: '' }];
+        base.smsFrom = config.from as string;
+        base.smsMessagingServiceSid = config.messagingServiceSid as string;
+        break;
+      case 'pushover':
+        base.pushoverToken = formSecretValue(config.token);
+        base.pushoverUser = formSecretValue(config.user);
+        base.pushoverDevice = (config.device as string) ?? '';
+        base.pushoverSound = (config.sound as string) ?? '';
+        if (typeof config.priority === 'number') {
+          base.pushoverPriority = config.priority as -2 | -1 | 0 | 1 | 2;
+        }
+        break;
+    }
+
+    return base;
+  };
+
+
+  const handleSubmit = async (values: NotificationChannelFormValues) => {
+    setSubmitting(true);
+    setError(undefined);
+
+    const payload = transformFormToPayload(values);
+    const isCreate = creating;
+    const url = isCreate ? '/alerts/channels' : `/alerts/channels/${editing?.id}`;
+    const method = isCreate ? 'POST' : 'PUT';
+    const partnerWideCreate = isCreate && isPartnerScope && channelOwnerScope === 'partner';
+    const requestPayload = partnerWideCreate
+      ? { ...payload, ownerScope: 'partner' }
+      : isCreate && currentOrgId
+        ? { ...payload, orgId: currentOrgId }
+        : payload;
+
+    try {
+      await runChannelSave(
+        { url, method, payload: requestPayload, channelName: values.name, isCreate },
+        { onUnauthorized }
+      );
+      await onChanged();
+      closeForm();
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
+      if (!(err instanceof ActionError)) {
+        setError(err instanceof Error ? err.message : t('notificationChannelsPage.genericError'));
+      }
+      // ActionError non-401: runAction already toasted
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleting) return;
+
+    setSubmitting(true);
+    try {
+      await runChannelDelete(deleting, { onUnauthorized });
+      await onChanged();
+      setDeleting(null);
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
+      if (!(err instanceof ActionError)) {
+        setError(err instanceof Error ? err.message : t('notificationChannelsPage.genericError'));
+      }
+      // ActionError non-401: runAction already toasted
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section className="space-y-4" data-testid="delivery-channels">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">{t('deliveryPage.sections.channels')}</h2>
+        <button type="button" onClick={handleCreate} data-testid="delivery-new-channel"
+          className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+          <Plus className="h-4 w-4" />{t('notificationChannelsPage.newChannel')}
+        </button>
+      </div>
+      <p className="text-sm text-muted-foreground">{t('notificationChannelsPage.newChannelsRequireRouting')}</p>
+      {error && !formOpen && !deleting && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
+      )}
+      {form.missing && !creating && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
+      <NotificationChannelList channels={channels} onEdit={handleEdit} onDelete={handleDelete} onTest={handleTest} onCreate={handleCreate} />
+      <Drawer
+        open={formOpen} onClose={requestClose} closeDisabled={submitting} width="max-w-3xl" dataTestId="channel-drawer"
+        title={creating ? t('notificationChannelsPage.createNotificationChannel') : t('notificationChannelsPage.editNotificationChannel')}
+      >
+        <NotificationChannelForm
+          key={creating ? 'new' : editing?.id}
+          onSubmit={handleSubmit}
+          onCancel={requestClose}
+          onDirtyChange={handleDirtyChange}
+          defaultValues={!creating && editing ? transformChannelToForm(editing) : undefined}
+          submitLabel={creating ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
+          loading={submitting}
+          typeLocked={!creating}
+          lead={<>
+            {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+            {/* Ownership scope — partner-scope creators only, create-only (#2130) */}
+            {creating && isPartnerScope && (
+              <fieldset className="space-y-2 rounded-md border p-4" data-testid="notification-channel-owner">
+                <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">{t('notificationChannelsPage.scope')}</legend>
+                {(['partner', 'organization'] as const).map(scope => (
+                  <label key={scope} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      checked={channelOwnerScope === scope}
+                      onChange={() => setChannelOwnerScope(scope)}
+                      data-testid={`notification-channel-owner-${scope === 'partner' ? 'partner' : 'org'}`}
+                    />
+                    {scope === 'partner' ? t('notificationChannelsPage.allOrganizations') : t('notificationChannelsPage.thisOrganizationOnly')}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>}
+        />
+      </Drawer>
+      <DiscardQuestion
+        title={t('deliveryPage.discardTitle')} testId="channel-discard" unsaved={formOpen && dirty}
+        open={askingDiscard || form.left} onDiscard={closeForm}
+        onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
+      />
+      <ConfirmDialog
+        open={deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void handleConfirmDelete()}
+        isLoading={submitting} confirmDisabled={impactResult === 'pending'}
+        dialogTestId="channel-delete-dialog" confirmTestId="channel-delete-confirm"
+        title={t('notificationChannelsPage.deleteNotificationChannel')} confirmLabel={t('common:actions.delete')}
+        message={t('notificationChannelsPage.deleteChannelConfirm', { name: deleting?.name ?? '' })}
+      >
+        {(shownImpact || impactResult === 'failed' || error) && <div className="space-y-2 text-sm">
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {shownImpact && shownImpact.emptied.length > 0 && (
+            <p data-testid="channel-delete-emptied-rules" className="font-medium text-warning-ink">
+              {t('notificationChannelsPage.deleteEmptiesRoutingRules', { count: shownImpact.emptied.length, names: ruleNames(shownImpact.emptied) })}
+            </p>
+          )}
+          {impactResult === 'failed' && (
+            <p data-testid="channel-delete-impact-failed" className="font-medium text-warning-ink">
+              {t('notificationChannelsPage.deleteRoutingImpactFailed')}
+            </p>
+          )}
+          {shownImpact && shownImpact.reduced.length > 0 && (
+            <p data-testid="channel-delete-reduced-rules" className="text-muted-foreground">
+              {t('notificationChannelsPage.deleteReducesRoutingRules', { count: shownImpact.reduced.length, names: ruleNames(shownImpact.reduced) })}
+            </p>
+          )}
+        </div>}
+      </ConfirmDialog>
+    </section>
+  );
+}

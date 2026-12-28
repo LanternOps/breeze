@@ -1,0 +1,152 @@
+{
+  "peripheralPage": {
+    "title": "Contrôle périphérique",
+    "tabs": {
+      "policies": "Politiques",
+      "activity": "Journal d’activité"
+    }
+  },
+  "peripheralActivityLog": {
+    "errors": {
+      "fetch": "Impossible de récupérer l’activité"
+    },
+    "allEvents": "Tous les événements",
+    "events": {
+      "connected": "Connecté",
+      "disconnected": "Déconnecté",
+      "blocked": "Bloqué",
+      "mounted_read_only": "Lecture seule",
+      "policy_override": "Outrelèvement de politique"
+    },
+    "peripheralType": "Type périphérique",
+    "allTypes": "Tous les types",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
+    "vendor": "Fournisseur",
+    "vendorExact": "Fournisseur (nom complet)",
+    "from": "Du",
+    "to": "Au",
+    "period": {
+      "lastDay": "Les dernières 24 heures sont affichées. Choisissez des dates pour voir d’autres jours.",
+      "oneDay": "Seul ce jour est affiché. Choisissez un premier jour pour en voir davantage.",
+      "order": "Le premier jour est après le dernier. Choisissez un premier jour antérieur.",
+      "tooLong": "Au plus {{days}} jours peuvent être affichés à la fois. Choisissez une période plus courte."
+    },
+    "empty": "Aucune activité périphérique trouvée.",
+    "columns": {
+      "occurredAt": "A eu lieu à",
+      "eventType": "Type d’événement",
+      "product": "Produit",
+      "serialNumber": "Numéro de série",
+      "device": "Dispositif",
+      "policy": "Politique"
+    },
+    "pagination": "Affichage de {{from}} à {{to}} sur {{total}}",
+    "prev": "Précédent",
+    "eventFilterLabel": "Type d'événement"
+  },
+  "peripheralPoliciesList": {
+    "errors": {
+      "fetch": "Impossible de récupérer des stratégies"
+    },
+    "allClasses": "Toutes les classes",
+    "classes": {
+      "storage": "Stockage",
+      "all_usb": "Tout en USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "allActions": "Toutes les actions",
+    "actions": {
+      "allow": "Permettre",
+      "block": "Bloquer",
+      "read_only": "Lecture seule",
+      "alert": "Alerte"
+    },
+    "switch": {
+      "off": "Désactiver",
+      "on": "Activer",
+      "offNamed": "Désactiver {{name}}",
+      "onNamed": "Activer {{name}}",
+      "offTitle": "Désactiver « {{name}} » ?",
+      "onTitle": "Activer « {{name}} » ?",
+      "offMessage": "La règle « {{deviceClass}} : {{action}} » ne s’applique plus sur les appareils couverts par cette politique. La politique et ses exceptions sont conservées, et vous pouvez la réactiver.",
+      "onMessage": "La règle « {{deviceClass}} : {{action}} » s’applique à nouveau sur les appareils couverts par cette politique.",
+      "everyOrganization": "Cette politique couvre des appareils dans toutes les organisations.",
+      "offDone": "« {{name}} » est désactivée",
+      "onDone": "« {{name}} » est activée"
+    },
+    "allStatus": "Tous les statuts",
+    "createPolicy": "Créer une politique",
+    "more": "Les {{shown}} premières politiques sur {{total}} sont affichées. Utilisez les filtres pour trouver les autres.",
+    "notListed": "La politique que vous avez ouverte n’est pas dans cette liste. Un filtre la masque peut-être, ou elle a été supprimée.",
+    "partnerWideOnly": "« {{policy}} » s’applique à toutes les organisations. Seule une personne qui gère les politiques de toutes les organisations peut la modifier.",
+    "openFailed": "Impossible d’ouvrir la politique",
+    "empty": "Aucune politique périphérique n’a été trouvée. Créez-en un pour commencer.",
+    "columns": {
+      "deviceClass": "Classe de dispositifs",
+      "action": "Action",
+      "exceptions": "Exceptions",
+      "created": "Création"
+    },
+    "partnerWideTitle": "Politique à l’échelle des partenaires — appliquée sur les appareils de chaque organisation",
+    "allOrgs": "À l’échelle du partenaire",
+    "classFilterLabel": "Classe d'appareil",
+    "actionFilterLabel": "Type d'action",
+    "statusFilterLabel": "État"
+  },
+  "peripheralPolicyForm": {
+    "errors": {
+      "save": "Impossible d’enregistrer la stratégie",
+      "generic": "Une erreur s’est produite"
+    },
+    "editTitle": "Modifier la politique des périphériques",
+    "createTitle": "Créer une politique périphérique",
+    "scope": "Portée",
+    "allOrganizations": "Toutes les organisations",
+    "partnerWide": "(politique à l’échelle des partenaires)",
+    "thisOrganization": "Cette organisation uniquement",
+    "appliesTo": "S'applique à",
+    "targets": {
+      "organization": "Tous les dispositifs",
+      "site": "Sites spécifiques ({{total}})",
+      "group": "Groupes de dispositifs spécifiques ({{total}})",
+      "device": "Dispositifs spécifiques ({{total}})"
+    },
+    "targetReadOnlyHint": "Les cibles ne peuvent pas être modifiées dans ce formulaire. L'enregistrement conserve les cibles actuelles.",
+    "deviceClass": "Classe de dispositifs",
+    "classes": {
+      "storage": "Stockage",
+      "all_usb": "Tout en USB",
+      "bluetooth": "Bluetooth",
+      "thunderbolt": "Thunderbolt"
+    },
+    "action": "Action",
+    "actions": {
+      "allow": "Permettre",
+      "block": "Bloquer",
+      "read_only": "Lecture seule",
+      "alert": "Alerte"
+    },
+    "exceptions": "Exceptions",
+    "addException": "Ajouter une exception",
+    "noExceptions": "Aucune exception configurée.",
+    "exceptionNumber": "Exception {{number}}",
+    "removeException": "Supprimer l’exception {{number}}",
+    "exceptionBlank": "L’exception {{number}} doit avoir un fournisseur, un produit ou un numéro de série. Sans cela, elle ne correspond à rien.",
+    "vendor": "Fournisseur",
+    "product": "Produit",
+    "serialNumber": "Numéro de série",
+    "allow": "Autoriser :",
+    "reason": "Raison",
+    "expiresAt": "Expire (votre heure locale)",
+    "updatePolicy": "Mise à jour de la politique",
+    "createPolicy": "Créer une politique",
+    "saved": {
+      "created": "Politique créée",
+      "updated": "Politique mise à jour"
+    }
+  }
+}

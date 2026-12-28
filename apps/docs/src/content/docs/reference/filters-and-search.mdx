@@ -1,0 +1,665 @@
+---
+title: Filters & Search
+description: Saved device filters with nested AND/OR conditions across dozens of fields, plus global search over devices, tickets, scripts, alerts, and settings.
+sidebar:
+  order: 7
+  label: Filters & Search
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Overview
+
+Breeze RMM provides two complementary systems for locating and segmenting devices:
+
+- **Saved Filters** -- Persistent, reusable rule sets that match devices based on field conditions. Filters are scoped to an organization and support nested AND/OR logic across dozens of device fields (core attributes, hardware, network, metrics, software, hierarchy, custom fields, and computed values). Deployments and dynamic device groups copy a saved filter's conditions when they use it. Later edits to the saved filter do not change those copies.
+- **Global Search** -- A fast, multi-category search endpoint that queries devices, organizations, sites, scripts, alerts, and tickets simultaneously using case-insensitive substring matching.
+
+Both systems enforce multi-tenant access control. Organization-scoped users see only their own resources; partner-scoped users see resources across their accessible organizations.
+
+---
+
+## Saved Filters
+
+Saved filters let you define a set of conditions that dynamically match devices in your fleet. Users in the same organization can share filters and preview matching devices.
+
+From v0.132.0, the web app no longer creates, edits or deletes saved filters; save a filter as a [device group](/features/device-groups/#saving-a-filter-as-a-group) instead. Where unconverted saved filters appear in the web app is described under [Saved filters](/features/device-groups/#saved-filters). The API endpoints below remain until they are removed.
+
+### Conversion to Device Groups
+
+A background job can convert saved filters to dynamic device groups in the same organization. Each group keeps the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on until the name is unique. See [Device Groups](/features/device-groups/).
+
+`SAVED_FILTER_CONVERSION_MODE` controls the job. The default, `enforce`, converts (from v0.133.0; before it, the default was `report`). `report` only logs counts and `off` disables the job. Operators can also run `pnpm --filter @breeze/api saved-filter-conversion:report`, which only counts, whatever the mode. See [Saved filters become device groups](/deploy/upgrades/#v01330-saved-filters-become-device-groups) for what happens at upgrade.
+
+Filters with conversion blockers or evaluation failures remain saved filters. `GET /api/v1/groups/unconverted-saved-filters` lists them with the reason and details. In `enforce`, a filter that cannot convert as it stands does not use up its organization's hourly allowance, so valid filters still convert. Each run reads up to 5,000 unconverted filters per organization, in pages of 500, until it finds that organization's 25 filters to convert; filters beyond 5,000 wait for a later run, and the job logs the organization and how many it skipped. In `enforce`, the next run starts just after the last filter the previous run read, so filters behind more than 5,000 that cannot convert are still reached; this position is kept in Redis, and without Redis every run starts at the beginning. A rule nested more than 200 levels deep (about 100 nested condition groups) is reported as `invalid_filter`, and the list and `GET /api/v1/filters` return its rule as `null`. A filter that failed evaluation is retried after a backoff of about 1, 2, 4 hours, up to 24 hours. See the [API reference](/reference/api/#device-groups).
+
+### Creating a Saved Filter
+
+<Steps>
+
+1. **Choose a name and optional description.** The name can be up to 200 characters; the description up to 1,000 characters.
+
+2. **Define filter conditions.** Build a condition group using the `AND`/`OR` operator and one or more individual conditions or nested groups. See [Filter Rule Syntax](#filter-rule-syntax) below for the full specification.
+
+3. **POST the filter to the API.**
+
+   ```bash
+   curl -X POST https://breeze.yourdomain.com/api/v1/filters \
+     -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "name": "Stale Windows Devices",
+       "description": "Windows devices not seen in 7+ days",
+       "conditions": {
+         "operator": "AND",
+         "conditions": [
+           { "field": "osType", "operator": "equals", "value": "windows" },
+           { "field": "daysSinceLastSeen", "operator": "greaterThan", "value": 7 }
+         ]
+       }
+     }'
+   ```
+
+4. **Receive the saved filter response.** The API returns the full saved filter object, including the generated `id`, `createdBy`, and timestamps.
+
+</Steps>
+
+<Aside type="note">
+  Organization-scoped users do not need to supply `orgId` -- it is inferred from authentication context. Partner-scoped and system-scoped users must include `orgId` in the request body.
+</Aside>
+
+### Sharing Filters
+
+Saved filters are scoped to the organization they belong to. Users with access to that organization and `devices:read` can list, view, and preview unconverted filters. Unconverted filters have no separate sharing or visibility toggle.
+
+Partner-scoped users can list filters across all of their accessible organizations in a single request. The `GET /filters` endpoint sorts visible filters by creation date (newest first). Converted filters follow device group visibility rules. Site-restricted users cannot see organization-wide groups.
+
+### Filter Rules
+
+Each saved filter stores its conditions as a JSON structure in the `conditions` column. The top-level object must be a **condition group** with an `operator` (`AND` or `OR`) and an array of `conditions`. Each element in the array is either:
+
+- A **single condition** -- an object with `field`, `operator`, and optionally `value`.
+- A **nested condition group** -- another group with its own `operator` and `conditions`, allowing arbitrarily deep nesting.
+
+Example: devices that are Windows **and** either have high CPU **or** are low on disk:
+
+```json
+{
+  "operator": "AND",
+  "conditions": [
+    { "field": "osType", "operator": "equals", "value": "windows" },
+    {
+      "operator": "OR",
+      "conditions": [
+        { "field": "metrics.cpuPercent", "operator": "greaterThan", "value": 90 },
+        { "field": "metrics.diskPercent", "operator": "greaterThan", "value": 95 }
+      ]
+    }
+  ]
+}
+```
+
+### Previewing Filter Results
+
+You can preview which devices currently match a filter -- either an ad-hoc set of conditions or a saved filter.
+
+**Ad-hoc preview** (no saved filter required):
+
+```bash
+curl -X POST https://breeze.yourdomain.com/api/v1/filters/preview \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "conditions": {
+      "operator": "AND",
+      "conditions": [
+        { "field": "status", "operator": "equals", "value": "offline" }
+      ]
+    },
+    "limit": 5
+  }'
+```
+
+**Saved filter preview**:
+
+```bash
+curl -X POST https://breeze.yourdomain.com/api/v1/filters/<filter-id>/preview?limit=10 \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Both return the same response shape:
+
+```json
+{
+  "data": {
+    "totalCount": 42,
+    "devices": [
+      {
+        "id": "uuid",
+        "hostname": "ws-01",
+        "displayName": "Workstation 01",
+        "osType": "windows",
+        "status": "offline",
+        "lastSeenAt": "2026-02-10T08:00:00.000Z"
+      }
+    ],
+    "evaluatedAt": "2026-02-18T12:00:00.000Z"
+  }
+}
+```
+
+The `totalCount` reflects the total number of matching devices across all accessible organizations. The `devices` array is capped by the `limit` parameter (maximum 100, default 10).
+
+---
+
+## Search
+
+The global search endpoint (`GET /search`) performs a case-insensitive substring match across multiple resource categories in a single request.
+
+### Full-Text Search
+
+Search queries are matched using SQL `ILIKE` against the following fields:
+
+| Category | Fields searched |
+|---|---|
+| **Devices** | `hostname`, `displayName`, `lastUser` |
+| **Scripts** | `name`, `description` |
+| **Alerts** | `title`, `message` |
+| **Sites** | `name` |
+| **Organizations** | `name` (partner users only) |
+| **Tickets** | `subject`, the ticket number (with or without a leading `#`), the older 10-character code, and the whole source number of an imported ticket |
+
+Results are returned in a flat array, each item tagged with its `type` (`devices`, `sites`, `scripts`, `alerts`, `organizations`, or `tickets`) and the organization it belongs to (`orgId`, `orgName`). A partner-wide script has `orgId: null`. An organization result is its own label and has neither field. Organization, site and ticket results also carry `href`, the page to open.
+
+A category is returned only when you have its read permission. Ticket results need `tickets:read` and cover the open and closed tickets you can see in the ticket list. Deleted tickets and tickets merged into another are left out. The title is the ticket number and subject, and the description is its status name, or the status code (such as `on_hold`) when there is no name you can read.
+
+By default the search covers every organization you can access. Two optional parameters change that:
+
+| Parameter | Effect |
+|---|---|
+| `orgId` | Returns results from this organization only. |
+| `preferOrgId` | Lists this organization's matches first in each category. Results from your other organizations still appear. |
+
+Either parameter returns `403` for an organization you cannot access.
+
+```bash
+curl "https://breeze.yourdomain.com/api/v1/search?q=workstation&limit=20" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "results": [
+    {
+      "id": "dev-uuid",
+      "type": "devices",
+      "orgId": "org-uuid",
+      "orgName": "Acme Corp",
+      "title": "Workstation 01",
+      "description": "online"
+    },
+    {
+      "id": "script-uuid",
+      "type": "scripts",
+      "orgId": null,
+      "orgName": null,
+      "title": "Workstation Setup",
+      "description": "Initial workstation provisioning script"
+    }
+  ]
+}
+```
+
+<Aside type="tip">
+  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations and tickets each get the same share on top of `limit`.
+</Aside>
+
+### Command Palette and Keyboard Shortcuts
+
+In the web app the same search backs the command palette. Open it with **Cmd+K** (macOS) or **Ctrl+K**, or press **/** on any page. Before you type, the palette lists your **recent devices** (the last five device pages you opened), **recently visited** pages, and quick actions — so `Cmd+K`, `Enter` returns you to the last device you were working on. As you type, matching recents, **pages** and **settings pages** appear instantly while the server search runs, in your language. They only include pages you have access to.
+
+Type the name of a page or of a tab inside it, or a usual word for it: `held versions` opens that tab of **Patches**, `webhooks` opens that tab of **Integrations**, `bitlocker` opens **Encryption Status**. The best match comes first. A tab of a device, a configuration policy or a compliance baseline (such as **Boot performance** or **Wake on LAN**) opens on the record you have open; from any other page the result opens the list, where you choose the record.
+
+Server results come from every customer you can access, even when one is selected in the header. When you have more than one customer, each result shows the customer it belongs to, and partner-wide scripts show **Partner-wide**. Matches from the customer selected in the header are listed first. To see only that customer, turn on **This customer only** under the search box. It is off by default.
+
+From v0.134.0, selecting an organization or a site opens its page. Under each organization and site the palette also offers the tabs of that page that you can see, such as **Devices**, so you can go straight to one.
+
+Ticket results appear when **Tickets** is in your navigation. Type a ticket number or a word of its subject; selecting a result opens the ticket.
+
+Recent devices also appear in the left menu under **Recent**, below your pinned pages; selecting the **Recent** heading hides or shows the list, and the choice is remembered. Recents are stored per user in the browser, never on the server.
+
+Single-key shortcuts work anywhere except inside a text field:
+
+| Keys | Action |
+|---|---|
+| `g` then `h` / `o` / `d` / `a` / `i` / `r` / `s` / `p` / `v` | Go to Dashboard / Organizations / Devices & Assets / Alerts / Incidents / Remote Access / Scripts / Patches / Vulnerabilities |
+| `/` | Open search |
+| `[` | Cycle the sidebar between open, auto-hide and icons |
+| `?` | Show the keyboard shortcuts card |
+| `Cmd+Shift+H` / `Ctrl+Shift+H` | Open the help panel |
+| `Esc` | Close a dialog or menu |
+
+These work the same on the Devices list as everywhere else. The palette's **Keyboard shortcuts** quick action also opens the shortcuts card.
+
+### Advanced Filtering
+
+For device filtering beyond substring search, build a filter: structured conditions with typed operators, nested AND/OR logic, and field-specific matching across hardware specs, metrics, software inventory, network details, and more (see [Filter Rule Syntax](#filter-rule-syntax)). You build one in the Devices list filter bar or on a target picker's **Advanced Filter** tab.
+
+From v0.132.0, to keep a filter, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group). The web app no longer creates saved filters. Deployments, automations and flows target the group, so they all act on the same set of devices, and a change to the group's rule reaches every one of them.
+
+The two systems complement each other:
+
+| Capability | Search (`/search`) | Filters |
+|---|---|---|
+| Multi-category results | Yes (devices, organizations, sites, scripts, alerts, tickets) | No (devices only) |
+| Substring matching | Yes | Yes (via `contains` operator) |
+| Typed field operators | No | Yes (24 operators) |
+| Nested AND/OR logic | No | Yes |
+| Hardware/metrics/network fields | No | Yes |
+| Kept for reuse | No | Yes, as a dynamic device group |
+| Deployment targeting | No | Yes: a target references the device group the filter is saved as. A filter entered on a target picker without saving it is copied into that one target. |
+
+### Search Parameters
+
+| Parameter | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `q` | `string` | Yes | -- | 1-100 characters, trimmed |
+| `limit` | `number` | No | `20` | 1-50 |
+
+---
+
+## Filter Rule Syntax
+
+### Condition Group
+
+The root of every filter must be a condition group:
+
+```typescript
+{
+  operator: "AND" | "OR",
+  conditions: Array<Condition | ConditionGroup>  // minimum 1 element
+}
+```
+
+Groups can be nested, allowing expressions like `(A AND B) OR (C AND D)`. A filter sent in a request holds at most 500 conditions, counting every entry of every `conditions` list (nested groups included), and nests at most 200 JSON levels (objects and arrays; each nested group takes two, so about 100 nested groups). A larger filter is refused with `400` and `code: "FILTER_TOO_LARGE"`. The limits apply to the filter preview, saved filters, device group rules, the Alerts device filter, and automation and deployment targets.
+
+### Single Condition
+
+```typescript
+{
+  field: string,     // field key (see table below)
+  operator: string,  // one of the supported operators for this field type
+  value?: any        // optional for null-check operators (isNull, isNotNull, isEmpty, isNotEmpty)
+}
+```
+
+### Filterable Fields
+
+<Tabs>
+  <TabItem label="Core">
+
+| Field Key | Label | Type | Supported Operators |
+|---|---|---|---|
+| `hostname` | Hostname | `string` | `equals`, `notEquals`, `contains`, `notContains`, `startsWith`, `endsWith`, `matches`, `in`, `notIn`, `isNull`, `isNotNull` |
+| `displayName` | Display Name | `string` | same as `hostname` |
+| `status` | Status | `enum` | `equals`, `notEquals`, `in`, `notIn` |
+| `agentVersion` | Agent Version | `string` | same as `hostname` |
+| `enrolledAt` | Enrolled At | `datetime` | `equals`, `notEquals`, `before`, `after`, `between`, `withinLast`, `notWithinLast`, `isNull`, `isNotNull` |
+| `lastSeenAt` | Last Seen At | `datetime` | same as `enrolledAt` |
+| `tags` | Tags | `array` | `hasAny`, `hasAll`, `isEmpty`, `isNotEmpty`, `contains` |
+| `deviceRole` | Device Role | `enum` | `equals`, `notEquals`, `in`, `notIn` -- values: `workstation`, `server`, `printer`, `router`, `switch`, `firewall`, `access_point`, `phone`, `iot`, `camera`, `nas`, `unknown` |
+| `lastUser` | Last User | `string` | same as `hostname` |
+| `isHeadless` | Headless | `boolean` | `equals`, `notEquals`, `isNull`, `isNotNull` |
+| `uptimeSeconds` | Uptime (seconds) | `number` | `equals`, `notEquals`, `greaterThan`, `greaterThanOrEquals`, `lessThan`, `lessThanOrEquals`, `between`, `isNull`, `isNotNull` |
+| `watchdogStatus` | Watchdog Status | `enum` | `equals`, `notEquals`, `in`, `notIn` -- values: `connected`, `failover`, `offline` |
+| `quarantinedAt` | Quarantined At | `datetime` | same as `enrolledAt` |
+
+Four additional core fields are yes/no checks -- they don't read a single column directly, but test a derived condition:
+
+| Field Key | Label | Type | Description |
+|---|---|---|---|
+| `patches.pending` | Has Pending Patches | `boolean` | `equals`/`notEquals` -- true when the device has at least one pending patch |
+| `alerts.critical` | Has Critical Alerts | `boolean` | `equals`/`notEquals` -- true when the device has an active critical alert |
+| `system.rebootRequired` | Reboot Required | `boolean` | `equals`/`notEquals` -- true when the device's OS reports a reboot is pending |
+| `logShippingFailing` | Log Shipping Failing | `boolean` | `equals`/`notEquals` -- true when the device is online and its agent has reported failed log shipping continuously for at least 30 minutes. Derived from the agent's own report, so it cannot be used to target scripts, automations or policies |
+
+  </TabItem>
+  <TabItem label="OS">
+
+| Field Key | Label | Type | Enum Values |
+|---|---|---|---|
+| `osType` | OS Type | `enum` | `windows`, `macos`, `linux` |
+| `osVersion` | OS Version | `string` | -- |
+| `osBuild` | OS Build | `string` | -- |
+| `architecture` | Architecture | `enum` | `x64`, `x86`, `arm64` |
+
+  </TabItem>
+  <TabItem label="Hardware">
+
+| Field Key | Label | Type |
+|---|---|---|
+| `hardware.manufacturer` | Manufacturer | `string` |
+| `hardware.model` | Model | `string` |
+| `hardware.serialNumber` | Serial Number | `string` |
+| `hardware.cpuModel` | CPU Model | `string` |
+| `hardware.cpuCores` | CPU Cores | `number` |
+| `hardware.ramTotalMb` | RAM (MB) | `number` |
+| `hardware.diskTotalGb` | Disk Size (GB) | `number` |
+| `hardware.gpuModel` | GPU Model | `string` |
+
+  </TabItem>
+  <TabItem label="Network">
+
+| Field Key | Label | Type |
+|---|---|---|
+| `network.ipAddress` | IP Address | `string` |
+| `network.publicIp` | Public IP | `string` |
+| `network.macAddress` | MAC Address | `string` |
+| `lastSeenIp` | Last Seen IP | `string` |
+
+  </TabItem>
+  <TabItem label="Metrics">
+
+| Field Key | Label | Type |
+|---|---|---|
+| `metrics.cpuPercent` | CPU % | `number` |
+| `metrics.ramPercent` | RAM % | `number` |
+| `metrics.diskPercent` | Disk % | `number` |
+
+  </TabItem>
+  <TabItem label="Software">
+
+| Field Key | Label | Description |
+|---|---|---|
+| `software.installed` | Has Software Installed | Match software name: `contains`, `notContains`, `equals`, `in`, `hasAny`, `hasAll` |
+| `software.notInstalled` | Missing Software | Check if software is not installed (`contains`) |
+
+  </TabItem>
+  <TabItem label="Hierarchy">
+
+| Field Key | Label | Operators |
+|---|---|---|
+| `orgId` | Organization | `equals`, `in` |
+| `siteId` | Site | `equals`, `notEquals`, `in`, `notIn` (an exclusion must name at least one site) |
+| `groupId` | Device Group | `equals`, `notEquals`, `in`, `notIn` (negations from v0.124.0; a device in no group matches `notEquals`, and excluding a dynamic group uses its last evaluated membership) |
+
+  </TabItem>
+  <TabItem label="Computed">
+
+| Field Key | Label | Type | Description |
+|---|---|---|---|
+| `daysSinceLastSeen` | Days Since Last Seen | `number` | Calculated as `(NOW() - lastSeenAt) / 86400` |
+| `daysSinceEnrolled` | Days Since Enrolled | `number` | Calculated as `(NOW() - enrolledAt) / 86400` |
+
+  </TabItem>
+  <TabItem label="Custom Fields">
+
+Custom fields use the `custom.` prefix followed by the field key. For example, if you defined a custom field with key `department`, filter on it using `custom.department`.
+
+Custom fields default to `string` type operators. The actual field type is resolved at runtime based on the custom field definition.
+
+```json
+{
+  "field": "custom.department",
+  "operator": "equals",
+  "value": "Engineering"
+}
+```
+
+  </TabItem>
+</Tabs>
+
+### Operators Reference
+
+| Operator | Applies To | Value Type | Description |
+|---|---|---|---|
+| `equals` | string, number, boolean, date, enum | scalar | Exact match |
+| `notEquals` | string, number, boolean, date, enum | scalar | Not equal |
+| `greaterThan` | number, date | scalar | Greater than |
+| `greaterThanOrEquals` | number, date | scalar | Greater than or equal |
+| `lessThan` | number, date | scalar | Less than |
+| `lessThanOrEquals` | number, date | scalar | Less than or equal |
+| `contains` | string, array | string | Case-insensitive substring match; `%` and `_` match literally. On `tags`: at least one tag contains the text, and a device with no tags does not match. On `workloadRuntimes`: the list includes that exact value |
+| `notContains` | string | string | Negated case-insensitive substring match |
+| `startsWith` | string | string | Case-insensitive prefix match |
+| `endsWith` | string | string | Case-insensitive suffix match |
+| `matches` | string | string | PostgreSQL regex match (`~` operator) |
+| `in` | string, enum | string[] | Value is in the provided array |
+| `notIn` | string, enum | string[] | Value is not in the provided array |
+| `hasAny` | array | string[] | Array field overlaps with provided values (`&&`) |
+| `hasAll` | array | string[] | Array field contains all provided values (`@>`) |
+| `isEmpty` | array | -- | Array field is empty |
+| `isNotEmpty` | array | -- | Array field is not empty |
+| `isNull` | any | -- | Field is NULL |
+| `isNotNull` | any | -- | Field is not NULL |
+| `before` | date, datetime | date string | Date is before value |
+| `after` | date, datetime | date string | Date is after value |
+| `between` | number, date, datetime | `{ from, to }` | Value is between `from` and `to` (inclusive) |
+| `withinLast` | date, datetime | `{ amount, unit }` | Date is within the last N units. Units: `minutes`, `hours`, `days`, `weeks`, `months` |
+| `notWithinLast` | date, datetime | `{ amount, unit }` | Date is **not** within the last N units |
+
+<Aside type="caution" title="Enum values must match exactly">
+From v0.123.0, a value outside an enum field's allowed set (for example `osType notEquals "Windows"` instead of `"windows"`) is rejected with `400`, and the error names the allowed values. Earlier releases dropped such a value, which could widen a target to every device. A stored deployment target or dynamic group rule with a bad value now fails visibly instead of matching more devices than intended.
+</Aside>
+
+### Value Types
+
+Depending on the operator, the `value` field accepts different shapes:
+
+```json
+// Scalar string
+{ "field": "hostname", "operator": "contains", "value": "srv" }
+
+// Scalar number
+{ "field": "hardware.cpuCores", "operator": "greaterThan", "value": 4 }
+
+// Boolean
+{ "field": "someBoolField", "operator": "equals", "value": true }
+
+// Array of strings (for in/notIn/hasAny/hasAll)
+{ "field": "status", "operator": "in", "value": ["online", "maintenance"] }
+
+// Date range (for between)
+{ "field": "enrolledAt", "operator": "between", "value": { "from": "2026-01-01", "to": "2026-02-01" } }
+
+// Relative time (for withinLast/notWithinLast)
+{ "field": "lastSeenAt", "operator": "withinLast", "value": { "amount": 7, "unit": "days" } }
+
+// No value (for isNull/isNotNull/isEmpty/isNotEmpty)
+{ "field": "displayName", "operator": "isNull" }
+```
+
+---
+
+## API Reference
+
+All endpoints require authentication via JWT bearer token or API key. Routes are mounted under `/api/v1`.
+
+### Filters
+
+The saved filter CRUD endpoints and saved filter preview are deprecated and retained for one release. Each returns `Deprecation: true` and `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc preview remains unchanged.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/filters` | List saved filters for accessible organizations |
+| `POST` | `/filters` | Create a new saved filter |
+| `GET` | `/filters/:id` | Get a single saved filter by ID |
+| `PATCH` | `/filters/:id` | Update an unconverted saved filter (name, description, conditions) |
+| `DELETE` | `/filters/:id` | Delete an unconverted saved filter |
+| `POST` | `/filters/preview` | Preview matching devices for ad-hoc conditions |
+| `POST` | `/filters/:id/preview` | Preview matching devices for a saved filter |
+
+#### `GET /filters`
+
+**Query parameters:**
+
+| Parameter | Type | Description |
+|---|---|---|
+| `search` | `string` (optional) | Filter the list by name or description substring match (case-insensitive, applied in-memory) |
+
+**Response:**
+
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "orgId": "uuid",
+      "name": "My Filter",
+      "description": "Optional description",
+      "conditions": { "operator": "AND", "conditions": [...] },
+      "converted": false,
+      "createdBy": "user-uuid",
+      "createdAt": "2026-02-18T12:00:00.000Z",
+      "updatedAt": "2026-02-18T12:00:00.000Z"
+    }
+  ],
+  "total": 1
+}
+```
+
+Both `GET /filters` and `GET /filters/:id` include the boolean `converted`. For a converted filter, `name`, `description` and `conditions` come from the current group. If the group was deleted or the caller cannot see it, the list omits the filter and the single-filter request returns `404`.
+
+#### `POST /filters`
+
+**Request body:**
+
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| `name` | `string` | Yes | 1-200 characters |
+| `description` | `string` | No | Up to 1,000 characters |
+| `conditions` | `ConditionGroup` | Yes | Must contain at least one condition |
+| `orgId` | `string` (UUID) | Conditional | Required for partner and system scope; ignored for organization scope |
+
+**Response:** `201 Created` with the saved filter object. An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`.
+
+#### `PATCH /filters/:id`
+
+**Request body** (all fields optional):
+
+| Field | Type | Constraints |
+|---|---|---|
+| `name` | `string` | 1-200 characters |
+| `description` | `string \| null` | Up to 1,000 characters, or `null` to clear |
+| `conditions` | `ConditionGroup` | Must contain at least one condition |
+
+**Response:** `200 OK` with the updated saved filter object. When `conditions` is sent, an invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`, as `POST` does.
+
+#### `DELETE /filters/:id`
+
+**Response:** `200 OK` with the deleted saved filter object.
+
+For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Update or delete the group under `/groups`. If the group was deleted or the caller cannot see it, they return `404`, as `GET /filters/:id` does.
+
+#### `POST /filters/preview`
+
+**Request body:**
+
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| `conditions` | `ConditionGroup` | Yes | Must contain at least one condition |
+| `limit` | `number` | No | 1-100 (default 10) |
+| `idsOnly` | `boolean` | No | Returns every matching device ID in `deviceIds` instead of `devices` |
+| `excludeDecommissioned` | `boolean` | No | Leaves out removed devices |
+| `owner` | `string` | No | `organization` or `partner`: whose target the filter is. Use `organization` with the `orgId` query parameter. `partner` covers all organizations and is refused with `400` together with `orgId` |
+| `forRun` | `boolean` | No | Counts as a run of the filter would: removed and quarantined devices are left out, and an organization in which a run refuses the rule counts none |
+
+**Response:** `200 OK` with preview result (see [Previewing Filter Results](#previewing-filter-results)).
+
+With `owner`, the result also has `organizationCount` (organizations with at least one matching device) and `partial` (`true` when the caller sees only part of what the target covers, so that `totalCount` is a lower bound). With `forRun`, a rule that a run refuses everywhere returns `runRefused`, whose `fields` names the refused fields, or is empty when a device group is the reason. A device group is given as the reason only when the caller sees all of what the target covers.
+
+#### `POST /filters/:id/preview`
+
+**Query parameters:**
+
+| Parameter | Type | Constraints |
+|---|---|---|
+| `limit` | `number` (optional) | 1-100 |
+
+**Response:** `200 OK` with preview result. For a converted filter, the preview uses the group's current rule.
+
+### Search
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/search` | Search across devices, scripts, alerts, and settings |
+
+#### `GET /search`
+
+**Query parameters:**
+
+| Parameter | Type | Required | Constraints |
+|---|---|---|---|
+| `q` | `string` | Yes | 1-100 characters (trimmed) |
+| `limit` | `number` | No | 1-50 (default 20) |
+
+**Response:**
+
+```json
+{
+  "results": [
+    {
+      "id": "string",
+      "type": "devices | scripts | alerts | settings",
+      "title": "string",
+      "description": "string (optional)",
+      "href": "string (settings only)"
+    }
+  ]
+}
+```
+
+### Authorization Scopes
+
+Both the filter and search endpoints require authentication. Filter endpoints additionally enforce scope-based access:
+
+| Scope | Behavior |
+|---|---|
+| `organization` | Sees filters and devices within their own organization only. `orgId` is inferred from auth context. |
+| `partner` | Sees filters and devices across all organizations they manage. Must provide `orgId` when creating filters. |
+| `system` | Full access to all filters and devices across the platform. Must provide `orgId` when creating filters. |
+
+### Audit Events
+
+All mutating filter operations generate audit log entries with the following action names:
+
+| Action | Trigger |
+|---|---|
+| `filter.create` | A new saved filter is created |
+| `filter.update` | A saved filter is updated (logged fields: changed field names) |
+| `filter.delete` | A saved filter is deleted |
+| `filter.preview` | An ad-hoc filter preview is executed |
+| `filter.saved.preview` | A saved filter preview is executed |
+
+---
+
+## Troubleshooting
+
+### Filter returns zero results unexpectedly
+
+- **Check the field key.** Field keys are case-sensitive. Use `osType`, not `ostype` or `OsType`. Refer to the [Filterable Fields](#filterable-fields) tables for exact keys.
+- **Check the operator.** Each field type only supports specific operators. For example, `enum` fields (like `status`) do not support `contains` -- use `equals` or `in` instead.
+- **Check the value type.** The `in` and `notIn` operators require an array value, not a single string. The `between` operator requires an object with `from` and `to` keys.
+- **Preview first.** Use `POST /filters/preview` with your conditions before saving. This lets you iterate on the rule set without creating saved filters.
+
+### "Unknown field" error
+
+The filter engine validates field keys against its known field definitions. If you receive this error:
+
+- Verify the field key matches one of the entries in the [Filterable Fields](#filterable-fields) tables.
+- For hardware, network, metrics, and software fields, ensure you include the prefix (e.g., `hardware.cpuCores`, not just `cpuCores`).
+- For custom fields, use the `custom.` prefix followed by the field key (e.g., `custom.department`).
+
+### Search returns no results for a known device
+
+- The search endpoint only matches against `hostname`, `displayName`, and `lastUser` for devices. It does not search by IP address, serial number, OS version, or other fields. For those, use the filter system.
+- The query string must be at least 1 character and at most 100 characters. Leading and trailing whitespace is trimmed automatically.
+- Search is case-insensitive, so casing is not the issue.
+
+### Partner user cannot create a filter
+
+Partner-scoped users must include `orgId` in the request body when creating a filter. The API will return `400 Bad Request` with `"orgId is required for partner scope"` if it is missing. The specified `orgId` must be an organization the partner has access to.
+
+### Preview limit behavior
+
+The ad-hoc preview endpoint (`POST /filters/preview`) evaluates the filter across all organizations the caller has access to. Results are aggregated and then trimmed to the requested `limit`. The `totalCount` in the response reflects the total across all organizations before trimming. The maximum preview limit is 100 devices.

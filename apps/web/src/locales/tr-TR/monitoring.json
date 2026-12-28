@@ -1,0 +1,1024 @@
+{
+  "managed": {
+    "readOnly": "Bir monitör tarafından yönetiliyor",
+    "description": "Bu kayıt bir monitörden oluşturulur ve doğrudan düzenlenemez. Bunun yerine monitörden yönetin.",
+    "open": "Monitörü aç",
+    "badge": "Monitör tarafından yönetiliyor",
+    "badgeHint": "Bir monitör tarafından yönetiliyor — bunun yerine monitörden düzenleyin.",
+    "monitorLabel": "Monitör"
+  },
+  "list": {
+    "views": {
+      "ariaLabel": "Monitör görünümleri",
+      "all": "Tüm monitörler",
+      "needsConversion": "Dönüştürme gerekiyor"
+    },
+    "title": "Monitörler",
+    "description": "Bir koşulu izleyin, cihazda yanıt verin, bildirin ve tekrarlamaya devam ederse yükseltin.",
+    "new": "Yeni monitör",
+    "empty": "Henüz monitör yok.",
+    "emptyDescription": "Cihazlarınızdaki bir koşulu izlemek ve koşul gerçekleştiğinde uyarı oluşturmak için bir monitör oluşturun.",
+    "columns": {
+      "name": "Ad",
+      "kind": "Tür",
+      "severity": "Önem",
+      "deployedTo": "Dağıtıldığı yer",
+      "enabled": "Etkin",
+      "owner": "Sorumlu"
+    },
+    "allOrgs": "Tüm kuruluşlar",
+    "policiesCount_one": "{{count}} yapılandırma politikası",
+    "policiesCount_other": "{{count}} yapılandırma politikası",
+    "policiesTitle": "“{{name}}” içeren yapılandırma politikaları",
+    "policiesHidden": "Burada listelenmeyen: {{total}}",
+    "notDeployed": "Dağıtılmadı",
+    "toggleEnabled": "Etkin: {{name}}",
+    "switchedOn": "{{name}} monitörü etkinleştirildi",
+    "switchedOff": "{{name}} monitörü devre dışı bırakıldı",
+    "deleted": "{{name}} monitörü silindi",
+    "errors": {
+      "fetch": "Monitörler yüklenemedi",
+      "delete": "Monitör silinemedi",
+      "toggle": "Monitör güncellenemedi"
+    },
+    "deleteConfirm": "{{name}} monitörü silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
+    "bulk": {
+      "codeNotFound": "Artık mevcut değil veya erişiminiz dışında",
+      "codeOwnershipForbidden": "Erişiminiz bunu değiştirmeye izin vermiyor",
+      "codeHasDependents": "Hâlâ kullanımda",
+      "codeValidationFailed": "Kayıtlı ayarlar artık geçerli değil",
+      "deleteConfirm": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
+      "deleteConfirm_one": "{{formatted}} izleyici silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
+      "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
+      "disableTitle_one": "Bu monitör devre dışı bırakılsın mı?",
+      "disableTitle_other": "{{formatted}} monitör devre dışı bırakılsın mı?",
+      "disableMessage": "Devre dışı bırakılan bir monitör yeniden etkinleştirilene kadar uyarı oluşturmaz.",
+      "attached_one": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "attached_other": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "disableTitle": "{{formatted}} monitör devre dışı bırakılsın mı?",
+      "attached": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur."
+    },
+    "builtIn": "Yerleşik",
+    "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
+    "recommended": {
+      "title": "Önerilenler",
+      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin."
+    },
+    "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
+    "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
+    "readOnly": "Monitörleri değiştirme izniniz yok.",
+    "attachedOne": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur."
+  },
+  "monitorFilters": {
+    "searchScope": "Monitörleri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
+    "disabled": "Devre dışı",
+    "notHere": "Monitörler listesi buna göre filtrelenemez",
+    "ownerNotKnown": "Kuruluş bilinmiyor",
+    "leftEnabled": "{{name}} artık etkin ve filtreyle eşleşmiyor",
+    "leftDisabled": "{{name}} artık devre dışı ve filtreyle eşleşmiyor",
+    "noOrgNames": "Kuruluş adları kullanılamıyor; bu nedenle arama, monitörleri kuruluşlarına göre bulamaz.",
+    "attachesHidden_one": "Filtrenin gizlediği {{formatted}} monitörü ekler.",
+    "attachesHidden_other": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
+    "attachesHidden": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
+    "attachesSomeHidden_one": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden_other": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor."
+  },
+  "lifecycle": {
+    "autoResolveOn": "Açık",
+    "autoResolveOff": "Kapalı",
+    "rearmLabel": "Yeniden etkinleştirme",
+    "rearmNewEvidence": "Yeni kanıt",
+    "rearmAfterDelay": "N dakika sonra",
+    "rearmAfterMinutes_one": "{{count}} dakika sonra",
+    "rearmAfterMinutes_other": "{{count}} dakika sonra",
+    "rearmDelayLabel": "Şu süre sonra yeniden etkinleştir (dakika)",
+    "rearmHelp": "Yeni kanıt: kapatılmış uyarıyı yalnızca onun henüz görmediği bir olay yeniden açar. N dakika sonra: kapanmasından itibaren N dakika geçtikten sonra daha eski olaylar da onu yeniden açabilir.",
+    "inheritOption": "Devral ({{value}}, {{source}})",
+    "inheritOptionPlain": "Devral",
+    "sources": {
+      "org": "Kuruluş varsayılanı",
+      "partner": "İş ortağı varsayılanı",
+      "builtin": "Yerleşik varsayılan"
+    },
+    "errors": {
+      "cooldown": "0 ile 1440 arasında bir tam sayı girin.",
+      "cooldownOrInherit": "0 ile 1440 arasında bir tam sayı girin veya devralmak için boş bırakın.",
+      "rearmDelay": "1 ile 1440 arasında tam sayı olarak dakika girin."
+    }
+  },
+  "lifecycleDefaults": {
+    "title": "Yaşam döngüsü varsayılanları",
+    "descriptionPartner": "Tüm kuruluşların monitörleri için varsayılan. Bir kuruluş bunu geçersiz kılabilir; bir monitörün kendi ayarı her ikisinden de önceliklidir.",
+    "descriptionOrg": "Bu kuruluş için iş ortağı varsayılanını geçersiz kılar. Devralmak için bir alanı boş bırakın. Bir monitörün kendi ayarı bundan önceliklidir.",
+    "readOnly": "İş ortağı varsayılanını değiştirme izniniz yok.",
+    "saved": "Yaşam döngüsü varsayılanları kaydedildi",
+    "saveAction": "Varsayılanları kaydet",
+    "overrideCount_one": "{{count}} monitör bunu geçersiz kılıyor",
+    "overrideCount_other": "{{count}} monitör bunu geçersiz kılıyor",
+    "errors": {
+      "load": "Yaşam döngüsü varsayılanları yüklenemedi.",
+      "save": "Yaşam döngüsü varsayılanları kaydedilemedi."
+    },
+    "readOnlyOrg": "Bu varsayılanları değiştirme izniniz yok."
+  },
+  "editor": {
+    "attachedToPolicy": "Monitör oluşturuldu ve ilkeye bağlandı",
+    "titleNew": "Yeni monitör",
+    "titleEdit": "Monitörü düzenle",
+    "breadcrumb": {
+      "monitors": "Monitörler",
+      "new": "Yeni monitör"
+    },
+    "sections": {
+      "watch": "Ne izlenecek",
+      "lifecycle": "Uyarı yaşam döngüsü",
+      "respond": "Yanıtla",
+      "notify": "Bildir",
+      "escalate": "Bir kişiye yükselt",
+      "deployed": "Dağıtıldığı yer"
+    },
+    "lifecycle": {
+      "overrides": {
+        "org": "Bu monitör, kuruluş varsayılanını ({{value}}) geçersiz kılıyor",
+        "partner": "Bu monitör, iş ortağı varsayılanını ({{value}}) geçersiz kılıyor",
+        "builtin": "Bu monitör, yerleşik varsayılanı ({{value}}) geçersiz kılıyor",
+        "unknown": "Bu monitör, devralınan varsayılanı geçersiz kılıyor."
+      },
+      "partnerWideHint": "Kendi varsayılanı olan bir kuruluş, burada gösterilen devralınan değer yerine onu kullanır.",
+      "inheritedUnavailable": "Devralınan değerler yüklenemedi. Yine de kaydedebilirsiniz.",
+      "windowWarning": "Olay penceresi ({{window}} dk), bekleme süresinden ({{cooldown}} dk) kısa. Bekleme süresi sırasında gelen yeni bir olay, uyarı yeniden açılmadan önce pencereden çıkabilir."
+    },
+    "tabs": {
+      "settings": "Ayarlar",
+      "activity": "Etkinlik"
+    },
+    "kindFixed": "Tür, monitör oluşturulurken belirlenir. Başka bir şeyi izlemek için yeni bir monitör oluşturun.",
+    "fields": {
+      "match": "Eşleşme",
+      "name": "Ad",
+      "description": "Açıklama",
+      "kind": "Tür",
+      "severity": "Önem",
+      "cooldownMinutes": "Bekleme Süresi (dakika)",
+      "autoResolve": "Koşul normale döndüğünde otomatik olarak çözümle",
+      "deliveryMode": "Teslimat",
+      "channels": "Kanallar",
+      "escalationPolicy": "Yükseltme politikası",
+      "recurrenceThreshold": "Şu kadar sonra yükselt",
+      "recurrenceWindowDays": "olay, şu gün içinde (gün)",
+      "pauseResponses": "Bir kişi sıfırlayana kadar otomatik yanıtları duraklat",
+      "aiAgent": "Yapay zeka aracısı (yapay zeka triyaj yanıtlarını etkinleştirir)",
+      "psaBoard": "Uyarı ticket’ları için PSA panosu"
+    },
+    "deliveryModes": {
+      "inherit": "Yönlendirme kurallarını kullan",
+      "channels": "Yönlendirme kuralları ve bu kanallar",
+      "none": "Bildirim gönderme"
+    },
+    "responsesHint": "Yanıtlar, ihlalin gerçekleştiği cihazda sırayla çalışır.",
+    "recurrenceHint": "İhlal olaylarında sayılır: yeni bir olay yalnızca koşul düzeldikten sonra başlar.",
+    "ownerScope": {
+      "legend": "Sahip",
+      "partner": "Tüm kuruluşlar (iş ortağı çapında)",
+      "organization": "Yalnızca bu kuruluş"
+    },
+    "actions": {
+      "save": "Monitörü kaydet",
+      "saving": "Kaydediliyor…",
+      "create": "Monitör oluştur",
+      "test": "Bir cihazda test et",
+      "delete": "Sil"
+    },
+    "errors": {
+      "load": "Monitör yüklenemedi",
+      "save": "Monitör kaydedilemedi",
+      "delete": "Monitör silinemedi",
+      "test": "Test başarısız oldu",
+      "generic": "Bir şeyler ters gitti",
+      "invalidCondition": "Bazı koşul değerleri eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
+      "invalidResponses": "Bazı yanıt ayarları eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
+      "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir.",
+      "attachments": "Politika listesi yenilenemedi."
+    },
+    "saved": "Monitör kaydedildi",
+    "deleted": "Monitör silindi",
+    "detached": "Monitör kaldırıldı",
+    "loading": "Monitör yükleniyor…",
+    "noAttachments": "Henüz hiçbir yapılandırma politikasına eklenmedi.",
+    "testResult": {
+      "triggered": "{{device}} üzerinde koşul karşılandı",
+      "notTriggered": "{{device}} üzerinde koşul karşılanmadı"
+    },
+    "testDialog": {
+      "title": "Bir cihazda test et",
+      "selectDevice": "Cihaz",
+      "run": "Testi çalıştır",
+      "saveToTest": "Değişikliklerinizi test etmek için kaydedin"
+    },
+    "deliveryPreview": {
+      "selectOrg": "Teslimatı önizlemek için bir kuruluş seçin.",
+      "failed": "Teslimat önizlenemedi.",
+      "loading": "Teslimat çözümleniyor…",
+      "disabled": "{{name}} (devre dışı)",
+      "unavailable": "Kanal kullanılamıyor",
+      "destination": "{{severity}} için teslimat: {{channels}}",
+      "partnerRule": "İş ortağı kuralı: {{name}}",
+      "orgRule": "Kuruluş kuralı: {{name}}",
+      "partnerDefault": "İş ortağı varsayılanı: {{name}}",
+      "orgDefault": "Kuruluş varsayılanı: {{name}}",
+      "everythingElse": "Diğer her şey",
+      "inboxOnly": "Yalnızca gelen kutusu",
+      "monitorOverride": "Monitöre özel ayar",
+      "escalation": "{{name}} üzerinden yükseltilir",
+      "withoutSite": "Site seçilmedi; siteye özel kurallar uygulanmaz.",
+      "testRules": "Bu kural kümesini test et",
+      "kind": "Monitör türü",
+      "noKind": "Monitör türü yok",
+      "site": "Konum",
+      "noSite": "Site yok",
+      "sitesFailed": "Siteler yüklenemedi.",
+      "manage": "Teslimatı yönet",
+      "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
+      "skipped": "Atlandı {{name}}: {{reason}}",
+      "skippedUnknown": "Bu listede olmayan bir kanal atlandı: {{reason}}",
+      "skipReasons": {
+        "disabled": "devre dışı",
+        "unavailable": "kullanılamıyor"
+      }
+    },
+    "composite": {
+      "children": "Alt koşullar",
+      "add": "Koşul ekle",
+      "matchLabel": "Eşleşme"
+    },
+    "restart": {
+      "label": "Cihazdaki hizmeti yeniden başlat",
+      "maxAttempts": "En fazla yeniden başlatma denemesi",
+      "cooldownSeconds": "Yeniden başlatma bekleme süresi (saniye)"
+    },
+    "networkCheckAsset": {
+      "label": "Varlık",
+      "unbound": "Bağlı varlık yok",
+      "failed": "Varlıklar yüklenemedi",
+      "orgRequired": "Varlık bağlamak için kuruluş sahipliğini seçin.",
+      "pingName": "{{label}} için ping"
+    },
+    "psaBoardDefault": "Bağlantının varsayılan panosunu kullan",
+    "psaBoardHelp": "Bu monitörün uyarı ticket’ları, bağlantının varsayılan panosu yerine bu panoda oluşturulur.",
+    "psaBoardReadOnly": "Uyarı ticket’ları PSA panosu #{{id}} içine gider",
+    "psaBoardUnavailable": "PSA panoları yüklenemedi, bu nedenle pano geçersiz kılma şu anda kullanılamıyor.",
+    "clearsWhen": {
+      "title": "Şu durumda temizlenir",
+      "hint": "Yalnızca uyarıyı tetikleyen olaydan sonra kaydedilen bir olayla temizlenir.",
+      "noneHint": "Kurtarma koşulu ayarlanmadı; tetikleyici eşleşmeyi bıraktığında uyarı temizlenir.",
+      "add": "Kurtarma koşulu ekle",
+      "removeCondition": "Kaldır",
+      "keepCustom": "Özel koşulu koru",
+      "customTitle": "Özel kurtarma koşulu (API)",
+      "customHint": "Bu koşul API üzerinden ayarlandı ve burada düzenlenemez. Kaydetmek onu olduğu gibi korur.",
+      "replaceCustom": "Değiştir",
+      "invalid": "Kurtarma koşulunun değerlerinden biri geçerli değil.",
+      "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu monitörün uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
+    },
+    "load": {
+      "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
+      "noAccess": "Bu monitöre erişiminiz yok.",
+      "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
+    },
+    "pickers": {
+      "scriptsFailed": "Komut dosyaları yüklenemedi.",
+      "softwareFailed": "Yazılım başlıkları yüklenemedi.",
+      "aiAgentsFailed": "Yapay zeka aracıları yüklenemedi.",
+      "testDevicesFailed": "Cihazlar yüklenemedi.",
+      "truncated": "Yalnızca ilk {{shown}} kayıt listeleniyor.",
+      "unknownPolicy": "Bilinmeyen yükseltme politikası ({{id}})"
+    }
+  },
+  "kinds": {
+    "composite": "Bileşik (birkaç koşulun tümü veya herhangi biri)",
+    "cpu": "CPU Kullanımı",
+    "memory": "Bellek Kullanımı",
+    "disk": "Disk Kullanımı",
+    "offline": "Cihaz Çevrimdışı",
+    "event_log": "Olay Günlüğü",
+    "patch_compliance": "Yama uyumluluğu",
+    "service": "Servis durdu",
+    "process": "Süreç durdu",
+    "process_resource": "Süreç kaynağı",
+    "cert_expiry": "Sertifika süresinin dolması",
+    "bandwidth": "Bant genişliği",
+    "disk_io": "Disk G/Ç",
+    "network_errors": "Ağ hataları",
+    "antivirus": "Antivirüs",
+    "software_presence": "Yazılım varlığı",
+    "backup_continuity": "Yedekleme sürekliliği",
+    "script": "Betik denetimi",
+    "network_check": "Ağ denetimi",
+    "hardware_health": "Donanım sağlığı",
+    "time_sync": "Saat eşitleme",
+    "container_image_currency": "Kapsayıcı imajı güncelliği",
+    "disk_runway": "Diskin dolması öngörülüyor"
+  },
+  "fields": {
+    "operator": "Karşılaştırma",
+    "value": "Değer",
+    "durationMinutes": "En az (dakika) boyunca",
+    "category": "Kategori",
+    "level": "Seviye",
+    "sourcePattern": "Kaynak eşleşmesi",
+    "messagePattern": "Mesaj eşleşmesi",
+    "eventIds": "Windows olay kimlikleri",
+    "eventIdsHint": "İsteğe bağlı. Virgülle ayrılmış, örneğin 4625, 4740. Yalnızca bu kimliklere sahip Windows olayları sayılır; tüm olayları saymak için boş bırakın.",
+    "eventIdsInvalid": "0 ile 65535 arasında, virgülle ayrılmış tam sayılar girin.",
+    "countThreshold": "Olaylar",
+    "windowMinutes": "Şu süre içinde (dakika)",
+    "serviceName": "Servis adı",
+    "processName": "Süreç adı",
+    "consecutiveFailures": "Ardışık hatalar",
+    "resource": "Kaynak",
+    "withinDays": "Şu gün içinde sona eriyor (gün)",
+    "direction": "Yön",
+    "errorType": "Hata yönü",
+    "interfaceName": "Arabirim (isteğe bağlı)",
+    "check": "Denetim",
+    "staleAfterDays": "Şu gün sonra eski sayılır (gün)",
+    "minThreatCount": "Asgari tehdit sayısı",
+    "softwareName": "Yazılım adı",
+    "vendor": "Sağlayıcı (isteğe bağlı)",
+    "presence": "Varlık",
+    "version": "Sürüm",
+    "backupCheck": "Denetim",
+    "maxAgeHours": "Azami yaş (saat)",
+    "failureCount": "Hata sayısı",
+    "script": "Çalıştırılacak betik",
+    "scriptSelectPlaceholder": "Bir betik seçin…",
+    "scriptLoadError": "Betikler yüklenemedi",
+    "intervalMinutes": "Şu sıklıkta çalıştır (dakika)",
+    "timeoutSeconds": "Zaman aşımı (saniye)",
+    "breachOnNonZeroExit": "Çıkış kodu sıfır değilse ihlal say",
+    "scriptDurationHint": "İsteğe bağlı. Yalnızca betik, ilk başarısız çalıştırmadan sonuncusuna kadar bu süre boyunca başarısız olmaya devam ederse uyarır. Çalıştırma aralığından kısa bir süre, art arda iki başarısızlık anlamına gelir.",
+    "checkType": "Denetim türü",
+    "target": "Hedef",
+    "port": "Bağlantı noktası",
+    "expectStatus": "Beklenen durum kodu",
+    "pollingIntervalSeconds": "Şu sıklıkta sorgula (saniye)",
+    "match": "Eşleşme",
+    "pingCount": "Yankı istekleri",
+    "expectBanner": "Beklenen banner",
+    "httpMethod": "HTTP yöntemi",
+    "expectedBody": "Yanıt şunu içermeli",
+    "followRedirects": "Yönlendirmeleri izle",
+    "verifySsl": "TLS sertifikasını doğrula",
+    "recordType": "Kayıt türü",
+    "expectedValue": "Beklenen değer",
+    "nameserver": "Ad sunucusu",
+    "degradedIsFailure": "Bozulmuşu hata say",
+    "maxResponseMs": "Şundan yavaşsa başarısız (ms)",
+    "eventLogCollectionNoSource": "Bilgi ve Uyarı düzeyindeki Uygulama olayları yalnızca {{providers}} sağlayıcılarından toplanır. Diğer kaynakların olayları, kaynak bir Olay Günlükleri yapılandırma ilkesinde listelenmedikçe yalnızca Hata veya Kritik düzeyinde bu kuralla eşleşir (Yapılandırma ilkesi → Olay Günlükleri → Uygulama sağlayıcıları).",
+    "eventLogCollectionSourceNotCollected": "Aracı, \"{{source}}\" kaynağından Bilgi veya Uyarı düzeyindeki Uygulama olaylarını, kaynak bir Olay Günlükleri yapılandırma ilkesinde listelenmedikçe toplamaz (Yapılandırma ilkesi → Olay Günlükleri → Uygulama sağlayıcıları). Aksi takdirde bu kural yalnızca kaynağın Hata veya Kritik olaylarıyla eşleşir. Yerleşik sağlayıcılar: {{providers}}."
+  },
+  "operators": {
+    "gt": "büyüktür",
+    "gte": "en az",
+    "lt": "küçüktür",
+    "lte": "en fazla",
+    "eq": "eşittir",
+    "neq": "eşit değildir"
+  },
+  "severities": {
+    "critical": "Kritik",
+    "high": "Yüksek",
+    "medium": "Orta",
+    "low": "Düşük",
+    "info": "Bilgi"
+  },
+  "eventCategories": {
+    "security": "Güvenlik",
+    "hardware": "Donanım",
+    "application": "Başvuru",
+    "system": "Sistem"
+  },
+  "eventLevels": {
+    "info": "Bilgi",
+    "warning": "Uyarı",
+    "error": "Hata",
+    "critical": "Kritik"
+  },
+  "resources": {
+    "cpu": "CPU",
+    "memory": "Bellek"
+  },
+  "directions": {
+    "in": "Gelen",
+    "out": "Giden",
+    "read": "Okuma",
+    "write": "Yazma",
+    "total": "Toplam"
+  },
+  "compositeMatch": {
+    "all": "Tüm koşullar",
+    "any": "Herhangi bir koşul"
+  },
+  "antivirusChecks": {
+    "not_protected": "Korumasız",
+    "definitions_stale": "Tanımlar eski",
+    "realtime_disabled": "Gerçek zamanlı koruma devre dışı",
+    "threats_present": "Tehdit mevcut"
+  },
+  "presences": {
+    "installed": "Yüklü",
+    "not_installed": "Yüklü değil",
+    "version_below": "Şu sürümden düşük"
+  },
+  "backupChecks": {
+    "no_successful_backup": "Başarılı yedekleme yok",
+    "consecutive_failures": "Ardışık hatalar",
+    "completed_with_errors": "Dosya hatalarıyla tamamlandı"
+  },
+  "checkTypes": {
+    "icmp_ping": "ICMP ping testi",
+    "tcp_port": "TCP bağlantı noktası",
+    "http_check": "HTTP denetimi",
+    "dns_check": "DNS denetimi"
+  },
+  "deploy": {
+    "title": "Yapılandırma politikasına ekle",
+    "monitor": "Eklenecek monitör",
+    "monitorCount_one": "{{formatted}} monitör",
+    "monitorCount_other": "{{formatted}} monitör",
+    "selectMonitor": "Bir monitör seçin",
+    "noMonitorsForPartnerGroup": "Bu grubu hiçbir monitör izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
+    "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
+    "partnerWideMonitorsHidden": "İş ortağı genelindeki monitörler listelenmez: Birini eklemek için tam iş ortağı erişimi gerekir.",
+    "partnerWidePoliciesRefused": "Tüm kuruluşlara yönelik yapılandırma politikalarını değiştiremezsiniz; bu nedenle burada hiçbiri seçilemez veya oluşturulamaz.",
+    "noPolicyFits": "Hiçbir yapılandırma politikası bunu kabul edemez. Aşağıda bir tane oluşturun.",
+    "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
+    "newPolicy": "Şunun için bir yapılandırma politikası oluştur:",
+    "levels": {
+      "organization": "bu kuruluş",
+      "site": "bir site",
+      "device_group": "bir cihaz grubu"
+    },
+    "selectPolicy": "Yapılandırma politikası",
+    "attachToPolicy": "Yapılandırma politikasına ekle…",
+    "selectTarget": "Hedef",
+    "noOrgSelected": "Önce bir kuruluş seçin.",
+    "unknownOrganization": "Bilinmeyen kuruluş",
+    "policyName": "Yapılandırma politikasının adı",
+    "defaultName": "Monitörler – {{target}}",
+    "attach": "Ekle",
+    "attached": "Monitör eklendi",
+    "attachedCount_one": "{{formatted}} monitör “{{policy}}” politikasına eklendi",
+    "attachedCount_other": "{{formatted}} monitör “{{policy}}” politikasına eklendi",
+    "progress": "{{total}} monitörden {{done}} tanesi tamamlandı",
+    "stopping": "Durduruluyor…",
+    "report": {
+      "some": "{{total}} monitörden {{attached}} tanesi “{{policy}}” politikasına eklendi",
+      "none": "Hiçbir monitör eklenmedi.",
+      "created": "“{{policy}}” yapılandırma politikası oluşturuldu.",
+      "monitorGone": "Monitör artık mevcut değil.",
+      "policyGone": "Yapılandırma politikası artık mevcut değil. Başka bir tane seçin.",
+      "noAnswer": "Sunucu yanıt vermedi. Monitör yine de eklenmiş olabilir.",
+      "noAnswerNew": "Sunucu yanıt vermedi. Yapılandırma politikası yine de oluşmuş olabilir: Yenisini oluşturmadan önce mevcut politikalar arasında arayın.",
+      "notSent": "Gönderilmeyenler: {{names}}",
+      "before": "Daha önce eklenmiş olanlar: {{names}}"
+    },
+    "cancel": "İptal",
+    "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
+    "detach": "Kaldır",
+    "detachFrom": "{{policy}} politikasından kaldır",
+    "detachMessage": "“{{name}}” monitörü, onu “{{policy}}” üzerinden alan cihazları artık izlemez: başka bir yapılandırma politikası onu hâlâ eklemiyorsa uyarıları orada durur.",
+    "errors": {
+      "loadGroups": "Cihaz grupları yüklenemedi.",
+      "loadSites": "Konumlar yüklenemedi.",
+      "attach": "Monitör eklenemedi",
+      "detach": "Monitör kaldırılamadı",
+      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
+      "notAttachable": "Bu monitör o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik monitörleri, bir kuruluşun politikası ise başka bir kuruluşun monitörünü kabul etmez.",
+      "notAttachableShort": "Bu yapılandırma politikası başka bir kuruluşa veya tüm kuruluşlara ait olduğu için bunları kabul etmiyor",
+      "mixedOwners": "Bu monitörler farklı kuruluşlara ait ve tek bir yapılandırma politikası hepsini içeremez. Her kuruluşun monitörlerini ayrı ayrı ekleyin.",
+      "loadMonitors": "Monitörler yüklenemedi.",
+      "loadPolicies": "Yapılandırma politikaları yüklenemedi."
+    },
+    "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
+    "organizationGroups": "Kuruluş grupları"
+  },
+  "policyTab": {
+    "title": "Monitörler",
+    "description": "Bu politikaya eklenen monitörler. Devre dışı bırakılan satırlar, bir monitörü bu politikanın kapsamı için kapatır; geçersiz kılmalar eşiklerini değiştirir.",
+    "attachExisting": "Mevcut olanı ekle",
+    "createNew": "Monitör oluştur",
+    "empty": "Eklenmiş monitör yok.",
+    "columns": {
+      "monitor": "Monitör",
+      "kind": "Tür",
+      "enabled": "Etkin",
+      "overrides": "Geçersiz Kılmalar",
+      "source": "Kaynak"
+    },
+    "inherited": "Üst düzeyden devralındı",
+    "overrideEditor": {
+      "title": "Bu politika için geçersiz kılma",
+      "clear": "Geçersiz kılmaları temizle"
+    },
+    "save": "Kaydet",
+    "errors": {
+      "save": "Monitörler kaydedilemedi"
+    }
+  },
+  "legacy": {
+    "title": "Eski uyarı kuralları",
+    "description": "Bir monitör tarafından yönetilmeyen bağımsız uyarı kuralları. Yanıtları, teslimatı ve yükseltmeyi bir arada almak için bunları dönüştürün.",
+    "empty": "Dönüştürülmesi gereken bağımsız uyarı kuralı yok.",
+    "columns": {
+      "name": "Ad",
+      "template": "Şablon",
+      "target": "Hedef",
+      "owner": "Sorumlu",
+      "active": "Aktif"
+    },
+    "targets": {
+      "all": "Tüm cihazlar",
+      "org": "Kuruluş",
+      "group": "Cihaz grubu",
+      "device": "Cihaz"
+    },
+    "convert": "Monitöre dönüştür",
+    "converted": "Dönüştürüldü",
+    "notConvertible": "Bu kuralın koşulları tek bir monitör olarak ifade edilemez.",
+    "systemManaged": "Sistem tarafından yönetilen kural. Breeze bu uyarıyı kendisi oluşturur, bu nedenle dönüştürülecek bir şey yoktur.",
+    "errors": {
+      "fetch": "Uyarı kuralları yüklenemedi",
+      "convert": "Kural dönüştürülemedi"
+    },
+    "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
+  },
+  "builtInRules": {
+    "title": "Yerleşik uyarılar",
+    "description": "Breeze'in kendisinin oluşturduğu uyarılar. Bir uyarıyı kendi kuruluşu için durdurmak üzere kapatın; zaten açık olan uyarılar siz çözene kadar açık kalır.",
+    "columns": {
+      "name": "Ad",
+      "organization": "Kuruluş",
+      "active": "Etkin"
+    },
+    "kinds": {
+      "policyViolation": "İlke ihlalleri: {{subject}}",
+      "configCompliance": "Yapılandırma uyumluluğu: {{subject}}"
+    },
+    "toggle": "{{name}} uyarısını aç veya kapat",
+    "switchedOn": "{{name}} açıldı",
+    "switchedOff": "{{name}} kapatıldı",
+    "errors": {
+      "fetch": "Yerleşik uyarılar yüklenemedi",
+      "toggle": "Yerleşik uyarı güncellenemedi"
+    }
+  },
+  "devices": {
+    "title": "Cihazlar",
+    "count": "Cihazlar ({{formatted}})",
+    "columns": {
+      "enabled": "Etkin",
+      "overrides": "Geçersiz Kılmalar",
+      "source": "Kaynak politika"
+    },
+    "empty": "Bu monitör tarafından henüz kapsanan bir cihaz yok.",
+    "openPolicy": "Politikayı aç",
+    "errors": {
+      "fetch": "Cihazlar yüklenemedi"
+    }
+  },
+  "activity": {
+    "title": "Etkinlik",
+    "columns": {
+      "state": "Durum",
+      "openSince": "Şu zamandan beri açık",
+      "episodesInWindow": "Pencere içindeki olaylar",
+      "escalated": "Yükseltildi",
+      "responses": "Yanıtlar"
+    },
+    "state": {
+      "ok": "Sağlıklı",
+      "breach": "İhlal",
+      "unknown": "Bilinmiyor"
+    },
+    "responses": {
+      "active": "Etkin",
+      "paused": "Sıfırlanana kadar yanıtlar duraklatıldı"
+    },
+    "reset": {
+      "button": "Yükseltmeyi sıfırla",
+      "confirm": "{{device}} için yükseltme sıfırlansın mı? Bu, tekrarlama sayacını sıfırlar ve otomatik yanıtları devam ettirir. Açık olayı kapatmaz veya uyarıyı çözmez.",
+      "success": "Yükseltme sıfırlandı",
+      "error": "Yükseltme sıfırlanamadı"
+    },
+    "filters": {
+      "search": "Cihazları ada veya siteye göre arayın",
+      "responsesPaused": "Yanıtlar duraklatıldı",
+      "notHere": "Bir monitörün cihazları buna göre filtrelenemez"
+    },
+    "loadFailed": "Bu izleyicinin etkinliği yüklenemedi.",
+    "factsFailed": "Cihazların durumu, işletim sistemi ve sitesi yüklenemedi.",
+    "episodes": {
+      "title": "Olaylar",
+      "titleOf": "{{device}} üzerindeki olaylar",
+      "show": "Olayları göster",
+      "empty": "Bu cihazda henüz olay yok.",
+      "loadFailed": "Bu cihazın olayları yüklenemedi.",
+      "openAlert": "Uyarıyı aç",
+      "noAlert": "Uyarı yok",
+      "endReason": {
+        "recovered": "Düzeldi",
+        "monitorDetached": "İzleyici ayrıldı"
+      },
+      "outcome": {
+        "queued": "Kuyrukta",
+        "completed": "Tamamlandı",
+        "failed": "Başarısız",
+        "skippedPaused": "Atlandı (yanıtlar duraklatıldı)",
+        "skippedNoResponse": "Atlandı (yanıt yapılandırılmadı)"
+      }
+    }
+  },
+  "conversion": {
+    "banner": {
+      "rowsCount_one": "{{count}} eski kural",
+      "rowsCount_other": "{{count}} eski kural",
+      "policiesCount_one": "{{count}} yapılandırma politikası",
+      "policiesCount_other": "{{count}} yapılandırma politikası",
+      "text": "{{policies}}deki {{rows}} henüz monitöre dönüştürülmedi.",
+      "review": "İncele",
+      "convertEverything": "Tümünü dönüştür…",
+      "confirmTitle": "Tüm yapılandırma politikalarınızdaki her eski kural, izleme ve uyarıyla tetiklenen otomasyon dönüştürülsün mü?",
+      "confirmBody": "İş ortağının tümünde {{policies}}de {{rows}}. Dönüştürülen satırlar yerinde emekliye ayrılır. Diğerleri şimdi inceleme veya elle emekliye ayırma için kalır; gelecekteki bir sürüm kalanları dönüştürür ve dönüştürülemeyenleri emekliye ayırır.",
+      "confirmRun": "Tümünü dönüştür",
+      "convertedAll": "{{policies}}de {{rows}} dönüştürüldü; {{unconvertible}} dönüştürülemedi.",
+      "errors": {
+        "convertAll": "Tümü dönüştürülemedi"
+      }
+    },
+    "pendingPolicies": {
+      "title": "Eski kuralları olan ilkeler",
+      "loading": "İlkeler yükleniyor…",
+      "empty": "Hiçbir ilke satır içi uyarı kuralı, izleme veya uyarıyla tetiklenen otomasyon taşımıyor.",
+      "error": "Eski kurallara sahip ilkeler yüklenemedi."
+    },
+    "title": "Dönüştürme gerekiyor",
+    "description": "Bu ilkedeki satır içi uyarı kuralları, hizmet/süreç izlemeleri ve uyarıyla tetiklenen otomasyonlar henüz monitöre dönüştürülmedi. Dönüştürme, kaynak satırı yerinde emekliye ayırır; hiçbir şey silinmez.",
+    "checking": "Cihazlar kontrol ediliyor…",
+    "devicesChecked_one": "{{count}} cihaz aynı davranış için kontrol edildi.",
+    "devicesChecked_other": "{{count}} cihaz aynı davranış için kontrol edildi.",
+    "blocked": {
+      "parent_unconverted": "Önce üst ilkeyi dönüştürün — satır içi kuralları bu ilkenin neyi devralacağını belirler.",
+      "prerequisite_missing": "Ön koşul olan bir düzeltme bu sunucuda henüz dağıtılmadı. Dönüştürme o zamana kadar devre dışı."
+    },
+    "refusedTitle_one": "Dönüştürme reddedildi: {{count}} cihazın davranışı değişirdi.",
+    "refusedTitle_other": "Dönüştürme reddedildi: {{count}} cihazın davranışı değişirdi.",
+    "convert": "Dönüştür",
+    "convertAll_one": "{{count}} dönüştürülebiliri dönüştür",
+    "convertAll_other": "{{count}} dönüştürülebilirin tümünü dönüştür",
+    "retire": "Emekliye ayır",
+    "converted": "{{rows}} eski satır {{monitors}} monitöre dönüştürüldü.",
+    "retired": "{{name}} emekliye ayrıldı.",
+    "undone_one": "{{count}} dönüştürme geri alındı.",
+    "undone_other": "{{count}} dönüştürme geri alındı.",
+    "openAlerts_one": "{{count}} açık uyarı monitöre taşınıyor",
+    "openAlerts_other": "{{count}} açık uyarı monitöre taşınıyor",
+    "sourceTables": {
+      "config_policy_alert_rules": "Satır içi uyarı kuralı",
+      "config_policy_monitoring_watches": "Hizmet/süreç izleme",
+      "alert_templates": "Uyarı şablonu",
+      "automations": "Uyarıyla tetiklenen otomasyon",
+      "config_policy_automations": "İlke otomasyonu",
+      "network_monitors": "Ağ denetimi"
+    },
+    "outcomes": {
+      "convertible": "Dönüştürülebilir",
+      "unconvertible": "Dönüştürülemez"
+    },
+    "roles": {
+      "primary": "Monitör",
+      "resource_cpu": "CPU monitörü",
+      "resource_memory": "Bellek monitörü",
+      "response": "Yanıt"
+    },
+    "reasons": {
+      "unknown": "Dönüştürülemez ({{code}}).",
+      "nested_group": "Kural, koşul gruplarını iç içe kullanıyor; bileşik bir monitör tek bir düz gruptur.",
+      "no_condition": "Şablonun değerlendirilebilir bir koşulu yok ve hiç tetiklenmedi.",
+      "escalation_policy_axis": "Yükseltme ilkesi bir kuruluşa ait ancak ilke iş ortağı genelinde.",
+      "custom": "Özel koşulların monitör türü yok.",
+      "process_count": "Süreç sayısı koşullarının monitör türü yok."
+    },
+    "errors": {
+      "preview": "Dönüştürme ön izlemesi yüklenemedi",
+      "convert": "Dönüştürme başarısız",
+      "retire": "Emekliye ayırma başarısız",
+      "revert": "Dönüştürme geri alınamadı"
+    },
+    "ledger": {
+      "title": "Dönüştürme geçmişi",
+      "undo": "Geri al",
+      "more": "Daha fazla yükle",
+      "empty": "Dönüştürme geçmişi yok.",
+      "loadFailed": "Dönüştürme geçmişi yüklenemedi.",
+      "system": "Sistem",
+      "unknownUser": "Bilinmeyen kullanıcı",
+      "reverted": "Geri alındı",
+      "deadline": "Eski uyarıların emekliye ayrılması kaynak değerlendiriciyi kaldırdıktan sonra geri alma kullanılamaz."
+    },
+    "errorCodes": {
+      "preview_stale": "İlke bu önizlemeden sonra değişti. Dönüştürmeden önce yeniden önizleyin.",
+      "conversion_contended": "Eş zamanlı değişiklikler dönüştürmeyi kesintiye uğrattı. Hiçbir şey değiştirilmedi. Tekrar deneyin.",
+      "preview_failed": "Önizleme oluşturulamadı. Daha sonra yeniden deneyin.",
+      "equivalence_delta": "Dönüştürülen izleyiciler her cihazda eski kurallar gibi davranmayacak. Dönüştürmeden önce önizlemeyi inceleyin.",
+      "CONVERSION_PREREQUISITE_MISSING": "Gerekli bir platform güncellemesi henüz dağıtılmadığı için dönüştürme yapılamıyor.",
+      "blocked": "Bu dönüştürme engellendi. Önce üst ilkeyi dönüştürün, ardından yeniden deneyin.",
+      "already_converted": "Bu kurallar zaten dönüştürüldü. Güncel durumu görmek için yenileyin.",
+      "partner_wide_denied": "İş ortağı genelindeki ilkeleri dönüştürmek için tam iş ortağı erişimi gerekir.",
+      "policy_not_found": "İlke bulunamadı. Silinmiş olabilir.",
+      "source_not_found": "Eski kural bulunamadı. Zaten dönüştürülmüş veya silinmiş olabilir.",
+      "conversion_not_found": "Bu dönüştürme bulunamadı.",
+      "conversion_revert_unavailable": "Bu dönüştürme artık geri alınamaz.",
+      "invalid_reason": "Bu kullanımdan kaldırma nedeni geçerli değil.",
+      "unknown": "Dönüştürme başarısız oldu. Yeniden deneyin."
+    },
+    "retirement": {
+      "summary_one": "{{count}} eski kural bir monitöre dönüştürülemedi — inceleyin.",
+      "summary_other": "{{count}} eski kural monitörlere dönüştürülemedi — inceleyin.",
+      "review": "İncele",
+      "dismiss": "Kapat",
+      "openAlertsNote": "Bu kurallar artık tetiklenmiyor. Açık uyarıları biri çözene kadar açık kalır; hâlâ gerekiyorsa koşulu bir monitör olarak yeniden oluşturun.",
+      "reasons": {
+        "custom_condition": "özel koşul",
+        "nested_group": "iç içe koşul grubu",
+        "no_condition": "değerlendirilebilir koşul yok",
+        "equivalence_delta": "dönüştürme bazı cihazlarda neyin tetikleneceğini değiştirirdi",
+        "escalation_policy_axis": "yükseltme politikası tek bir kuruluşa ait",
+        "parent_unconverted": "üst politika dönüştürülmedi",
+        "policy_inactive": "politika etkin değil veya arşivlenmiş",
+        "prerequisite_missing": "bu sunucuda ön koşul düzeltmesi eksik",
+        "metric_without_kind": "metriğin monitör türü yok",
+        "child_kind_not_composable": "koşul bileşik monitörde kullanılamaz",
+        "too_many_conditions": "çok fazla koşul",
+        "too_many_responses": "ondan fazla yanıt gerekir",
+        "auto_resolve_conditions": "özel çözüm koşulları korunamıyor",
+        "target_unconvertible": "yanıt hedefi dönüştürülemiyor",
+        "already_managed": "zaten bir monitör tarafından yönetiliyor",
+        "no_org": "denetim hiçbir kuruluşa ait değil",
+        "asset_missing": "bağlı keşfedilen varlık artık mevcut değil",
+        "condition_invalid": "denetim ayarları geçerli bir monitör koşulu oluşturmuyor",
+        "no_active_rules": "denetimin etkin bir uyarı kuralı yok",
+        "multiple_network_rules": "denetimin birden fazla etkin uyarı kuralı var",
+        "network_predicate_unsupported": "uyarı koşulunun monitörlerde karşılığı yok",
+        "network_threshold_out_of_range": "hata eşiği aralık dışında (en fazla 100 ardışık hata)",
+        "site_binding_unrepresentable": "konuma bağlı denetim hiçbir keşfedilen varlığa bağlı değil",
+        "config_override_unrepresentable": "özel hedef veya zaman aşımı korunamıyor",
+        "built_in": "yerleşik sistem kuralı; kendi başına uyarı vermeye devam eder",
+        "no_rules": "şablonda dönüştürülecek kural yok",
+        "target_or_owner": "bir kuralın hedefi veya sahibi şablonundan farklı",
+        "blocked": "dönüştürme engellendi",
+        "disabled_response_automation": "yanıt otomasyonu devre dışı",
+        "alert_workflow_kept": "uyarı iş akışı olduğu gibi korunuyor",
+        "unknown": "dönüştürme reddedildi; kaynağı inceleyin"
+      }
+    }
+  },
+  "device": {
+    "title": "Etkin monitörler",
+    "empty": "Bu cihaza uygulanan monitör yok.",
+    "error": "Etkin monitörler yüklenemedi.",
+    "monitor": "Monitör",
+    "kind": "Tür",
+    "policy": "Kaynak ilke",
+    "state": "Durum",
+    "episode": "Açık olay",
+    "escalation": "Yükseltme"
+  },
+  "monitors": {
+    "fields": {
+      "hardware_health": {
+        "componentTypes": "Bileşenler",
+        "minHealth": "En düşük sağlık düzeyi",
+        "includePredictiveFailure": "Öngörülen arızaları dahil et",
+        "consecutiveSnapshots": "Ardışık anlık görüntüler",
+        "componentTypeOptions": {
+          "controller": "Denetleyiciler",
+          "virtual_disk": "Sanal diskler",
+          "physical_disk": "Fiziksel diskler",
+          "cache_battery": "Önbellek pilleri",
+          "enclosure": "Kasalar",
+          "collector": "İzleme araçları"
+        },
+        "minHealthOptions": {
+          "warning": "Uyarı",
+          "critical": "Kritik"
+        }
+      },
+      "time_sync": {
+        "findings": "Bulgular",
+        "consecutiveSnapshots": "Ardışık anlık görüntüler",
+        "findingOptions": {
+          "pdc_no_external_source": "Orman kökü PDC’sinin dış kaynağı yok",
+          "source_local_clock": "Yerel saat kullanılıyor",
+          "dc_vm_host_sync": "Etki alanı denetleyicisi VM ana bilgisayarıyla eşitleniyor",
+          "ntp_server_unresolvable": "NTP sunucusu adı geçersiz veya çözümlenemiyor",
+          "ntp_peer_unreachable": "NTP eşine ulaşılamıyor",
+          "domain_source_unavailable": "Etki alanı saat kaynağı kullanılamıyor",
+          "member_not_on_hierarchy": "Etki alanı hiyerarşisi kullanılmıyor",
+          "sync_disabled": "Saat eşitleme devre dışı",
+          "sync_stale": "Yakın zamanda başarılı eşitleme yok",
+          "correction_refused": "Saat düzeltmesi reddedildi",
+          "timezone_mismatch": "Saat dilimi beklenenden farklı",
+          "policy_not_applied": "Saat ilkesi uygulanmadı",
+          "policy_conflict_gpo": "Grup İlkesi saat ayarlarını denetliyor"
+        }
+      },
+      "container_image_currency": {
+        "minDaysBehind": "En az gecikme günü"
+      },
+      "disk_runway": {
+        "withinDays": "Şu süre içinde dolması öngörülüyor (gün)",
+        "withinDaysHint": "Gece çalışan depolama tahmininden sonra günde bir kez kontrol edilir. Yalnızca yaklaşık üç haftalık kayıtlı geçmişi ve istikrarlı bir eğilimi olan birimler uyarı oluşturabilir."
+      }
+    }
+  },
+  "httpMethods": {
+    "GET": "GET (al)",
+    "HEAD": "HEAD (yalnızca başlıklar)",
+    "POST": "POST (gönder)",
+    "PUT": "PUT (değiştir)",
+    "OPTIONS": "OPTIONS (yetenekler)"
+  },
+  "dnsRecordTypes": {
+    "A": "A (IPv4 adresi)",
+    "AAAA": "AAAA (IPv6 adresi)",
+    "MX": "MX (posta sunucusu)",
+    "CNAME": "CNAME (takma ad)",
+    "TXT": "TXT (metin)",
+    "NS": "NS (ad sunucusu)"
+  },
+  "printers": {
+    "pages30dPartial": "Okumalar 30 günün tamamını kapsamıyor",
+    "title": "Yazıcılar",
+    "subtitle": "Yazıcılarınızın toner seviyeleri, bitiş tahminleri ve sayfa sayaçları.",
+    "loading": "Yazıcılar yükleniyor…",
+    "cards": {
+      "monitored": "İzlenen",
+      "low": "Sarf malzemesi az",
+      "runsOutSoon": "14 gün içinde bitecek",
+      "notReporting": "Veri göndermiyor",
+      "notMonitored": "İzlenmiyor"
+    },
+    "tabs": {
+      "supplies": "Sarf malzemeleri",
+      "usage": "Kullanım"
+    },
+    "filters": {
+      "allSites": "Tüm konumlar",
+      "allStates": "Tüm yazıcılar",
+      "search": "Yazıcı ara",
+      "clear": "Filtreleri temizle",
+      "site": "Konuma göre filtrele",
+      "state": "Duruma göre filtrele"
+    },
+    "columns": {
+      "printer": "Yazıcı",
+      "organization": "Kuruluş",
+      "site": "Konum",
+      "supplies": "Sarf malzemeleri",
+      "lowest": "En düşük",
+      "runsOut": "Bitiş",
+      "pages30d": "Sayfa, 30 gün",
+      "lastReading": "Son okuma"
+    },
+    "state": {
+      "notMonitored": "İzlenmiyor",
+      "noSupplyData": "Sarf malzemesi verisi yok",
+      "notReporting": "Veri göndermiyor",
+      "paused": "İzleme duraklatıldı",
+      "notReportingSince": "{{date}} tarihinden beri veri göndermiyor"
+    },
+    "reason": {
+      "failing": "Sorgulama başarısız oluyor",
+      "noAgent": "Hiçbir ajan erişemiyor",
+      "noTemplate": "SNMP şablonu yok",
+      "assetMoved": "Yazıcı taşındı",
+      "neverPolled": "Henüz sorgulanmadı"
+    },
+    "supply": {
+      "ok": "Bir miktar kaldı",
+      "unknown": "Seviye bilinmiyor",
+      "spaceLeft": "%{{percent}} boş alan",
+      "level": "{{label}}: %{{percent}} kaldı"
+    },
+    "asOf": "{{date}} itibarıyla",
+    "flags": {
+      "lowToner": "Toner az",
+      "noToner": "Toner bitti"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} gün",
+      "days_other": "~{{count}} gün",
+      "days_many": "~{{count}} gün",
+      "capped": "180+ gün",
+      "basis": "{{days}} günde %{{from}} seviyesinden %{{to}} seviyesine",
+      "learning": "En az 7 günlük okuma gerekiyor",
+      "historyTooLong": "Sarf malzemesi geçmişi okunamayacak kadar uzun"
+    },
+    "actions": {
+      "setUp": "İzlemeyi ayarla",
+      "exportCsv": "CSV olarak dışa aktar",
+      "retry": "Tekrar dene"
+    },
+    "empty": {
+      "noPrinters": "Henüz yazıcı bulunamadı",
+      "noPrintersHint": "Yazıcıları bulmak için bir ağ keşfi çalıştırın",
+      "noMatch": "Bu filtrelerle eşleşen yazıcı yok",
+      "runsOutUnknown": "Hangi yazıcıların 14 gün içinde tükeneceği bilinmiyor"
+    },
+    "truncated": "İlk {{count}} yazıcı gösteriliyor ve yukarıdaki sayılar yalnızca bunları kapsıyor.",
+    "narrow": {
+      "orgOrSite": "Tümünü görmek için bir kuruluş veya konum seçin.",
+      "site": "Tümünü görmek için bir konum seçin."
+    },
+    "error": "Yazıcılar yüklenemedi",
+    "errors": {
+      "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
+    },
+    "export": {
+      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın.",
+      "noEstimates": "Bu dışa aktarmada bitiş tahmini yok: sarf malzemesi geçmişi okunamayacak kadar uzun."
+    },
+    "usage": {
+      "period": {
+        "label": "Dönem",
+        "last30": "Son 30 gün",
+        "thisMonth": "Bu ay",
+        "lastMonth": "Geçen ay",
+        "last90": "Son 90 gün",
+        "custom": "Özel"
+      },
+      "from": "Başlangıç",
+      "to": "Bitiş",
+      "pickRange": "Başlangıcı bitişten sonra olmayacak şekilde bir başlangıç ve bitiş tarihi seçin.",
+      "utcHint": "Günler UTC olarak sayılır.",
+      "columns": {
+        "serial": "Seri numarası",
+        "startCount": "Başlangıç sayacı",
+        "endCount": "Bitiş sayacı",
+        "pages": "Sayfa",
+        "perDay": "Günlük",
+        "replaced": "Değiştirilen",
+        "coverage": "Kapsam"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} sayfa",
+        "pages_other": "{{formatted}} sayfa",
+        "pages_many": "{{formatted}} sayfa",
+        "printers_one": "{{formatted}} yazıcı",
+        "printers_other": "{{formatted}} yazıcı",
+        "printers_many": "{{formatted}} yazıcı",
+        "replaced_one": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_other": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_many": "{{formatted}} sarf malzemesi değiştirildi"
+      },
+      "coverage": "{{days}} günün {{covered}} günü",
+      "partial": "Okumalar {{date}} tarihinde başlıyor",
+      "withoutReadings_one": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyor.",
+      "withoutReadings_other": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
+      "withoutReadings_many": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
+      "break": {
+        "reset": "Sayaç {{date}} tarihinde sıfırlandı",
+        "implausibleJump": "Sayaç {{date}} tarihinde sıçradı, sayılmadı"
+      },
+      "empty": "Bu dönemde okuma yok",
+      "truncated": "Bu raporun bir kısmı gösteriliyor.",
+      "error": "Kullanım raporu yüklenemedi",
+      "tooLarge": "Bu rapor çok büyük. Daha kısa bir dönem seçin (en fazla 366 gün) veya raporu tek bir kuruluş ya da konumla sınırlayın."
+    },
+    "csv": {
+      "organization": "Kuruluş",
+      "site": "Konum",
+      "printer": "Yazıcı",
+      "model": "Cihaz modeli",
+      "serial": "Seri numarası",
+      "state": "Durum",
+      "lowestSupply": "En düşük sarf malzemesi",
+      "lowestPercent": "En düşük yüzde",
+      "runsOutDays": "Bitişe kalan gün",
+      "pages30d": "Sayfa, 30 gün",
+      "lifeCount": "Toplam sayfa sayacı",
+      "lastReading": "Son okuma",
+      "startCount": "Başlangıç sayacı",
+      "endCount": "Bitiş sayacı",
+      "pages": "Yazdırılan sayfa",
+      "pagesPerDay": "Günlük sayfa",
+      "daysCovered": "Okuma olan gün",
+      "partial": "Kısmi dönem",
+      "replaced": "Değiştirilen sarf malzemeleri",
+      "notes": "Sayaç notları"
+    },
+    "estimatesMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tahmini gösterilmiyor. Azalan sarf malzemeleri yalnızca seviyelerine göre sayılır."
+  }
+}

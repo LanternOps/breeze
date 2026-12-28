@@ -1,0 +1,426 @@
+{
+  "titles": {
+    "adminMonitorConversion": "Eski uyarı dönüştürme",
+    "notFound": "Sayfa bulunamadı",
+    "serverError": "Bir şeyler ters gitti",
+    "acceptInvite": "Daveti Kabul Et",
+    "accountConnectedApps": "Bağlı uygulamalar",
+    "accountDelete": "Hesabı sil",
+    "accountDevices": "Güvenilir cihazlar",
+    "accountInactive": "Başlayın",
+    "accountTestApproval": "Onayı test et",
+    "adminAccountDeletionRequestsDetail": "Hesap silme talebi",
+    "adminAccountDeletionRequests": "Hesap silme talepleri",
+    "adminAiKillSwitch": "Yapay Zeka Acil Durdurma Anahtarı",
+    "adminPreviewFeatures": "Önizleme özellikleri",
+    "adminConnectedApps": "Bağlı uygulamalar (yönetici)",
+    "adminLlmProviderCatalog": "LLM Sağlayıcı Kataloğu",
+    "adminQuarantined": "Karantinaya alınmış cihazlar",
+    "adminSystem": "Sistem",
+    "adminThirdPartyCatalog": "Üçüncü Taraf Kataloğu",
+    "adminTrustAct": "Ortak güven eylemi",
+    "adminTrustQueue": "Ortak güven kuyruğu",
+    "adminSendingDomains": "İş ortağı gönderim alan adları",
+    "adminUsersDetailDevices": "Kullanıcı cihazları",
+    "aiAgentsImpact": "Yapay Zeka Etkisi",
+    "aiAgentsFixMemory": "Düzeltme belleği",
+    "flows": "Akışlar",
+    "flowDetail": "Akış",
+    "flowRun": "Akış çalıştırması",
+    "aiAgentsRunsDetail": "Çalıştırma Detayı",
+    "aiAgentsRuns": "Aracı Çalıştırmaları",
+    "aiForOffice": "Breeze AI for Office",
+    "aiRisk": "Yapay Zeka Yönetişimi",
+    "alertsDelivery": "Uyarılar – Teslimat",
+    "alertsCorrelations": "Uyarı Korelasyonları",
+    "alertsDetail": "Uyarı Ayrıntıları",
+    "alertsMonitors": "Uyarılar – Monitörler",
+    "alertsMonitorDetail": "Uyarılar – Monitör",
+    "alerts": "Uyarılar",
+    "analytics": "Analitik",
+    "approvals": "Eylem Onayları",
+    "auditBaselinesDetail": "Uyumluluk Esası",
+    "auditBaselines": "Uyumluluk Esasları",
+    "audit": "Denetim İzi",
+    "auth": "Giriş yapın veya hesap oluşturun",
+    "authConnectSso": "Girişinizi bağlayın",
+    "authMfaSetup": "MFA'yı Ayarla",
+    "authVerifyEmail": "E-postayı Doğrula",
+    "jobsDetail": "İşi Düzenle",
+    "jobs": "İşler",
+    "jobsNew": "Yeni İş",
+    "backup": "Cihaz Yedekleme",
+    "billingInvoices": "Faturalar",
+    "billingInvoicesDetail": "Fatura",
+    "billingQuotes": "Teklifler",
+    "billingQuotesDetail": "Teklif",
+    "c2c": "Bulut Yedekleme",
+    "cisHardening": "CIS Benchmarks",
+    "configurationPoliciesDefaults": "Breeze Varsayılanları",
+    "configurationPoliciesDetail": "Yapılandırma Politikası",
+    "configurationPolicies": "Yapılandırma Politikaları",
+    "configurationPoliciesNew": "Yeni Yapılandırma Politikası",
+    "contracts": "Sözleşmeler",
+    "contractsDetail": "Sözleşme",
+    "contractsNew": "Yeni sözleşme",
+    "devicesCompare": "Cihaz Karşılaştırması",
+    "devicesGroups": "Cihaz Grupları",
+    "devicesUnassigned": "Atanmamış Cihazlar",
+    "devicesDetail": "Cihaz Ayrıntıları",
+    "devices": "Cihazlar ve Varlıklar",
+    "devicesNetworkDetail": "Ağ Varlığı Ayrıntıları",
+    "devicesPosture": "Filo Duruşu",
+    "discovery": "Ağ Keşfi",
+    "dnsSecurity": "DNS Güvenlik",
+    "dr": "Olağanüstü Durum Kurtarma",
+    "extensionsNamePath": "Uzantı",
+    "fleet": "Bulgular",
+    "forgotPassword": "Şifremi Unuttum",
+    "incidentsDetail": "Olay Ayrıntısı",
+    "incidents": "Güvenlik Müdahalesi",
+    "dashboard": "Kontrol Paneli",
+    "integrations": "Entegrasyonlar",
+    "integrationsPsa": "PSA Entegrasyonları",
+    "integrationsWebhooks": "Webhooklar",
+    "login": "Giriş Yap",
+    "logs": "Günlükler",
+    "monitoring": "Ağ",
+    "printers": "Yazıcılar",
+    "oauthConsent": "Erişimi yetkilendir",
+    "oauthError": "Uygulama bağlantısı başarısız oldu",
+    "onedrive": "OneDrive",
+    "organizations": "Organizasyonlar",
+    "organizationsDetail": "Organizasyon",
+    "pam": "Ayrıcalıklı Erişim",
+    "partner": "İş ortağına genel bakış",
+    "patches": "Yamalar",
+    "peripherals": "Çevre Birimi Kontrolü",
+    "quick": "Hızlı Destek",
+    "verify": "Destek isteğini inceleyin",
+    "registerPartner": "Şirketinizi Kaydedin",
+    "remoteFilesDevice": "Uzak Dosya Yöneticisi",
+    "remoteFiles": "Dosya Aktarımı Başlat",
+    "remote": "Uzaktan Erişim",
+    "remoteProxyTunnel": "Ağ Proxy'si",
+    "remoteQuickSupport": "Hızlı Destek",
+    "remoteSessions": "Oturum Geçmişi",
+    "remoteDesktopDevice": "Uzak Masaüstü",
+    "remoteTerminalDevice": "Uzak Terminal",
+    "remoteTerminal": "Terminal Oturumu Başlat",
+    "remoteTools": "Uzaktan Araçlar",
+    "remoteVncTunnel": "VNC Uzak Masaüstü",
+    "reportsBuilder": "Rapor Oluşturucu",
+    "reportsAdhoc": "Anlık Rapor",
+    "reportsDetailEdit": "Raporu Düzenle",
+    "reports": "Raporlar",
+    "reportsNew": "Rapor Oluştur",
+    "reportsSeriesEdit": "Çok Kuruluşlu Raporu Düzenle",
+    "reportsTemplates": "Rapor Şablonları",
+    "resetPassword": "Şifreyi Sıfırla",
+    "scriptsDetail": "Komut Dosyasını Düzenle",
+    "scriptsDetailExecutions": "Çalıştırma Geçmişi",
+    "scripts": "Komut Dosyaları",
+    "scriptsNew": "Yeni Komut Dosyası",
+    "securityAdminAudit": "Yönetici Hesabı Denetimi",
+    "securityAntivirus": "Antivirüs Kapsamı",
+    "securityEdr": "EDR",
+    "securityEncryption": "Şifreleme Durumu",
+    "securityFirewall": "Güvenlik Duvarı Durumu",
+    "security": "Güvenlik",
+    "securityPasswordPolicy": "Parola Politikası",
+    "securityRecommendations": "Güvenlik Önerileri",
+    "securityScore": "Güvenlik Puanı",
+    "securityTrends": "Güvenlik Eğilimleri",
+    "securityUserRisk": "Kullanıcı Riski",
+    "securityVulnerabilities": "Tehditler",
+    "sensitiveData": "Hassas Veriler",
+    "settingsAccessReviews": "Erişim İncelemeleri",
+    "settingsAiAgents": "Yapay Zeka Aracıları",
+    "settingsAiUsage": "Yapay Zeka Kullanımı",
+    "settingsAiScriptAuthoring": "Betik yazımı",
+    "settingsToolSources": "Araç Kaynakları",
+    "settingsApiKeys": "API Anahtarları",
+    "settingsBilling": "Faturalandırma Ayarları",
+    "settingsCatalog": "Ürün Kataloğu",
+    "settingsConnectedApps": "Bağlı uygulamalar",
+    "settingsDeliverableTemplates": "Teslimat şablonları",
+    "settingsCustomFields": "Özel Alanlar",
+    "settingsEnrollmentKeys": "Kayıt Anahtarları",
+    "settings": "Ayarlar",
+    "settingsOfficeAddinBindings": "Outlook Eklenti Bağlamaları",
+    "settingsOrganizationsDetail": "Organizasyon Ayarları",
+    "settingsOrganizationsDetailBilling": "Organizasyon Faturalandırması",
+    "settingsOrganizations": "Organizasyonlar",
+    "settingsPartner": "Ortak Ayarları",
+    "settingsPartnerServicePrincipals": "Hizmet Sorumluları",
+    "settingsProfile": "Profil Ayarları",
+    "settingsRoles": "Roller",
+    "settingsSitesDetail": "Site Ayarları",
+    "settingsSites": "Siteler",
+    "settingsSso": "Tek Oturum Açma (SSO)",
+    "settingsUsers": "Kullanıcılar",
+    "settingsVariables": "Değişkenler",
+    "settingsWebhooks": "Webhooklar",
+    "setup": "İlk Kurulum",
+    "software": "Yazılım Kitaplığı",
+    "softwareInventory": "Yazılım",
+    "softwarePolicies": "Yazılım",
+    "ticketsDetail": "Bilet",
+    "tickets": "Biletler",
+    "ticketsNew": "Bilet Oluştur",
+    "timesheet": "Zaman Çizelgesi",
+    "vulnerabilities": "Güvenlik Açıkları",
+    "aiAgentsFleetDesign": "Filo Tasarımı",
+    "agreementTemplates": "Anlaşma şablonları",
+    "agreementTemplateDetail": "Anlaşma şablonu",
+    "agreementTemplateNew": "Yeni anlaşma şablonu",
+    "signedAgreements": "İmzalı anlaşmalar",
+    "settingsTicketing": "Bilet Ayarları",
+    "securityScans": "IOC Taramaları",
+    "devicesTime": "Saat eşitleme",
+    "adminAiModels": "Yapay zeka modelleri",
+    "adminWisp": "Wisp",
+    "billingAutopay": "Otomatik ödemeler",
+    "endpointMessages": "Uç Nokta Mesajları",
+    "securityDetectionRules": "Tespit Kuralları",
+    "settingsPlan": "Plan ve özellikler",
+    "settingsWispMemory": "Wisp belleği",
+    "wispThread": "Wisp konuşması",
+    "wisp": "Wisp",
+    "wispChat": "Breeze AI",
+    "aiTasks": "Yapay Zekâ Görevleri",
+    "aiTask": "Yapay zekâ görevi",
+    "settingsAi": "Yapay zeka ayarları",
+    "settingsFlowLimits": "Akış sınırları",
+    "ticketsImport": "Biletleri İçe Aktar",
+    "adminPatchAdvisories": "Yama bildirimleri"
+  },
+  "layout": {
+    "metaDescription": "Breeze RMM - Uzaktan İzleme ve Yönetim",
+    "metaDescriptionSetup": "Breeze RMM - İlk Kurulum"
+  },
+  "authShell": {
+    "tagline": "Hız, netlik ve ölçek için tasarlanmış modern RMM platformu."
+  },
+  "authFooter": {
+    "reportAbuse": "Kötüye kullanımı bildir",
+    "security": "Güvenlik"
+  },
+  "errorPage": {
+    "notFoundBody": "Aradığınız sayfa mevcut değil veya taşınmış olabilir.",
+    "serverErrorBody": "Bizim tarafımızda beklenmeyen bir hata oluştu. Ekibimiz bilgilendirildi — lütfen birazdan tekrar deneyin.",
+    "referenceIdLabel": "Referans Kimliği:",
+    "dashboardLink": "Kontrol paneline git",
+    "signInLink": "Giriş yap"
+  },
+  "oauthErrorPage": {
+    "invalidClient": {
+      "heading": "Bu uygulama bağlanamıyor",
+      "body": "Breeze sizi buraya gönderen uygulamayı tanımıyor veya uygulamanın bu Breeze sunucusuna bağlanmasına izin verilmiyor. Uygulamanın bu sunucunun adresiyle ayarlandığını kontrol edin, ardından tekrar deneyin."
+    },
+    "invalidRedirectUri": {
+      "heading": "Bu uygulamanın dönüş adresi kayıtlı değil",
+      "body": "Uygulama, Breeze’den sizi hiç kaydetmediği bir adrese geri göndermesini istedi; bu yüzden Breeze hesabınızı korumak için burada durdu. Uygulamanın geliştiricisi veya yöneticiniz uygulamanın yönlendirme URL’sini düzeltmelidir."
+    },
+    "sessionExpired": {
+      "heading": "Bu oturum açma işleminin süresi doldu",
+      "body": "Bağlantı çok uzun sürdü veya farklı bir tarayıcıda başlatıldı. Uygulamaya dönün ve yeniden bağlanın."
+    },
+    "invalidRequest": {
+      "heading": "Uygulama, Breeze’in kabul edemeyeceği bir istek gönderdi",
+      "body": "Uygulamanın bağlantı isteği eksikti veya bu sunucunun desteklemediği bir şey istedi. Uygulamaya dönün ve tekrar deneyin. Sorun devam ederse uygulamanın geliştiricisiyle iletişime geçin."
+    },
+    "serverError": {
+      "heading": "Breeze bağlantıyı tamamlayamadı",
+      "body": "Bizim tarafımızda bir sorun oluştu. Birkaç dakika bekleyin, ardından uygulamaya dönün ve tekrar deneyin."
+    },
+    "generic": {
+      "heading": "Bu bağlantı tamamlanamadı",
+      "body": "Uygulamaya dönün ve bağlantıyı yeniden başlatın. Sorun devam ederse Breeze yöneticinizle iletişime geçin."
+    },
+    "nextStep": "Hiçbir erişim izni verilmedi. Bu sayfayı kapatabilirsiniz."
+  },
+  "settingsIndex": {
+    "heading": "Ayarlar",
+    "description": "Hesaplar, faturalandırma, cihazlar, yapay zekâ ve entegrasyonlar: tüm ayar sayfaları, gruplanmış ve aranabilir.",
+    "cards": {
+      "ticketing": {
+        "title": "Bilet Yönetimi",
+        "description": "Bilet durumlarını, öncelik SLA'larını, kategorileri ve varsayılan dışa aktarma ayarlarını yapılandırın."
+      },
+      "catalog": {
+        "title": "Ürün Kataloğu",
+        "description": "Donanım, yazılım ve hizmet kalemlerini, fiyatlandırmayı ve paketleri yönetin."
+      },
+      "billing": {
+        "title": "Faturalandırma",
+        "description": "Fatura para birimi, vergi, numaralandırma, koşullar ve varsayılan altbilgi."
+      },
+      "billingPayments": {
+        "description": "Ödeme hatırlatmaları, otomatik ödeme ve kart ücretleri."
+      },
+      "organizations": {
+        "title": "Organizasyonlar",
+        "description": "Organizasyonları, sözleşmeleri ve hesap ayarlarını yönetin."
+      },
+      "users": {
+        "title": "Kullanıcılar",
+        "description": "Kullanıcı davet edin, rolleri yönetin ve erişim izinlerini kontrol edin."
+      },
+      "roles": {
+        "description": "Her rolün neleri görebileceğini ve değiştirebileceğini belirleyin."
+      },
+      "sso": {
+        "title": "Tek Oturum Açma",
+        "description": "SSO sağlayıcılarını yapılandırın, e-posta alan adlarını doğrulayın ve SSO ile girişi zorunlu kılın."
+      },
+      "accessReviews": {
+        "title": "Erişim İncelemeleri",
+        "description": "Periyodik kullanıcı erişim sertifikasyonları çalıştırın ve onay kayıtlarını dışa aktarın."
+      },
+      "connectedApps": {
+        "title": "Bağlı Uygulamalar",
+        "description": "Kiracınıza erişim yetkisi verilen AI istemcilerini inceleyin ve iptal edin."
+      },
+      "integrations": {
+        "description": "Microsoft 365, muhasebe, güvenlik, yedekleme ve diğer hizmetleri bağlayın."
+      },
+      "officeAddinBindings": {
+        "title": "Outlook Eklenti Bağlamaları",
+        "description": "Outlook teknisyen eklentisine bağlı teknisyenleri yönetin ve erişimi iptal edin."
+      },
+      "sites": {
+        "title": "Siteler",
+        "description": "Konumları, saat dilimlerini ve siteye özel ayarları yapılandırın."
+      },
+      "deliverableTemplates": {
+        "title": "Teslimat şablonları",
+        "description": "Bir hizmet katmanını bir kez tanımlayın ve teslimatlarını istediğiniz müşteriye uygulayın."
+      },
+      "enrollmentKeys": {
+        "description": "Aracı yüklendiğinde bir siteye yeni cihaz ekleyen anahtarlar."
+      },
+      "customFields": {
+        "description": "Cihazlarınız için demirbaş etiketi veya satın alma tarihi gibi ek alanlar."
+      },
+      "variables": {
+        "description": "Betiklerin çalışırken okuduğu değerler ve gizli bilgiler."
+      },
+      "ticketChecklistTemplates": {
+        "title": "Bilet kontrol listesi şablonları",
+        "description": "Teknisyenlerinizin herhangi bir bilete uygulayabileceği yeniden kullanılabilir adım listeleri."
+      },
+      "profile": {
+        "title": "Profilim",
+        "description": "Adınız, parolanız, iki adımlı oturum açma, dil ve onay cihazlarınız."
+      },
+      "apiKeys": {
+        "title": "API anahtarları",
+        "description": "Betiklerin ve diğer sistemlerin Breeze API’sini çağırmak için kullandığı anahtarları oluşturun ve iptal edin."
+      },
+      "partnerServicePrincipals": {
+        "title": "Hizmet asıları",
+        "description": "Bir kişi oturum açmadan kuruluşlarınızda çalışan yazılımlar için hesaplar."
+      },
+      "plan": {
+        "title": "Plan ve özellikler",
+        "description": "Planınız, hangi özellikleri içerdiği ve her birinin nereden geldiği."
+      },
+      "wispMemory": {
+        "title": "Wisp belleği",
+        "description": "Wisp’in hatırladıklarını inceleyin, onaylayın ve geri çekin."
+      },
+      "aiAgents": {
+        "description": "Yapay zekâ ajanlarını açıp kapatın ve kendi başlarına neler yapabileceklerini belirleyin."
+      },
+      "aiUsage": {
+        "description": "Kuruluşa göre yapay zekâ mesajları, token’lar ve maliyet."
+      },
+      "aiModels": {
+        "description": "Yapay zekâ sağlayıcılarını bağlayın, model fiyatlarını belirleyin ve varsayılan modeli seçin."
+      },
+      "aiScriptAuthoring": {
+        "description": "Yapay zekânın betik yazarken ve çalıştırırken neler yapabileceği."
+      },
+      "toolSources": {
+        "description": "Yapay zekâ ajanlarının ve akışların kullanabileceği harici araçları bağlayın."
+      },
+      "knowledgeSources": {
+        "description": "Yapay zekânın soruları yanıtlamak için okuduğu belgeler ve web sayfaları."
+      },
+      "flowLimits": {
+        "title": "Akış sınırları",
+        "description": "Akışlar için aylık çalıştırma sınırları ve yapay zeka token sınırı."
+      }
+    },
+    "groups": {
+      "account": "Hesap ve erişim",
+      "billing": "Faturalama ve hizmet masası",
+      "devices": "Cihazlar ve kayıt",
+      "data": "Otomasyon ve veri",
+      "ai": "Yapay zeka",
+      "integrations": "Entegrasyonlar"
+    },
+    "search": {
+      "label": "Ayarlarda ara",
+      "placeholder": "Ayarlarda ara…"
+    },
+    "noResults": "Aramanızla eşleşen ayar yok.",
+    "noResultsAi": "Aramanızla eşleşen yapay zekâ ayarı yok.",
+    "openAll": "Tüm ayarları aç"
+  },
+  "settingsBillingPage": {
+    "heading": "Faturalandırma ayarları",
+    "description": "Müşterileriniz için fatura para birimi, vergi, numaralandırma, koşullar ve altbilgi."
+  },
+  "settingsConnectedAppsPage": {
+    "heading": "Bağlı uygulamalar",
+    "description": "OAuth üzerinden iş ortağınızın verilerine erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
+  },
+  "settingsOrganizationBillingPage": {
+    "backLink": "← Organizasyon ayarları",
+    "heading": "Faturalandırma ayarları",
+    "description": "Bu organizasyonun faturalarında kullanılan vergi kimliği ve fatura adresi."
+  },
+  "alertsCorrelationsPage": {
+    "description": "Gruplandırılmış uyarı olaylarını, paylaşılan kanıtları ve talep üzerine kök neden analizini (RCA) inceleyin."
+  },
+  "reportsBuilderPage": {
+    "breadcrumbReports": "Raporlar",
+    "breadcrumbBuilder": "Oluşturucu",
+    "heading": "Rapor Oluşturucu",
+    "description": "Canlı önizlemelerle rapor tasarlayın, planlayın ve dağıtın."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Raporlar",
+    "breadcrumbAdhoc": "Anlık"
+  },
+  "reportsNewPage": {
+    "breadcrumbReports": "Raporlar",
+    "breadcrumbNew": "Yeni Rapor",
+    "heading": "Rapor Oluştur",
+    "description": "Altyapınızı izlemek ve analiz etmek için yeni bir rapor yapılandırın."
+  },
+  "remoteToolsPage": {
+    "loading": "Uzaktan araçlar yükleniyor...",
+    "loadingHint": "Uzaktan yönetim araçlarına erişmek için bir cihaz seçin"
+  },
+  "remoteDesktopPage": {
+    "loading": "Uzak Masaüstü yükleniyor..."
+  },
+  "remoteTerminalPage": {
+    "loading": "Uzak terminal yükleniyor...",
+    "loadingDeviceName": "Cihaz yükleniyor..."
+  },
+  "authLayout": {
+    "tagline": "Uzaktan İzleme ve Yönetim"
+  },
+  "authPage": {
+    "description": "Breeze RMM - Giriş yapın veya hesap oluşturun",
+    "tagline": "Başlamak için giriş yapın veya hesabınızı oluşturun."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "Bu özellik beta aşamasındadır. Çalışır, ancak değişebilir ve her yapılandırmada test edilmemiştir."
+  }
+}

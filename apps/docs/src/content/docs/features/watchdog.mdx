@@ -1,0 +1,283 @@
+---
+title: Agent Watchdog
+description: A companion service that monitors the Breeze agent process, performs escalating recovery, and provides failover connectivity when the agent is down.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+The **Breeze Watchdog** is a lightweight companion service that runs alongside the Breeze agent on every managed device. It continuously monitors the agent process, automatically recovers it when it becomes unhealthy, and maintains a fallback connection to the Breeze server when the agent is completely down.
+
+The watchdog is installed automatically alongside the agent during normal installation — no separate setup is required.
+
+<Aside>
+  As of **v0.60.1**, the watchdog service is bundled in all platform installers — Windows MSI, macOS PKG, and Linux install scripts. New installs get automatic crash recovery out of the box with no separate installation step needed. Devices installed with earlier versions can upgrade their installer package to add the watchdog.
+</Aside>
+
+<Aside>
+  As of **v0.62.25**, running `breeze-agent service install` from the CLI also auto-bootstraps the watchdog process, so unattended scripted installs are protected against agent crashes without an extra step. On macOS, agent auto-updates re-bootstrap the desktop helper and watchdog so remote control stays available across upgrades.
+</Aside>
+
+---
+
+## How It Works
+
+The watchdog runs as a separate system service (`breeze-watchdog` on Linux, `BreezeWatchdog` on Windows) and monitors the agent through three independent health checks:
+
+1. **Process liveness** — Is the agent process still running? Detects crashes and unexpected exits.
+2. **IPC connectivity** — Can the watchdog reach the agent over its local IPC socket? Detects hangs and deadlocks.
+3. **Heartbeat freshness** — Has the agent sent a heartbeat to the server recently? Detects networking failures and stuck loops.
+
+When a check fails, the watchdog transitions through escalating states — from monitoring to recovery to failover — to bring the agent back to a healthy state.
+
+:::note[Heartbeat freshness uses two independent sources]
+The agent records its last successful heartbeat to a state file on disk, and also reports it to the watchdog over IPC. The freshness check uses **whichever of the two is more recent**.
+
+This matters on endpoints where antivirus or endpoint-security software blocks writes to the agent's data directory. There, the state file is missing or frozen while the agent is demonstrably healthy and still checking in — a blocked *writer*, not a dead agent. Because the live IPC value outranks a stale file, the watchdog will not restart an agent that is still reporting in. Similarly, IPC connectivity counts **any** message received from the agent as evidence of life, not just a reply to the watchdog's own ping, so an agent busy with heavy collection work is not mistaken for a hung one.
+
+From agent 0.124.0, a heartbeat the server answered with **429, 502, 503 or 504** (for example a 503 with `Retry-After` from admission control during an overload) also counts as evidence of life. The agent reached the server and was told to wait, so a restart would not help; the watchdog leaves it running instead of restarting a healthy agent against a busy server.
+:::
+
+---
+
+## States
+
+The watchdog operates as a state machine with five states:
+
+| State | Description |
+|-------|-------------|
+| **Connecting** | Starting up, attempting to establish IPC connection to the agent |
+| **Monitoring** | Agent is healthy; running periodic health checks |
+| **Recovering** | Agent is unhealthy; performing escalating restart attempts |
+| **Standby** | Agent signaled a graceful shutdown (e.g., for an update); waiting a bounded window for it to come back |
+| **Failover** | Recovery attempts exhausted; watchdog is communicating directly with the Breeze server on behalf of the device |
+
+### State transitions
+
+```
+CONNECTING ──ipc connected──→ MONITORING
+CONNECTING ──agent not found─→ RECOVERING
+CONNECTING ──agent unhealthy─→ RECOVERING
+
+MONITORING ──agent unhealthy─→ RECOVERING
+MONITORING ──shutdown intent─→ STANDBY
+
+RECOVERING ──agent recovered─→ MONITORING
+RECOVERING ──ipc connected───→ MONITORING
+RECOVERING ──recovery exhausted──→ FAILOVER
+
+STANDBY ────agent recovered──→ MONITORING
+STANDBY ────ipc connected────→ MONITORING
+STANDBY ────agent unhealthy──→ RECOVERING
+STANDBY ────standby timeout──→ FAILOVER
+STANDBY ────start agent──────→ RECOVERING
+
+FAILOVER ───agent recovered──→ MONITORING
+FAILOVER ───ipc connected────→ MONITORING
+```
+
+<Aside>
+  The **Standby** state handles planned agent downtime — for example, when the agent shuts itself down to apply a self-update. Health signals are ignored for the duration of the announced window, so the watchdog does not fight the very restart the agent asked for.
+
+  That window is bounded. Once it closes, the watchdog acts: if the agent is back and healthy it returns to **Monitoring**, and if the agent is still gone it escalates to **Recovering** and starts it. A shutdown reason the agent itself sends (a user stop, a self-update, a config reload) uses the short **standby grace** window; an unrecognised reason is held to the longer **standby timeout** ceiling and then parks in **Failover** — but only after a best-effort start, so a host is never left stopped indefinitely.
+</Aside>
+
+<Aside type="caution">
+  Because the watchdog restarts an agent that stays down past its standby window, `breeze-agent service stop` is **temporary** while the watchdog is installed — the agent comes back after the standby grace period. To stop the agent durably, stop or uninstall the watchdog as well. Breeze does not block a local administrator from stopping or removing the agent.
+</Aside>
+
+<Aside type="note" title="Known wrinkle on Linux">
+  On Linux, `systemctl stop breeze-agent` currently runs its full 30-second stop
+  timeout and ends in a kill rather than exiting promptly, so the graceful
+  announced-shutdown path above does not complete in time and the agent is
+  recovered through the ordinary unhealthy ladder instead — roughly 30 seconds
+  either way. The practical effects are cosmetic: each `service install` takes
+  about half a minute, and the unit is briefly reported as `failed` before it
+  comes back up. Being restarted is still the outcome, so the durable-stop advice
+  above is unchanged.
+</Aside>
+
+---
+
+## Recovery
+
+When the agent is detected as unhealthy, the watchdog performs escalating recovery actions:
+
+<Steps>
+
+1. **Graceful restart** — asks the system service manager to restart the agent service cleanly.
+
+2. **Force-kill + restart** — terminates the agent process, then starts the service. Used when the agent process is hung and not responding to service stop requests.
+
+3. **Start only** — assumes the previous process is already gone and attempts a fresh service start.
+
+</Steps>
+
+Recovery attempts are tracked within a cooldown window. If the window elapses without exhausting all attempts, the counter resets. If all attempts are exhausted within the window, the watchdog transitions to **Failover**.
+
+---
+
+## Failover
+
+When recovery is exhausted, the watchdog enters **Failover** mode and takes over communication with the Breeze server. In this state the watchdog:
+
+- Sends periodic heartbeats so the device remains visible in the dashboard
+- Polls for commands from the server (restart agent, collect diagnostics, update agent, update watchdog)
+- Ships watchdog health journal excerpts for remote diagnosis
+- Accepts and applies agent or watchdog binary updates pushed from the server
+
+Failover keeps the device manageable even when the agent process is completely down. Once the agent is successfully restarted (either via a server command or manual intervention), the watchdog transitions back to **Monitoring**.
+
+<Aside type="tip">
+  If a device shows `watchdog_status: failover` in the dashboard, it means the agent on that device has crashed and could not be automatically recovered. Use the **Restart Agent** action from the device detail page — the watchdog will receive and execute this command.
+</Aside>
+
+### Restarting the agent from the device page
+
+**Restart agent** is in the device page's action menu. It asks the watchdog, not the agent, to restart the agent, so it works when the agent itself has stopped responding.
+
+1. Open the device and choose **Restart agent** from the actions menu.
+2. The confirmation names the host and shows when the watchdog last reported. If the watchdog has not reported in the last 10 minutes, or never has, the dialog says the request will be refused.
+3. Confirm with MFA. Breeze queues the request and says it was *requested*; the watchdog picks it up on its next poll, usually within about 30 seconds.
+
+Only one restart can be waiting per device. The action needs the `devices:recover_agent` permission; the upgrade to v0.125.0 grants it to the built-in roles that hold `devices:execute` (Org Admin, Org Technician and Partner Technician; Partner Admin has every permission). Add it to custom roles that should use the action. Each request is recorded in the device's event log and the audit log. It is not offered for decommissioned devices.
+
+The watchdog reports only while it is in **Failover**, so on a device whose agent is healthy the request is refused with "Watchdog is not reporting". That is expected: the action is for an agent that has stopped.
+
+---
+
+## Agent-Silent Detection
+
+The watchdog reports its own health to the server through its own connection. That means the watchdog can be perfectly healthy while the main agent has gone quiet — a "silent agent" condition that earlier versions of Breeze couldn't distinguish from a fully-offline device.
+
+The server now watches for this asymmetry on every device. When the main agent stops checking in but the watchdog stays online, the device row shows an amber **Agent silent (watchdog OK)** badge in the dashboard. The badge tells you the device is still reachable through the watchdog and a remote **Restart Agent** action will work — versus a fully-offline device where neither component is responding.
+
+The agent also supervises itself. If its main loop stops making forward progress for an extended period, the agent self-restarts before the watchdog needs to step in, keeping recovery fast for the common transient-stuck case.
+
+---
+
+## Health Journal
+
+The watchdog maintains a local rotating log file called the **health journal**. Each entry records a timestamped event (state transition, health check result, recovery action, IPC message) in structured JSON format.
+
+Journal files rotate by size and count, keeping recent history available for diagnosis without consuming excessive disk space.
+
+You can export the journal locally:
+
+```bash
+breeze-watchdog health-journal
+```
+
+The watchdog also ships journal entries to the Breeze server as diagnostic logs (component prefix `watchdog.*`), which you can query via the API — see [Watchdog Logs](#watchdog-logs-api) below.
+
+---
+
+## Configuration
+
+The watchdog reads its configuration from the same config directory as the agent. Default values are tuned for production use — most deployments do not need to change them.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| Process check interval | 5 s | How often to check if the agent process is alive |
+| IPC probe interval | 30 s | How often to ping the agent over IPC |
+| Heartbeat stale threshold | 3 min | How long since the last heartbeat before the agent is considered stale |
+| Max recovery attempts | 3 | Number of escalating recovery tries before entering failover |
+| Recovery cooldown | 10 min | Window in which recovery attempts are counted; resets after expiry |
+| Standby grace | 2 min | How long an announced shutdown the agent itself signalled is tolerated before the watchdog starts the agent again |
+| Standby timeout | 30 min | Ceiling on any standby. Applies in full only to an unrecognised shutdown reason; the agent's own reasons use the standby grace above |
+| Failover poll interval | 30 s | How often to poll the server for commands during failover |
+
+---
+
+## Automatic repair of a missing watchdog
+
+If the watchdog could not be installed during `breeze-agent service install` (for example because the download failed), an enrolled, running agent installs it later by itself. It does this only when the Breeze server offers a watchdog version for the device, which the server already does for devices with no watchdog and which honours any watchdog version pin. The agent downloads the watchdog through its normal authenticated update path (signed release manifest, SHA-256 checksum, and the same network policy as agent updates), runs that verified binary's own `service install`, and counts the install as successful only once the watchdog service is registered and running. On Linux the download is staged under `/var/lib/breeze/watchdog-stage` and the install runs through a `systemd-run` transient service.
+
+Retries are bounded and persisted across agent restarts. After a failure the agent waits about 5 minutes, then 15 minutes, 45 minutes, 2 hours 15 minutes, and then 6 hours between attempts (with ±20% jitter), for 8 attempts in total. After that it checks once a day. Failures that retrying cannot fix (a signature, checksum, or network-policy refusal) stop immediately and are re-checked only once a week. Upgrading the agent to a new version allows one fresh round of attempts. The retry state is kept in `watchdog-install.state` in the agent's config directory. It is safe to delete, which resets the retry budget but never removes an opt-out. If the file is corrupt, the agent waits a day rather than retrying immediately.
+
+The agent does nothing when its `auto_update` setting is off, when it is a development build, when the host is not yet enrolled (it waits for enrollment), when the host's init system is unsupported (Linux without systemd), or when the operator opted out with `service install --no-watchdog`. See [Installing the agent](/agents/installation#what-gets-installed) for how to opt out and re-enable.
+
+### Retry timeline
+
+| Attempt | Waits before the next attempt after a failure |
+|---|---|
+| 1 | about 5 minutes |
+| 2 | about 15 minutes |
+| 3 | about 45 minutes |
+| 4 | about 2 hours 15 minutes |
+| 5–7 | about 6 hours |
+| 8 | gives up; one probe attempt per day afterwards |
+| Signature, checksum or network-policy failure (any attempt) | gives up at once; one probe attempt per week afterwards |
+
+The first attempt happens on the first heartbeat after enrollment in which the server offers a watchdog version. All waits have ±20% jitter.
+
+### Troubleshooting a watchdog that is not installed
+
+The device's **Details** tab shows a banner when the watchdog could not be installed:
+
+- **Gave up**: the attempts above are used up, or a failure that retrying cannot fix occurred. The banner names the reason (for example a failed download, a signature or integrity check, or a failed install command) and the date it started.
+- **Not supported**: the host cannot run the watchdog service, for example Linux without systemd.
+
+A host that is still retrying, that opted out with `--no-watchdog`, or whose `auto_update` setting is off shows no banner. For those, check the agent log or the device's diagnostic logs.
+
+To retry right away, run `service install --watchdog` on the host (`sudo breeze-agent service install --watchdog` on Linux and macOS, `breeze-agent.exe service install --watchdog` on Windows). It clears any opt-out, resets the retry state, and installs the watchdog now. Fix the cause first when the reason is a signature, integrity or network-policy failure, otherwise the next attempt fails the same way. Deleting `watchdog-install.state` from the agent's config directory also resets the retry budget without installing anything.
+
+The banner clears when the agent stops reporting the failure. `service install --watchdog` restarts an enrolled agent, so the banner clears after its next heartbeat. If you install the watchdog another way (for example `breeze-watchdog service install`), restart the agent service afterwards to clear the banner.
+
+---
+
+## Watchdog Logs API
+
+Watchdog diagnostic logs are queryable through a dedicated API endpoint that filters specifically for watchdog-component logs.
+
+```
+GET /devices/:id/watchdog-logs
+```
+
+### Query parameters
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `level` | string | Comma-separated levels: `debug`, `info`, `warn`, `error` |
+| `component` | string | Filter to a specific watchdog sub-component (e.g., `watchdog.recovery`) |
+| `since` | ISO 8601 | Include only logs at or after this datetime |
+| `until` | ISO 8601 | Include only logs at or before this datetime |
+| `search` | string | Full-text search across message and structured fields |
+| `page` | number | Page number (1-based) |
+| `limit` | number | Results per page (max 500) |
+
+### Example
+
+```bash
+# Get recent watchdog error logs for a device
+GET /api/v1/devices/DEVICE_ID/watchdog-logs?level=warn,error&limit=50
+```
+
+---
+
+## Dashboard Indicators
+
+The devices table includes three watchdog-specific fields:
+
+| Field | Description |
+|-------|-------------|
+| `watchdog_status` | Current watchdog state: `connected` (monitoring), `failover`, or `offline` |
+| `watchdog_last_seen` | Timestamp of the last watchdog heartbeat or check-in |
+| `watchdog_version` | Installed watchdog binary version |
+
+These fields update as the watchdog reports its state through heartbeats and failover polling.
+
+---
+
+## Troubleshooting
+
+**Watchdog status shows `failover`.**
+The agent process crashed and could not be automatically recovered after the configured number of attempts. Use the **Restart Agent** action from the device detail page, or SSH into the device and manually restart the agent service. Check the watchdog logs for recovery failure details: `GET /devices/:id/watchdog-logs?level=error`.
+
+**Watchdog status shows `offline`.**
+The watchdog service itself is not running. Check the system service manager on the device (`systemctl status breeze-watchdog` on Linux, `launchctl list | grep breeze-watchdog` on macOS, `Get-Service BreezeWatchdog` on Windows).
+
+**Agent keeps restarting in a loop.**
+The watchdog recovers the agent, but it immediately crashes again. This is usually caused by a bad configuration file or a corrupted binary. Check the agent's own diagnostic logs for startup errors. The watchdog will eventually exhaust its recovery attempts and enter failover, preventing an infinite restart loop.
+
+**No watchdog logs appearing.**
+The watchdog ships logs through the same diagnostic log pipeline as the agent. Verify the watchdog service is running and the device is online. Watchdog logs use the `watchdog.*` component prefix — they do not appear in the standard agent logs filter unless you query the dedicated endpoint.

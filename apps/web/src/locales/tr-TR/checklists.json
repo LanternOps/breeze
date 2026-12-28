@@ -1,0 +1,114 @@
+{
+  "card": {
+    "title": "Kontrol listesi",
+    "progress": "{{done}} / {{total}}",
+    "empty": "Henüz adım yok.",
+    "addPlaceholder": "Adım ekle",
+    "add": "Ekle",
+    "internalOnly": "Dahili — müşteriye asla gösterilmez",
+    "detailPlaceholder": "Bu adım için isteğe bağlı not"
+  },
+  "actions": {
+    "moveUp": "Yukarı taşı",
+    "moveDown": "Aşağı taşı",
+    "delete": "Sil",
+    "edit": "Düzenle",
+    "save": "Kaydet",
+    "cancel": "Vazgeç",
+    "retry": "Yeniden dene"
+  },
+  "source": {
+    "manual": "Manuel",
+    "deliverable": "Çıktı",
+    "checklist_template": "Şablon",
+    "operator_task": "Yapay zekâ görevi adımı"
+  },
+  "operator": {
+    "viewTask": "Görevi aç",
+    "badgeTitle": "Bir yapay zekâ görevi oluşturdu. İş bitince işaretleyin, görev kendiliğinden devam eder."
+  },
+  "editDoneWarning": "Adım metnini değiştirmek, adımı kimin ve ne zaman tamamladığı bilgisini siler. Yalnızca notu düzenlemek işareti korur.",
+  "resolveConfirm": {
+    "title": "Eksik kontrol listesi",
+    "body_one": "{{total}} adımdan {{count}} tanesi işaretlenmedi. Yine de çözülsün mü?",
+    "body_other": "{{total}} adımdan {{count}} tanesi işaretlenmedi. Yine de çözülsün mü?",
+    "confirm": "Yine de çöz",
+    "cancel": "Geri dön"
+  },
+  "deleteConfirm": {
+    "title": "Adım silinsin mi?",
+    "message": "“{{step}}” kontrol listesinden kalıcı olarak kaldırılır. Bu işlem geri alınamaz.",
+    "notKnown": "Yanıt gelmedi, bu yüzden adımın silinip silinmediği bilinmiyor. Kontrol listesi yeniden yükleniyor."
+  },
+  "errors": {
+    "loadFailed": "Kontrol listesi yüklenemedi.",
+    "saveFailed": "Kontrol listesi adımı kaydedilemedi.",
+    "reorderFailed": "Kontrol listesi yeniden sıralanamadı.",
+    "tickRequiresUser": "Bir adımı işaretlemek, oturum açmış bir kullanıcı oturumu gerektirir.",
+    "operatorStepWaiting": "Bir yapay zekâ görevi hâlâ bu adımı bekliyor, bu yüzden silinemez. İş bitince işaretleyin ya da önce görevi durdurun."
+  },
+  "templates": {
+    "title": "Kontrol listesi şablonları",
+    "subtitle": "Teknisyenlerinizin herhangi bir bilete uygulayabileceği yeniden kullanılabilir prosedürler.",
+    "allOrganizations": "Tüm kuruluşlar",
+    "partnerWideHint": "Yönettiğiniz her kuruluşa, şimdi ve gelecekte uygulanır.",
+    "thisOrganizationOnly": "Yalnızca bu kuruluş",
+    "scope": "Bu şablonu kim kullanabilir",
+    "name": "Ad",
+    "description": "Açıklama",
+    "instructions": "Dahili talimatlar",
+    "instructionsHint": "Dahili — müşteriye asla gösterilmez.",
+    "isActive": "Aktif",
+    "inactive": "Etkin değil",
+    "inactiveHint": "Etkin olmayan şablonlar zaten kullanıldıkları yerlerde bağlı kalır, ancak seçicilerde görünmeye devam etmez.",
+    "steps": "Adımlar",
+    "addStep": "Adım ekle",
+    "stepLabelPlaceholder": "Adım etiketi",
+    "empty": "Henüz şablon yok.",
+    "create": "Yeni şablon",
+    "save": "Kaydet",
+    "cancel": "Vazgeç",
+    "delete": "Sil",
+    "deleteTitle": "Kontrol listesi şablonu silinsin mi?",
+    "deleteMessage": "“{{name}}” ve adımları silinir. Biletlerdeki kontrol listeleri kalır. Bu işlem geri alınamaz.",
+    "deleteStepMessage": "“{{step}}”, “{{template}}” şablonundan kaldırılır. Biletlerdeki kontrol listelerinde kalır. Bu işlem geri alınamaz.",
+    "apply": "Şablonu uygula",
+    "applyCta": "Uygula",
+    "choosePlaceholder": "Bir şablon seçin",
+    "applyMode": {
+      "append": "Bu adımları mevcut kontrol listesine ekle",
+      "replaceUnticked": "İşaretlenmemiş adımları değiştir (tamamlanan adımlar korunur)"
+    },
+    "errors": {
+      "loadFailed": "Kontrol listesi şablonları yüklenemedi.",
+      "saveFailed": "Kontrol listesi şablonu kaydedilemedi.",
+      "stepsChanged": "Bu yapılmadı: “{{name}}” adımları bu arada değişti. Liste şimdi güncel hâllerini gösteriyor.",
+      "stepGone": "“{{name}}” adımı bu arada silindi. Metniniz şimdi yeni adım alanında.",
+      "templateGone": "“{{name}}” şablonu artık yok.",
+      "applyFailed": "Kontrol listesi şablonu uygulanamadı.",
+      "operatorStepWaiting": "Bir yapay zekâ görevi bu biletin işaretlenmemiş adımlarından birini bekliyor, bu yüzden şablon bu adımların yerini alamaz. Bunun yerine “Bu adımları mevcut kontrol listesine ekle” seçeneğini seçin, iş bitince adımı işaretleyin ya da önce görevi durdurun.",
+      "saveAsFailed": "Kontrol listesi şablon olarak kaydedilemedi.",
+      "noSteps": "Bu biletin kaydedilecek yeniden kullanılabilir adımı yok.",
+      "duplicateFailed": "Kontrol listesi şablonu çoğaltılamadı."
+    },
+    "duplicate": "Çoğalt",
+    "duplicateSuccess": "“{{name}}” olarak çoğaltıldı.",
+    "toast": {
+      "created": "Şablon oluşturuldu",
+      "saved": "Şablon kaydedildi",
+      "deleted": "Şablon silindi",
+      "stepAdded": "Adım eklendi",
+      "stepSaved": "Adım kaydedildi",
+      "stepDeleted": "Adım silindi",
+      "orderSaved": "Sıralama kaydedildi"
+    },
+    "saveAs": {
+      "cta": "Şablon olarak kaydet",
+      "name": "Şablon adı",
+      "allOrganizations": "Tüm kuruluşlar için kullanılabilir yap",
+      "submit": "Şablonu kaydet",
+      "success": "“{{name}}” şablonu olarak kaydedildi.",
+      "skipped": "Dışarıda bırakılanlar: {{operator}} yapay zekâ görevi adımı ve {{duplicates}} tekrarlanan adım."
+    }
+  }
+}

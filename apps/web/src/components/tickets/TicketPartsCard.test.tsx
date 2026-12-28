@@ -1,0 +1,559 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
+
+const fetchWithAuth = vi.fn();
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
+const showToast = vi.fn();
+vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
+
+import TicketPartsCard from './TicketPartsCard';
+
+const parts = [{ id: 'p-1', ticketId: 'tk-1', description: 'SSD 1TB', partNumber: null, vendor: null, quantity: '2.00', unitPrice: '99.00', costBasis: '60.00', isBillable: true, billingStatus: 'not_billed', notes: null, currencyCode: 'EUR' }];
+const jsonRes = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
+
+beforeEach(() => {
+  fetchWithAuth.mockReset();
+  fetchWithAuth.mockImplementation(async (url: string) =>
+    url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({}));
+});
+
+describe('TicketPartsCard', () => {
+  it('lists parts with line totals and margin', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    const row = await screen.findByTestId('ticket-part-p-1');
+    expect(row.textContent).toContain('SSD 1TB');
+    expect(row.textContent).toContain('2 × €99.00');
+    expect(row.textContent).toContain('€198.00');
+    expect(row.textContent).toContain('€78.00');
+    expect(row.textContent).not.toContain('$');
+  });
+
+  it('formats each part in its own stamped currency', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url === '/tickets/tk-1/parts'
+        ? jsonRes([
+            ...parts,
+            { ...parts[0], id: 'p-2', description: 'Cable', quantity: '3.00', unitPrice: '1000.00', costBasis: null, currencyCode: 'JPY' },
+          ])
+        : jsonRes({}));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    const jpy = await screen.findByTestId('ticket-part-p-2');
+    expect(jpy.textContent).toContain('3 × ¥1,000');
+    expect(jpy.textContent).toContain('¥3,000');
+    expect(jpy.textContent).not.toContain('$');
+    expect(screen.getByTestId('ticket-part-p-1').textContent).toContain('€198.00');
+  });
+
+  it('formats line total, unit price and margin in the currency each row carries', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url === '/tickets/tk-1/parts' ? jsonRes(parts.map((p) => ({ ...p, currencyCode: 'GBP' }))) : jsonRes({}));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    const row = await screen.findByTestId('ticket-part-p-1');
+    expect(row.textContent).toContain('2 × £99.00');
+    expect(row.textContent).toContain('£198.00');
+    expect(row.textContent).toContain('£78.00');
+  });
+
+  it('adds a part', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'RAM 16GB' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '45.50' } });
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find((args) => args[0] === '/tickets/tk-1/parts' && (args[1] as RequestInit)?.method === 'POST');
+      expect(call).toBeTruthy();
+      expect(JSON.parse((call![1] as RequestInit).body as string)).toMatchObject({ description: 'RAM 16GB', quantity: 1, unitPrice: 45.5 });
+    });
+  });
+
+  it('says what is missing instead of doing nothing (F6)', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    expect(screen.queryByTestId('ticket-parts-form-description-problem')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    expect(screen.getByTestId('ticket-parts-form-description-problem')).toHaveTextContent('Enter a description.');
+    expect(screen.getByTestId('ticket-parts-form-quantity-problem')).toHaveTextContent('Enter a quantity above 0.');
+    // An empty price is missing, not zero: a part without a price must not land on an invoice for nothing.
+    expect(screen.getByTestId('ticket-parts-form-unit-price-problem')).toHaveTextContent('Enter a unit price of 0 or more.');
+    fireEvent.change(screen.getByTestId('ticket-parts-form-cost-basis'), { target: { value: '-1' } });
+    expect(screen.getByTestId('ticket-parts-form-cost-basis-problem')).toHaveTextContent('Enter a cost of 0 or more');
+    expect(fetchWithAuth.mock.calls.some((a) => (a[1] as RequestInit)?.method === 'POST')).toBe(false);
+  });
+
+  it('two quick presses add one part; an explicit price of 0 is allowed', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '0' } });
+    act(() => { const b = screen.getByTestId('ticket-parts-form-submit'); b.click(); b.click(); });
+    await waitFor(() => expect(screen.queryByTestId('ticket-parts-form')).toBeNull());
+    expect(fetchWithAuth.mock.calls.filter((a) => (a[1] as RequestInit)?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('no answer to Add part: not known, the parts are read again, the form stays', async () => {
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') throw new TypeError('Failed to fetch');
+      return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '5' } });
+    const reads = () => fetchWithAuth.mock.calls.filter((a) => a[0] === '/tickets/tk-1/parts' && !(a[1] as RequestInit)?.method).length;
+    const before = reads();
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('Cable');
+  });
+
+  it('requires confirmation before deleting — first Delete click does not call the API', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    // The question names the part; no DELETE request yet
+    expect(await screen.findByTestId('ticket-part-delete-dialog')).toHaveTextContent(parts[0].description);
+    expect(
+      fetchWithAuth.mock.calls.some(
+        (args) => args[0] === '/tickets/parts/p-1' && (args[1] as RequestInit)?.method === 'DELETE',
+      ),
+    ).toBe(false);
+  });
+
+  it('deletes a part via /tickets/parts/:id after confirming', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-confirm'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/parts/p-1', expect.objectContaining({ method: 'DELETE' })));
+  });
+
+  it('a delete without an answer says that the result is not known and reads the parts again', async () => {
+    let reads = 0;
+    let deletes = 0;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') { deletes += 1; throw new TypeError('Failed to fetch'); }
+      if (url === '/tickets/tk-1/parts') { reads += 1; return jsonRes(parts); }
+      return jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    const confirm = await screen.findByTestId('ticket-part-delete-confirm');
+    act(() => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(deletes).toBe(1);
+    expect(screen.getByTestId('ticket-part-p-1')).toBeInTheDocument();
+  });
+
+  it('cancel dismisses the confirm without deleting', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    await screen.findByTestId('ticket-part-delete-dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('ticket-part-delete-dialog')).toBeNull());
+    expect(
+      fetchWithAuth.mock.calls.some(
+        (args) => args[0] === '/tickets/parts/p-1' && (args[1] as RequestInit)?.method === 'DELETE',
+      ),
+    ).toBe(false);
+    // Delete button is back
+    expect(screen.getByTestId('ticket-part-delete-p-1')).toBeTruthy();
+  });
+
+  it('edits a part — preserves costBasis as number, omits sparse fields', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'SSD 2TB' } });
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find(
+        (args) => args[0] === '/tickets/parts/p-1' && (args[1] as RequestInit)?.method === 'PATCH',
+      );
+      expect(call).toBeTruthy();
+      const body = JSON.parse((call![1] as RequestInit).body as string) as Record<string, unknown>;
+      expect(body.costBasis).toBe(60);
+      expect(Object.keys(body)).not.toContain('partNumber');
+      expect(Object.keys(body)).not.toContain('vendor');
+      expect(Object.keys(body)).not.toContain('notes');
+    });
+  });
+
+  // Review #5 (#3776): a billed part may still have its description edited, but
+  // the API 409s (PART_BILLED) when any locked field is PRESENT in the body.
+  it('edits a billed part with a description-only PATCH body and disables the locked inputs', async () => {
+    const billed = [{ ...parts[0], id: 'p-b', billingStatus: 'billed' }];
+    fetchWithAuth.mockImplementation(async (url: string) => (url === '/tickets/tk-1/parts' ? jsonRes(billed) : jsonRes({})));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-b'));
+    for (const id of ['ticket-parts-form-quantity', 'ticket-parts-form-unit-price', 'ticket-parts-form-cost-basis', 'ticket-parts-form-billable']) {
+      expect((screen.getByTestId(id) as HTMLInputElement).disabled).toBe(true);
+    }
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'SSD 1TB (Samsung)' } });
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find(
+        (args) => args[0] === '/tickets/parts/p-b' && (args[1] as RequestInit)?.method === 'PATCH',
+      );
+      expect(call).toBeTruthy();
+      expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ description: 'SSD 1TB (Samsung)' });
+    });
+  });
+
+  // BQ-7: a PATCH 404 means the part was deleted underneath the tech. Saving
+  // must not leave a ghost row stuck in edit mode — exit edit mode and
+  // refetch so the row disappears from the list.
+  it('exits edit mode and refetches when saving a 404d (deleted) part', async () => {
+    let listCalls = 0;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/tickets/parts/p-1' && init?.method === 'PATCH') {
+        return { ok: false, status: 404, json: async () => ({ error: 'not found' }) } as Response;
+      }
+      if (url === '/tickets/tk-1/parts') {
+        listCalls += 1;
+        return jsonRes(listCalls === 1 ? parts : []);
+      }
+      return jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'SSD 2TB' } });
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => expect(screen.queryByTestId('ticket-parts-form')).toBeNull());
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screen.queryByTestId('ticket-part-p-1')).toBeNull());
+  });
+
+  // BQ-7: same pattern for delete — a 404 (already gone) must not leave the
+  // confirm affordance stuck on a ghost row.
+  it('exits confirm mode and refetches when deleting a 404d (already-deleted) part', async () => {
+    let listCalls = 0;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/tickets/parts/p-1' && init?.method === 'DELETE') {
+        return { ok: false, status: 404, json: async () => ({ error: 'not found' }) } as Response;
+      }
+      if (url === '/tickets/tk-1/parts') {
+        listCalls += 1;
+        return jsonRes(listCalls === 1 ? parts : []);
+      }
+      return jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('ticket-part-delete-dialog')).toBeNull());
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screen.queryByTestId('ticket-part-p-1')).toBeNull());
+  });
+
+  it('adds a part from the catalog — prefills fields and links catalogItemId (#1368)', async () => {
+    const catItem = {
+      id: 'cat-1', partnerId: 'p1', itemType: 'hardware', name: 'NVMe 1TB', sku: 'NV-1', description: null,
+      // The prefill must come from the price book row in the org currency.
+      billingType: 'one_time', costBasis: '90.00', costCurrency: 'USD', markupPercent: null, unitOfMeasure: 'each',
+      taxable: false, taxCategory: null, isBundle: false, isActive: true, createdAt: '', updatedAt: '',
+      prices: [{ currencyCode: 'USD', unitPrice: '150.00' }],
+    };
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/tickets/tk-1/parts') return jsonRes(parts);
+      if (url.startsWith('/catalog')) return jsonRes([catItem]);
+      return jsonRes({});
+    });
+
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
+    fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1'));
+
+    expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('NVMe 1TB');
+    expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(150);
+    expect(screen.getByTestId('ticket-parts-form-cost-basis')).toHaveValue(90);
+    expect(screen.getByTestId('ticket-parts-form-linked')).toHaveTextContent('NVMe 1TB');
+
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find(
+        (args) => args[0] === '/tickets/tk-1/parts' && (args[1] as RequestInit)?.method === 'POST',
+      );
+      expect(call).toBeTruthy();
+      expect(JSON.parse((call![1] as RequestInit).body as string)).toMatchObject({
+        description: 'NVMe 1TB', unitPrice: 150, catalogItemId: 'cat-1',
+      });
+    });
+  });
+
+  it('links a catalog item that only the search finds, beyond the loaded ones', async () => {
+    const catItem = (id: string, name: string) => ({
+      id, partnerId: 'p', itemType: 'hardware', name, sku: null, description: null, isBundle: false, isActive: true,
+      costBasis: null, costCurrency: null, prices: [{ currencyCode: 'USD', unitPrice: '80.00' }],
+    });
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/catalog')) return jsonRes(url.includes('search=') ? [catItem('cat-900', 'Zebra scanner')] : [catItem('cat-1', 'NVMe 1TB')]);
+      return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'Zebra' } });
+    fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-900'));
+    expect(await screen.findByTestId('ticket-parts-form-linked')).toHaveTextContent('Zebra scanner');
+    expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(80);
+  });
+
+  it('says that the catalog could not be read, and reads it again on Retry', async () => {
+    let failing = true;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/catalog')) return failing ? jsonRes(null, 500) : jsonRes([{ id: 'cat-1', name: 'NVMe', isActive: true, isBundle: false, prices: [] }]);
+      return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    const error = await screen.findByTestId('ticket-parts-catalog-error');
+    failing = false;
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-parts-catalog-picker-input')).toBeInTheDocument();
+  });
+
+  it('shows a stored link beyond the loaded items by name, and can remove it', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/catalog/cat-900') return jsonRes({ item: { id: 'cat-900', name: 'Zebra scanner' } });
+      if (url.startsWith('/catalog')) return jsonRes([]);
+      return url === '/tickets/tk-1/parts' ? jsonRes([{ ...parts[0], catalogItemId: 'cat-900' }]) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    await waitFor(() => expect(screen.getByTestId('ticket-parts-form-linked')).toHaveTextContent('Zebra scanner'));
+    fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
+    expect(screen.queryByTestId('ticket-parts-form-linked')).toBeNull();
+  });
+
+  it('unlinks a catalog selection, keeping the prefilled fields free-text', async () => {
+    const catItem = {
+      id: 'cat-1', partnerId: 'p1', itemType: 'hardware', name: 'NVMe 1TB', sku: 'NV-1', description: null,
+      billingType: 'one_time', unitPrice: '150.00', costBasis: '90.00', markupPercent: null, unitOfMeasure: 'each',
+      taxable: false, taxCategory: null, isBundle: false, isActive: true, createdAt: '', updatedAt: '',
+    };
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/tickets/tk-1/parts') return jsonRes(parts);
+      if (url.startsWith('/catalog')) return jsonRes([catItem]);
+      return jsonRes({});
+    });
+
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
+    fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1'));
+
+    fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
+    expect(screen.queryByTestId('ticket-parts-form-linked')).toBeNull();
+    expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('NVMe 1TB');
+
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    // The item carries no price in this ticket's currency: it has to be entered.
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '150' } });
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find(
+        (args) => args[0] === '/tickets/tk-1/parts' && (args[1] as RequestInit)?.method === 'POST',
+      );
+      expect(JSON.parse((call![1] as RequestInit).body as string).catalogItemId).toBeNull();
+    });
+  });
+
+  describe('currency-aware catalog prefill (#3775)', () => {
+    const catItem = (over: Record<string, unknown> = {}) => ({
+      id: 'cat-1', partnerId: 'p1', itemType: 'hardware', name: 'NVMe 1TB', sku: 'NV-1', description: null,
+      billingType: 'one_time', unitPrice: '999.00', costBasis: '90.00', costCurrency: 'USD', markupPercent: null, unitOfMeasure: 'each',
+      taxable: false, taxCategory: null, isBundle: false, isActive: true, createdAt: '', updatedAt: '',
+      prices: [{ currencyCode: 'EUR', unitPrice: '120.00' }, { currencyCode: 'USD', unitPrice: '150.00' }],
+      ...over,
+    });
+    const pick = async (currencyCode?: string) => {
+      render(<TicketPartsCard ticketId="tk-1" currencyCode={currencyCode} />);
+      fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+      fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
+      fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1'));
+    };
+
+    it('prefills the EUR price and leaves cost blank when the cost is in USD', async () => {
+      fetchWithAuth.mockImplementation(async (url: string) =>
+        url.startsWith('/catalog') ? jsonRes([catItem()]) : url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({}));
+      await pick('EUR');
+      expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(120);
+      expect(screen.getByTestId('ticket-parts-form-cost-basis')).toHaveValue(null);
+    });
+
+    it('leaves the price blank when the book has no row in the org currency', async () => {
+      fetchWithAuth.mockImplementation(async (url: string) =>
+        url.startsWith('/catalog') ? jsonRes([catItem({ prices: [{ currencyCode: 'USD', unitPrice: '150.00' }] })]) : url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({}));
+      await pick('EUR');
+      expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(null);
+      expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('NVMe 1TB');
+    });
+
+    it('leaves price and cost blank when no currency is known', async () => {
+      fetchWithAuth.mockImplementation(async (url: string) =>
+        url.startsWith('/catalog') ? jsonRes([catItem()]) : url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({}));
+      await pick(undefined);
+      expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(null);
+      expect(screen.getByTestId('ticket-parts-form-cost-basis')).toHaveValue(null);
+    });
+  });
+
+  // #10073: a merged tombstone answers every part write with 409 TICKET_MERGED.
+  describe('read-only (merged tombstone)', () => {
+    it('lists parts but offers no add, edit or delete', async () => {
+      render(<TicketPartsCard ticketId="tk-1" readOnly />);
+      expect((await screen.findByTestId('ticket-part-p-1')).textContent).toContain('SSD 1TB');
+      expect(screen.getByTestId('ticket-parts-add-toggle')).toBeDisabled();
+      expect(screen.queryByTestId('ticket-part-edit-p-1')).toBeNull();
+      expect(screen.queryByTestId('ticket-part-delete-p-1')).toBeNull();
+      fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+      expect(screen.queryByTestId('ticket-parts-form')).toBeNull();
+    });
+
+    it('closes an open part form when the ticket becomes read-only', async () => {
+      const { rerender } = render(<TicketPartsCard ticketId="tk-1" />);
+      fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+      expect(screen.getByTestId('ticket-parts-form')).toBeInTheDocument();
+      rerender(<TicketPartsCard ticketId="tk-1" readOnly />);
+      expect(screen.queryByTestId('ticket-parts-form')).toBeNull();
+    });
+  });
+});
+
+describe('TicketPartsCard scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests neither parts nor catalog and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    const { container } = render(<TicketPartsCard ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-parts-card"]')).toBeNull();
+  });
+
+  it('partner scope: still requests parts and the catalog', async () => {
+    authToken.value = tokenFor('partner');
+    render(<TicketPartsCard ticketId="tk-1" />);
+    await screen.findByTestId('ticket-part-p-1');
+    const urls = fetchWithAuth.mock.calls.map((c) => String(c[0]));
+    expect(urls).toContain('/tickets/tk-1/parts');
+    expect(urls.some((u) => u.startsWith('/catalog'))).toBe(true);
+  });
+});
+
+// #14905: "No parts." is an answer, so only a read that succeeded may give it.
+describe('TicketPartsCard failed reads', () => {
+  const failed = (status: number) => ({ ok: false, status, json: async () => ({ error: 'x' }) }) as Response;
+  const partsRoute = (answer: (ticketId: string) => Response | Promise<Response>) => {
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      const m = /^\/tickets\/([^/]+)\/parts$/.exec(url);
+      return m && !init?.method ? answer(m[1]) : jsonRes({});
+    });
+  };
+
+  it.each([
+    ['a 500', () => failed(500)],
+    ['a 403', () => failed(403)],
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a body without a list', () => jsonRes(null)],
+  ])('shows an error with Retry, never "No parts.", after %s', async (_name, answer) => {
+    partsRoute(answer as () => Response | Promise<Response>);
+    const onCountChange = vi.fn();
+    render(<TicketPartsCard ticketId="tk-1" onCountChange={onCountChange} />);
+    expect(await screen.findByTestId('ticket-parts-error')).toHaveTextContent('Parts could not be loaded.');
+    expect(screen.queryByTestId('ticket-parts-empty')).toBeNull();
+    expect(onCountChange).not.toHaveBeenCalledWith(expect.any(Number));
+
+    partsRoute(() => jsonRes([]));
+    fireEvent.click(screen.getByTestId('ticket-parts-retry'));
+    expect(await screen.findByTestId('ticket-parts-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-parts-error')).toBeNull();
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(0));
+  });
+
+  it('does not say "No parts." while the first read is still running', async () => {
+    partsRoute(() => new Promise<Response>(() => {}));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    await act(async () => {});
+    expect(screen.queryByTestId('ticket-parts-empty')).toBeNull();
+    expect(screen.getByTestId('ticket-parts-loading')).toBeInTheDocument();
+  });
+
+  it('switching to a ticket whose read fails leaves neither the parts nor the count of the earlier one', async () => {
+    partsRoute((id) => (id === 'tk-1' ? jsonRes(parts) : failed(500)));
+    const onCountChange = vi.fn();
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" onCountChange={onCountChange} />);
+    await screen.findByTestId('ticket-part-p-1');
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1));
+    rerender(<TicketPartsCard ticketId="tk-2" onCountChange={onCountChange} />);
+    expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
+    expect(await screen.findByTestId('ticket-parts-error')).toBeInTheDocument();
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(null));
+  });
+
+  it('a late answer for the earlier ticket changes nothing', async () => {
+    let resolveOld: (r: Response) => void = () => {};
+    partsRoute((id) => (id === 'tk-1' ? new Promise<Response>((r) => { resolveOld = r; }) : jsonRes([])));
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" />);
+    rerender(<TicketPartsCard ticketId="tk-2" />);
+    await screen.findByTestId('ticket-parts-empty');
+    await act(async () => { resolveOld(jsonRes(parts)); });
+    expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
+    expect(screen.getByTestId('ticket-parts-empty')).toBeInTheDocument();
+  });
+
+  it('an older read that fails after a newer one succeeded changes nothing', async () => {
+    let failOld: (r: Response) => void = () => {};
+    partsRoute(() => failed(500));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    const retry = await screen.findByTestId('ticket-parts-retry');
+    partsRoute(() => new Promise<Response>((r) => { failOld = r; }));
+    fireEvent.click(retry);
+    partsRoute(() => jsonRes(parts));
+    fireEvent.click(retry);
+    await screen.findByTestId('ticket-part-p-1');
+    await act(async () => { failOld(failed(500)); });
+    expect(screen.queryByTestId('ticket-parts-error')).toBeNull();
+  });
+
+  it('a delete that settles after a ticket switch does not discard the read of the new ticket', async () => {
+    let finishDelete: (r: Response) => void = () => {};
+    let answerNew: (r: Response) => void = () => {};
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') return new Promise<Response>((r) => { finishDelete = r; });
+      if (url === '/tickets/tk-1/parts') return jsonRes(parts);
+      if (url === '/tickets/tk-2/parts') return new Promise<Response>((r) => { answerNew = r; });
+      return jsonRes({});
+    });
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    fireEvent.click(screen.getByTestId('ticket-part-delete-confirm'));
+    rerender(<TicketPartsCard ticketId="tk-2" />);
+    await act(async () => { finishDelete(jsonRes({})); });
+    await act(async () => { answerNew(jsonRes([{ ...parts[0], id: 'p-new' }])); });
+    expect(await screen.findByTestId('ticket-part-p-new')).toBeInTheDocument();
+  });
+
+  it('a failed refresh after a change keeps the list and says it is not current', async () => {
+    partsRoute(() => jsonRes(parts));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    partsRoute(() => failed(500));
+    fireEvent.click(screen.getByTestId('ticket-part-delete-confirm'));
+    expect(await screen.findByTestId('ticket-parts-error')).toHaveTextContent('could not be refreshed');
+    expect(screen.getByTestId('ticket-part-p-1')).toBeInTheDocument();
+  });
+});

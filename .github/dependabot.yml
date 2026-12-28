@@ -1,0 +1,404 @@
+version: 2
+
+# Ecosystems are deliberately staggered across weekdays (npm Monday, Go
+# Tuesday, Actions Wednesday, Cargo Thursday) so the weekly batch doesn't
+# land as one Monday merge storm — on 2026-06-09 the storm churned the
+# lockfile 2,400+ lines mid-day, cancelled most main CI runs, and caused
+# PR-vs-main merge skew. Spreading the load keeps each day's batch small
+# enough to review and merge calmly.
+#
+# Every entry sets `cooldown.default-days: 3`: a version update waits until the
+# release is 3 days old. It matches pnpm's `minimumReleaseAge` (4320 minutes)
+# in pnpm-workspace.yaml, so an npm bump is not proposed before pnpm will
+# resolve it. Cooldown applies to version updates only; security updates are
+# raised immediately, and an npm security fix released under 3 days ago needs
+# an exact-version minimumReleaseAgeExclude entry (see pnpm-workspace.yaml).
+# scripts/security/check-supply-chain-hardening.sh checks every entry keeps it.
+
+updates:
+  # Node.js / pnpm dependencies for the root and all workspaces
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    # 15, not 10: the root batch hit exactly 10 every Monday from
+    # 2026-08-17 through 2026-09-07, so anything sorted past the limit
+    # was starved indefinitely.
+    open-pull-requests-limit: 15
+    # An Expo SDK major is a coordinated move (expo, every expo-* native
+    # module, react-native, gesture-handler) done by hand with
+    # `npx expo install --fix`. Dependabot's expo-sdk group bumped `expo`
+    # 57→58 while ~15 expo-* modules stayed on 57 and react-native stayed
+    # below SDK 58's pin (#8687), so majors are ignored and the group only
+    # carries in-SDK patches/minors.
+    ignore:
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "expo-*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@expo/*"
+        update-types: ["version-update:semver-major"]
+      # react-native is pinned by the Expo SDK (bundledNativeModules); bump
+      # with the SDK migration, not via dependabot.
+      - dependency-name: "react-native"
+    groups:
+      # Expo SDK packages must move together: a solo expo major bump
+      # (55→56 on 2026-06-09) left expo-* native modules behind on SDK 55.
+      expo-sdk:
+        patterns:
+          - "expo"
+          - "expo-*"
+          - "@expo/*"
+      # Reanimated and Worklets have tight peer/ABI coupling; bump them together.
+      react-native-animation:
+        patterns:
+          - "react-native-reanimated"
+          - "react-native-worklets"
+      # The rest of the mobile toolchain still moves together so related
+      # native/runtime dependency churn lands in one reviewable PR.
+      mobile:
+        patterns:
+          - "react-native"
+          - "react-native-*"
+          - "@react-native*"
+          - "metro"
+          - "metro-*"
+        exclude-patterns:
+          - "react-native-reanimated"
+          - "react-native-worklets"
+          - "react-native"
+      # Group minor and patch updates together
+      typescript-tooling:
+        patterns:
+          - "typescript"
+          - "@types/*"
+          - "tsup"
+          - "tsx"
+        update-types:
+          - "minor"
+          - "patch"
+      astro:
+        patterns:
+          - "astro"
+          - "@astrojs/*"
+        update-types:
+          - "minor"
+          - "patch"
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react*"
+        update-types:
+          - "minor"
+          - "patch"
+      tanstack:
+        patterns:
+          - "@tanstack/*"
+        update-types:
+          - "minor"
+          - "patch"
+      tailwind:
+        patterns:
+          - "tailwindcss"
+          - "@tailwindcss/*"
+          - "autoprefixer"
+          - "postcss"
+        update-types:
+          - "minor"
+          - "patch"
+      hono:
+        patterns:
+          - "hono"
+          - "@hono/*"
+        update-types:
+          - "minor"
+          - "patch"
+      drizzle:
+        patterns:
+          - "drizzle-orm"
+          - "drizzle-kit"
+        update-types:
+          - "minor"
+          - "patch"
+      testing:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+          - "@testing-library/*"
+        update-types:
+          - "minor"
+          - "patch"
+      linting:
+        patterns:
+          - "eslint"
+          - "@eslint/*"
+          - "prettier"
+        update-types:
+          - "minor"
+          - "patch"
+      # Agent SDK and API client move together (agent-sdk peers on sdk).
+      # Ungrouped they needed two of the weekly PR slots and lost every
+      # Monday from 2026-08 on — the batch saturated at the limit and
+      # both packages sat 90+ releases behind (checked 2026-09-14).
+      anthropic:
+        patterns:
+          - "@anthropic-ai/*"
+        update-types:
+          - "minor"
+          - "patch"
+      # Tauri JS packages move together. They must also track the
+      # `tauri` / `tauri-plugin-*` crates' major.minor in each app's
+      # Cargo.lock (the Tauri CLI refuses a mismatched build). Cargo and npm
+      # bumps cannot share one Dependabot PR here, so
+      # scripts/check-tauri-versions.mjs (ci.yml lint job) reds the half-bump
+      # PR and the other side gets bumped in the same PR before merging.
+      tauri:
+        patterns:
+          - "@tauri-apps/*"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "npm"
+    commit-message:
+      prefix: "chore(deps):"
+    reviewers:
+      - "toddhebebrand"
+
+  # E2E test harness has its own package.json (Playwright + tsx + dotenv).
+  # Without explicit coverage these never get bumped and land in CI runner
+  # context where a vulnerable transitive could exfiltrate runner secrets.
+  - package-ecosystem: "npm"
+    directory: "/e2e-tests"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "npm"
+      - "e2e-tests"
+    commit-message:
+      prefix: "chore(deps):"
+    reviewers:
+      - "toddhebebrand"
+
+  # Go dependencies for the agent
+  - package-ecosystem: "gomod"
+    directory: "/agent"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    groups:
+      # The AWS SDK ships several modules per release that must move
+      # together (credentials, s3/manager, etc. all landed as separate
+      # PRs on 2026-06-09).
+      aws-sdk:
+        patterns:
+          - "github.com/aws/aws-sdk-go-v2*"
+          - "github.com/aws/smithy-go"
+      # Group related Go dependencies
+      cobra-viper:
+        patterns:
+          - "github.com/spf13/*"
+        update-types:
+          - "minor"
+          - "patch"
+      gopsutil:
+        patterns:
+          - "github.com/shirou/gopsutil/*"
+        update-types:
+          - "minor"
+          - "patch"
+      logging:
+        patterns:
+          - "go.uber.org/zap"
+          - "go.uber.org/multierr"
+        update-types:
+          - "minor"
+          - "patch"
+      # Catch-all: routine Go bumps arrive as one PR (x/text, x/net, cloud
+      # storage, pion/webrtc were four separate PRs on 2026-09-18). Named
+      # groups above claim their deps first (definition order); majors stay
+      # separate PRs because update-types excludes them.
+      go-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "go"
+    commit-message:
+      prefix: "chore(deps):"
+    reviewers:
+      - "toddhebebrand"
+
+  # GitHub Actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "wednesday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "chore(deps):"
+    reviewers:
+      - "toddhebebrand"
+
+  # Rust/Tauri dependencies for the desktop helper
+  - package-ecosystem: "cargo"
+    directory: "/apps/helper/src-tauri"
+    schedule:
+      interval: "weekly"
+      day: "thursday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    groups:
+      # RustCrypto crates share the `digest` core and break when bumped
+      # individually — sha2 0.11 + hmac 0.13 were an inseparable pair
+      # (#1082/#1083 each broke the build alone; merged together in #1146).
+      rustcrypto:
+        patterns:
+          - "sha2"
+          - "sha1"
+          - "hmac"
+          - "digest"
+          - "md-5"
+          - "cipher"
+          - "aes*"
+          - "crypto-common"
+      # tauri + tauri-plugin-* + tauri-build move together; the matching
+      # @tauri-apps/* npm bump is enforced by scripts/check-tauri-versions.mjs.
+      tauri:
+        patterns:
+          - "tauri"
+          - "tauri-*"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "rust"
+      - "tauri"
+    commit-message:
+      prefix: "chore(deps):"
+    reviewers:
+      - "toddhebebrand"
+
+  # Rust/Tauri dependencies for the remote viewer
+  - package-ecosystem: "cargo"
+    directory: "/apps/viewer/src-tauri"
+    schedule:
+      interval: "weekly"
+      day: "thursday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    groups:
+      # Same coupling as the helper: RustCrypto crates move together.
+      rustcrypto:
+        patterns:
+          - "sha2"
+          - "sha1"
+          - "hmac"
+          - "digest"
+          - "md-5"
+          - "cipher"
+          - "aes*"
+          - "crypto-common"
+      # tauri + tauri-plugin-* + tauri-build move together; the matching
+      # @tauri-apps/* npm bump is enforced by scripts/check-tauri-versions.mjs.
+      tauri:
+        patterns:
+          - "tauri"
+          - "tauri-*"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "rust"
+      - "tauri"
+    commit-message:
+      prefix: "chore(deps):"
+    reviewers:
+      - "toddhebebrand"
+
+  # Docker base images for every Dockerfile directory, in ONE entry so a
+  # base-image digest bump arrives as ONE PR repo-wide. On 2026-09-18 the same
+  # node digest bump landed as six separate PRs (#5827-#5832), each a full
+  # merge-queue run. Node base is pinned to an LTS major (oidc-provider rejects
+  # non-LTS); allow minor/patch + digest updates only.
+  # `directories:` (plural) is the multi-directory form; the group has no
+  # `update-types` filter on purpose: digest-only bumps are not semver updates
+  # and an update-types filter would exclude them from the group.
+  - package-ecosystem: "docker"
+    directories:
+      - "/apps/api"
+      - "/apps/web"
+      - "/apps/m365-graph-read-executor"
+      - "/apps/m365-graph-actions-executor"
+      - "/apps/m365-communications-executor"
+      - "/docker"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker-base-images:
+        patterns:
+          - "*"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(deps):"
+
+  # Compose files at the repo root (incl. docker-compose.monitoring.yml). The
+  # `docker` ecosystem above only reads Dockerfiles. Best effort: Dependabot may
+  # not parse the digest default inside `${X_IMAGE_REF:-image:tag@sha256:...}`,
+  # in which case the monitoring pins are refreshed by hand (#7812).
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(deps):"
