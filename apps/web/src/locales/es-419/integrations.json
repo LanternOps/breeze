@@ -1497,6 +1497,7 @@
     "errorLoadTenants": "No se pudieron cargar los inquilinos del proveedor. Inténtelo de nuevo.",
     "errorLoadEndpoints": "No se pudieron cargar los endpoints. Inténtelo de nuevo.",
     "tenantRemapConfirm": "Cambiar la asignación de {{tenant}} de {{from}} a {{to}} elimina los endpoints sincronizados de este inquilino de {{from}} y desvincula sus detecciones. Se volverán a sincronizar con la nueva asignación. ¿Continuar?",
+    "tenantRemapChanged": "La organización de {{tenant}} cambió mientras tanto. No se envió nada.",
     "tenantRemapTitle": "¿Cambiar la organización de {{tenant}}?",
     "tenantRemapAction": "Cambiar organización",
     "createdToast": "Conexión agregada",

@@ -11,6 +11,7 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TestApprovalPage from './TestApprovalPage';
+import { formatTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -18,6 +19,8 @@ const answer = (payload: unknown, status = 201): Response =>
   ({ ok: status < 400, status, statusText: 'X', json: async () => payload }) as unknown as Response;
 const sent = (pushSentToDeviceCount: number, registeredDeviceCount: number) =>
   answer({ approvalId: 'a', expiresAt: '2026-03-05T12:00:00.000Z', pushSentToDeviceCount, registeredDeviceCount, errors: 0 });
+
+const EXPIRES = formatTime('2026-03-05T12:00:00.000Z', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 function send() {
   render(<TestApprovalPage />);
@@ -30,21 +33,22 @@ describe('TestApprovalPage', () => {
   it('says to how many phones it went', async () => {
     fetchMock.mockResolvedValue(sent(1, 2));
     send();
-    expect(await screen.findByRole('status')).toHaveTextContent('Sent. Check your phone within a few seconds.Push delivered to 1 of 2 registered devices.');
+    expect(await screen.findByRole('status')).toHaveTextContent(`Handed to the push service. Check your phone.The push service accepted 1 of 2 notifications to your phones. The approval expires at ${EXPIRES}.`);
+    expect(document.body).not.toHaveTextContent(/delivered/i);
   });
 
   it('does not say "Sent" when no push went out', async () => {
     fetchMock.mockResolvedValue(sent(0, 2));
     send();
     const status = await screen.findByRole('status');
-    expect(status).toHaveTextContent('No push notification could be sent to your registered devices. Open the Breeze Mobile app within 60 seconds to see the test approval.');
-    expect(status).not.toHaveTextContent('Sent.');
+    expect(status).toHaveTextContent(`No push notification could be sent to your phones. Open the Breeze Mobile app before ${EXPIRES} to see the test approval.`);
+    expect(status).not.toHaveTextContent('Handed to');
   });
 
-  it('says when no phone is registered', async () => {
+  it('does not claim that no phone is registered: notifications may be switched off', async () => {
     fetchMock.mockResolvedValue(sent(0, 0));
     send();
-    expect(await screen.findByRole('status')).toHaveTextContent('We don\'t see a registered Breeze Mobile device');
+    expect(await screen.findByRole('status')).toHaveTextContent(`We found no phone that can receive notifications: no phone is signed in to Breeze Mobile, or notifications are switched off. The test approval is waiting: open the app before ${EXPIRES} to see it.`);
   });
 
   it('shows why the server refused, and no browser error when no answer came', async () => {

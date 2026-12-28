@@ -2,7 +2,7 @@ import '@/lib/i18n';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { handleActionError, runAction } from '../../lib/runAction';
+import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ListPager } from '../shared/list/ListPager';
@@ -11,6 +11,7 @@ import { SortableTh } from '../shared/SortableTh';
 import { ReadRegion, readBody, useRead } from '../shared/states';
 import { UserLink } from '../remote/UserLink';
 import { useSortedPages } from './useSortedPages';
+import { useTakenOut } from './useTakenOut';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
 type Binding = {
@@ -48,8 +49,10 @@ export default function OfficeAddinBindingsPage() {
     },
     { keepOnFailure: (rows) => rows.length > 0 },
   );
+  const { takeOut, isTakenOut } = useTakenOut(read);
+  const rows = (read.data ?? NONE).filter((binding) => !isTakenOut(binding.id));
   const list = useSortedPages({
-    rows: read.data ?? NONE,
+    rows,
     testId: 'office-addin-bindings',
     valueOf: {
       user: (binding) => binding.userName,
@@ -64,17 +67,24 @@ export default function OfficeAddinBindingsPage() {
 
   const confirmRevoke = async () => {
     if (!confirmTarget) return;
+    const { id } = confirmTarget;
+    const settle = () => {
+      takeOut(id);
+      setConfirmTarget(null);
+      read.reload();
+    };
     setRevoking(true);
     try {
       await runAction({
-        request: () => fetchWithAuth(`/office-addin/bindings/${confirmTarget.id}`, { method: 'DELETE' }),
+        request: () => fetchWithAuth(`/office-addin/bindings/${id}`, { method: 'DELETE' }),
         errorFallback: t('officeAddinBindings.revokeFailed'),
         successMessage: t('officeAddinBindings.revoked'),
         onUnauthorized: UNAUTHORIZED,
       });
-      setConfirmTarget(null);
-      read.reload();
+      settle();
     } catch (error) {
+      // Revoked meanwhile: there is nothing left to ask.
+      if (error instanceof ActionError && error.status === 404) settle();
       handleActionError(error, t('officeAddinBindings.revokeFailed'));
     } finally {
       setRevoking(false);
@@ -100,10 +110,11 @@ export default function OfficeAddinBindingsPage() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {bindings.length === 0 ? (
+            {rows.length === 0 ? (
+              // The last one was just revoked: what is left is known once the list was read again.
               <tr>
                 <td colSpan={5} className="px-4 py-12 text-center text-sm text-muted-foreground">
-                  {t('officeAddinBindings.empty')}
+                  {bindings.length === 0 ? t('officeAddinBindings.empty') : read.loading ? t('common:states.loading') : null}
                 </td>
               </tr>
             ) : (

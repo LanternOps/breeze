@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { LIST_PAGE_SIZES, type ListPageSize } from '@breeze/shared';
 import { formatTableSort, nextTableSort, parseTableSort, sortRows, sortSelectProps, type TableSort } from '@/lib/tableSort';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
@@ -35,6 +35,14 @@ export function useSortedPages<T, K extends string>({ rows, complete = true, val
   const size = sizeFrom(sizeParam);
   // A link may name a page the list no longer has, and a removal may empty the last one.
   const page = Math.min(pageFromHash(pageParam), Math.max(1, Math.ceil(rows.length / size)));
+
+  // The address names the page on screen: one that went away would come back with
+  // the next new row. Without rows the list may still be on its way.
+  const pageText = pageToHash(page);
+  const wrongPage = complete && rows.length > 0 && pageParam !== pageText;
+  useEffect(() => {
+    if (wrongPage) setPageParam(pageText);
+  }, [wrongPage, pageText, setPageParam]);
 
   const sortText = formatTableSort(sort);
   const sorted = useMemo(

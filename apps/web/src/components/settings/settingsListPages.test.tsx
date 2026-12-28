@@ -37,6 +37,7 @@ import OfficeAddinBindingsPage from './OfficeAddinBindingsPage';
 import TenantVariablesPage from './TenantVariablesPage';
 import WispMemoryPage from './WispMemoryPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -174,8 +175,10 @@ describe('reading again', () => {
     fireEvent.click(await screen.findByTestId('confirm-revoke-binding'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(screen.getByText('Tech 002')).toBeInTheDocument();
+    expect(screen.queryByText('Tech 001')).toBeNull();
     finish(json({}, 500));
     expect(await screen.findByTestId('office-addin-bindings-stale')).toBeInTheDocument();
+    expect(screen.queryByText('Tech 001')).toBeNull();
     expect(screen.getByText('Tech 002')).toBeInTheDocument();
   });
 
@@ -196,6 +199,127 @@ describe('reading again', () => {
     finish(json({ data: [guest(2)] }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull());
     expect(screen.queryByText('Guest 001')).toBeNull();
+  });
+});
+
+it('a revoked binding leaves the list before it is paged: the next one moves up', async () => {
+  serve({ bindings: many(51, binding) });
+  render(<OfficeAddinBindingsPage />);
+  fireEvent.click(await screen.findByTestId('revoke-binding-b-1'));
+  fetchMock.mockImplementation((_url, init) => (init?.method ? Promise.resolve(json({})) : new Promise(() => {})));
+  fireEvent.click(await screen.findByTestId('confirm-revoke-binding'));
+  await screen.findByText('Tech 051');
+  expect(screen.getByTestId('office-addin-bindings-pager-range')).toHaveTextContent('1–50 of 50');
+});
+
+it('does not say that there is no binding after the only one was revoked and the list could not be read again', async () => {
+  serve({ bindings: [binding(1)] });
+  render(<OfficeAddinBindingsPage />);
+  fireEvent.click(await screen.findByTestId('revoke-binding-b-1'));
+  fetchMock.mockImplementation(async (_url, init) => (init?.method ? json({}) : json({}, 500)));
+  fireEvent.click(await screen.findByTestId('confirm-revoke-binding'));
+  await screen.findByTestId('office-addin-bindings-stale');
+  expect(screen.queryByText('Tech 001')).toBeNull();
+  expect(screen.queryByText('No technicians have bound the Outlook add-in yet.')).toBeNull();
+});
+
+it('a binding that is gone already leaves the list', async () => {
+  serve({ bindings: many(2, binding) });
+  render(<OfficeAddinBindingsPage />);
+  fireEvent.click(await screen.findByTestId('revoke-binding-b-1'));
+  fetchMock.mockImplementation((_url, init) => (init?.method ? Promise.resolve(json({ error: 'Not found' }, 404)) : new Promise(() => {})));
+  fireEvent.click(await screen.findByTestId('confirm-revoke-binding'));
+  await waitFor(() => expect(screen.queryByText('Tech 001')).toBeNull());
+  expect(screen.queryByTestId('confirm-revoke-binding')).toBeNull();
+});
+
+it('does not say that there are no known guests after the first one was added and the list could not be read again', async () => {
+  serve({ data: [] });
+  render(<KnownGuestsSettings />);
+  await screen.findByText('No known guests yet.');
+  fetchMock.mockImplementation(async (_url, init) => (init?.method ? json({}, 201) : json({}, 500)));
+  fireEvent.change(screen.getByTestId('known-guests-mac'), { target: { value: '00:00:00:00:00:01' } });
+  fireEvent.change(screen.getByTestId('known-guests-label'), { target: { value: 'Printer' } });
+  fireEvent.click(screen.getByTestId('known-guests-add'));
+  await screen.findByRole('button', { name: 'Retry' });
+  expect(screen.queryByText('No known guests yet.')).toBeNull();
+});
+
+describe('the address of the variables', () => {
+  it('names the page on screen after the last row of a page was deleted, so a new row does not jump back', async () => {
+    window.history.replaceState(null, '', '/#page=2');
+    let rows = many(51, variable);
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'DELETE') rows = rows.slice(0, 50);
+      return json(String(url).endsWith('/usage') ? { data: { scripts: [], totalScripts: 0 } } : { data: rows });
+    });
+    render(<TenantVariablesPage />);
+    fireEvent.click(await screen.findByTestId('tenant-variable-delete-key_051'));
+    await waitFor(() => expect(screen.getByTestId('tenant-variable-delete-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('tenant-variable-delete-confirm'));
+    expect(await screen.findByText('{{var.key_001}}')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.hash).toBe(''));
+  });
+
+  it('keeps the page of a link while the list is still read', async () => {
+    window.history.replaceState(null, '', '/#page=2');
+    let finish: (r: Response) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    render(<TenantVariablesPage />);
+    expect(window.location.hash).toBe('#page=2');
+    finish(json({ data: many(60, variable) }));
+    expect(await screen.findByText('{{var.key_060}}')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#page=2');
+  });
+
+  it('holds the chosen scope, and a link opens with it', async () => {
+    serve({ data: [variable(1), variable(2, { ownerScope: 'partner', orgId: null, orgName: null })] });
+    const { unmount } = render(<TenantVariablesPage />);
+    fireEvent.click(await screen.findByTestId('tenant-variable-filter-scope-partner'));
+    expect(window.location.hash).toBe('#scope=partner');
+    unmount();
+    render(<TenantVariablesPage />);
+    expect(await screen.findByText('{{var.key_002}}')).toBeInTheDocument();
+    expect(screen.queryByText('{{var.key_001}}')).toBeNull();
+    fireEvent.click(screen.getByTestId('tenant-variable-filter-scope-all'));
+    expect(window.location.hash).toBe('');
+  });
+
+  it('shows every scope for one it does not know', async () => {
+    window.history.replaceState(null, '', '/#scope=nonsense');
+    serve({ data: [variable(1)] });
+    render(<TenantVariablesPage />);
+    expect(await screen.findByText('{{var.key_001}}')).toBeInTheDocument();
+    expect(screen.getByTestId('tenant-variable-filter-scope-all')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('never holds the search text or the value of a secret, which is in no sort and no message either', async () => {
+    const SECRET = 'hunter2-secret';
+    window.history.replaceState(null, '', '/#sort=value');
+    let refuse = true;
+    fetchMock.mockImplementation(async (_url, init) => (init?.method
+      ? json(refuse ? { error: 'Try later' } : { data: {} }, refuse ? 500 : 200)
+      : json({ data: [variable(2, { isSecret: true, value: SECRET }), variable(1, { isSecret: true, value: 'a' })] })));
+    render(<TenantVariablesPage />);
+    await screen.findByText('{{var.key_002}}');
+    // An order by the value would tell something about it: the server's order stands.
+    expect(bodyRows()[0]).toHaveTextContent('{{var.key_002}}');
+    expect(screen.queryByTestId('tenant-variables-sort-value')).toBeNull();
+    fireEvent.change(screen.getByTestId('tenant-variable-search'), { target: { value: SECRET } });
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(window.location.href).not.toContain('hunter2');
+    fireEvent.change(screen.getByTestId('tenant-variable-search'), { target: { value: '' } });
+
+    fireEvent.click(screen.getByTestId('tenant-variable-edit-key_001'));
+    fireEvent.change(await screen.findByTestId('tenant-variable-value-input'), { target: { value: SECRET } });
+    fireEvent.click(screen.getByTestId('tenant-variable-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    refuse = false;
+    fireEvent.click(screen.getByTestId('tenant-variable-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(2));
+    expect(JSON.stringify(vi.mocked(showToast).mock.calls)).not.toContain(SECRET);
+    expect(window.location.href).not.toContain('hunter2');
+    expect(document.body.textContent).not.toContain(SECRET);
   });
 });
 

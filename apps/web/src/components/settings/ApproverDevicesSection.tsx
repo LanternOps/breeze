@@ -57,6 +57,9 @@ function isHardwareAttested(device: ApproverDevice): boolean {
   return device.platformBoundBasis !== undefined && L4_TRUSTED_PLATFORM_BOUND_BASES.has(device.platformBoundBasis);
 }
 
+/** "There are none" from a list that may be old is not known. */
+const unlessNoneActive = (devices: ApproverDevice[] | null) => (devices?.some((d) => !d.disabledAt) ? devices : null);
+
 const OK_RESPONSE = { ok: true, status: 200, json: async () => ({ success: true }) } as Response;
 
 export default function ApproverDevicesSection({
@@ -124,7 +127,9 @@ export default function ApproverDevicesSection({
       setDevices(result);
       setLoadFailed(false);
     } catch {
-      if (read === readRef.current) setLoadFailed(true);
+      if (read !== readRef.current) return;
+      setLoadFailed(true);
+      setDevices(unlessNoneActive);
     } finally {
       if (read === readRef.current) setIsLoading(false);
     }
@@ -255,6 +260,7 @@ export default function ApproverDevicesSection({
       });
       setLabel('');
       setReauthValue('');
+      setDevices(unlessNoneActive);
       await load();
     } catch (err) {
       if (err instanceof ActionError) {

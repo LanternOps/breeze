@@ -91,6 +91,108 @@ describe("EdrTenantMapping", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Globex South");
   });
 
+  describe("when another person moved the tenant meanwhile", () => {
+    const three = [...orgs, { id: "org-3", name: "Initech" }];
+    const mapped = (orgId: string | null, name: string | null) => tenant({ orgId, orgName: name, mappingSource: orgId ? "manual" : null });
+    const change = async (value: string) => fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value } });
+    const show = () => render(<EdrTenantMapping connectionId="conn-1" orgs={three} canManage onChanged={vi.fn()} />);
+
+    it("sends nothing, says so, and asks again with the organization that has it now", async () => {
+      route([mapped("org-1", "Acme")]);
+      show();
+      await change("org-2");
+      expect(await screen.findByRole("dialog")).toHaveTextContent("from Acme to Globex");
+      route([mapped("org-3", "Initech")]);
+      await accept();
+      await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("from Initech to Globex"));
+      expect(screen.getByRole("dialog")).toHaveTextContent("The organization of Acme North was changed meanwhile. Nothing has been sent.");
+      expect(puts()).toHaveLength(0);
+      await accept();
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: "org-2" });
+    });
+
+    it("asks before it takes a tenant that the list showed without an organization", async () => {
+      route([tenant()]);
+      show();
+      await screen.findByTestId("edr-tenant-select-ten-1");
+      route([mapped("org-3", "Initech")]);
+      await change("org-2");
+      expect(await screen.findByRole("dialog")).toHaveTextContent("from Initech to Globex");
+      expect(puts()).toHaveLength(0);
+    });
+
+    it.each([["has the chosen organization already", mapped("org-2", "Globex")], ["has none any more", mapped(null, null)]])(
+      "closes the question and sends nothing when the tenant %s", async (_what, now) => {
+        route([mapped("org-1", "Acme")]);
+        show();
+        await change("org-2");
+        route([now]);
+        await accept();
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "warning", message: expect.stringContaining("Nothing has been sent.") }));
+        expect(puts()).toHaveLength(0);
+      });
+
+    it("corrects an open question when the list is read again for another tenant", async () => {
+      const other = tenant({ id: "ten-2", vendorTenantName: "Globex South" });
+      route([mapped("org-1", "Acme"), other]);
+      show();
+      const get = fetchMock.getMockImplementation()!;
+      let saved: (r: Response) => void = () => {};
+      fetchMock.mockImplementation((input, init) =>
+        ((init as RequestInit | undefined)?.method === "PUT" ? new Promise((resolve) => { saved = resolve; }) : get(input, init)));
+      fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-2"), { target: { value: "org-1" } });
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      await change("org-2");
+      route([mapped("org-3", "Initech"), other]);
+      saved(res({ data: {} }));
+      await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("from Initech to Globex"));
+    });
+
+    it("leaves the open question of another tenant alone", async () => {
+      const other = tenant({ id: "ten-2", vendorTenantName: "Globex South" });
+      route([mapped("org-1", "Acme"), other]);
+      show();
+      await screen.findByTestId("edr-tenant-select-ten-2");
+      let answered: (r: Response) => void = () => {};
+      fetchMock.mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
+      fireEvent.change(screen.getByTestId("edr-tenant-select-ten-2"), { target: { value: "org-1" } });
+      await change("org-2");
+      answered(res({ data: [mapped("org-1", "Acme"), { ...other, orgId: "org-3", orgName: "Initech" }], suggestions: [], summary: {} }));
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "warning", message: expect.stringContaining("Globex South") })));
+      expect(screen.getByRole("dialog")).toHaveTextContent("Changing the mapping for Acme North from Acme to Globex");
+      expect(puts()).toHaveLength(0);
+    });
+
+    it("reads the list and does not say that nothing was sent when the answer to the change was lost", async () => {
+      route([mapped("org-1", "Acme")]);
+      show();
+      await change("org-2");
+      const get = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => {
+        if ((init as RequestInit | undefined)?.method !== "PUT") return get(input, init);
+        route([mapped("org-2", "Globex")]);
+        return Promise.reject(new Error("Failed to fetch"));
+      });
+      await accept();
+      await waitFor(() => expect(screen.getByTestId("edr-tenant-select-ten-1")).toHaveValue("org-2"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Nothing has been sent") }));
+    });
+
+    it("sends nothing when the mapping cannot be read before the request", async () => {
+      route([mapped("org-1", "Acme")]);
+      show();
+      await change("org-2");
+      fetchMock.mockResolvedValue(res({}, false, 500));
+      await accept();
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "error" })));
+      expect(puts()).toHaveLength(0);
+      expect(screen.getByRole("dialog")).toHaveTextContent("from Acme to Globex");
+    });
+  });
+
   describe("a vendor tenant another connection already maps (#8169)", () => {
     const refuse = (status: number, body: unknown) => {
       route([tenant()]);

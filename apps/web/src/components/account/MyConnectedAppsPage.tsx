@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plug, ArrowLeft } from 'lucide-react';
 import type { McpConnectionToolListMode, McpToolListMode } from '@breeze/shared';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
-import { ReadRegion, readBody, useRead } from '../shared/states';
+import { LoadingState, ReadRegion, readBody, useRead } from '../shared/states';
+import { useTakenOut } from '../settings/useTakenOut';
 import { RevokeAccessDialog } from './RevokeAccessDialog';
 import McpToolListModeField, { type McpToolListModeFieldValue } from '../shared/McpToolListModeField';
 import AccountSubNav from './AccountSubNav';
@@ -32,15 +33,10 @@ interface Loaded {
   mcpToolListDefault: McpToolListMode;
 }
 
-/** The app the question was opened for: it stays the same when the list is read again. */
-interface Revoking {
-  client: OauthClient;
-  isOnly: boolean;
-}
-
 export default function MyConnectedAppsPage() {
   const { t } = useTranslation('common');
-  const [question, setQuestion] = useState<Revoking | null>(null);
+  /** The app the question was opened for: it stays the same when the list is read again. */
+  const [question, setQuestion] = useState<OauthClient | null>(null);
   const [revoking, setRevoking] = useState(false);
   const read = useRead<Loaded>(
     '/me/oauth-clients',
@@ -52,9 +48,12 @@ export default function MyConnectedAppsPage() {
     { keepOnFailure: ({ clients }) => clients.length > 0 },
   );
 
+  const { takeOut, isTakenOut } = useTakenOut(read);
+  const listed = (read.data?.clients ?? []).filter((client) => !isTakenOut(client.clientId));
+
   const revoke = async (reason: string | undefined) => {
     if (!question) return;
-    const { client } = question;
+    const client = question;
     setRevoking(true);
     try {
       await runAction({
@@ -68,13 +67,17 @@ export default function MyConnectedAppsPage() {
         errorFallback: t('account.errors.revoke'),
         onUnauthorized: handleSessionExpired,
       });
+      takeOut(client.clientId);
       setQuestion(null);
       read.reload();
     } catch (err) {
       handleActionError(err, t('account.errors.revoke'));
       // Revoked meanwhile: there is nothing left to ask.
       const settled = err instanceof ActionError && (err.status === 404 || err.status === 409);
-      if (settled) setQuestion(null);
+      if (settled) {
+        takeOut(client.clientId);
+        setQuestion(null);
+      }
       if (settled || mayHaveHappened(err)) read.reload();
     } finally {
       setRevoking(false);
@@ -110,10 +113,13 @@ export default function MyConnectedAppsPage() {
             title={t('account.apps.empty')}
             description={t('account.apps.emptyDescription')}
           />
+        ) : listed.length === 0 ? (
+          // The last one was just revoked: what is left is known once the list was read again.
+          read.loading && <LoadingState layout="rows" label={t('account.apps.title')} testId="account-connected-apps-rereading" />
         ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <ul className="divide-y">
-            {clients.map((client) => {
+            {listed.map((client) => {
               const active = !client.revokedAt;
               return (
                 <li key={client.clientId} className="p-4 sm:p-5">
@@ -162,7 +168,7 @@ export default function MyConnectedAppsPage() {
                     {active && (
                       <button
                         type="button"
-                        onClick={() => setQuestion({ client, isOnly: clients.filter((c) => !c.revokedAt).length <= 1 })}
+                        onClick={() => setQuestion(client)}
                         className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
                       >
                         {t('account.revoke')}
@@ -171,8 +177,6 @@ export default function MyConnectedAppsPage() {
                   </div>
                   {active && client.toolListMode && client.toolListMode.kind !== 'none' && (
                     <ConnectionToolListMode
-                      // A changed stored value starts this row's draft over.
-                      key={client.toolListMode.kind === 'uniform' ? `uniform:${client.toolListMode.stored}` : 'mixed'}
                       clientId={client.clientId}
                       mode={client.toolListMode}
                       deploymentDefault={mcpToolListDefault}
@@ -190,10 +194,10 @@ export default function MyConnectedAppsPage() {
 
       {question && (
         <RevokeAccessDialog
-          key={question.client.clientId}
-          title={t('account.apps.revokeTitle', { app: question.client.displayName })}
+          key={question.clientId}
+          title={t('account.apps.revokeTitle', { app: question.displayName })}
           description={t('account.apps.revokeDescription')}
-          lastOne={question.isOnly
+          lastOne={!listed.some((c) => !c.revokedAt && c.clientId !== question.clientId)
             ? { title: t('account.apps.onlyAppTitle'), description: t('account.apps.onlyAppDescription') }
             : undefined}
           reasonPlaceholder={t('account.apps.reasonPlaceholder')}
@@ -226,8 +230,17 @@ function ConnectionToolListMode({
   onSaved: () => void;
 }) {
   const { t } = useTranslation('common');
-  const stored: McpToolListModeFieldValue = mode.kind === 'mixed' ? 'mixed' : mode.stored;
-  const [draft, setDraft] = useState<McpToolListModeFieldValue>(stored);
+  // What was saved counts until the list was read again.
+  const [saved, setSaved] = useState<{ over: typeof mode; value: McpToolListModeFieldValue } | null>(null);
+  const shownMode = useRef(mode);
+  shownMode.current = mode;
+  const stored: McpToolListModeFieldValue = saved?.over === mode ? saved.value : mode.kind === 'mixed' ? 'mixed' : mode.stored;
+  /** A choice that is not saved; it stays when the stored value changes under it. */
+  const [choice, setChoice] = useState<{ value: McpToolListModeFieldValue } | null>(null);
+  const draft = choice ? choice.value : stored;
+  useEffect(() => {
+    setChoice((made) => (made?.value === stored ? null : made));
+  }, [stored]);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -244,6 +257,8 @@ function ConnectionToolListMode({
         errorFallback: t('longTail.mcpToolListMode.saveFailed'),
         onUnauthorized: handleSessionExpired,
       });
+      setSaved({ over: shownMode.current, value: draft });
+      setChoice(null);
       onSaved();
     } catch (err) {
       handleActionError(err, t('longTail.mcpToolListMode.saveFailed'));
@@ -258,9 +273,9 @@ function ConnectionToolListMode({
         idPrefix={`connection-${clientId}`}
         variant="connection"
         value={draft}
-        effective={mode.kind === 'uniform' && draft === mode.stored ? mode.effective : null}
+        effective={mode.kind === 'uniform' && saved?.over !== mode && draft === mode.stored ? mode.effective : null}
         deploymentDefault={deploymentDefault}
-        onChange={setDraft}
+        onChange={(value) => setChoice(value === stored ? null : { value })}
         disabled={saving}
       />
       {mode.kind === 'mixed' && (

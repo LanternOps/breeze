@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, BellRing, CheckCircle2, Loader2, ShieldAlert, Smartphone } from 'lucide-react';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { formatTime } from '@/lib/dateTimeFormat';
 import { PageHeader } from '../shared/PageHeader';
 import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -12,7 +13,9 @@ import '../../lib/i18n';
 interface TriggerResponse {
   approvalId: string;
   expiresAt: string;
+  // Accepted by the push service, which does not say whether they arrived.
   pushSentToDeviceCount: number;
+  // Push registrations with notifications switched on, not the number of registered phones.
   registeredDeviceCount: number;
   // Count of tokens that failed to dispatch across all push providers.
   errors: number;
@@ -22,8 +25,8 @@ type TriggerState =
   | { kind: 'idle' }
   | { kind: 'sending' }
   | { kind: 'sent'; response: TriggerResponse }
-  | { kind: 'no-devices' }
-  | { kind: 'not-pushed' }
+  | { kind: 'no-devices'; response: TriggerResponse }
+  | { kind: 'not-pushed'; response: TriggerResponse }
   | { kind: 'error'; message: string };
 
 export default function TestApprovalPage() {
@@ -45,8 +48,8 @@ export default function TestApprovalPage() {
         suppressErrorToast: () => true,
         onUnauthorized: handleSessionExpired,
       });
-      if (data.registeredDeviceCount === 0) setState({ kind: 'no-devices' });
-      else if (data.pushSentToDeviceCount === 0) setState({ kind: 'not-pushed' });
+      if (data.registeredDeviceCount === 0) setState({ kind: 'no-devices', response: data });
+      else if (data.pushSentToDeviceCount === 0) setState({ kind: 'not-pushed', response: data });
       else setState({ kind: 'sent', response: data });
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) setState({ kind: 'idle' });
@@ -54,6 +57,8 @@ export default function TestApprovalPage() {
     }
   }
 
+  const expiry = (response: TriggerResponse) =>
+    formatTime(response.expiresAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   const isSending = state.kind === 'sending';
 
   return (
@@ -119,7 +124,11 @@ export default function TestApprovalPage() {
             <div className="space-y-1">
               <p className="font-medium">{t('account.approval.sent')}</p>
               <p className="text-xs text-muted-foreground">
-                {t('account.approval.delivered', { sent: state.response.pushSentToDeviceCount, count: state.response.registeredDeviceCount })}
+                {t('account.approval.accepted', {
+                  sent: state.response.pushSentToDeviceCount,
+                  count: state.response.registeredDeviceCount,
+                  time: expiry(state.response),
+                })}
               </p>
             </div>
           </div>
@@ -132,7 +141,9 @@ export default function TestApprovalPage() {
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
             <p>
-              {state.kind === 'no-devices' ? t('account.approval.noDevices') : t('account.approval.notPushed')}
+              {state.kind === 'no-devices'
+                ? t('account.approval.noDevices', { time: expiry(state.response) })
+                : t('account.approval.notPushed', { time: expiry(state.response) })}
             </p>
           </div>
         )}

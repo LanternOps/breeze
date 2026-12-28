@@ -23,6 +23,8 @@ type KnownGuest = {
 
 const macRegex = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
 const NONE: KnownGuest[] = [];
+/** An empty list that may be old is not known: nobody may read "there are none" from it. */
+const unlessEmpty = (guests: KnownGuest[] | null) => (guests?.length ? guests : null);
 const toLogin = () => { void navigateTo('/login', { replace: true }); };
 
 /**
@@ -54,7 +56,9 @@ export default function KnownGuestsSettings() {
       setGuests(data.data ?? []);
       setLoadFailed(false);
     } catch {
-      if (read === readRef.current) setLoadFailed(true);
+      if (read !== readRef.current) return;
+      setLoadFailed(true);
+      setGuests(unlessEmpty);
     }
   }, []);
 
@@ -85,6 +89,7 @@ export default function KnownGuestsSettings() {
         onUnauthorized: toLogin,
       });
       setMac(''); setLabel(''); setNotes('');
+      setGuests(unlessEmpty);
       await fetchGuests();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
