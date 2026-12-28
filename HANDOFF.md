@@ -2,6 +2,37 @@
 
 PR: #15566, https://github.com/LanternOps/breeze/pull/15566 (branch `fix/ai-agent-and-operator-pages-open-what-they-count`, base `main`)
 
+## Round 2
+
+Reviewed head: `50e286baae`. All nine points hold and are fixed; `apps/api` was not touched. Paths are under `apps/web/src/`.
+
+| Point | Result | Test |
+|---|---|---|
+| 1. `/operator` contradicts its filter | Fixed. `lib/routeScope.ts` classifies `/operator` as `org-or-all`, so the line above the page says that all organizations are shown. The Library tab handles "no organization chosen" itself already ("Select an organization to see which recipes it can run.") and asks the server nothing; not changed. | `routeScope.test.ts` "the AI tasks work with all orgs selected"; `OperatorWorkspace.test.tsx` "with all organizations in view, lists the tasks of all, and the Library asks for one" (green from the start: it proves the check) |
+| 2. A copied link shows another organization's rows | Fixed on both pages with a notice (`aiAgents/LinkOrganization.tsx`): whose link it is, who is shown, "Switch to …" if the person can see that organization, and "Stay with …", which takes it out of the address. The switch keeps the link's other filters (runs: agent and status; AI tasks: tab and state). PR body corrected. | `RunsListPage.test.tsx` "a link for another organization than the one of the header" (3); `OperatorTaskList.test.tsx` "says whose tasks are shown when the link is for another organization, and switches to that one" |
+| 3. Live refresh of the AI tasks | Test added. | `OperatorTaskList.test.tsx` "a live update asks for the same organization" |
+| 4. Organization that the person may not see, or malformed | Fixed on both pages: "This organization cannot be shown." with "Show all organizations", which keeps the other filters. No Retry, no server sentence. A 403 for an organization that the person does know keeps its former message. The test with the 200 is replaced. | both test files: "says that the organization of the address cannot be shown, and clears it" with 403 and 400, and "a refusal that is not about the organization keeps its own message" |
+| 5. Reading goes on after the page is left | Fixed. `lib/readWholeList.ts` also asked for all ends of the pages without looking whether anyone still waits; it now looks between each four. | `FixMemoryPage.test.tsx` "stops between two pages when the page is left", "stops reading when the page is left"; `readWholeList.test.ts` "stops the check of the page ends too, once nobody waits for it" |
+| 6. Header looks unpressed while reading | Fixed: the chosen direction shows while it reads, and a second press shows the other one. | "shows the chosen direction while the fixes are read, so a second press is no surprise" |
+| 7. Rows disappear when the read for sorting fails | Fixed: the rows stay in their former order, the message above them says that they are not sorted, and the header is unpressed. The next press reads again. Rows of other filters do not stay. | "a failed read for sorting keeps the rows in their order, and the next press reads again", "after a failed read, a press on another column reads for that one", "a failed read for other filters leaves no row of the filters before" |
+| 8. Lines without a red test | Tests added; each line was taken out or changed once and a test failed. `activeSort` reads differently now because of points 6 and 7. | see the next table |
+| 9. German "löschen" | Fixed: "Ändern Sie die Filter oder setzen Sie sie zurück." | `RunsListPage.test.tsx` "in German, the hint for an empty list names the clear button by its word" |
+
+Point 8, line by line:
+
+| Line | Test that fails without it |
+|---|---|
+| `FixMemoryPage.tsx` `activeSort` | "a failed read for sorting keeps the rows …" and "shows the chosen direction …" |
+| `setWhole(null)` | "sorted again after the sorting was ended, the first page alone is not shown as the sorted list" |
+| `!sorted &&` before Load more | "says it when there are more fixes than it sorted" |
+| `asRetired` in `fetchPage` | "a fix retired while a filtered page is read stays retired too" |
+| `RunsListPage.tsx` organization kept when the agent changes; agent and state kept when the organization changes | "keeps the organization when the agent changes, and agent and status when the organization changes" |
+| organization kept when a stale agent is dropped | "keeps the organization when an agent that is gone is dropped" |
+| organization read again on `hashchange` | "follows the organization of the address" |
+| `OperatorTaskList.tsx` "none match" with only the organization filter | "says that no task matches when the organization is the only filter" |
+
+Not done in Round 2: no second reviewer subagent, no browser. Look at in a browser: `/ai-agents/runs#org=<A>` and `/operator#org=<A>` with organization B in the header (notice, also at 390 px), then "Switch to …".
+
 ## Every finding
 
 | # | page | finding | result | note |
@@ -56,13 +87,14 @@ A list of devices under each role worked, but it read every device of the organi
 
 ## Review summary
 
-Review run: in-session reviewer subagent. One important finding (a fix retired during a sorted read could turn back to active) and four nits. The important one and two nits were fixed, each with a test that failed first. One nit went with the reverted part. One was left on purpose: a link that names an organization gives way to the one selected in the header.
+Review run: in-session reviewer subagent. One important finding (a fix retired during a sorted read could turn back to active) and four nits. The important one and two nits were fixed, each with a test that failed first. One nit went with the reverted part. One was left on purpose, and is fixed in Round 2: a link that names an organization gave way to the one selected in the header without a word. Round 2 had no reviewer of its own.
 
-## Checks, on the merged tree after the last code change
+## Checks, on the merged tree after the last code change of Round 2 (head `3d0155be97`)
 
 | Check | Result |
 |---|---|
-| Web tests: `aiAgents`, `aiOperator`, `fleetDesign`, `shared`, `lib/__tests__`, `lib/i18n`, `locales` | 248 files passed, 4357 tests passed, 1 todo |
+| Web tests: `aiAgents`, `aiOperator`, `fleetDesign`, `automations`, `layout`, all of `lib`, `hooks` | 462 files passed, 7302 tests passed, 1 todo |
+| Web tests: `shared`, `locales` | 132 files passed, 2141 tests passed |
 | `npx eslint src` in `apps/web` | passed |
 | `npx astro check` | 0 errors, 0 warnings, 496 hints |
 | `pnpm pre-pr` | 60 passed, 0 failed, 0 skipped (includes the typecheck of `@breeze/web`) |
@@ -79,9 +111,7 @@ Left to CI: the rest of the web suite, the API unit suite, the contract and inte
 
 ## Refused calls
 
-None. The pull request and both comments were accepted. One difference from the brief: the comment `@strix-security review` was sent with that text alone, but the cloud session's GitHub access added its own footer below it. If the review did not start, post the comment again by hand.
-
-This branch has two commits, not one: the second adds this paragraph.
+None. The pull request and both comments (review summary, `@strix-security review`) were accepted.
 
 ## NOT verified
 
@@ -93,7 +123,7 @@ This branch has two commits, not one: the second adds this paragraph.
 ## Decisions for the owner
 
 1. Finding 1: may the AI activity feed take an address for one entry (for example `#approvals&intent=<id>`)? The reveal link can then open the account's own entry. Taken: left as it is.
-2. A link with an organization filter, opened while another organization is selected in the header: the header wins without a message. Taken: this, as for the rest of the app's scope.
+2. A link with an organization filter, opened while another organization is selected in the header: the header still wins, and since Round 2 the page says so and offers the switch.
 3. A sorted fix memory reads at most 2,000 fixes and says so beyond that. Taken: 2,000, until the route can sort.
 
 ## Release note
