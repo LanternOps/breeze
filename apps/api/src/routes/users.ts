@@ -27,6 +27,7 @@ import {
   PERMISSIONS
 } from '../services/permissions';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
+import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import {
   getScopeContext,
   getScopedRole,
@@ -255,6 +256,11 @@ userRoutes.get('/me', async (c) => {
     scope: auth.scope,
     partnerDefaultLocale,
     permissions: userPerms?.permissions ?? [],
+    // Whether this person is limited to a set of sites, so the web can leave
+    // out actions for the whole organization. An empty set is a limit too. From
+    // the permissions resolved above, by the rule the site checks themselves
+    // use; the boolean only, never the sites.
+    siteRestricted: normalizeSiteAllowlist(userPerms?.allowedSiteIds) !== undefined,
     // #3262: lets forms with an "All organizations" owner option (scripts,
     // policies) hide/disable it for partner users without org_access = 'all'.
     // UX only — every partner-wide write is still gated server-side via

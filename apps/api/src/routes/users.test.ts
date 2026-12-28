@@ -1960,6 +1960,56 @@ describe('user routes', () => {
       expect(vi.mocked(getUserPermissions)).toHaveBeenCalledWith('user-123', expected);
     });
 
+    describe('siteRestricted', () => {
+      const SITE = '33333333-3333-4333-8333-333333333333';
+      const perms = (overrides: Record<string, unknown>) => ({
+        permissions: [{ resource: 'devices', action: 'read' }],
+        partnerId: null,
+        orgId: null,
+        roleId: 'role-1',
+        scope: 'organization',
+        ...overrides,
+      }) as any;
+      const readMe = (query = '') =>
+        app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+
+      it.each([
+        ['a person limited to one site', perms({ orgId: 'org-9', allowedSiteIds: [SITE] }), true],
+        ['a person limited to an empty set of sites', perms({ orgId: 'org-9', allowedSiteIds: [] }), true],
+        ['a person of an organization without the limit', perms({ orgId: 'org-9' }), false],
+        ['a person of the MSP with full access', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'all' }), false],
+        ['a person of the MSP with selected organizations', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'selected', allowedOrgIds: ['org-9'] }), false],
+        ['a platform administrator', perms({ scope: 'system', permissions: [{ resource: '*', action: '*' }] }), false],
+        ['a person without a role', null, false],
+      ])('%s', async (_who, resolved, expected) => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(resolved);
+
+        const res = await readMe();
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(JSON.parse(text).siteRestricted).toBe(expected);
+        // The boolean only: neither the sites nor the field that holds them.
+        expect(text).not.toContain(SITE);
+        expect(text).not.toContain('allowedSiteIds');
+      });
+
+      it('takes nothing from the request', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(perms({ orgId: 'org-9', allowedSiteIds: [SITE] }));
+        const res = await readMe('?siteRestricted=false');
+        expect((await res.json() as { siteRestricted: boolean }).siteRestricted).toBe(true);
+      });
+
+      it('fails when the permissions cannot be read, and gives no answer about sites', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockRejectedValueOnce(new Error('permissions unavailable'));
+        const res = await readMe();
+        expect(res.status).toBe(500);
+        expect(await res.text()).not.toContain('siteRestricted');
+      });
+    });
+
     // The web app hides billing nav and action buttons off this list. If /me
     // stops surfacing the user's grants, gated controls would render for users
     // who lack the permission (server still 403s, but it's a UX regression).
