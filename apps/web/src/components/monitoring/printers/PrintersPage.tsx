@@ -518,7 +518,7 @@ export default function PrintersPage() {
       {showMain && toolbar}
       {showMain && (
         <div className="space-y-3" {...tabPanel(tab)}>
-          <StateRegion label={t(tab === 'supplies' ? 'printers.tabs.supplies' : 'printers.tabs.usage')} className="space-y-3">
+          <StateRegion label={tab === 'supplies' ? t('printers.tabs.supplies') : t('printers.tabs.usage')} className="space-y-3">
             {held && <UnreadableFilterState onClear={filterState.clearFilters} testId="printers-unreadable" />}
             {!held && tab === 'supplies' && renderSupplies()}
             {!held && tab === 'usage' && (

@@ -301,7 +301,7 @@ describe('ticked rows', () => {
   it('offers no "all matching": nobody decides on rows they have not seen', async () => {
     show('#size=25');
     await table();
-    for (const id of rowIds()) tick(id!);
+    fireEvent.click(screen.getByTestId('network-assets-table-select-page'));
     expect(screen.getByTestId('network-assets-bulk-count')).toHaveTextContent('25 selected');
     expect(screen.queryByTestId('network-assets-select-all-matching')).toBeNull();
   });
