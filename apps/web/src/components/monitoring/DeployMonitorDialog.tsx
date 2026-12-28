@@ -209,7 +209,6 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   /** Several: says in the dialog what is left, with the policy that the repeat goes to. */
   const attachSeveral = async (to: AttachTo, policy: string) => {
     const result = await attachMonitors(ordered, to, { onProgress: setProgress, stopped: () => stop.current });
-    const wrote = result.attached.length > 0 || result.createdPolicyId !== undefined;
     const said = attachReport(result, policy);
     const left = [...result.refused.filter(({ gone }) => !gone).map(({ monitor }) => monitor), ...result.notSent];
     const complete = result.refused.length + result.notSent.length === 0;
@@ -218,32 +217,34 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
       // Stopped before the first request: there is nothing to say.
       if (result.notSent.length < ordered.length) {
         showToast({
-          type: !complete ? 'warning' : wrote ? 'success' : 'info',
+          type: !complete ? 'warning' : result.attached.length > 0 ? 'success' : 'info',
           message: said.headline,
           ...(said.lines.length > 0 && { detail: said.lines.join(' · ') }),
         });
       }
-      if (complete || wrote) onDeployed();
+      if (complete || result.readAgain) onDeployed();
       else leave();
       return;
     }
     setReport(said);
     setRemaining(left);
-    setChanged((before) => before || wrote);
-    if (result.createdPolicyId) {
-      setCreated({ id: result.createdPolicyId, name: policy, orgId: ordered[0]!.orgId });
-      setSelectedPolicyId(result.createdPolicyId);
-      setMode('existing');
+    setChanged((before) => before || result.readAgain);
+    if (result.created) {
+      setCreated({ ...result.created, name: policy });
+      setSelectedPolicyId(result.created.id);
     }
+    // One that took a monitor exists, also when the answer did not name it.
+    if (result.created || result.attached.length > 0) setMode('existing');
     if (result.policyGone) {
       setCreated(null);
       setSelectedPolicyId('');
     }
     // It is not in the list any more, or may be there without an answer.
-    if (result.policyGone || (mode === 'new' && !result.createdPolicyId)) policies.reload();
+    if (result.policyGone || (mode === 'new' && !result.created)) policies.reload();
   };
 
   const handleSubmit = async () => {
+    stop.current = false;
     setSubmitting(true);
     setError(undefined);
     setReport(null);
@@ -263,7 +264,9 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
               },
             };
       if (mode === 'existing' && await isLinkedToFeaturePolicy(chosenPolicyId)) {
-        setError(t('deploy.errors.linkedFeature'));
+        // Cancelled meanwhile: nothing was sent.
+        if (stop.current) leave();
+        else setError(t('deploy.errors.linkedFeature'));
         return;
       }
       if (several) {

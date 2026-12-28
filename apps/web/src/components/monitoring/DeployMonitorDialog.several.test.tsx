@@ -184,7 +184,8 @@ describe('DeployMonitorDialog for several monitors', () => {
 
     it.each([
       ['too many requests', () => json({ error: 'Too many requests' }, 429), 'High CPU: Too many requests'],
-      ['no answer', lost, 'High CPU: The server did not answer. It may be attached all the same.'],
+      ['no answer', lost, 'High CPU: The server did not answer. The monitor may be attached all the same.'],
+      ['a gateway error', () => json({ error: 'Bad gateway' }, 503), 'High CPU: The server did not answer.'],
       ['a policy that is gone', () => json({ error: 'Configuration policy not found' }, 404), 'High CPU: The configuration policy does not exist any more'],
     ])('stops at %s, and names the monitors that were not sent', async (_name, answer, reason) => {
       answers['m-cpu'] = answer;
@@ -286,7 +287,64 @@ describe('DeployMonitorDialog for several monitors', () => {
     });
   });
 
+  it('after a cancel during the check of a policy that is then refused, the dialog closes, and nothing was sent', async () => {
+    let release: (r: Response) => void = () => {};
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url.endsWith('/features') ? new Promise<Response>((resolve) => { release = resolve; }) : answer(url, init)));
+    const { onClose } = show();
+    await chooseServers();
+    submit();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => release(json({ data: [{ id: 'l', featureType: 'monitors', featurePolicyId: 'shared-1' }] })));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(posts()).toEqual([]);
+    // The page may keep the dialog: it can be used again.
+    fetchMock.mockImplementation(answer);
+    submit();
+    await waitFor(() => expect(posts()).toHaveLength(3));
+  });
+
+  it.each([
+    ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+    ['a monitor that is gone', () => json({ error: 'Monitor not found' }, 404)],
+  ])('after %s the page reads its list again, although nothing is known to be attached', async (_name, answer) => {
+    for (const id of ['m-disk', 'm-cpu', 'm-off']) answers[id] = answer;
+    const { onClose, onDeployed } = show();
+    await chooseServers();
+    submit();
+    await report();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onDeployed).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   describe('a new policy', () => {
+    it('lists the policy under its real owner when a monitor for all organizations created it', async () => {
+      answers['m-disk'] = () => json({ error: 'Monitor not found' }, 404);
+      answers['m-off'] = () => json({ error: 'Too many requests' }, 429);
+      show();
+      createForOrganization();
+      await report();
+      expect(screen.getByRole('option', { name: 'Basics (All organizations)' })).toBeInTheDocument();
+    });
+
+    it('says that the policy may exist after a gateway error too', async () => {
+      answers['m-disk'] = () => json({ error: 'Bad gateway' }, 502);
+      show();
+      createForOrganization();
+      expect(await report()).toHaveTextContent('look for it among the existing ones before you create another');
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('goes to the existing policies when the answer does not name the one it created', async () => {
+      answers['m-disk'] = () => json({ data: {} }, 201);
+      show();
+      createForOrganization();
+      await report();
+      expect(posts()).toHaveLength(1);
+      expect(screen.getByTestId('deploy-monitor-mode-existing')).toBeChecked();
+    });
+
     it('names a monitor that was deleted meanwhile, and creates the policy with the next one', async () => {
       answers['m-disk'] = () => json({ error: 'Monitor not found' }, 404);
       const { onDeployed } = show();

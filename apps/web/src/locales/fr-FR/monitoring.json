@@ -471,10 +471,10 @@
     "attached": "Moniteur joint",
     "attachedCount_one": "{{formatted}} moniteur joint à « {{policy}} »",
     "attachedCount_other": "{{formatted}} moniteurs joints à « {{policy}} »",
-    "progress": "{{done}} moniteurs traités sur {{total}}",
+    "progress": "Moniteurs traités : {{done}} sur {{total}}",
     "stopping": "Arrêt en cours…",
     "report": {
-      "some": "{{attached}} moniteurs sur {{total}} joints à « {{policy}} »",
+      "some": "Moniteurs joints à « {{policy}} » : {{attached}} sur {{total}}",
       "none": "Aucun moniteur n’a été joint.",
       "created": "La politique de configuration « {{policy}} » a été créée.",
       "monitorGone": "Le moniteur n’existe plus.",

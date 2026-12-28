@@ -589,14 +589,16 @@ export default function CorrelatedAlertGroups() {
             <p role="status" className="text-xs text-muted-foreground empty:hidden" data-testid="alert-groups-count">
               {isFiltered && !filterState.held && t('correlatedAlertGroups.filters.shown', { count: allGroups.length, shown: shownGroups.length, total: allGroups.length })}
             </p>
+            <div role="status">
             {hidesLinked && (
-              <p role="status" className="flex flex-wrap items-center gap-2 text-sm" data-testid="group-link-hidden">
+              <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="group-link-hidden">
                 {t('correlatedAlertGroups.filters.hidesLinked')}
                 <button type="button" onClick={filterState.clearFilters} className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted">
                   {t('alertList.clearFilters')}
                 </button>
               </p>
             )}
+            </div>
           </div>
         )}
 

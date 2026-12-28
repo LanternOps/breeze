@@ -471,7 +471,7 @@
     "attached": "Monitor angehängt",
     "attachedCount_one": "{{formatted}} Monitor an „{{policy}}“ angehängt",
     "attachedCount_other": "{{formatted}} Monitore an „{{policy}}“ angehängt",
-    "progress": "{{done}} von {{total}} Monitoren erledigt",
+    "progress": "Erledigte Monitore: {{done}} von {{total}}",
     "stopping": "Wird angehalten…",
     "report": {
       "some": "{{attached}} von {{total}} Monitoren an „{{policy}}“ angehängt",

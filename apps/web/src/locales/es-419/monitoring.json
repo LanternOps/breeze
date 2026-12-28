@@ -471,7 +471,7 @@
     "attached": "Monitor adjuntado",
     "attachedCount_one": "{{formatted}} monitor adjuntado a “{{policy}}”",
     "attachedCount_other": "{{formatted}} monitores adjuntados a “{{policy}}”",
-    "progress": "{{done}} de {{total}} monitores listos",
+    "progress": "Monitores listos: {{done}} de {{total}}",
     "stopping": "Deteniendo…",
     "report": {
       "some": "{{attached}} de {{total}} monitores adjuntados a “{{policy}}”",
@@ -479,7 +479,7 @@
       "created": "Se creó la política de configuración “{{policy}}”.",
       "monitorGone": "El monitor ya no existe.",
       "policyGone": "La política de configuración ya no existe. Elige otra.",
-      "noAnswer": "El servidor no respondió. Es posible que se haya adjuntado de todos modos.",
+      "noAnswer": "El servidor no respondió. Es posible que el monitor se haya adjuntado de todos modos.",
       "noAnswerNew": "El servidor no respondió. Es posible que la política de configuración exista de todos modos: búscala entre las existentes antes de crear otra.",
       "notSent": "No enviados: {{names}}",
       "before": "Ya estaban adjuntos: {{names}}"

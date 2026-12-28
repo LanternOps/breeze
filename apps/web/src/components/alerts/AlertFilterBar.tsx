@@ -68,7 +68,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
   });
   const orgs = useOrgStore((s) => s.organizations);
   const orgsRead = useOrgStore((s) => s.organizationsLoaded);
-  const orgsFailed = useOrgStore((s) => Boolean(s.error));
+  const orgsFailed = useOrgStore((s) => Boolean(s.organizationsFailure));
   /** Only a list that was read can say that it does not hold the organization. */
   const orgLabel = useCallback((id: string) => orgs?.find((org) => org.id === id)?.name
     ?? (orgsRead ? id : orgsFailed ? t('alertFilters.orgsFailed') : t('common:states.loading')), [t, orgs, orgsRead, orgsFailed]);

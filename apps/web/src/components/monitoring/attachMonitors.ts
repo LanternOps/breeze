@@ -22,8 +22,11 @@ export interface AttachResult {
   refused: Array<{ monitor: MonitorToAttach; reason: string; gone: boolean }>;
   /** Left when the run stopped. */
   notSent: MonitorToAttach[];
-  createdPolicyId?: string;
+  /** Owned by whom the monitor that created it belongs to. */
+  created?: { id: string; orgId: string | null };
   policyGone: boolean;
+  /** Something may have changed that the page does not show yet. */
+  readAgain: boolean;
 }
 
 /** The policy's monitors come from a shared feature policy, so attaching here would write beside it. Unknown is no: the server decides. */
@@ -49,8 +52,10 @@ const attachOne = (monitor: MonitorToAttach, to: AttachTo) => runAction<{ data?:
 
 /** 404 answers for the monitor and for the policy, and only the text tells them apart. */
 const MONITOR_GONE = 'Monitor not found';
-/** No answer, no permission, no policy, too many requests: the next one would fail the same way. */
-const STOPS = [0, 403, 404, 429];
+/** No answer of Breeze itself: the request may have been carried out all the same. */
+const NO_ANSWER = [0, 502, 503, 504];
+/** No permission, no policy, too many requests, no answer: the next one would fail the same way. */
+const STOPS = [...NO_ANSWER, 403, 404, 429];
 
 /**
  * Attaches them in turn and says what became of each. Throws only when the
@@ -61,7 +66,7 @@ export async function attachMonitors(
   to: AttachTo,
   { onProgress, stopped }: { onProgress?(done: number): void; stopped?(): boolean } = {},
 ): Promise<AttachResult> {
-  const result: AttachResult = { attached: [], unchanged: [], refused: [], notSent: [], policyGone: false };
+  const result: AttachResult = { attached: [], unchanged: [], refused: [], notSent: [], policyGone: false, readAgain: false };
   let target = to;
   let halted = false;
   let done = 0;
@@ -73,13 +78,14 @@ export async function attachMonitors(
     const creating = 'createPolicyFor' in target;
     const created = (id: unknown): boolean => {
       if (!creating || typeof id !== 'string') return false;
-      result.createdPolicyId = id;
+      result.created = { id, orgId: monitor.orgId };
       target = { configPolicyId: id };
       return true;
     };
     try {
       const answer = await attachOne(monitor, target);
       result.attached.push(monitor);
+      result.readAgain = true;
       // Without its id the rest would each create a policy of their own.
       if (creating && !created(answer?.data?.configPolicyId)) halted = true;
     } catch (err) {
@@ -93,6 +99,7 @@ export async function attachMonitors(
         // The policy can be there although it did not take the monitor it was created for.
         const policyMade = created(body?.configPolicyId);
         if (status === 404 && !gone) result.policyGone = true;
+        if (gone || policyMade || status === 0 || status >= 500) result.readAgain = true;
         halted = !gone && (STOPS.includes(status) || (creating && !policyMade));
         result.refused.push({ monitor, gone, reason: reasonOf(err, status, gone, creating) });
       }
@@ -105,7 +112,8 @@ export async function attachMonitors(
 function reasonOf(err: unknown, status: number, gone: boolean, creating: boolean): string {
   if (gone) return i18n.t('monitoring:deploy.report.monitorGone');
   if (status === 404) return i18n.t('monitoring:deploy.report.policyGone');
-  if (status === 0) return creating ? i18n.t('monitoring:deploy.report.noAnswerNew') : i18n.t('monitoring:deploy.report.noAnswer');
+  if (creating && (status === 0 || status >= 500)) return i18n.t('monitoring:deploy.report.noAnswerNew');
+  if (NO_ANSWER.includes(status)) return i18n.t('monitoring:deploy.report.noAnswer');
   return (err as ActionError).message;
 }
 
@@ -125,7 +133,7 @@ export function attachReport(result: AttachResult, policy: string): { headline: 
   return {
     headline,
     lines: [
-      ...(attached.length === 0 && result.createdPolicyId ? [i18n.t('monitoring:deploy.report.created', { policy })] : []),
+      ...(attached.length === 0 && result.created ? [i18n.t('monitoring:deploy.report.created', { policy })] : []),
       ...[...byReason].map(([reason, monitors]) => `${namesOf(monitors)}: ${reason}`),
       ...(notSent.length > 0 ? [i18n.t('monitoring:deploy.report.notSent', { names: namesOf(notSent) })] : []),
       ...(unchanged.length > 0 ? [i18n.t('monitoring:deploy.report.before', { names: namesOf(unchanged) })] : []),

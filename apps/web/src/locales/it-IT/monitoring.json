@@ -471,10 +471,10 @@
     "attached": "Monitor collegato",
     "attachedCount_one": "{{formatted}} monitor collegato a “{{policy}}”",
     "attachedCount_other": "{{formatted}} monitor collegati a “{{policy}}”",
-    "progress": "{{done}} monitor su {{total}} completati",
+    "progress": "Monitor completati: {{done}} su {{total}}",
     "stopping": "Interruzione in corso…",
     "report": {
-      "some": "{{attached}} monitor su {{total}} collegati a “{{policy}}”",
+      "some": "Monitor collegati a “{{policy}}”: {{attached}} su {{total}}",
       "none": "Nessun monitor è stato collegato.",
       "created": "Il criterio di configurazione “{{policy}}” è stato creato.",
       "monitorGone": "Il monitor non esiste più.",

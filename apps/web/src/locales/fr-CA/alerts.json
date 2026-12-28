@@ -653,8 +653,8 @@
       "search": "Rechercher des groupes par alerte ou appareil",
       "notHere": "Les groupes d’alertes ne peuvent pas être filtrés selon ce critère",
       "object": "groupes d’alertes",
-      "shown_one": "{{shown}} groupe sur {{total}}",
-      "shown_other": "{{shown}} groupes sur {{total}}",
+      "shown_one": "Groupes affichés : {{shown}} sur {{total}}",
+      "shown_other": "Groupes affichés : {{shown}} sur {{total}}",
       "hidesLinked": "Le filtre masque le groupe que cette adresse ouvre.",
       "showAllGroups": "Afficher tous les groupes",
       "showAllAlerts": "Afficher toutes les alertes groupées"

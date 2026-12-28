@@ -471,7 +471,7 @@
     "attached": "Monitor attached",
     "attachedCount_one": "{{formatted}} monitor attached to “{{policy}}”",
     "attachedCount_other": "{{formatted}} monitors attached to “{{policy}}”",
-    "progress": "{{done}} of {{total}} monitors done",
+    "progress": "Monitors done: {{done}} of {{total}}",
     "stopping": "Stopping…",
     "report": {
       "some": "{{attached}} of {{total}} monitors attached to “{{policy}}”",
@@ -479,7 +479,7 @@
       "created": "The configuration policy “{{policy}}” was created.",
       "monitorGone": "The monitor does not exist any more.",
       "policyGone": "The configuration policy does not exist any more. Choose another one.",
-      "noAnswer": "The server did not answer. It may be attached all the same.",
+      "noAnswer": "The server did not answer. The monitor may be attached all the same.",
       "noAnswerNew": "The server did not answer. The configuration policy may exist all the same: look for it among the existing ones before you create another.",
       "notSent": "Not sent: {{names}}",
       "before": "Attached before: {{names}}"
