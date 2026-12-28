@@ -82,6 +82,7 @@ describe('alert read authorization with real JWT, custom roles and breeze_app', 
       bySeverity: { critical: siteScope === 'one' ? 1 : 0, high: 0, medium: 0, low: 0, info: 0 },
       openBySeverity: { critical: siteScope === 'one' ? 1 : 0, high: siteScope === 'one' ? 1 : 0, medium: 0, low: 0, info: 0 },
       byStatus: { active: siteScope === 'one' ? 1 : 0, acknowledged: siteScope === 'one' ? 1 : 0, resolved: 0, suppressed: 0, dismissed: 0 },
+      stale: 0,
     });
     for (const row of f.alertRows) {
       expect((await f.client.get(`/alerts/${row.id}`)).status).toBe(expected.includes(row.id) ? 200 : 404);
