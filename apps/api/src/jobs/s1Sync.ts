@@ -45,10 +45,6 @@ const MAX_ACTION_POLL_FAILURES = 5;
 const S1_FULL_AGENT_LISTING_EVERY_MS = 6 * 60 * 60 * 1000;
 // s1_agents.status for a row the console no longer returns.
 export const S1_AGENT_STATUS_ABSENT = 'absent';
-// Key in s1_org_mappings.metadata: when this integration read all its threats again
-// after the sync learned the v2.1 record form (before, it skipped every such threat
-// and moved on). Any site row of the integration that has it means "done".
-const S1_THREATS_REREAD_KEY = 'threatsRereadAt';
 
 interface SyncIntegrationJobData {
   type: 'sync-integration';
@@ -85,7 +81,7 @@ interface IntegrationForSync {
   isActive: boolean;
   lastSyncAt: Date | null;
   lastFullAgentSyncAt?: Date | null;
-  threatRereadDue?: boolean;
+  lastThreatSyncStartedAt?: Date | null;
 }
 
 interface DeviceCandidates {
@@ -752,18 +748,20 @@ async function syncThreatsForIntegration(
   client: SentinelOneClient
 ): Promise<{ fetched: number; upserted: number; skipped: number; emitted: number; emitFailures: number; truncated: boolean }> {
   // Phase 1 — fetch threats from SentinelOne with NO DB context held (#1896).
-  const reread = integration.threatRereadDue === true;
+  // The next run asks from the moment this request starts, so a change that
+  // happens while the pages are read is not lost.
+  const startedAt = new Date();
   const threatResult = await dbModule.runOutsideDbContext(() =>
-    client.listThreats(reread ? undefined : integration.lastSyncAt ?? undefined)
+    client.listThreats(integration.lastThreatSyncStartedAt ?? undefined)
   );
   const fetchedThreats = threatResult.results;
 
   // Phase 2 — load contexts + upsert threats in ONE short context; collect the
   // detections to emit so the event-bus publishes (Phase 3) run OUTSIDE it.
   const { upserted, skipped, threatsToEmit } = await runWithSystemDbAccess(async () => {
-  // The reread ends with a write to the mapping rows. Take the integration lock
-  // first, in the order the agent sync and a disconnect use (#12691).
-  if (reread) await lockIntegrationRow(integration.id);
+  // One threat run at a time from here on, so that two of them cannot both see a
+  // threat as new. Integration row first, as the agent sync and a disconnect (#12691).
+  await lockIntegrationRow(integration.id);
 
   // Load agent contexts from already-synced s1_agents rows.
   // If an agent was skipped during agent sync (unmapped site), it won't appear here
@@ -782,14 +780,24 @@ async function syncThreatsForIntegration(
     agentContextByAgentId.set(row.s1AgentId, { orgId: row.orgId, deviceId: row.deviceId });
   }
 
-  // Not widened for a reread: threats of the past are stored without an event.
-  const emitSince = integration.lastSyncAt ?? new Date(Date.now() - (24 * 60 * 60 * 1000));
+  // Without a start time all threats are read, but only those of the last day are news.
+  const emitSince = integration.lastThreatSyncStartedAt ?? new Date(Date.now() - (24 * 60 * 60 * 1000));
   const threatsToEmit: Array<{ s1ThreatId: string; orgId: string; severity: string; deviceId: string | null; detectedAt: Date | null }> = [];
 
   let upserted = 0;
   let skipped = 0;
   for (let i = 0; i < fetchedThreats.length; i += 300) {
     const batch = fetchedThreats.slice(i, i + 300);
+    // Runs overlap, and a run that was cut off is repeated: a threat that is already
+    // stored as active was announced before.
+    const storedActive = new Set((await db
+      .select({ s1ThreatId: s1Threats.s1ThreatId })
+      .from(s1Threats)
+      .where(and(
+        eq(s1Threats.integrationId, integration.id),
+        eq(s1Threats.status, 'active'),
+        inArray(s1Threats.s1ThreatId, batch.map((threat) => threat.id))
+      ))).map((row) => row.s1ThreatId));
     const values: Array<{
       orgId: string;
       integrationId: string;
@@ -826,7 +834,7 @@ async function syncThreatsForIntegration(
         continue;
       }
 
-      if (status === 'active' && reportedAt && reportedAt >= emitSince) {
+      if (status === 'active' && reportedAt && reportedAt >= emitSince && !storedActive.has(threat.id)) {
         threatsToEmit.push({
           s1ThreatId: threat.id,
           orgId: agentContext.orgId,
@@ -890,16 +898,15 @@ async function syncThreatsForIntegration(
     upserted += inserted.length;
   }
 
-  // Same transaction as the threats: a failed reread is not marked and runs again.
-  // A truncated one is marked, because a repeat would read the same pages.
-  if (reread) {
+  // In the transaction that stored the threats, so a failed run does not move the
+  // start. Nor does one cut off by the page limit, or one that found no agent to
+  // attach any threat to: the threats it missed must be asked for again.
+  const nothingAttachable = agentRows.length === 0 && fetchedThreats.length > 0;
+  if (!threatResult.truncated && !nothingAttachable) {
     await db
-      .update(s1OrgMappings)
-      .set({
-        metadata: sql`COALESCE(${s1OrgMappings.metadata}, '{}'::jsonb)
-          || jsonb_build_object(${S1_THREATS_REREAD_KEY}::text, ${new Date().toISOString()}::text)`
-      })
-      .where(eq(s1OrgMappings.integrationId, integration.id));
+      .update(s1Integrations)
+      .set({ lastThreatSyncStartedAt: startedAt })
+      .where(eq(s1Integrations.id, integration.id));
   }
 
     return { upserted, skipped, threatsToEmit };
@@ -961,17 +968,7 @@ export async function processSyncIntegration(data: SyncIntegrationJobData) {
         isActive: s1Integrations.isActive,
         lastSyncAt: s1Integrations.lastSyncAt,
         lastFullAgentSyncAt: s1Integrations.lastFullAgentSyncAt,
-        // Due once per integration, and only when threats can be stored (it has
-        // agents) and the marker can be written (it has a site row).
-        threatRereadDue: sql<boolean>`(
-          EXISTS (SELECT 1 FROM s1_agents a WHERE a.integration_id = ${data.integrationId})
-          AND EXISTS (SELECT 1 FROM s1_org_mappings m WHERE m.integration_id = ${data.integrationId})
-          AND NOT EXISTS (
-            SELECT 1 FROM s1_org_mappings m
-            WHERE m.integration_id = ${data.integrationId}
-              AND m.metadata->>${S1_THREATS_REREAD_KEY} IS NOT NULL
-          )
-        )`
+        lastThreatSyncStartedAt: s1Integrations.lastThreatSyncStartedAt
       })
       .from(s1Integrations)
       .where(eq(s1Integrations.id, data.integrationId))

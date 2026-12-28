@@ -211,7 +211,9 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
         isActive: true,
         lastSyncAt: null,
       }],
-      // 2. agentRows (s1_agents) — provides the org/device context for the threat
+      // 2. integration row lock
+      [{ isActive: true }],
+      // 3. agentRows (s1_agents) — provides the org/device context for the threat
       [{ s1AgentId: 'agent-1', orgId: 'org-1', deviceId: 'device-1' }],
     ];
     // One active, recently-detected threat for agent-1 → a detection is emitted.

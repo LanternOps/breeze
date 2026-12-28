@@ -50,7 +50,7 @@ vi.mock('../services/sentinelOne/metrics', () => ({
 
 const { processSyncIntegration } = await import('./s1Sync');
 
-const LAST_SYNC = new Date(Date.now() - 5 * 60_000);
+const LAST_THREAT_SYNC = new Date(Date.now() - 5 * 60_000);
 const RECENT = new Date(Date.now() - 60_000).toISOString();
 const OLD = '2026-03-02T08:00:00.000Z';
 
@@ -77,14 +77,16 @@ function v21Threat(threatInfo: Record<string, unknown> = {}, id = 'threat-1'): R
   };
 }
 
-async function sync(records: unknown[], integration: Record<string, unknown> = {}) {
+async function sync(records: unknown[], integration: Record<string, unknown> = {}, storedActive: string[] = []) {
   selectResults = [
     [{
       id: 'int-1', partnerId: 'partner-1', managementUrl: 'https://example.sentinelone.net',
-      apiTokenEncrypted: 'enc', isActive: true, lastSyncAt: LAST_SYNC, ...integration,
+      apiTokenEncrypted: 'enc', isActive: true, lastSyncAt: new Date(),
+      lastThreatSyncStartedAt: LAST_THREAT_SYNC, ...integration,
     }],
-    ...(integration.threatRereadDue ? [[{ isActive: true }]] : []),
+    [{ isActive: true }], // integration row lock
     [{ s1AgentId: 'agent-1', orgId: 'org-1', deviceId: 'device-1' }],
+    storedActive.map((s1ThreatId) => ({ s1ThreatId })),
   ];
   safeFetchMock.mockResolvedValue({ ok: true, json: async () => ({ data: records, pagination: {} }) });
   return processSyncIntegration({
@@ -162,11 +164,16 @@ describe('s1.threat_detected', () => {
     expect(publishEventMock).toHaveBeenCalledTimes(1);
   });
 
+  it('does not announce a threat again that is already stored as active', async () => {
+    await sync([v21Threat({}, 'known'), v21Threat({}, 'new')], {}, ['known']);
+    expect(publishEventMock.mock.calls.map((call) => call[2].s1ThreatId)).toEqual(['new']);
+  });
+
   it('stays silent when hundreds of old active threats are read again, and announces only the new one', async () => {
     const old = Array.from({ length: 400 }, (_, i) =>
       v21Threat({ createdAt: OLD, identifiedAt: OLD }, `old-${i}`));
 
-    await sync([...old, v21Threat({}, 'new')], { threatRereadDue: true });
+    await sync([...old, v21Threat({}, 'new')], { lastThreatSyncStartedAt: null });
 
     expect(insertedThreats).toHaveLength(401);
     expect(publishEventMock.mock.calls.map((call) => call[2].s1ThreatId)).toEqual(['new']);
@@ -176,13 +183,13 @@ describe('s1.threat_detected', () => {
 describe('which threats are asked for', () => {
   const askedSince = () => new URL(safeFetchMock.mock.calls[0]![0] as string).searchParams.get('updatedAt__gte');
 
-  it('asks for threats changed since the last sync', async () => {
+  it('asks for threats changed since the last threat sync, not since the last sync of any kind', async () => {
     await sync([]);
-    expect(askedSince()).toBe(LAST_SYNC.toISOString());
+    expect(askedSince()).toBe(LAST_THREAT_SYNC.toISOString());
   });
 
-  it('asks for all threats when the integration still has to read the skipped ones again', async () => {
-    await sync([], { threatRereadDue: true });
+  it('asks for all threats when no threat sync has completed yet', async () => {
+    await sync([], { lastThreatSyncStartedAt: null });
     expect(askedSince()).toBeNull();
   });
 });

@@ -29,6 +29,9 @@ export const s1Integrations = pgTable('s1_integrations', {
   // Last agent sync that listed EVERY agent (no updatedAt filter) and was not
   // truncated; the only run allowed to mark missing s1_agents rows absent (#9248).
   lastFullAgentSyncAt: timestamp('last_full_agent_sync_at'),
+  // Start of the last threat read that was complete and stored; the next one asks
+  // for changes since then. NULL = read all. lastSyncAt also moves on agent-only runs.
+  lastThreatSyncStartedAt: timestamp('last_threat_sync_started_at'),
   lastSyncStatus: varchar('last_sync_status', { length: 20 }),
   lastSyncError: text('last_sync_error'),
   createdBy: uuid('created_by').references(() => users.id),
