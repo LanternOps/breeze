@@ -10,7 +10,8 @@ import type { TicketSummary } from '../../tickets/ticketConfig';
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+const refused = vi.hoisted(() => new Set<string>());
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !refused.has(`${r}:${a}`) }) }));
 
 // Ticket config is fetched via the ambient module cache, not orgFetch (see
 // OrgTicketsTab's docblock) — stub it so no real fetchWithAuth call happens.
@@ -64,6 +65,7 @@ describe('OrgTicketsTab', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/organizations/o1#tickets');
     useOrgStore.setState({ currentOrgId: ORG_ID } as never);
+    refused.clear();
     fetchWithAuth.mockReset();
     fetchWithAuth.mockImplementation(async (path: string) =>
       path === '/ticket-categories' ? json({ data: [{ id: CATEGORY, name: 'Hardware' }] }) : path === '/users' ? json({ data: [{ id: PERSON, name: 'Tess Tech', email: 't@example.com' }] }) : json({}, 404));
@@ -155,22 +157,62 @@ describe('OrgTicketsTab', () => {
       expect(window.location.hash).toContain('tickets.merged=1');
     });
 
-    it.each([[ORG_ID, true], [OTHER_ORG_ID, false]])('offers devices only when the device list is of this organization (%s chosen at the top)', async (chosen, offered) => {
-      useOrgStore.setState({ currentOrgId: chosen } as never);
+    describe.each([['this organization', ORG_ID], ['another organization', OTHER_ORG_ID], ['every organization', null]])('devices, with %s chosen at the top', (_what, chosen) => {
+      const option = { id: DEVICE, hostname: 'front-desk', displayName: null, osType: 'windows', status: 'online', siteId: null, siteName: null };
+      const deviceReads = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options?')).map((url) => new URLSearchParams(url.split('?')[1]));
+      beforeEach(() => {
+        useOrgStore.setState({ currentOrgId: chosen } as never);
+        const others = fetchWithAuth.getMockImplementation()!;
+        fetchWithAuth.mockImplementation(async (path: string) => {
+          if (!path.startsWith('/devices/options?')) return others(path);
+          const ours = new URLSearchParams(path.split('?')[1]).get('orgId') === ORG_ID;
+          const data = ours ? [option] : [{ ...option, id: PERSON, hostname: 'somebody-elses' }];
+          return json({ data, page: { hasMore: false, nextCursor: null, total: 1, limit: 50 } });
+        });
+      });
+
+      it('offers the devices of the record', async () => {
+        const orgFetch = serve();
+        render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+        await screen.findByText('Printer is down');
+        await userEvent.click(screen.getByTestId('tickets-filter-bar-add'));
+        await userEvent.click(await screen.findByTestId('tickets-filter-bar-field-device'));
+        expect(await screen.findByText('front-desk')).toBeInTheDocument();
+        expect(screen.queryByText('somebody-elses')).toBeNull();
+        for (const read of deviceReads()) expect(read.get('orgId')).toBe(ORG_ID);
+      });
+
+      it('names the device a link brought, and asks for its tickets', async () => {
+        at('', eq('device', DEVICE));
+        const orgFetch = serve();
+        render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+        await screen.findByText('Printer is down');
+        expect(lastQuery(orgFetch).get('deviceId')).toBe(DEVICE);
+        await waitFor(() => expect(screen.getByTestId('tickets-filter-bar-active')).toHaveTextContent('front-desk'));
+        await userEvent.click(screen.getByTestId('tickets-filter-bar-chip-device'));
+        await waitFor(() => expect(deviceReads().some((read) => read.get('limit') === '50')).toBe(true));
+        for (const read of deviceReads()) expect(read.get('orgId')).toBe(ORG_ID);
+      });
+    });
+
+    it('without users:read the users are not asked for and no assignee is offered', async () => {
+      refused.add('users:read');
       render(<OrgTicketsTab orgId={ORG_ID} orgFetch={serve()} />);
       await screen.findByText('Printer is down');
       await userEvent.click(screen.getByTestId('tickets-filter-bar-add'));
-      expect(await screen.findByTestId('tickets-filter-bar-field-priority')).toBeInTheDocument();
-      expect(screen.queryByTestId('tickets-filter-bar-field-device') !== null).toBe(offered);
+      expect(await screen.findByTestId('tickets-filter-bar-field-category')).toBeInTheDocument();
+      expect(screen.queryByTestId('tickets-filter-bar-field-assignee')).toBeNull();
+      expect(fetchWithAuth.mock.calls.map(([url]) => url)).not.toContain('/users');
     });
 
-    it('a device the address names is asked for whichever organization is chosen at the top', async () => {
-      useOrgStore.setState({ currentOrgId: OTHER_ORG_ID } as never);
-      at('', eq('device', DEVICE));
+    it('under Closed the triage order is asked for as the order of the server, without a name', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#tickets&tickets.status=closed&tickets.sort=triage');
       const orgFetch = serve();
       render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
       await screen.findByText('Printer is down');
-      expect(lastQuery(orgFetch).get('deviceId')).toBe(DEVICE);
+      expect(screen.getByTestId('ticket-sort')).toHaveValue('triage');
+      expect(lastQuery(orgFetch).get('statusGroup')).toBe('closed');
+      expect(lastQuery(orgFetch).get('sort')).toBeNull();
     });
   });
 
