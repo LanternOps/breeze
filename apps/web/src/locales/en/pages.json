@@ -49,7 +49,7 @@
     "jobsDetail": "Edit Job",
     "jobs": "Jobs",
     "jobsNew": "New Job",
-    "backup": "Backup",
+    "backup": "Device Backup",
     "billingInvoices": "Invoices",
     "billingInvoicesDetail": "Invoice",
     "billingQuotes": "Quotes",
@@ -342,7 +342,6 @@
     "description": "Tax identity and billing address used on this organization's invoices."
   },
   "alertsCorrelationsPage": {
-    "heading": "Alert Correlations",
     "description": "Review grouped alert incidents, shared evidence, and on-demand RCA."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "This feature is in beta. It works, but it may change, and it has not been tested on every configuration."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Delivery"
   }
 }

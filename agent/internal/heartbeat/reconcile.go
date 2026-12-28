@@ -44,7 +44,9 @@ type reconcileAnswers struct {
 // waits for it.
 func (h *Heartbeat) sayHello(conn *websocket.ReconcileConn) {
 	guard := h.commandJournal.guard()
+	degraded := false
 	if guard != nil {
+		degraded = guard.store.Degraded() // first, as in tendStore
 		go h.tendStore(guard, conn)
 	}
 	if guard.Session() == "" {
@@ -58,7 +60,7 @@ func (h *Heartbeat) sayHello(conn *websocket.ReconcileConn) {
 		log.Info("not offering command reconcile: the agent session has just changed")
 		return
 	}
-	hello := helloOf(identity, guard.store.Degraded())
+	hello := helloOf(identity, degraded)
 	if err := conn.SendHello(hello); err != nil {
 		log.Warn("could not offer command reconcile", "error", err.Error())
 		return
@@ -103,12 +105,16 @@ func (h *Heartbeat) tendStore(guard *storeGuard, conn *websocket.ReconcileConn) 
 		case <-ticker.C:
 		}
 		guard.mend(every)
+		// Before the identity and the trust: a store has its new identity before it
+		// says that it can write again, and normally has lost its trust by then if
+		// it could not record a command.
+		degraded := guard.store.Degraded()
 		identity := guard.store.Identity()
 		switch session := guard.Session(); {
 		case session == "":
 		case session != conn.Session():
 			h.announceSession() // it can have been held back
-		case identity.SessionID != session || guard.store.Degraded() || !conn.OwesHello():
+		case degraded || identity.SessionID != session || !conn.OwesHello():
 		default:
 			if err := conn.SendHello(helloOf(identity, false)); err != nil {
 				log.Debug("could not offer command reconcile anew yet", "error", err.Error())
