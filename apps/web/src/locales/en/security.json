@@ -1116,6 +1116,14 @@
     "trainingCompletion": "Training completion",
     "truePositive": "True positive",
     "truePositiveLabelSaved": "True positive label saved for {{name}}",
+    "auditLink": "Their actions in the audit log",
+    "training": {
+      "assign": "Assign training",
+      "question": "Breeze records that {{name}} is to take the security training, and shows it with the evidence here. It sends {{name}} no message, so tell them yourself.",
+      "assigned": "Security training assigned to {{name}}. Breeze sent no message.",
+      "already": "{{name}} was assigned this training a short time ago. Nothing new was recorded.",
+      "failed": "Could not assign the training"
+    },
     "userRisk": "User Risk",
     "userRiskScoringIsDisabledForThis": "User risk scoring is disabled for this organization.",
     "factors": {

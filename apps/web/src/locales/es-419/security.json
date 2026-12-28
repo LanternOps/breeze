@@ -1116,6 +1116,14 @@
     "trainingCompletion": "Finalización de la formación",
     "truePositive": "Verdadero positivo",
     "truePositiveLabelSaved": "Etiqueta de verdadero positivo guardada para {{name}}",
+    "auditLink": "Sus acciones en el registro de auditoría",
+    "training": {
+      "assign": "Asignar capacitación",
+      "question": "Breeze registra que {{name}} debe hacer la capacitación de seguridad y lo muestra aquí con las pruebas. No le envía ningún mensaje a {{name}}, así que avísele usted.",
+      "assigned": "Capacitación de seguridad asignada a {{name}}. Breeze no envió ningún mensaje.",
+      "already": "A {{name}} se le asignó esta capacitación hace poco. No se registró nada nuevo.",
+      "failed": "No se pudo asignar la capacitación"
+    },
     "userRisk": "Riesgo del usuario",
     "userRiskScoringIsDisabledForThis": "La puntuación de riesgo del usuario está deshabilitada para esta organización.",
     "factors": {

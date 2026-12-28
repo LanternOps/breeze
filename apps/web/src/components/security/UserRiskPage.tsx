@@ -7,6 +7,7 @@ import type { TFunction } from "i18next";
 import {
   AlertTriangle,
   CheckCircle2,
+  GraduationCap,
   Loader2,
   RefreshCw,
   ShieldAlert,
@@ -19,7 +20,9 @@ import {
   HttpError,
   type LoadErrorKind,
 } from "../../lib/httpError";
+import { encodeAuditHash } from "../audit/auditFilterParams";
 import AccessDenied from "../shared/AccessDenied";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
@@ -486,6 +489,33 @@ export default function UserRiskPage() {
       setLabelingBy(({ [person]: _done, ...rest }) => rest);
     }
   }
+  // The question keeps the person it was opened for.
+  const [trainingFor, setTrainingFor] = useState<{ orgId: string; userId: string; name: string } | null>(null);
+  const [assigning, setAssigning] = useState(false);
+  async function assignTraining() {
+    if (!trainingFor) return;
+    const { name, ...person } = trainingFor;
+    setAssigning(true);
+    try {
+      await runAction<{ deduplicated?: boolean }>({
+        request: () =>
+          fetchWithAuth("/user-risk/assign-training", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(person),
+          }),
+        errorFallback: t("securityUserRiskPage.training.failed"),
+        successMessage: ({ deduplicated }) =>
+          deduplicated ? t("securityUserRiskPage.training.already", { name }) : t("securityUserRiskPage.training.assigned", { name }),
+      });
+      setTrainingFor(null);
+      await refresh();
+    } catch (err) {
+      handleActionError(err, t("securityUserRiskPage.training.failed"));
+    } finally {
+      setAssigning(false);
+    }
+  }
   const selectedName = detail?.user.name ?? (selected?.userName || "—");
   const eventTotal = detail?.recentEvents.length ?? 0;
   const eventCounts = { shown: allEvents === selectedKey ? eventTotal : Math.min(eventTotal, EVENTS_SHOWN), total: eventTotal };
@@ -751,9 +781,10 @@ export default function UserRiskPage() {
                 </div>
               ) : null}
 
-              {/* What POST /user-risk/users/:id/feedback asks for. */}
-              {can("users", "write") && (
-              <div className="flex flex-wrap gap-2">
+              {/* users:write is what the feedback and the training routes ask for, audit:read what the audit log does. */}
+              {(can("users", "write") || can("audit", "read")) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {can("users", "write") && (<>
                 <button
                   type="button"
                   onClick={() => void submitLabel("true_positive")}
@@ -780,6 +811,26 @@ export default function UserRiskPage() {
                   )}
                   {t("securityUserRiskPage.falsePositive")}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => detail && setTrainingFor({ orgId: selected.orgId, userId: selected.userId, name: detail.user.name })}
+                  disabled={!detail}
+                  data-testid="user-risk-assign-training"
+                  className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+                >
+                  <GraduationCap className="h-4 w-4" />
+                  {t("securityUserRiskPage.training.assign")}
+                </button>
+                </>)}
+                {can("audit", "read") && (
+                  <a
+                    href={`/audit${encodeAuditHash("", { filters: { datePreset: "any", userId: selected.userId, actions: [], resources: [], search: "" }, page: 1 })}`}
+                    onClick={(event) => claimSamePageHashClick(event)}
+                    className="px-1 text-sm text-primary hover:underline"
+                  >
+                    {t("securityUserRiskPage.auditLink")}
+                  </a>
+                )}
               </div>
               )}
 
@@ -882,6 +933,19 @@ export default function UserRiskPage() {
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={trainingFor !== null}
+        onClose={() => setTrainingFor(null)}
+        onConfirm={() => void assignTraining()}
+        title={t("securityUserRiskPage.training.assign")}
+        message={t("securityUserRiskPage.training.question", { name: trainingFor?.name ?? "" })}
+        confirmLabel={t("securityUserRiskPage.training.assign")}
+        variant="warning"
+        isLoading={assigning}
+        confirmTestId="user-risk-training-confirm"
+        dialogTestId="user-risk-training-dialog"
+      />
 
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">

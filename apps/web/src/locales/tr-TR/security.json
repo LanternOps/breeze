@@ -1116,6 +1116,14 @@
     "trainingCompletion": "Eğitimin tamamlanması",
     "truePositive": "Gerçek pozitif",
     "truePositiveLabelSaved": "{{name}} için gerçek pozitif etiketi kaydedildi",
+    "auditLink": "Bu kişinin denetim günlüğündeki işlemleri",
+    "training": {
+      "assign": "Eğitim ata",
+      "question": "Breeze, {{name}} adlı kişinin güvenlik eğitimini alması gerektiğini kaydeder ve burada kanıtlarla birlikte gösterir. {{name}} adlı kişiye mesaj göndermez; haberi siz verin.",
+      "assigned": "Güvenlik eğitimi {{name}} adlı kişiye atandı. Breeze mesaj göndermedi.",
+      "already": "Bu eğitim {{name}} adlı kişiye kısa süre önce atanmıştı. Yeni bir kayıt yapılmadı.",
+      "failed": "Eğitim atanamadı"
+    },
     "userRisk": "Kullanıcı Riski",
     "userRiskScoringIsDisabledForThis": "Bu kuruluş için kullanıcı risk puanlaması devre dışı bırakıldı.",
     "factors": {

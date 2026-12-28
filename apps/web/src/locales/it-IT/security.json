@@ -1116,6 +1116,14 @@
     "trainingCompletion": "Completamento formazione",
     "truePositive": "Vero positivo",
     "truePositiveLabelSaved": "Etichetta vero positivo salvata per {{name}}",
+    "auditLink": "Le sue azioni nel registro di controllo",
+    "training": {
+      "assign": "Assegna formazione",
+      "question": "Breeze registra che {{name}} deve seguire la formazione sulla sicurezza e lo mostra qui tra le prove. Non invia alcun messaggio a {{name}}: avvisa tu questa persona.",
+      "assigned": "Formazione sulla sicurezza assegnata a {{name}}. Breeze non ha inviato messaggi.",
+      "already": "Questa formazione è stata assegnata a {{name}} poco fa. Non è stato registrato nulla di nuovo.",
+      "failed": "Impossibile assegnare la formazione"
+    },
     "userRisk": "Rischio utente",
     "userRiskScoringIsDisabledForThis": "Il calcolo del rischio utente è disabilitato per questa organizzazione.",
     "factors": {

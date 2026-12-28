@@ -1116,6 +1116,14 @@
     "trainingCompletion": "Conclusão do treinamento",
     "truePositive": "Verdadeiro positivo",
     "truePositiveLabelSaved": "Rótulo de verdadeiro positivo salvo para {{name}}",
+    "auditLink": "As ações dessa pessoa no log de auditoria",
+    "training": {
+      "assign": "Atribuir treinamento",
+      "question": "O Breeze registra que {{name}} deve fazer o treinamento de segurança e mostra isso aqui com as evidências. Ele não envia mensagem a {{name}}, então avise você mesmo.",
+      "assigned": "Treinamento de segurança atribuído a {{name}}. O Breeze não enviou mensagem.",
+      "already": "Este treinamento foi atribuído a {{name}} há pouco tempo. Nada de novo foi registrado.",
+      "failed": "Não foi possível atribuir o treinamento"
+    },
     "userRisk": "Risco do usuário",
     "userRiskScoringIsDisabledForThis": "A pontuação de risco do usuário está desabilitada para esta organização.",
     "factors": {

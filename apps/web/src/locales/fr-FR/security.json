@@ -1116,6 +1116,14 @@
     "trainingCompletion": "Fin de formation",
     "truePositive": "Vrai positif",
     "truePositiveLabelSaved": "Étiquette « vrai positif » enregistrée pour {{name}}",
+    "auditLink": "Ses actions dans le journal d’audit",
+    "training": {
+      "assign": "Attribuer la formation",
+      "question": "Breeze note que {{name}} doit suivre la formation à la sécurité et l’affiche ici parmi les preuves. Aucun message n’est envoyé à {{name}} : prévenez cette personne vous-même.",
+      "assigned": "Formation à la sécurité attribuée à {{name}}. Breeze n’a envoyé aucun message.",
+      "already": "Cette formation a été attribuée à {{name}} il y a peu. Rien de nouveau n’a été enregistré.",
+      "failed": "Impossible d’attribuer la formation"
+    },
     "userRisk": "Risque utilisateur",
     "userRiskScoringIsDisabledForThis": "Le score de risque utilisateur est désactivé pour cette organisation.",
     "factors": {

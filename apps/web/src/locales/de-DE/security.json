@@ -1116,6 +1116,14 @@
     "trainingCompletion": "Abschluss der Ausbildung",
     "truePositive": "Wirklich positiv",
     "truePositiveLabelSaved": "Label „Wirklich positiv“ für {{name}} gespeichert",
+    "auditLink": "Aktionen dieser Person im Audit-Protokoll",
+    "training": {
+      "assign": "Schulung zuweisen",
+      "question": "Breeze hält fest, dass {{name}} die Sicherheitsschulung machen soll, und zeigt es hier bei den Nachweisen. {{name}} bekommt von Breeze keine Nachricht; geben Sie selbst Bescheid.",
+      "assigned": "Sicherheitsschulung für {{name}} zugewiesen. Breeze hat keine Nachricht gesendet.",
+      "already": "{{name}} wurde diese Schulung vor Kurzem zugewiesen. Es wurde nichts Neues festgehalten.",
+      "failed": "Die Schulung konnte nicht zugewiesen werden"
+    },
     "userRisk": "Benutzerrisiko",
     "userRiskScoringIsDisabledForThis": "Die Benutzerrisikobewertung ist für diese Organisation deaktiviert.",
     "factors": {

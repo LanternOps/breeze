@@ -140,7 +140,7 @@ Click on any user to view their full risk profile, including:
 - The name leads to where the user is managed: the **Users** tab of the organization for partner staff with access to all organizations, the Users page for the organization's own staff
 - Organization membership details
 
-Label buttons need the `users:write` permission.
+Label buttons need the `users:write` permission. With `audit:read`, **Their actions in the audit log** opens the audit log filtered to that user.
 
 ---
 
@@ -238,7 +238,7 @@ Policy configuration is API-only today — there is no policy editor in the dash
 
 ## Security Training Assignment
 
-When a user's risk score exceeds the configured threshold, Breeze can automatically assign security training. Training can also be assigned manually, but this is API-only today — there is no **Assign Training** button in the dashboard. Send a `POST` request to the assign-training endpoint with the user, an optional module, and an optional reason; the assignment is recorded as a risk event.
+When a user's risk score exceeds the configured threshold, Breeze can automatically assign security training. To assign the default training by hand, open the user under **Security → User Risk** and select **Assign training**. It needs the `users:write` permission. To choose the module or give a reason, send a `POST` request to the assign-training endpoint. The assignment is recorded as a risk event. Breeze sends the user no message, so tell them yourself.
 
 ### Assignment Fields
 

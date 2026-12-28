@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import UserRiskPage from './UserRiskPage';
+import { parseAuditHash } from '../audit/auditFilterParams';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
@@ -748,5 +749,78 @@ describe('UserRiskPage as a list of people', () => {
     expect(screen.queryByText('auth_failure_burst')).toBeNull();
     expect(screen.getByText('Critical 88')).toBeInTheDocument();
     expect(screen.getByText('High')).toBeInTheDocument();
+  });
+
+  describe('what can be done about a person', () => {
+    const ALICE = scorePayload.data[0]!;
+    const posts = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/user-risk/assign-training');
+    const withTraining = (answer: Response) => {
+      serve();
+      const served = fetchWithAuthMock.getMockImplementation()!;
+      fetchWithAuthMock.mockImplementation((url, init) => (url === '/user-risk/assign-training' ? Promise.resolve(answer) : served(url, init)));
+    };
+    const ask = async () => {
+      const button = await screen.findByTestId('user-risk-assign-training');
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      return screen.findByTestId('user-risk-training-dialog');
+    };
+    beforeEach(() => showToast.mockReset());
+
+    it('assigns the training after a question that says what it does, and says that it worked', async () => {
+      withTraining(response({ success: true, deduplicated: false }, true, 201));
+      render(<UserRiskPage />);
+      const dialog = await ask();
+      expect(dialog).toHaveTextContent('Alice Admin is to take the security training');
+      expect(dialog).toHaveTextContent('sends Alice Admin no message');
+      expect(posts()).toHaveLength(0);
+      const read = fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith('/user-risk/users/')).length;
+      fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Security training assigned to Alice Admin. Breeze sent no message.' })));
+      expect(posts()).toHaveLength(1);
+      expect(JSON.parse(String(posts()[0]![1]!.body))).toEqual({ orgId: ALICE.orgId, userId: ALICE.userId });
+      await waitFor(() => expect(screen.queryByTestId('user-risk-training-dialog')).toBeNull());
+      // The new evidence is read.
+      await waitFor(() => expect(fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith('/user-risk/users/')).length).toBeGreaterThan(read));
+    });
+
+    it('says when the person already had it', async () => {
+      withTraining(response({ success: true, deduplicated: true }, true, 201));
+      render(<UserRiskPage />);
+      await ask();
+      fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('was assigned this training a short time ago') })));
+    });
+
+    it('a refusal is said, and the question stays for another try', async () => {
+      withTraining(response({ error: 'User not found in this organization' }, false, 404));
+      render(<UserRiskPage />);
+      await ask();
+      fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.getByTestId('user-risk-training-dialog')).toBeInTheDocument();
+    });
+
+    it('leads to what the person did, in the form the audit log reads', async () => {
+      serve();
+      render(<UserRiskPage />);
+      const link = await screen.findByRole('link', { name: 'Their actions in the audit log' });
+      const [path, hash] = link.getAttribute('href')!.split('#');
+      expect(path).toBe('/audit');
+      expect(parseAuditHash(`#${hash}`).filters?.userId).toBe(ALICE.userId);
+    });
+
+    it.each([
+      ['users:read alone offers neither', [{ resource: 'users', action: 'read' }], false, false],
+      ['users:write offers the training', [{ resource: 'users', action: 'read' }, { resource: 'users', action: 'write' }], true, false],
+      ['audit:read offers the audit log', [{ resource: 'users', action: 'read' }, { resource: 'audit', action: 'read' }], false, true],
+    ])('%s', async (_name, permissions, training, audit) => {
+      signIn('partner', { permissions, canManagePartnerWide: true });
+      serve();
+      render(<UserRiskPage />);
+      expect(await screen.findByText('Critical 88')).toBeInTheDocument();
+      expect(screen.queryByTestId('user-risk-assign-training') !== null).toBe(training);
+      expect(screen.queryByRole('link', { name: 'Their actions in the audit log' }) !== null).toBe(audit);
+    });
   });
 });
