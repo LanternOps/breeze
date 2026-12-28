@@ -637,6 +637,8 @@ async function upsertPendingPatches(
         reportedVendor: derivedVendor,
         reportedPackageId: packageId,
         reportedReleaseDate: reportedReleaseDate,
+        // The database's clock, as `created_at`: the two are equal on a new row.
+        pendingSince: sql`now()`,
         lastCheckedAt: new Date()
       })
       .onConflictDoUpdate({
@@ -680,6 +682,9 @@ async function upsertPendingPatches(
           reportedVendor: updateIfReported(devicePatches.reportedVendor, derivedVendor),
           reportedPackageId: updateIfReported(devicePatches.reportedPackageId, packageId),
           reportedReleaseDate: updateIfReported(devicePatches.reportedReleaseDate, reportedReleaseDate),
+          // Only an install clears it, so the sweep that marks this row
+          // 'missing' before each scan does not restart the clock (#15191).
+          pendingSince: sql`COALESCE(${devicePatches.pendingSince}, now())`,
           lastCheckedAt: new Date(),
           updatedAt: new Date()
         }
@@ -843,13 +848,18 @@ async function upsertInstalledPatches(
     // that doesn't exist yet — same COALESCE precedence patchApprovalEvaluator
     // already uses for pin targets.
     const [existingDevicePatch] = await executor
-      .select({ availableVersion: devicePatches.availableVersion })
+      .select({ availableVersion: devicePatches.availableVersion, installedVersion: devicePatches.installedVersion })
       .from(devicePatches)
       .where(and(eq(devicePatches.deviceId, device.id), eq(devicePatches.patchId, patch.id)))
       .limit(1);
     const targetVersion = existingDevicePatch?.availableVersion ?? patch.version ?? null;
     const installedMeetsTarget =
       version !== null && targetVersion !== null && compareBuilds(version, targetVersion) >= 0;
+    // An app keeps one row across versions. When it was updated and a newer
+    // version is already out, the row never leaves 'pending', but what is
+    // outstanding now is another update: its clock starts again (#15191).
+    const storedVersion = existingDevicePatch?.installedVersion ?? null;
+    const wasUpdated = version !== null && storedVersion !== null && compareBuilds(version, storedVersion) > 0;
 
     await executor
       .insert(devicePatches)
@@ -876,6 +886,9 @@ async function upsertInstalledPatches(
             ? installedAtParam
             : sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${keepStoredInstalledAt} ELSE ${installedAtParam} END`,
           installedVersion: version,
+          pendingSince: installedMeetsTarget
+            ? null
+            : sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${wasUpdated ? sql`now()` : devicePatches.pendingSince} ELSE NULL::timestamp END`,
           reportedCategory: updateIfReported(devicePatches.reportedCategory, reportedCategory),
           // A pending row keeps the identity its pending scan reported; an
           // installed one takes this report's.

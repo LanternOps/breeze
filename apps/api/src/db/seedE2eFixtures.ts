@@ -542,6 +542,7 @@ async function linkDevicePatch(
     reportedSeverity: reportedClassification.get(patchId)?.severity ?? null,
     reportedCategory: reportedClassification.get(patchId)?.category ?? null,
     installedAt: installed ? new Date(Date.now() - 24 * 60 * 60 * 1000) : undefined,
+    pendingSince: status === 'pending' ? new Date() : undefined,
     lastCheckedAt: new Date(),
   });
 }
