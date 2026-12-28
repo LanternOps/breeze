@@ -217,6 +217,7 @@
     "noAccountMatches": "Nessun account amministratore corrisponde in questa pagina",
     "noAdministrators": "Questo dispositivo non ha amministratori",
     "numberUnknown": "Numero di amministratori sconosciuto",
+    "leftOut": "Il controllo non comprende questo dispositivo. Esclude i dispositivi non più gestiti.",
     "moreThanTwo": "Più di 2 amministratori",
     "days_one": "{{countLabel}} giorno",
     "days_other": "{{countLabel}} giorni",
@@ -574,6 +575,7 @@
     "openPage": "Apri {{page}}",
     "recommendation": "Raccomandazione",
     "mixedCauses": "Il numero conta insieme i dispositivi con una minaccia attiva, con porte aperte rischiose o con un sistema operativo vecchio.",
+    "linksDiffer": "I link mostrano i dispositivi in base a ciò che segnalano ora, ogni elenco secondo la condizione nel suo nome. Il numero viene dall’ultimo punteggio, quindi gli elenchi possono contenere dispositivi diversi da quelli contati.",
     "links": {
       "unprotected": "Dispositivi ora non protetti",
       "activeThreats": "Minacce ora attive",

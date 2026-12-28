@@ -105,6 +105,18 @@ describe('Whose trend it is', () => {
     expect(points()).toHaveLength(2);
   });
 
+  it('keeps the compared organization in the address, beside the period', async () => {
+    window.history.replaceState(null, '', '/security/trends#90d&compare=org-b');
+    serveOrg(() => answer([{ timestamp: '2026-12-02', overall: 55 }]));
+    scope({ currentOrgId: null, allOrgs: true });
+    render(<TrendsPage />);
+    expect(await screen.findByTestId('line-compared')).toHaveTextContent('Beta Org, overall');
+    fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
+    expect(window.location.hash).toBe('#7d&compare=org-b');
+    fireEvent.change(await screen.findByTestId('security-trends-compare'), { target: { value: '' } });
+    expect(window.location.hash).toBe('#7d');
+  });
+
   it('says that the other trend could not be read, keeps the first, and reads it again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     let works = false;

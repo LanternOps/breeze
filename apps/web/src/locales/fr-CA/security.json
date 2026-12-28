@@ -217,6 +217,7 @@
     "noAccountMatches": "Aucun compte administrateur ne correspond sur cette page",
     "noAdministrators": "Cet appareil n’a aucun administrateur",
     "numberUnknown": "Nombre d’administrateurs inconnu",
+    "leftOut": "L’audit ne couvre pas cet appareil. Il laisse de côté les appareils qui ne sont plus gérés.",
     "moreThanTwo": "Plus de 2 administrateurs",
     "days_one": "{{countLabel}} jour",
     "days_other": "{{countLabel}} jours",
@@ -574,6 +575,7 @@
     "openPage": "Ouvrir {{page}}",
     "recommendation": "Recommandation",
     "mixedCauses": "Le nombre regroupe les appareils ayant une menace active, des ports ouverts à risque ou un ancien système d’exploitation.",
+    "linksDiffer": "Les liens montrent les appareils selon ce qu’ils signalent maintenant, chaque liste d’après la condition de son nom. Le nombre vient du dernier score : les listes peuvent donc contenir d’autres appareils que ceux du nombre.",
     "links": {
       "unprotected": "Appareils actuellement non protégés",
       "activeThreats": "Menaces actuellement actives",

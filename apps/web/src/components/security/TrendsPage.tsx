@@ -27,12 +27,13 @@ import ReadFailed from "../shared/ReadFailed";
 import { FilterSelect } from "../shared/FilterSelect";
 import { useOrgStore } from "@/stores/orgStore";
 import { replaceUrl } from "../../lib/replaceUrl";
-import { useHashTab } from "../../lib/useHashState";
+import { parseHashGrammar, writeHashKeys } from "../../lib/hashParams";
+import { useHashState } from "../../lib/useHashState";
 import { chartDate } from "./chartDate";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { useScopedSubtitle } from "./useScopedSubtitle";
-import { orgScopeKey, useOrgScope } from "@/hooks/useOrgScope";
+import { useOrgScope } from "@/hooks/useOrgScope";
 import { trendLabel } from "./securityLabels";
 type TrendSummary = {
   current: number;
@@ -77,7 +78,16 @@ const PERIODS = ["7d", "30d", "90d"] as const;
 type Period = (typeof PERIODS)[number];
 export default function TrendsPage() {
   const { t } = useTranslation("security");
-  const [period, setPeriod] = useHashTab<Period>(PERIODS, "30d");
+  const [address, setAddress] = useHashState<{ period: Period; compare: string }>({ period: "30d", compare: "" }, (hash) => {
+    const { tab, params } = parseHashGrammar(hash, PERIODS);
+    return { period: (tab as Period | null) ?? "30d", compare: params.compare?.[0] ?? "" };
+  });
+  const { period } = address;
+  const choose = (next: { period: Period; compare: string }) => {
+    setAddress(next);
+    const hash = writeHashKeys(`#${next.period}`, { compare: next.compare ? [next.compare] : null }, PERIODS);
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+  };
   const [visibleLines, setVisibleLines] = useState<Set<string>>(
     new Set(["overall", "antivirus", "firewall", "encryption"]),
   );
@@ -96,15 +106,14 @@ export default function TrendsPage() {
   const url = `/security/trends?period=${period}`;
   // Another choice in the header is another trend.
   const { data, error, loading, reload } = useRead(
-    `${orgScopeKey(scope)}|${url}`,
+    `${scope.orgId ?? ""}|${url}`,
     (_key, signal) => readTrends(url, signal),
     { keepOnFailure: (data) => data.dataPoints.length > 0 },
   );
   // With all organizations in view, one of them can be drawn beside their common line.
   const organizations = useOrgStore((s) => s.organizations);
-  const [comparedId, setComparedId] = useState("");
   const comparable = scope.scope === "all" && organizations.length > 1;
-  const compared = comparable ? organizations.find((org) => org.id === comparedId) ?? null : null;
+  const compared = comparable ? organizations.find((org) => org.id === address.compare) ?? null : null;
   const comparison = useRead(
     compared ? `${compared.id}|${url}` : null,
     (_key, signal) => readTrends(url, signal, compared!.id),
@@ -159,10 +168,7 @@ export default function TrendsPage() {
             key={p}
             type="button"
             aria-pressed={period === p}
-            onClick={() => {
-              setPeriod(p);
-              replaceUrl(`${window.location.pathname}${window.location.search}#${p}`);
-            }}
+            onClick={() => choose({ ...address, period: p })}
             className={cn(
               "rounded-md border px-3 py-1.5 text-sm font-medium",
               period === p
@@ -282,7 +288,7 @@ export default function TrendsPage() {
             <FilterSelect
               label={t("securityTrendsPage.compare.label")}
               value={compared?.id ?? ""}
-              onChange={(event) => setComparedId(event.target.value)}
+              onChange={(event) => choose({ period, compare: event.target.value })}
               className="max-w-full"
               data-testid="security-trends-compare"
             >

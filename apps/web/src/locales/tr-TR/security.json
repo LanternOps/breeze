@@ -217,6 +217,7 @@
     "noAccountMatches": "Bu sayfada eşleşen yönetici hesabı yok",
     "noAdministrators": "Bu cihazda yönetici yok",
     "numberUnknown": "Yönetici sayısı bilinmiyor",
+    "leftOut": "Denetim bu cihazı kapsamıyor. Artık yönetilmeyen cihazları dışarıda bırakır.",
     "moreThanTwo": "2’den fazla yönetici",
     "days_one": "{{countLabel}} gün",
     "days_other": "{{countLabel}} gün",
@@ -574,6 +575,7 @@
     "openPage": "{{page}} sayfasını aç",
     "recommendation": "Öneri",
     "mixedCauses": "Bu sayı; etkin tehdidi, riskli açık bağlantı noktaları veya eski işletim sistemi olan cihazları birlikte sayar.",
+    "linksDiffer": "Bağlantılar cihazları şu anda bildirdikleri duruma göre, her listeyi adındaki koşula göre gösterir. Sayı son puandan gelir; bu yüzden listelerde sayının kapsadığından farklı cihazlar olabilir.",
     "links": {
       "unprotected": "Şu anda korumasız cihazlar",
       "activeThreats": "Şu anda etkin tehditler",

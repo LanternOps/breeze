@@ -217,6 +217,7 @@
     "noAccountMatches": "No administrator account matches on this page",
     "noAdministrators": "This device has no administrators",
     "numberUnknown": "Number of admins unknown",
+    "leftOut": "The audit does not cover this device. It leaves out devices that are no longer managed.",
     "moreThanTwo": "More than 2 administrators",
     "days_one": "{{countLabel}} day",
     "days_other": "{{countLabel}} days",
@@ -574,6 +575,7 @@
     "openPage": "Open {{page}}",
     "recommendation": "Recommendation",
     "mixedCauses": "The number counts together the devices with an active threat, with risky open ports or with an old operating system.",
+    "linksDiffer": "The links show the devices as they report now, each list by the condition in its name. The number comes from the last score, so the lists can hold other devices than the number counts.",
     "links": {
       "unprotected": "Unprotected devices now",
       "activeThreats": "Active threats now",

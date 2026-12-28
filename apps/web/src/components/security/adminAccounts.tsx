@@ -40,6 +40,8 @@ export interface AccountRow {
   key: string;
   /** Null: the device counted the account and did not name it. */
   account: AdminAccount | null;
+  /** How many such accounts the row stands for, when that is known. */
+  unnamed?: number;
   device?: ReactNode;
 }
 
@@ -61,10 +63,16 @@ export function AdminAccountsTable({ rows, showDevice = false }: { rows: Account
           </tr>
         </thead>
         <tbody className="divide-y">
-          {rows.map(({ key, account, device }) => (
+          {rows.map(({ key, account, unnamed, device }) => (
             <tr key={key} data-testid="admin-account">
               <td className="py-2 pr-4 font-medium">
-                {account ? account.username : <span className="text-muted-foreground">{t("securityAdminAuditPage.namesNotSent")}</span>}
+                {account ? account.username : (
+                  <span className="text-muted-foreground">
+                    {unnamed
+                      ? t("securityAdminAuditPage.unnamed", { count: unnamed, countLabel: formatNumber(unnamed) })
+                      : t("securityAdminAuditPage.namesNotSent")}
+                  </span>
+                )}
               </td>
               {showDevice && <td className="py-2 pr-4">{device}</td>}
               {account ? (

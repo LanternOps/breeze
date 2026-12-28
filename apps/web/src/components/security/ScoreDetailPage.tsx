@@ -21,7 +21,7 @@ import { POSTURE_DEVICES_MAX, securityPartPage } from "./securityPosture";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { useScopedSubtitle } from "./useScopedSubtitle";
-import { orgScopeKey, useOrgScope } from "@/hooks/useOrgScope";
+import { useOrgStore } from "@/stores/orgStore";
 type ScoreComponent = {
   category: string;
   label: string;
@@ -53,9 +53,9 @@ export default function ScoreDetailPage() {
   const { t } = useTranslation("security");
   const subtitle = useScopedSubtitle(t("securityScoreDetailPage.scoreBreakdownByCategory"), t);
   // Another choice in the header is another score.
-  const scope = orgScopeKey(useOrgScope());
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { data, error, loading, reload } = useRead(
-    scope,
+    `${currentOrgId ?? ""}|score`,
     async (_key, signal) => {
       const url = "/security/score-breakdown";
       const json = await readBody<{ data?: ScoreBreakdown }>(await fetchWithAuth(url, { signal }));

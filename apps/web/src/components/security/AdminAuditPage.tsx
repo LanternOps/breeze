@@ -1,12 +1,13 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, Shield, User } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import { parseHashGrammar, writeHashKeys } from "../../lib/hashParams";
+import { markHistoryEntry } from "../../lib/replaceUrl";
 import { useOrgStore } from "../../stores/orgStore";
 import AccessDenied from "../shared/AccessDenied";
 import type { ListColumn } from "../shared/list/types";
@@ -103,12 +104,20 @@ export function adminAuditColumns(t: T): ListColumn<DeviceRow>[] {
 const ADDRESS_KEYS = ["issue"] as const;
 const KNOWN = { issue: ["all", ...ADMIN_ISSUES] };
 
+/** On the history entry that opening the accounts drawer added. */
+const OPENED_MARK = "adminAccountsOpened";
+/** A filter the list cannot read, so that it holds: it cannot be asked for the devices without issues. */
+const HELD_FILTER = "old:no_issues";
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 /** The address with the filters of the page's former own list written as the shared list's; null when it has none. */
 function withoutFormerFilters(hash: string): string | null {
   const { params } = parseHashGrammar(hash, []);
   const os = params.os?.[0];
   const notReported = params.issue?.[0] === "not_reported";
-  if (params.filters || (!os && !notReported)) return null;
+  if (params.filters) return null;
+  if (params.issue?.[0] === "no_issues") return writeHashKeys(hash, { os: null, page: null, issue: null, filters: [HELD_FILTER] }, []);
+  if (!os && !notReported) return null;
   const conditions: FilterCondition[] = [
     ...(os && ["windows", "macos", "linux"].includes(os) ? [{ field: "osType", operator: "equals", value: os } as const] : []),
     ...(notReported ? [NOT_REPORTED_CONDITION] : []),
@@ -138,13 +147,33 @@ export default function AdminAuditPage() {
 
   // The accounts drawer is open while the address names an issue, or `all`.
   const [{ issue }, setAddress] = useAddressKeys(ADDRESS_KEYS, KNOWN);
-  useEffect(() => {
-    const adopted = withoutFormerFilters(window.location.hash);
-    if (adopted !== null) window.location.replace(adopted || "#");
+  const steppingBack = useRef(false);
+  // Before the list reads the address, and again for a link followed while the page is open.
+  useIsomorphicLayoutEffect(() => {
+    const adopt = () => {
+      steppingBack.current = false;
+      const adopted = withoutFormerFilters(window.location.hash);
+      if (adopted !== null) window.location.replace(adopted || "#");
+    };
+    adopt();
+    window.addEventListener("hashchange", adopt);
+    return () => window.removeEventListener("hashchange", adopt);
   }, []);
   // A step of its own in the history, beside the list's keys: Back closes the drawer.
   const openAccounts = (next: AccountsChoice) => {
+    steppingBack.current = false;
     window.location.hash = writeHashKeys(window.location.hash, { issue: [next] }, []);
+    markHistoryEntry({ [OPENED_MARK]: true });
+  };
+  // Closing takes that step back, so the next Back leaves the page; a second close does not step again.
+  const closeAccounts = () => {
+    if (steppingBack.current) return;
+    if ((window.history.state as Record<string, unknown> | null)?.[OPENED_MARK]) {
+      steppingBack.current = true;
+      window.history.back();
+      return;
+    }
+    setAddress({ issue: "" });
   };
 
   const details = useDeviceDetails(t("securityAdminAuditPage.administrators"));
@@ -249,7 +278,7 @@ export default function AdminAuditPage() {
         testId={LIST_TEST_ID}
       />
 
-      {details.row && <AdminAuditDetailsDrawer key={details.row.id} device={details.row} onClose={details.close} />}
+      {details.row && <AdminAuditDetailsDrawer key={details.row.id} device={details.row} hasReport={securityStatusOf(details.row)?.reported === true} onClose={details.close} />}
       {details.notListed && details.openId && (
         <DeviceNotListedDrawer deviceId={details.openId} title={t("securityAdminAuditPage.administrators")} onClose={details.close} />
       )}
@@ -259,7 +288,7 @@ export default function AdminAuditPage() {
           key={currentOrgId ?? "all"}
           issue={issue as AccountsChoice}
           onIssue={(next) => setAddress({ issue: next })}
-          onClose={() => setAddress({ issue: "" })}
+          onClose={closeAccounts}
         />
       )}
     </div>

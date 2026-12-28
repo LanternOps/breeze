@@ -327,6 +327,9 @@ export default function RecommendationsPage() {
       <p className="text-sm text-muted-foreground">
         {t("securityRecommendationsPage.reopensOnReading")}
       </p>
+      <p className="text-sm text-muted-foreground" data-testid="recommendations-links-differ">
+        {t("securityRecommendationsPage.linksDiffer")}
+      </p>
 
       <StateRegion label={t("securityRecommendationsPage.securityRecommendations")}>
         {data !== null && !error && urgent.error && (

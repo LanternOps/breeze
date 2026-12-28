@@ -121,6 +121,24 @@ describe('Admin audit on the shared device list', () => {
     expect(lastQuery(server)!.search).toBe(search);
     expect(screen.queryByTestId('admin-accounts')).toBeNull();
   });
+
+  it('adopts such a link also while the page is open, and asks for nothing else first', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#os=macos`);
+    const server = serve();
+    render(<AdminAuditPage />);
+    await table();
+    expect(server.queries.every((q) => JSON.stringify(q.filter).includes('macos'))).toBe(true);
+    act(() => { window.location.hash = '#os=linux'; });
+    await waitFor(() => expect(lastQuery(server)!.filter).toEqual({ operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] }));
+  });
+
+  it('holds the list for a link to the devices without issues, which the list cannot be asked for', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#issue=no_issues`);
+    const server = serve();
+    render(<AdminAuditPage />);
+    expect(await screen.findByText("This link's filter cannot be applied here")).toBeInTheDocument();
+    expect(server.queries).toHaveLength(0);
+  });
 });
 
 describe('Admin audit: the numbers', () => {
@@ -197,7 +215,25 @@ describe('Admin audit: the administrators of a device', () => {
     expect(screen.queryByTestId('admin-audit-details-none')).toBeNull();
   });
 
-  it.each<[string, Audit]>([['fails', () => json({}, 500)], ['does not hold the device', auditOf([])]])('offers Retry when the read %s', async (_name, audit) => {
+  it('says that the number is unknown when the device sent a report without its administrators, as its row does', async () => {
+    serve(auditOf([audited(3, [], { reported: false })]));
+    render(<AdminAuditPage />);
+    await table();
+    openDetails(3);
+    expect(await screen.findByTestId('admin-audit-details-unknown')).toHaveTextContent('Number of admins unknown');
+    expect(screen.queryByTestId('admin-audit-details-not-reported')).toBeNull();
+  });
+
+  it('says that the audit leaves the device out, without a Retry that could not help', async () => {
+    serve(auditOf([]));
+    render(<AdminAuditPage />);
+    await table();
+    openDetails(1);
+    expect(await screen.findByTestId('admin-audit-details-left-out')).toHaveTextContent('The audit does not cover this device');
+    expect(screen.queryByTestId('admin-audit-details-error-retry')).toBeNull();
+  });
+
+  it.each<[string, Audit]>([['fails', () => json({}, 500)]])('offers Retry when the read %s', async (_name, audit) => {
     serve(audit);
     render(<AdminAuditPage />);
     await table();
@@ -253,6 +289,29 @@ describe('Admin audit: the accounts with an issue', () => {
     serve(byIssue);
     render(<AdminAuditPage />);
     expect(await screen.findByText('old')).toBeInTheDocument();
+  });
+
+  it('counted without a name stay in the list of all', async () => {
+    serve(auditOf([audited(1, ADMINS, { totalAdmins: 5 })]));
+    window.history.replaceState(null, '', `${AUDIT}#issue=all`);
+    render(<AdminAuditPage />);
+    const drawer = await screen.findByTestId('admin-accounts');
+    await waitFor(() => expect(accountsOf(drawer)).toHaveLength(3));
+    expect(accountsOf(drawer)[2]).toContain('3 more administrators, whose names the device did not send.');
+  });
+
+  it('close by taking back the step that opening added', async () => {
+    serve();
+    render(<AdminAuditPage />);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-admins')).toHaveTextContent('21'));
+    const back = vi.spyOn(window.history, 'back');
+    fireEvent.click(screen.getByTestId('admin-audit-stat-admins').closest('button')!);
+    const drawer = await screen.findByTestId('admin-accounts');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByTestId('admin-accounts')).toBeNull());
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).not.toContain('issue');
   });
 
   it('are found by the name of the account', async () => {

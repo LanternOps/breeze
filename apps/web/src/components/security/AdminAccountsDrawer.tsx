@@ -25,10 +25,13 @@ function accountRows(devices: AdminDevice[], issue: AccountsChoice, search: stri
     const deviceMatches = [d.deviceName, d.deviceDisplayName].some((name) => name?.toLowerCase().includes(term));
     const accounts = d.adminAccounts.filter((account) =>
       (issue === "all" || account.issues.includes(issue)) && (deviceMatches || account.username.toLowerCase().includes(term)));
-    // A device can send how many accounts have an issue, and not which.
-    const unnamed = issue !== "all" && !d.adminAccounts.some((account) => account.issues.includes(issue));
     const rows: AccountRow[] = accounts.map((account, i) => ({ key: `${d.deviceId}-${i}`, account, device }));
-    return unnamed ? [{ key: d.deviceId, account: null, device }] : rows;
+    // A device can send how many administrators it has, or that one has an issue, and not which.
+    if (issue === "all") {
+      const unnamed = d.totalAdmins - d.adminAccounts.length;
+      return unnamed > 0 && deviceMatches ? [...rows, { key: d.deviceId, account: null, unnamed, device }] : rows;
+    }
+    return d.adminAccounts.some((account) => account.issues.includes(issue)) ? rows : [{ key: d.deviceId, account: null, device }];
   });
 }
 

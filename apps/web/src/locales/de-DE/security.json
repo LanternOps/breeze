@@ -217,6 +217,7 @@
     "noAccountMatches": "Kein Administratorkonto auf dieser Seite passt",
     "noAdministrators": "Dieses Gerät hat keine Administratoren",
     "numberUnknown": "Anzahl der Administratoren unbekannt",
+    "leftOut": "Der Audit umfasst dieses Gerät nicht. Geräte, die nicht mehr verwaltet werden, bleiben außen vor.",
     "moreThanTwo": "Mehr als 2 Administratoren",
     "days_one": "{{countLabel}} Tag",
     "days_other": "{{countLabel}} Tage",
@@ -574,6 +575,7 @@
     "openPage": "{{page}} öffnen",
     "recommendation": "Empfehlung",
     "mixedCauses": "Die Zahl fasst Geräte mit einer aktiven Bedrohung, mit riskanten offenen Ports oder mit einem alten Betriebssystem zusammen.",
+    "linksDiffer": "Die Links zeigen die Geräte, wie sie jetzt melden, jede Liste nach der Bedingung in ihrem Namen. Die Zahl stammt aus der letzten Bewertung; die Listen können daher andere Geräte enthalten als die Zahl.",
     "links": {
       "unprotected": "Derzeit ungeschützte Geräte",
       "activeThreats": "Derzeit aktive Bedrohungen",
@@ -1130,7 +1132,7 @@
     "auditLink": "Aktionen dieser Person im Audit-Protokoll",
     "training": {
       "assign": "Schulung zuweisen",
-      "question": "Breeze hält fest, dass {{name}} die Sicherheitsschulung machen soll, und zeigt es hier bei den Nachweisen. {{name}} bekommt von Breeze keine Nachricht; geben Sie selbst Bescheid.",
+      "question": "Breeze hält fest, dass {{name}} die Sicherheitsschulung machen soll, und zeigt es hier bei den Nachweisen. {{name}} bekommt keine Nachricht; geben Sie selbst Bescheid.",
       "assigned": "Sicherheitsschulung für {{name}} zugewiesen. Breeze hat keine Nachricht gesendet.",
       "already": "{{name}} wurde diese Schulung vor Kurzem zugewiesen. Es wurde nichts Neues festgehalten.",
       "failed": "Die Schulung konnte nicht zugewiesen werden"

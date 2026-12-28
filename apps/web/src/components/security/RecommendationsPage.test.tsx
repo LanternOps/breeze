@@ -379,6 +379,7 @@ describe('RecommendationsPage says more', () => {
     const patches = screen.getByTestId('recommendation-card-rec-patch-compliance');
     fireEvent.click(within(patches).getByRole('button', { name: '3 remediation steps' }));
     expect(within(patches).getByRole('link', { name: 'Configuration Policies' })).toHaveAttribute('href', '/configuration-policies');
+    expect(screen.getByTestId('recommendations-links-differ')).toHaveTextContent('the lists can hold other devices than the number counts');
     // The mixed category says what its number is made of.
     const mixed = screen.getByTestId('recommendation-card-rec-active-threats');
     expect(mixed).toHaveTextContent('counts together the devices with an active threat, with risky open ports or with an old operating system');
