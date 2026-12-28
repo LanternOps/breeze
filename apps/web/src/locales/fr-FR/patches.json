@@ -286,6 +286,10 @@
       "bulkInRing": "Dans l’anneau {{ring}} : {{message}}",
       "bulkInAllRings": "Pour tous les anneaux : {{message}}",
       "loadFailed": "Impossible de charger les correctifs.",
+      "selectAllMatching": "Impossible de sélectionner les correctifs correspondants. Votre sélection n'a pas été modifiée.",
+      "tooManyToSelect": "Les correctifs correspondants sont trop nombreux pour être sélectionnés en une fois. Réduisez la liste avec une recherche ou un filtre.",
+      "checkFailed": "Impossible de vérifier les correctifs sélectionnés ; rien n'a donc été modifié. Réessayez.",
+      "tooManyToCheck": "La liste est trop longue pour vérifier les correctifs sélectionnés ; rien n'a donc été modifié. Réduisez-la avec une recherche ou un filtre, puis sélectionnez-les à nouveau.",
       "staleList": "{{message}} La liste précédemment chargée est affichée ; elle peut être obsolète."
     },
     "severity": {
@@ -341,10 +345,6 @@
       "actions": "Actions"
     },
     "releaseUnknown": "Inconnue",
-    "pagination": {
-      "rowsPerPage": "Lignes par page",
-      "pageStatus": "Page {{current}} de {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Échec de l'installation sur {{count}} appareil",
       "badgeDevices_other": "Échec de l'installation sur {{count}} appareils",
@@ -369,6 +369,14 @@
       "id": "ID de catalogue {{id}}",
       "title": "Une autre entrée du catalogue porte le même titre. Chacune est approuvée séparément."
     },
+    "bulkTitles": {
+      "more": "et {{count}} de plus"
+    },
+    "ticksLost": {
+      "line_one": "Entre-temps, {{count}} correctif a fait l'objet d'une décision ou a été supprimé ; il n'est plus sélectionné.",
+      "line_other": "Entre-temps, {{count}} correctifs ont fait l'objet d'une décision ou ont été supprimés ; ils ne sont plus sélectionnés.",
+      "nothingLeft": "Entre-temps, tous les correctifs concernés ont fait l'objet d'une décision ou ont été supprimés. Rien n'a été modifié."
+    },
     "bulkDecline": {
       "titleOne": "Refuser {{count}} correctif ?",
       "titleMany": "Refuser {{count}} correctifs ?",
@@ -389,7 +397,7 @@
   },
   "patchFilters": {
     "category": "Correctif",
-    "search": "Rechercher par nom, ID de paquet, KB ou CVE",
+    "search": "Rechercher par nom, éditeur, ID de paquet, KB ou CVE",
     "fields": {
       "severity": "Gravité",
       "status": "État d'approbation",
@@ -495,9 +503,7 @@
       "editTitle": "Modifier l’anneau de mise à jour",
       "createTitle": "Créer un anneau de mise à jour"
     },
-    "truncatedNotice": "Affichage de {{shown}} correctifs sur {{total}}. Les filtres ici ne réduisent que ce qui est déjà chargé ; le reste est donc inaccessible depuis cette vue — utilisez l'API des correctifs pour parcourir le catalogue complet.",
     "emptyRingSeverityNotice": "Aucun appareil dans cet anneau pour l’instant. La gravité signalée par les appareils apparaît une fois des appareils affectés ; d’ici là, la plupart des correctifs sont Non évalués.",
-    "shiftedNotice": "Affichage de {{shown}} correctifs sur {{total}} — le catalogue a changé pendant le chargement. Rechargez pour voir le reste.",
     "ringDelete": {
       "messageNone": "Aucune politique n’utilise cet anneau. Ses règles d’approbation et ses paramètres de planification seront supprimés et ne pourront pas être restaurés.",
       "title": "Supprimer {{name}} ?",
