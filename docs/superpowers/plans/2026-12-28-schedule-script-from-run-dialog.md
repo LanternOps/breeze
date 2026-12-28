@@ -1,3 +1,7 @@
+---
+tracking_issue: LanternOps/breeze#15666
+---
+
 # Schedule a Script from the Dialog That Runs It — Implementation Plan (Stage 1)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development (recommended) or
