@@ -2466,6 +2466,8 @@
       "confirm": "Etkinleştir"
     },
     "baselineCount": "{{count}} taban çizgileri",
+    "shownOfTotal": "{{total}} taban çizgisinden {{shown}} tanesi",
+    "hiddenByFilter": "“{{name}}” listede yok: arama veya bir filtre onu dışarıda bırakıyor.",
     "baselineCount_one": "{{count}} temel çizgi",
     "baselineCount_other": "{{count}} taban çizgileri",
     "table": {

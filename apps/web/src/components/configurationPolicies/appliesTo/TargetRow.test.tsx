@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { deviceGroupDevicesHref } from '../../devices/list/devicesHref';
+import { groupReference } from '../../devices/deviceGroupMenuData';
+import { devicesListHref } from '../../devices/list/devicesHref';
 import TargetRow from './TargetRow';
 import type { DraftRow } from './appliesToDraft';
 import type { RowPreview } from './useAssignmentPreview';
@@ -36,10 +37,10 @@ describe('TargetRow', () => {
   it.each([
     ['organization', `/organizations/${SITE}`],
     ['site', `/settings/sites/${SITE}`],
-    ['device_group', deviceGroupDevicesHref(SITE)],
+    ['device_group', devicesListHref({ orgId: 'org-b', cls: 'agent', filter: groupReference(SITE) })],
     ['device', `/devices/${SITE}`],
   ] as const)('the name of a %s opens it', (level, href) => {
-    render(<TargetRow row={existing({ assignment: { id: A1, level, targetId: SITE, priority: 4, roleFilter: null, osFilter: null } })} name="HQ" {...handlers()} />);
+    render(<TargetRow row={existing({ assignment: { id: A1, level, targetId: SITE, priority: 4, roleFilter: null, osFilter: null } })} name="HQ" orgId="org-b" {...handlers()} />);
     expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', href);
   });
 

@@ -856,6 +856,7 @@ export default function ConfigPolicyDetailPage({
 
       {/* Where the policy applies: visible while any feature is open (#12306). */}
       <AppliesToStrip
+        policyOrgId={current.orgId}
         summary={parseAppliesTo(current.appliesTo)}
         status={current.status}
         onEdit={readOnly ? undefined : createMode ? openActivation : openEdit}
@@ -888,6 +889,7 @@ export default function ConfigPolicyDetailPage({
               ) : (
                 <>
                 <OutrankedLine
+                  policyOrgId={current.orgId}
                   featureType={shownFeature}
                   state={featureState(
                     linkFor(shownFeature),

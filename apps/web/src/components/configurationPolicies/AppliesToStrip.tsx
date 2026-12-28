@@ -14,6 +14,8 @@ import {
 } from "./appliesToSummary";
 
 type AppliesToStripProps = {
+  /** The organization that owns the policy, and with it every group it applies to; null for a policy of the MSP. */
+  policyOrgId: string | null;
   /** null = the API did not send a usable summary: claim nothing. */
   summary: ConfigPolicyAppliesToSummary | null;
   status: ConfigPolicyStatus;
@@ -29,7 +31,7 @@ const hasFilters = (roleFilter: string[] | null, osFilter: string[] | null) =>
 // Where this policy applies, always visible above the feature tabs (#12306).
 // It reads the API's unfiltered count, so a caller who may not list a row
 // still sees the policy as applied ("+1"), never as "Not applied".
-export default function AppliesToStrip({ summary, status, onEdit, reach = null }: AppliesToStripProps) {
+export default function AppliesToStrip({ policyOrgId, summary, status, onEdit, reach = null }: AppliesToStripProps) {
   const { t } = useTranslation(["policies", "common"]);
   const state = summary ? appliesToState(summary) : null;
   const tone = state ? notAppliedTone(status, state) : null;
@@ -54,7 +56,7 @@ export default function AppliesToStrip({ summary, status, onEdit, reach = null }
             className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-0.5 text-sm"
           >
             <span data-testid="config-policy-applies-to-target-name" className="font-medium text-foreground">
-              <TargetLink level={target.level} id={target.targetId} name={target.text} />
+              <TargetLink level={target.level} id={target.targetId} name={target.text} orgId={policyOrgId ?? undefined} />
             </span>
             {hasFilters(target.roleFilter, target.osFilter) && (
               <AssignmentFilterBadges roleFilter={target.roleFilter} osFilter={target.osFilter} />

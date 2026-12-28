@@ -61,9 +61,12 @@ type ApplyApproval = {
 const isOpen = (approval: ApplyApproval): boolean =>
   approval.status === 'pending' || (approval.status === 'approved' && !approval.consumedAt);
 const NO_APPROVALS: ApplyApproval[] = [];
+/** The longest wait `setTimeout` takes. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+const hasRunOut = (approval: ApplyApproval): boolean => new Date(approval.expiresAt) <= new Date();
 /** The status to show: a request that ran out keeps its old one in the answer until somebody tries to use it. */
 const shownStatus = (approval: ApplyApproval): string =>
-  isOpen(approval) && new Date(approval.expiresAt) <= new Date() ? 'expired' : approval.status;
+  isOpen(approval) && hasRunOut(approval) ? 'expired' : approval.status;
 
 function settingValueText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -145,9 +148,23 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     fetchApprovals();
   }, [baseline, fetchApprovals]);
   const deviceNames = useRequestDeviceNames(
-    [...new Set(approvals.filter(isOpen).flatMap((approval) => approval.requestPayload?.deviceIds ?? []))],
+    [...new Set(approvals.filter((approval) => isOpen(approval) && !hasRunOut(approval)).flatMap((approval) => approval.requestPayload?.deviceIds ?? []))],
     orgId ?? undefined,
   );
+  // A page left open: drawn again when the next request runs out, so that its row says so.
+  const [, setExpiryPassed] = useState(0);
+  const nextExpiry = Math.min(...approvals.filter((a) => isOpen(a) && !hasRunOut(a)).map((a) => Date.parse(a.expiresAt)));
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      const left = nextExpiry - Date.now();
+      if (left <= 0) setExpiryPassed((n) => n + 1);
+      else timer = setTimeout(wait, Math.min(left, MAX_TIMEOUT_MS));
+    };
+    wait();
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
   const requesterName = useRequesterName(approvals.map((approval) => approval.requestedBy));
   const orgName = (id: string) => organizations.find((org) => org.id === id)?.name ?? id;
   const baselineName = (approval: ApplyApproval) => approval.baselineName ?? approval.baselineId.slice(0, 8);
@@ -588,7 +605,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
               const StatusIcon = sc.icon;
               const deviceCount = approval.requestPayload?.deviceIds?.length ?? 0;
               const isExpired = shownStatus(approval) === 'expired';
-              const open = isOpen(approval);
+              // One that ran out is over, whether or not the server has marked it yet.
+              const open = isOpen(approval) && !isExpired;
               const baselineMismatch = open && approval.baselineMatch !== undefined && approval.baselineMatch !== 'matches';
               const recordedSettings = approval.requestPayload?.baselineSnapshot?.settings;
               const recordedEntries = recordedSettings && typeof recordedSettings === 'object'

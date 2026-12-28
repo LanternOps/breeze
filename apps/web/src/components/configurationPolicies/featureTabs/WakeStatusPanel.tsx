@@ -288,8 +288,8 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
                         name={row.hostname}
                         testId={`wake-device-menu-${row.deviceId}`}
                         nameOrganization
-                        // Every later read follows an action, and a wake changes what this row says.
-                        onRead={(device, _asked, before) => { if (!device || before) void loadRef.current(); }}
+                        // An action such as Wake changes what this row says; a device that is gone leaves the list.
+                        onRead={(device, _asked, _before, acted) => { if (!device || acted) void loadRef.current(); }}
                       />
                       </div>
                     </td>

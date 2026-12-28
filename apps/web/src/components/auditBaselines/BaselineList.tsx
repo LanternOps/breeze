@@ -12,6 +12,7 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, useRead } from '../shared/states';
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
 import { BASELINE_FILTERS, BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
 import { loadBaselines, switchedOffBy, useBaselineLimit } from './baselineShared';
@@ -33,6 +34,8 @@ export default function BaselineList() {
   const organizations = useOrgStore((s) => s.organizations);
   // A baseline whose activation switches another one off, while the user is asked.
   const [activating, setActivating] = useState<{ baseline: Baseline; others: string } | null>(null);
+  // The baseline this person saved or switched last. When the search and filters of that moment leave it out, the list says so.
+  const [changed, setChanged] = useState<{ id: string; narrowed: string } | null>(null);
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
   const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, (url, signal) => loadBaselines(url, { signal }), {
     keepOnFailure: (data) => data.baselines.length > 0,
@@ -54,6 +57,8 @@ export default function BaselineList() {
       updated: (bl) => Date.parse(bl.updatedAt) || 0,
     },
   });
+
+  const narrowed = JSON.stringify([view.search, view.filters]);
 
   const limit = useBaselineLimit(read.data?.canManage ?? true);
 
@@ -83,6 +88,7 @@ export default function BaselineList() {
           : t('auditBaselinesBaselineList.messages.activated', { name: baseline.name }),
         onUnauthorized: handleSessionExpired,
       });
+      setChanged({ id: baseline.id, narrowed });
       read.reload();
     } catch (err) {
       handleActionError(err, t('auditBaselinesBaselineList.messages.toggleFailed'));
@@ -112,6 +118,7 @@ export default function BaselineList() {
     );
   }
   const { baselines } = read.data;
+  const hidden = changed?.narrowed === narrowed && baselines.find((bl) => bl.id === changed.id && !view.shown.includes(bl));
   const canManage = limit === null;
 
   const newButton = (
@@ -139,7 +146,9 @@ export default function BaselineList() {
       )}
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
-          {t('auditBaselinesBaselineList.baselineCount', { count: view.shown.length })}
+          {view.shown.length === baselines.length
+            ? t('auditBaselinesBaselineList.baselineCount', { count: baselines.length })
+            : t('auditBaselinesBaselineList.shownOfTotal', { shown: formatNumber(view.shown.length), total: formatNumber(baselines.length) })}
         </p>
         {canManage ? (
           baselines.length > 0 && newButton
@@ -180,6 +189,14 @@ export default function BaselineList() {
           <option value="inactive">{t('auditBaselinesBaselineList.status.inactive')}</option>
         </FilterSelect>
       </BaselineListTools>
+      {hidden && (
+        <div role="status" data-testid="audit-baselines-hidden" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
+          {t('auditBaselinesBaselineList.hiddenByFilter', { name: hidden.name })}{' '}
+          <button type="button" onClick={view.clear} className="font-medium underline" data-testid="audit-baselines-hidden-clear">
+            {t('common:stateParts.noMatch.clearFilters')}
+          </button>
+        </div>
+      )}
       {view.shown.length === 0 ? (
         <NoMatchState object={t('common:stateParts.objects.baselines')} onClearFilters={view.clear} testId="audit-baselines-no-match" />
       ) : (
@@ -297,7 +314,9 @@ export default function BaselineList() {
           baseline={modalBaseline}
           baselines={baselines}
           onClose={() => setModalBaseline(undefined)}
-          onSaved={() => {
+          onSaved={(id) => {
+            const saved = modalBaseline?.id ?? id;
+            setChanged(saved ? { id: saved, narrowed } : null);
             setModalBaseline(undefined);
             read.reload();
           }}

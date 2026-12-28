@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { applyLocale, i18n } from '@/lib/i18n';
 import BreezeDefaultsPage from './BreezeDefaultsPage';
+import { BREEZE_DEFAULTS_TEXTS } from './breezeDefaultsTexts';
 import { fetchWithAuth } from '../../stores/auth';
+import policies from '../../locales/en/policies.json';
 
 const auth = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
@@ -112,6 +114,23 @@ describe('BreezeDefaultsPage', () => {
     expect(await screen.findByText('Now ON by default.')).toBeInTheDocument();
     expect(screen.getByText('New thing')).toBeInTheDocument();
     expect(screen.getByText('some new switch: ein')).toBeInTheDocument();
+    await i18n.changeLanguage('en');
+  });
+
+  // See breezeDefaultsTexts.ts for what is changed together.
+  it('the English texts of the catalog are, feature by feature, those the API sends', () => {
+    expect(policies.configurationPolicies.breezeDefaultsPage.behaviors).toEqual(BREEZE_DEFAULTS_TEXTS);
+  });
+
+  it.each(['de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'])('%s shows no English text for any default', async (locale) => {
+    await applyLocale(locale as 'de-DE');
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ features: Object.entries(BREEZE_DEFAULTS_TEXTS).map(([featureType, behavior]) => ({ featureType, label: featureType, applied: false, inlineSettings: null, behavior })) }),
+    } as never);
+    render(<BreezeDefaultsPage />);
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(Object.keys(BREEZE_DEFAULTS_TEXTS).length));
+    for (const text of Object.values(BREEZE_DEFAULTS_TEXTS)) expect(screen.queryByText(text)).toBeNull();
     await i18n.changeLanguage('en');
   });
 });

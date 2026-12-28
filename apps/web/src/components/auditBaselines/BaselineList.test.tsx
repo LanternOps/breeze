@@ -231,6 +231,19 @@ describe('BaselineList makes one baseline active', () => {
 });
 
 describe('BaselineList search, filters and order', () => {
+  /** The API: it keeps what is posted. */
+  function store() {
+    const rows: Baseline[] = [existing, linux];
+    fetchWithAuthMock.mockImplementation(async (_url, init) => {
+      if ((init as RequestInit | undefined)?.method !== 'POST') return jsonResponse({ data: [...rows] });
+      const body = JSON.parse(String((init as RequestInit).body)) as Partial<Baseline>;
+      const at = rows.findIndex((bl) => bl.id === body.id);
+      const saved = { ...(rows[at] ?? { ...existing, id: 'b-new' }), ...body };
+      if (at < 0) rows.push(saved); else rows[at] = saved;
+      return jsonResponse(saved);
+    });
+  }
+
   const mac = { ...existing, id: 'b-mac', name: 'Mac laptops', osType: 'macos' as const, isActive: false, updatedAt: '2026-08-03T00:00:00.000Z' };
   const linux = { ...existing, id: 'b-linux', name: 'All servers', osType: 'linux' as const, orgId: 'org-1', updatedAt: '2026-08-02T00:00:00.000Z' };
   const names = () => screen.getAllByRole('link').map((link) => link.textContent).filter((name) => name !== 'Contoso' && name !== 'Acme');
@@ -247,7 +260,7 @@ describe('BaselineList search, filters and order', () => {
     render(<BaselineList />);
     fireEvent.change(await screen.findByTestId('audit-baselines-filter-state'), { target: { value: 'active' } });
     expect(names()).toEqual(['Windows CIS L1', 'All servers']);
-    expect(screen.getByText('2 baselines')).toBeInTheDocument();
+    expect(screen.getByText('2 of 3 baselines')).toBeInTheDocument();
     fireEvent.change(screen.getByTestId('audit-baselines-filter-os'), { target: { value: 'linux' } });
     expect(names()).toEqual(['All servers']);
     expect(window.location.hash).toBe('#baselines&os=linux&state=active');
@@ -285,5 +298,39 @@ describe('BaselineList search, filters and order', () => {
     expect(screen.queryByTestId('audit-baselines-empty')).toBeNull();
     await userEvent.click(screen.getByTestId('audit-baselines-no-match-clear-filters'));
     expect(names()).toHaveLength(3);
+  });
+
+  it('says so when a filter hides the baseline just created, and shows it once the filter is cleared', async () => {
+    store();
+    window.location.hash = '#baselines&os=linux';
+    render(<BaselineList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New Baseline' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Front desk' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByTestId('audit-baselines-hidden')).toHaveTextContent('“Front desk” is not in the list');
+    expect(screen.getByText('1 of 3 baselines')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('audit-baselines-hidden-clear'));
+    expect(names()).toContain('Front desk');
+    expect(screen.queryByTestId('audit-baselines-hidden')).toBeNull();
+    // Filtered on purpose afterwards: nothing to say.
+    fireEvent.change(screen.getByTestId('audit-baselines-filter-state'), { target: { value: 'inactive' } });
+    expect(screen.queryByTestId('audit-baselines-hidden')).toBeNull();
+  });
+
+  it('says so when a baseline that was switched off leaves the list of active ones', async () => {
+    store();
+    window.location.hash = '#baselines&state=active&q=cis';
+    render(<BaselineList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Active' }));
+    expect(await screen.findByTestId('audit-baselines-hidden')).toHaveTextContent('“Windows CIS L1” is not in the list');
+    expect(screen.getByText('0 of 2 baselines')).toBeInTheDocument();
+  });
+
+  // The second is a name every object has: `in` would take it for a column.
+  it.each(['removed', 'hasOwnProperty'])('a link with an order this list does not have (%s) shows the rows as the server sent them', async (key) => {
+    window.location.hash = `#baselines&sort=${key}.asc`;
+    render(<BaselineList />);
+    await waitFor(() => expect(names()).toEqual(['Windows CIS L1', 'Mac laptops', 'All servers']));
+    expect(screen.getAllByRole('columnheader').every((head) => (head.getAttribute('aria-sort') ?? 'none') === 'none')).toBe(true);
   });
 });

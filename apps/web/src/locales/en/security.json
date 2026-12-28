@@ -2466,6 +2466,8 @@
       "confirm": "Activate"
     },
     "baselineCount": "{{count}} baselines",
+    "shownOfTotal": "{{shown}} of {{total}} baselines",
+    "hiddenByFilter": "“{{name}}” is not in the list: the search or a filter leaves it out.",
     "baselineCount_one": "{{count}} baseline",
     "baselineCount_other": "{{count}} baselines",
     "table": {

@@ -1,9 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { deviceGroupDevicesHref } from '../../devices/list/devicesHref';
+import { groupReference } from '../../devices/deviceGroupMenuData';
+import { devicesListHref } from '../../devices/list/devicesHref';
 import OutrankedLine from './OutrankedLine';
 import type { PolicyPrecedence } from './precedenceApi';
+
+const devicesOf = (groupId: string) => devicesListHref({ orgId: 'org-b', cls: 'agent', filter: groupReference(groupId) });
 
 const counts = (outranked: number, reached = 40): PolicyPrecedence => ({
   capped: false,
@@ -16,7 +19,7 @@ describe('OutrankedLine (#12472)', () => {
   });
 
   it('the feature shows Outranked on N devices', () => {
-    render(<OutrankedLine featureType="patch" state="set_here" precedence={counts(3)} />);
+    render(<OutrankedLine policyOrgId="org-b" featureType="patch" state="set_here" precedence={counts(3)} />);
     const line = screen.getByTestId('config-policy-outranked');
     expect(line).toHaveTextContent('Outranked on 3 devices');
     // The count is about the devices the viewer can see.
@@ -25,12 +28,12 @@ describe('OutrankedLine (#12472)', () => {
   });
 
   it('one device reads in the singular', () => {
-    render(<OutrankedLine featureType="patch" state="from_parent" precedence={counts(1)} />);
+    render(<OutrankedLine policyOrgId="org-b" featureType="patch" state="from_parent" precedence={counts(1)} />);
     expect(screen.getByTestId('config-policy-outranked')).toHaveTextContent('Outranked on 1 device');
   });
 
   it('capped says to open a device', () => {
-    render(<OutrankedLine featureType="patch" state="set_here" precedence={{ capped: true }} />);
+    render(<OutrankedLine policyOrgId="org-b" featureType="patch" state="set_here" precedence={{ capped: true }} />);
     const line = screen.getByTestId('config-policy-outranked');
     expect(line).toHaveAttribute('data-state', 'capped');
     expect(line).toHaveTextContent('Too many devices to count');
@@ -40,24 +43,24 @@ describe('OutrankedLine (#12472)', () => {
   });
 
   it('zero outranked shows nothing', () => {
-    const { container } = render(<OutrankedLine featureType="patch" state="set_here" precedence={counts(0)} />);
+    const { container } = render(<OutrankedLine policyOrgId="org-b" featureType="patch" state="set_here" precedence={counts(0)} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('an unknown answer (loading or a failed read) shows nothing, never 0 outranked', () => {
-    const { container } = render(<OutrankedLine featureType="patch" state="set_here" precedence={null} />);
+    const { container } = render(<OutrankedLine policyOrgId="org-b" featureType="patch" state="set_here" precedence={null} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('a feature the answer does not mention shows nothing', () => {
-    const { container } = render(<OutrankedLine featureType="backup" state="set_here" precedence={counts(3)} />);
+    const { container } = render(<OutrankedLine policyOrgId="org-b" featureType="backup" state="set_here" precedence={counts(3)} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('a feature not in effect here shows nothing, even capped', () => {
     for (const state of ['not_set', 'unavailable'] as const) {
       const { container, unmount } = render(
-        <OutrankedLine featureType="patch" state={state} precedence={{ capped: true }} />,
+        <OutrankedLine policyOrgId="org-b" featureType="patch" state={state} precedence={{ capped: true }} />,
       );
       expect(container).toBeEmptyDOMElement();
       unmount();
@@ -78,7 +81,7 @@ describe('OutrankedLine (#12472)', () => {
     });
 
     it('says on how many devices it only restricts, and through which group', () => {
-      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(4)} />);
+      render(<OutrankedLine policyOrgId="org-b" featureType="remote_access" state="set_here" precedence={restricting(4)} />);
       const line = screen.getByTestId('config-policy-restricting');
       expect(line).toHaveTextContent('Applies as a restriction on 4 devices');
       expect(line).toHaveTextContent('Kiosks');
@@ -86,13 +89,13 @@ describe('OutrankedLine (#12472)', () => {
     });
 
     it('shows both lines when it is outranked on some devices and restricts on others', () => {
-      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(1, 2)} />);
+      render(<OutrankedLine policyOrgId="org-b" featureType="remote_access" state="set_here" precedence={restricting(1, 2)} />);
       expect(screen.getByTestId('config-policy-restricting')).toHaveTextContent('Applies as a restriction on 1 device');
       expect(screen.getByTestId('config-policy-outranked')).toHaveTextContent('Outranked on 2 devices');
     });
 
     it('shows nothing about restriction when it restricts nowhere', () => {
-      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(0)} />);
+      render(<OutrankedLine policyOrgId="org-b" featureType="remote_access" state="set_here" precedence={restricting(0)} />);
       expect(screen.queryByTestId('config-policy-restricting')).toBeNull();
     });
   });
@@ -112,7 +115,7 @@ describe('OutrankedLine (#12472)', () => {
     });
 
     it('says it applies only per device class where it is at least as strict, and how many are waiting for admission', () => {
-      render(<OutrankedLine featureType="peripheral_control" state="set_here" precedence={peripheral(3, 2)} />);
+      render(<OutrankedLine policyOrgId="org-b" featureType="peripheral_control" state="set_here" precedence={peripheral(3, 2)} />);
       const line = screen.getByTestId('config-policy-restricting');
       expect(line).toHaveTextContent('Applies as a restriction on 3 devices');
       expect(line).toHaveTextContent('Front desk');
@@ -122,12 +125,12 @@ describe('OutrankedLine (#12472)', () => {
     });
 
     it('one device waiting reads in the singular', () => {
-      render(<OutrankedLine featureType="peripheral_control" state="set_here" precedence={peripheral(1, 1)} />);
+      render(<OutrankedLine policyOrgId="org-b" featureType="peripheral_control" state="set_here" precedence={peripheral(1, 1)} />);
       expect(screen.getByTestId('config-policy-restricting-awaiting-admission')).toHaveTextContent('1 of them is not admitted to the group yet');
     });
 
     it('says nothing about admission when none of them waits (a refused group)', () => {
-      render(<OutrankedLine featureType="peripheral_control" state="set_here" precedence={peripheral(3, 0)} />);
+      render(<OutrankedLine policyOrgId="org-b" featureType="peripheral_control" state="set_here" precedence={peripheral(3, 0)} />);
       expect(screen.getByTestId('config-policy-restricting')).toBeInTheDocument();
       expect(screen.queryByTestId('config-policy-restricting-awaiting-admission')).toBeNull();
     });
@@ -136,6 +139,7 @@ describe('OutrankedLine (#12472)', () => {
   it('each group in the note about a restriction opens its devices', () => {
     render(
       <OutrankedLine
+        policyOrgId="org-b"
         featureType="remote_access"
         state="set_here"
         precedence={{
@@ -146,7 +150,22 @@ describe('OutrankedLine (#12472)', () => {
     );
     const note = screen.getByTestId('config-policy-restricting');
     expect(note).toHaveTextContent('through Laptops, Kiosks, which matches');
-    expect(screen.getByRole('link', { name: 'Laptops' })).toHaveAttribute('href', deviceGroupDevicesHref('g-1'));
-    expect(screen.getByRole('link', { name: 'Kiosks' })).toHaveAttribute('href', deviceGroupDevicesHref('g-2'));
+    expect(screen.getByRole('link', { name: 'Laptops' })).toHaveAttribute('href', devicesOf('g-1'));
+    expect(screen.getByRole('link', { name: 'Kiosks' })).toHaveAttribute('href', devicesOf('g-2'));
+  });
+
+  it('a group whose name is not known is shown short, as in the drawer, and opens nothing', () => {
+    render(
+      <OutrankedLine
+        policyOrgId="org-b"
+        featureType="remote_access"
+        state="set_here"
+        precedence={{ capped: false, features: { remote_access: { reached: 5, outranked: 0, restricting: 2, restrictingGroups: [{ id: '12345678-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: null }] } } }}
+      />,
+    );
+    const note = screen.getByTestId('config-policy-restricting');
+    expect(note).toHaveTextContent('12345678');
+    expect(note).not.toHaveTextContent('12345678-aaaa');
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });
