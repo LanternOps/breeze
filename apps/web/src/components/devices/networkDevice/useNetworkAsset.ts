@@ -19,6 +19,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 const toOption = (d: any): DeviceOption => ({
   id: d.id,
   name: d.displayName || d.hostname || d.id,
+  ...(d.displayName && d.hostname && d.displayName !== d.hostname && { hostname: d.hostname }),
   online: d.status === 'online',
 });
 
@@ -235,7 +236,10 @@ export function useNetworkAsset(assetId: string) {
       // The list was read again, or for another asset: that answer stands.
       if (seq !== fetchSeqRef.current) return true;
       // Behind the listed ones, so that the agent chosen by default stays the first.
-      setDevices((current) => [...current, ...found.filter((d) => !current.some((c) => c.id === d.id))]);
+      setDevices((current) => {
+        const newer = new Map(found.map((d) => [d.id, d]));
+        return [...current.map((d) => newer.get(d.id) ?? d), ...found.filter((d) => !current.some((c) => c.id === d.id))];
+      });
       return true;
     } catch {
       return false;

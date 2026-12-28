@@ -3604,7 +3604,8 @@
     },
     "agents": {
       "more": "{{listed}} von {{total}} Agenten, die online sind, werden aufgelistet. Geben Sie einen Namen ein, um einen anderen zu finden.",
-      "searchFailed": "Die übrigen Agenten konnten nicht durchsucht werden. Geben Sie den Namen erneut ein."
+      "searchFailed": "Die übrigen Agenten konnten nicht durchsucht werden. Geben Sie den Namen erneut ein.",
+      "noMatch": "Kein einzelner Agent, der online ist, hat diesen Namen. Geben Sie den vollständigen Namen oder den Hostnamen ein."
     },
     "resetToAutoDetected": "Auf „Automatisch erkannt“ zurücksetzen",
     "sections": {

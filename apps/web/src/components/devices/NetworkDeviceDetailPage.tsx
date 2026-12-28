@@ -13,6 +13,7 @@ import { ApprovalBanner } from './networkDevice/ApprovalBanner';
 import { resolveAssetTimezone } from './networkDevice/reachabilityCopy';
 import { useNetworkAssetMutations } from './networkDevice/settings/useNetworkAssetMutations';
 import { useHashState } from '@/lib/useHashState';
+import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { Activity, LayoutGrid, Network } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
@@ -91,8 +92,21 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
   // What the history charts keep behind `&` goes along to every address of this
   // page. The map's tab has an address form of its own, so there it waits here.
   const hashParams = useRef('');
+  useEffect(() => {
+    const keep = () => {
+      const { hash } = window.location;
+      if (parseDetailHash(hash).tab !== 'topology') hashParams.current = detailHashParams(hash);
+    };
+    keep();
+    // The charts write in place, which is no `hashchange`; Back and Forward are one.
+    window.addEventListener(URL_CHANGE_EVENT, keep);
+    window.addEventListener('hashchange', keep);
+    return () => {
+      window.removeEventListener(URL_CHANGE_EVENT, keep);
+      window.removeEventListener('hashchange', keep);
+    };
+  }, []);
   const goTo = useCallback((tab: Tab, section: SettingsSection | null) => {
-    if (parseDetailHash(window.location.hash).tab !== 'topology') hashParams.current = detailHashParams(window.location.hash);
     window.location.hash = buildDetailHash(tab, section) + (tab === 'topology' ? '' : hashParams.current);
     setActiveTab(tab);
     setSettingsSection(section);

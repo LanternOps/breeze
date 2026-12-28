@@ -3824,7 +3824,8 @@
     },
     "agents": {
       "more": "{{listed}} of {{total}} online agents are listed. Type a name to find another.",
-      "searchFailed": "Couldn't search the other agents. Type again to retry."
+      "searchFailed": "Couldn't search the other agents. Type again to retry.",
+      "noMatch": "No single online agent has this name. Type the full name or the hostname."
     },
     "resetToAutoDetected": "Reset to auto-detected",
     "sections": {

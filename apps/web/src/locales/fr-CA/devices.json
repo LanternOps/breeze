@@ -3604,7 +3604,8 @@
     },
     "agents": {
       "more": "{{listed}} agents en ligne sur {{total}} sont affichés. Saisissez un nom pour en trouver un autre.",
-      "searchFailed": "Impossible de chercher parmi les autres agents. Saisissez de nouveau le nom pour réessayer."
+      "searchFailed": "Impossible de chercher parmi les autres agents. Saisissez de nouveau le nom pour réessayer.",
+      "noMatch": "Aucun agent en ligne ne correspond à lui seul à ce nom. Saisissez le nom complet ou le nom d’hôte."
     },
     "resetToAutoDetected": "Réinitialiser en détection automatique",
     "sections": {

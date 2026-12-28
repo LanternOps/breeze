@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 
+import { replaceUrl } from '@/lib/replaceUrl';
 import { render, screen, waitFor, fireEvent, cleanup, act, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -895,6 +896,22 @@ describe('NetworkDeviceDetailPage', () => {
       if (!screen.queryByTestId('network-detail-tab-monitoring')) fireEvent.click(screen.getByTestId('network-detail-tab-more'));
       fireEvent.click(await screen.findByTestId('network-detail-tab-monitoring'));
       expect(window.location.hash).toBe(`#monitoring${CHART}`);
+    });
+
+    it('goes on with the latest choice after Back and Forward passed the map', async () => {
+      window.location.hash = '#monitoring&chart.range=7d';
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { ...baseAsset, siteId: 'site-7' } }));
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await screen.findByTestId('network-device-detail');
+      fireEvent.click(screen.getAllByTestId('network-detail-tab-overview')[0]!);
+      // The charts write their choice without a new entry; Forward then opens the map.
+      act(() => replaceUrl(`${window.location.pathname}#monitoring&chart.range=30d`));
+      act(() => {
+        window.history.pushState(null, '', '#topology');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      fireEvent.click(await screen.findByTestId('network-detail-tab-overview'));
+      expect(window.location.hash).toBe('#overview&chart.range=30d');
     });
   });
 

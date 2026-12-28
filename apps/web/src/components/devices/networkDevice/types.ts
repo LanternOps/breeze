@@ -85,7 +85,8 @@ export type NetworkAssetExtras = {
   nicVendor?: string | null;
 };
 
-export type DeviceOption = { id: string; name: string; online: boolean };
+/** `hostname` only when the device goes by another name. */
+export type DeviceOption = { id: string; name: string; hostname?: string; online: boolean };
 
 /** Set when a site has more online agents than one page of the device list holds. */
 export type MoreAgents = {

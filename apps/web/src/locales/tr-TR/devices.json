@@ -3604,7 +3604,8 @@
     },
     "agents": {
       "more": "{{total}} çevrimiçi temsilciden {{listed}} tanesi listeleniyor. Başka birini bulmak için bir ad yazın.",
-      "searchFailed": "Diğer temsilcilerde arama yapılamadı. Yeniden denemek için tekrar yazın."
+      "searchFailed": "Diğer temsilcilerde arama yapılamadı. Yeniden denemek için tekrar yazın.",
+      "noMatch": "Bu ada sahip tek bir çevrimiçi temsilci yok. Tam adı veya ana bilgisayar adını yazın."
     },
     "resetToAutoDetected": "Otomatik algılamaya sıfırla",
     "sections": {

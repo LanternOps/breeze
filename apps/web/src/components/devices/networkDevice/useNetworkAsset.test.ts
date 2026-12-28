@@ -192,4 +192,34 @@ describe('useNetworkAsset: the agents a web session can go through', () => {
     expect(ok).toBe(false);
     expect(result.current.devices).toHaveLength(1);
   });
+
+  it('keeps the hostname of an agent that goes by another name', async () => {
+    serve({ data: [{ ...agent('d1', 'Front Desk'), hostname: 'ws-042' }], pagination: { nextCursor: null, limit: 500, total: 1 } });
+    const result = await ready();
+    expect(result.current.devices).toEqual([{ id: 'd1', name: 'Front Desk', hostname: 'ws-042', online: true }]);
+  });
+
+  it('takes the newer record of a listed agent that came online', async () => {
+    fetchWithAuthMock.mockReset().mockImplementation(async (url) => {
+      if (url.startsWith('/discovery/')) return makeJsonResponse({ data: { ...baseAsset, siteId: 'site-1', suggestedBridgeDeviceId: 'd7' } });
+      if (url === '/devices/d7') return makeJsonResponse({ id: 'd7', displayName: 'Scanner', status: 'offline' });
+      if (url.includes('search=')) return makeJsonResponse({ data: [agent('d7', 'Scanner')] });
+      return makeJsonResponse({ data: [agent('d1', 'Beta')], pagination: { nextCursor: 'c', limit: 1, total: 7 } });
+    });
+    const result = await ready();
+    expect(result.current.devices[0]).toMatchObject({ id: 'd7', online: false });
+    await act(async () => { await result.current.moreAgents!.search('scan'); });
+    expect(result.current.devices.map((d) => [d.id, d.online])).toEqual([['d7', true], ['d1', true]]);
+  });
+
+  it('drops the answer of a search when the list was read again meanwhile', async () => {
+    serve({ data: [agent('d1', 'Beta')], pagination: { nextCursor: 'c', limit: 1, total: 7 } });
+    const result = await ready();
+    let answer!: (r: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    const pending = result.current.moreAgents!.search('zulu');
+    await act(async () => { await result.current.fetchDevices(); });
+    await act(async () => { answer(makeJsonResponse({ data: [agent('d9', 'Zulu')] })); await pending; });
+    expect(result.current.devices.map((d) => d.id)).toEqual(['d1']);
+  });
 });

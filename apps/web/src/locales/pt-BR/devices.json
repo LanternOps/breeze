@@ -3604,7 +3604,8 @@
     },
     "agents": {
       "more": "{{listed}} de {{total}} agentes online estão listados. Digite um nome para encontrar outro.",
-      "searchFailed": "Não foi possível pesquisar os outros agentes. Digite novamente para tentar outra vez."
+      "searchFailed": "Não foi possível pesquisar os outros agentes. Digite novamente para tentar outra vez.",
+      "noMatch": "Nenhum agente online corresponde de forma única a este nome. Digite o nome completo ou o nome do host."
     },
     "resetToAutoDetected": "Redefinir para detecção automática",
     "sections": {

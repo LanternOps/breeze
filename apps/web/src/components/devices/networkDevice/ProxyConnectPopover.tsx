@@ -242,11 +242,11 @@ export function ProxyConnectPopover({
     return onlineDevices[0]?.id ?? '';
   }, [suggestedBridgeDeviceId, onlineDevices]);
 
-  const [deviceId, setDeviceId] = useState(defaultDeviceId);
+  const [chosenId, setChosenId] = useState(defaultDeviceId);
   // The device list loads async after mount, so the real default often
   // arrives after this component's initial render — sync once it does.
   useEffect(() => {
-    setDeviceId(defaultDeviceId);
+    setChosenId(defaultDeviceId);
   }, [defaultDeviceId]);
 
   // A suggested bridge that isn't in the online list (still loading, or
@@ -271,53 +271,49 @@ export function ProxyConnectPopover({
   );
 
   // Resolves free-typed combobox text to exactly one online device — an
-  // exact (case-insensitive) match on its displayed label OR on its own id.
-  // Returns undefined on no match AND on an ambiguous multi-match, since
-  // Connect must never bridge through a device the text doesn't uniquely
-  // name.
+  // exact (case-insensitive) match on its displayed label, its hostname OR
+  // its own id. Returns undefined on no match AND on an ambiguous multi-match,
+  // since Connect must never bridge through a device the text doesn't
+  // uniquely name.
   const matchBridgeDevice = useCallback(
     (text: string): DeviceOption | undefined => {
-      const trimmed = text.trim();
-      if (!trimmed) return undefined;
-      const lower = trimmed.toLowerCase();
+      const lower = text.trim().toLowerCase();
+      if (!lower) return undefined;
       const matches = onlineDevices.filter(
-        (d) => labelFor(d).toLowerCase() === lower || d.id.toLowerCase() === lower,
+        (d) => [labelFor(d), d.hostname, d.id].some((value) => value?.toLowerCase() === lower),
       );
       return matches.length === 1 ? matches[0] : undefined;
     },
     [onlineDevices, labelFor],
   );
 
-  // The combobox's <input> shows a label, but the value we act on is the id
-  // — keep them in sync whenever the selected device changes (including the
-  // default arriving async, same as the plain-select `deviceId` sync above).
-  const [bridgeSearchText, setBridgeSearchText] = useState('');
+  // What a person typed in the combobox, exactly as typed: the agent follows
+  // from the text, and never the text from the agent. Null until they type.
+  const [typedAgent, setTypedAgent] = useState<string | null>(null);
   useEffect(() => {
-    // No agent chosen: the text is what a person is typing, and stays.
-    const selected = onlineDevices.find((d) => d.id === deviceId);
-    if (selected) setBridgeSearchText(labelFor(selected));
-  }, [deviceId, onlineDevices, labelFor]);
+    if (!open) setTypedAgent(null);
+  }, [open]);
+  const typedText = typedAgent?.trim() ?? '';
 
-  // Typed text that names no listed agent is looked up on the server; what that
-  // finds joins the list.
-  const [agentSearchFailed, setAgentSearchFailed] = useState(false);
+  // When the list leaves agents out, typed text is looked up on the server too;
+  // what that finds joins the list. Until it answered, a listed agent may not
+  // be the only one of its name.
+  const [agentSearch, setAgentSearch] = useState<{ text: string; ok: boolean } | null>(null);
   const searchAgents = moreAgents?.search;
   useEffect(() => {
-    setAgentSearchFailed(false);
-    const text = bridgeSearchText.trim();
-    if (!open || !searchAgents || deviceId || !text) return;
+    setAgentSearch(null);
+    if (!searchAgents || !typedText) return;
     let current = true;
     const timer = setTimeout(() => {
-      void searchAgents(text).then((ok) => { if (current) setAgentSearchFailed(!ok); });
+      void searchAgents(typedText).then((ok) => { if (current) setAgentSearch({ text: typedText, ok }); });
     }, 250);
     return () => { current = false; clearTimeout(timer); };
-  }, [open, searchAgents, deviceId, bridgeSearchText]);
-  // The text named no agent when it was typed, and does now that the list has more.
-  useEffect(() => {
-    if (deviceId || !bridgeSearchText) return;
-    const match = matchBridgeDevice(bridgeSearchText);
-    if (match) setDeviceId(match.id);
-  }, [deviceId, bridgeSearchText, matchBridgeDevice]);
+  }, [searchAgents, typedText]);
+  const agentSearched = agentSearch?.text === typedText ? agentSearch : null;
+  const matchedId = matchBridgeDevice(typedText)?.id ?? '';
+  const deviceId = typedAgent === null ? chosenId : searchAgents && !agentSearched ? '' : matchedId;
+  const chosen = onlineDevices.find((d) => d.id === chosenId);
+  const bridgeText = typedAgent ?? (chosen ? labelFor(chosen) : '');
 
   // The scan says which scheme a confirmed page speaks. Any other scheme is a
   // guess from the port number, which the operator can change.
@@ -571,17 +567,9 @@ export function ProxyConnectPopover({
                       list={`proxy-bridge-devices-${idSuffix}`}
                       ref={portTyped || hasPageChoice ? undefined : (primaryControlRef as React.Ref<HTMLInputElement>)}
                       data-testid="proxy-popover-bridge-select"
-                      value={bridgeSearchText}
-                      aria-invalid={!matchBridgeDevice(bridgeSearchText)}
-                      onChange={(e) => {
-                        const text = e.target.value;
-                        setBridgeSearchText(text);
-                        // Unmatched text must NOT keep the previous deviceId —
-                        // otherwise the field can show one agent's text while
-                        // Connect bridges through a different, stale one.
-                        const match = matchBridgeDevice(text);
-                        setDeviceId(match?.id ?? '');
-                      }}
+                      value={bridgeText}
+                      aria-invalid={!matchBridgeDevice(bridgeText)}
+                      onChange={(e) => setTypedAgent(e.target.value)}
                       className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     <datalist id={`proxy-bridge-devices-${idSuffix}`}>
@@ -595,7 +583,7 @@ export function ProxyConnectPopover({
                     ref={portTyped || hasPageChoice ? undefined : (primaryControlRef as React.Ref<HTMLSelectElement>)}
                     data-testid="proxy-popover-bridge-select"
                     value={deviceId}
-                    onChange={(e) => setDeviceId(e.target.value)}
+                    onChange={(e) => setChosenId(e.target.value)}
                     className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {onlineDevices.map((d) => (
@@ -607,12 +595,14 @@ export function ProxyConnectPopover({
                 )}
                 {moreAgents && (
                   <p
-                    className={`mt-1 text-xs ${agentSearchFailed ? 'text-destructive' : 'text-muted-foreground'}`}
+                    className={`mt-1 text-xs ${agentSearched?.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
                     role="status"
                     data-testid="proxy-popover-more-agents"
                   >
-                    {agentSearchFailed
+                    {agentSearched?.ok === false
                       ? t('networkDeviceDetailPage.agents.searchFailed')
+                      : agentSearched && !matchedId
+                      ? t('networkDeviceDetailPage.agents.noMatch')
                       : t('networkDeviceDetailPage.agents.more', { listed: moreAgents.listed, total: moreAgents.total })}
                   </p>
                 )}

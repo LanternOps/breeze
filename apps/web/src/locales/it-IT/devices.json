@@ -3604,7 +3604,8 @@
     },
     "agents": {
       "more": "Sono elencati {{listed}} agenti online su {{total}}. Digita un nome per trovarne un altro.",
-      "searchFailed": "Impossibile cercare tra gli altri agenti. Digita di nuovo per riprovare."
+      "searchFailed": "Impossibile cercare tra gli altri agenti. Digita di nuovo per riprovare.",
+      "noMatch": "Nessun agente online corrisponde in modo univoco a questo nome. Digita il nome completo o il nome host."
     },
     "resetToAutoDetected": "Ripristina rilevamento automatico",
     "sections": {
@@ -3795,7 +3796,7 @@
         "approve": "Approva",
         "dismiss": "Ignora",
         "deleteTitle": "Elimina risorsa",
-        "deleteDescription": "Rimuove la risorsa e tutti i dati raccolti per essa. Il rilevamento la ricreerà alla prossima scansione se l’asset è ancora sulla rete.",
+        "deleteDescription": "Rimuove l’asset e tutti i dati raccolti per esso. Il rilevamento lo ricreerà alla prossima scansione se è ancora sulla rete.",
         "deleteAsset": "Elimina risorsa",
         "deleteConfirmTitle": "Eliminare questa risorsa?",
         "deleteConfirmMessage": "\"{{name}}\" e tutti gli elementi seguenti verranno rimossi. Questa operazione non può essere annullata.",
