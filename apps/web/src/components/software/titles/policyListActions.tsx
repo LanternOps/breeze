@@ -356,6 +356,9 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     setPending(null);
   };
 
+  /** Closes the question that was answered, never one that was asked after it. */
+  const closeTitles = (answered: PendingTitles) => setPendingTitles((open) => (open === answered ? null : open));
+
   const confirm = async () => {
     if (!pending) return;
     const { action, orgId: target, resolution } = pending;
@@ -366,11 +369,11 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     } catch (err) {
       toastUnlessToasted(err, failedText(action, t));
       setSubmitting(false);
-      setPending(null);
+      setPending((open) => (open === pending ? null : open));
       return;
     }
     setSubmitting(false);
-    setPending(null);
+    setPending((open) => (open === pending ? null : open));
     refresh();
   };
 
@@ -379,7 +382,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     setSubmitting(true);
     const written = await writeTitles(pendingTitles.action, pendingTitles.titles, pendingTitles.orgId);
     setSubmitting(false);
-    setPendingTitles(null);
+    closeTitles(pendingTitles);
     if (written) refresh();
   };
 

@@ -51,11 +51,15 @@ const MAX_PAGES = 25;
 
 /**
  * All active, or all inactive, policies: `GET /software-policies` gives at most
- * 200 at a time, newest change first. A policy that moves between two pages
- * while they are read is kept once. `total` is the server's own number, never
+ * 200 at a time, newest change first. When their number changes while the pages
+ * are read, a policy can be between two pages: they are read again. `total` is the server's own number, never
  * less than the rows.
  */
-export async function readSoftwarePolicies(isActive: boolean, signal?: AbortSignal): Promise<SoftwarePolicyRows> {
+export async function readSoftwarePolicies(
+  isActive: boolean,
+  signal?: AbortSignal,
+  attempts = 3,
+): Promise<SoftwarePolicyRows> {
   const rows = new Map<string, SoftwarePolicy>();
   let total = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -65,7 +69,9 @@ export async function readSoftwarePolicies(isActive: boolean, signal?: AbortSign
     );
     if (!Array.isArray(body?.data)) throw new Error("software policies: malformed response");
     const read = body.data as SoftwarePolicy[];
-    total = Number(body.pagination?.total) || 0;
+    const counted = Number(body.pagination?.total) || 0;
+    if (page > 0 && counted !== total && attempts > 1) return readSoftwarePolicies(isActive, signal, attempts - 1);
+    total = counted;
     for (const policy of read) if (!rows.has(policy.id)) rows.set(policy.id, policy);
     if (read.length < PAGE || (page + 1) * PAGE >= total) break;
   }

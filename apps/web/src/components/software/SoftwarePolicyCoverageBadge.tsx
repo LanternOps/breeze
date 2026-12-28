@@ -129,11 +129,14 @@ export default function SoftwarePolicyCoverageBadge({ policyId }: { policyId: st
         {coverage.overriddenBy.map((winner, i) => (
           <Fragment key={`${winner.configPolicyId}:${i}`}>
             {i > 0 && ", "}
-            {/* The policy that wins comes from this configuration policy; without a name it cannot be read. */}
-            {winner.name && winner.configPolicyId ? (
-              <a href={`/configuration-policies/${winner.configPolicyId}`} className={ENTITY_LINK_CLASS}>{competitorLabel(winner)}</a>
-            ) : (
-              competitorLabel(winner)
+            {competitorLabel(winner)}
+            {/* The configuration policy that brings the winner; without a name it cannot be read. */}
+            {winner.configPolicyName && winner.configPolicyId && (
+              <>
+                {" ("}
+                <a href={`/configuration-policies/${winner.configPolicyId}`} className={ENTITY_LINK_CLASS}>{winner.configPolicyName}</a>
+                {")"}
+              </>
             )}
           </Fragment>
         ))}

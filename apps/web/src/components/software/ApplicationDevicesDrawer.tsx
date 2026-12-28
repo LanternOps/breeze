@@ -22,9 +22,9 @@ import {
   softwareInclude,
   softwareInstalledPreset,
   softwareVersionColumn,
-  softwareVersionFilterField,
+  applicationDeviceFilterFields,
 } from './softwareDeviceList';
-import { softwareRemovalColumn, softwareRemovalFilterFields, softwareRemovalInclude } from './removal/removalColumn';
+import { softwareRemovalColumn, softwareRemovalInclude } from './removal/removalColumn';
 import SoftwareRemovalDialog, { type SoftwareRemovalDialogProps } from './removal/SoftwareRemovalDialog';
 
 type Props = {
@@ -143,7 +143,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     [softwareName, vendor, siteId],
   );
   const extraColumns = useMemo(() => [softwareVersionColumn(), softwareRemovalColumn()], []);
-  const filterFields = useMemo(() => [softwareVersionFilterField(), ...softwareRemovalFilterFields(t)], [t]);
+  const filterFields = useMemo(() => applicationDeviceFilterFields(t), [t]);
   // The inventory row counts the header's organization; the drawer lists the same
   // organization's devices, so the number clicked is the number shown (#14312).
   const currentOrgId = useOrgStore((state) => state.currentOrgId);

@@ -34,8 +34,8 @@ export function policyModeLabel(t: T, mode: string): string {
   }
 }
 
-/** The fields the filter bar offers. `owners`: the organizations that own a listed policy, with their names. */
-export function policyFilterFields(t: T, owners: ReadonlyMap<string, string>): FilterFieldDefinition[] {
+/** The fields the filter bar offers; the organizations come from `withOwners`. */
+export function policyFilterFields(t: T): FilterFieldDefinition[] {
   const own = (key: Field) => ({
     key,
     category: "policy",
@@ -50,12 +50,20 @@ export function policyFilterFields(t: T, owners: ReadonlyMap<string, string>): F
     },
     {
       ...own("owner"), label: t("common:labels.organization"), type: "enum",
-      enumValues: [PARTNER_OWNER, ...owners.keys()],
-      enumLabels: { [PARTNER_OWNER]: t("policies:software.complianceDashboard.allOrgs"), ...Object.fromEntries(owners) },
+      enumValues: [PARTNER_OWNER],
+      enumLabels: { [PARTNER_OWNER]: t("policies:software.complianceDashboard.allOrgs") },
     },
     { ...own("enforce"), label: t("policies:software.policyForm.enforceAutoRemediate"), type: "boolean" },
   ];
 }
+
+/** Adds the organizations that own a listed policy, by id, with their names. */
+export const withOwners = (owners: ReadonlyMap<string, string>) => (field: FilterFieldDefinition): FilterFieldDefinition =>
+  field.key !== "owner" ? field : {
+    ...field,
+    enumValues: [...(field.enumValues ?? []), ...owners.keys()],
+    enumLabels: { ...field.enumLabels, ...Object.fromEntries(owners) },
+  };
 
 function isKnown({ field, operator, value }: FilterCondition): boolean {
   if (!Object.hasOwn(FIELDS, field)) return false;

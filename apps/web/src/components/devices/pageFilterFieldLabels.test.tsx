@@ -16,6 +16,8 @@ import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
+import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
@@ -59,6 +61,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
+  policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },

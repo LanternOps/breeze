@@ -166,6 +166,12 @@ export default function PolicyForm({
       (watchMode === "allowlist" && !watchAllowUnknown));
   const showAutoUninstallError = !!autoUninstallError && !!watchAutoUninstall;
   const watchSoftware = watch("software");
+  const catalogOptions = (linked?: string) => [
+    ...(linked && !catalogItems.some((item) => item.id === linked)
+      ? [{ id: linked, label: i18n.t("policies:software.policyForm.catalogLinkNotListed") }]
+      : []),
+    ...catalogItems.map(({ id, name, vendor }) => ({ id, label: vendor ? `${name} (${vendor})` : name })),
+  ];
   // Deliberately NOT memoised: react-hook-form mutates the watched array in
   // place, so its identity is stable across edits and a useMemo keyed on it
   // would serve a stale count after a catalog link is chosen (#5509).
@@ -420,19 +426,10 @@ export default function PolicyForm({
                     <option value="">
                       {i18n.t("policies:software.policyForm.catalogLinkNone")}
                     </option>
-                    {/* A link stays in sight, and in the form, also without its package in the list. */}
-                    {watchSoftware[index]?.catalogId &&
-                      !catalogItems.some((item) => item.id === watchSoftware[index]?.catalogId) && (
-                        <option value={watchSoftware[index].catalogId}>
-                          {i18n.t("policies:software.policyForm.catalogLinkNotListed")}
-                        </option>
-                      )}
-                    {catalogItems.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.vendor
-                          ? `${item.name} (${item.vendor})`
-                          : item.name}
-                      </option>
+                    {/* A link stays in sight without its package in the list. One keyed array: when the
+                        list arrives, the browser keeps the chosen option instead of falling back to None. */}
+                    {catalogOptions(watchSoftware[index]?.catalogId).map((item) => (
+                      <option key={item.id} value={item.id}>{item.label}</option>
                     ))}
                   </select>
                   {watchMode === "blocklist" && (

@@ -125,7 +125,10 @@ export default function ComplianceDashboard({
   const activeSettled = activeRead || !loading;
   const activeIds = new Set(activePolicies.rows.map((policy) => policy.id));
   // A violation of a policy that is not active: its name is among the inactive ones.
-  const namesMissing = activeSettled && (violations.rows ?? []).some((row) => !activeIds.has(row.compliance.policyId));
+  const namesMissing = activeSettled && (
+    (violationsOf !== null && !activeIds.has(violationsOf)) ||
+    (violations.rows ?? []).some((row) => !activeIds.has(row.compliance.policyId))
+  );
   const inactivePolicies = useRead(
     policyStatus !== "active" || namesMissing ? "inactive-software-policies" : null,
     readInactivePolicies,
@@ -147,13 +150,12 @@ export default function ComplianceDashboard({
     (policyStatus === "inactive" ? 0 : missing(activePolicies)) +
     (policyStatus === "active" ? 0 : missing(inactive));
   // A failed read is not an empty list.
-  const listUnknown = policyStatus === "inactive" ? inactivePolicies.error !== null && !inactive : !activeRead;
-  const [overview, setOverview] = useState<ComplianceOverview>({
-    total: 0,
-    compliant: 0,
-    violations: 0,
-    unknown: 0,
-  });
+  const inactiveUnknown = inactivePolicies.error !== null && !inactive;
+  const listUnknown =
+    policyStatus === "inactive" ? inactiveUnknown
+      : !activeRead || (policyStatus === "all" && inactiveUnknown && activeRows.length === 0);
+  // Null until it was read: a number that is not known is no 0.
+  const [overview, setOverview] = useState<ComplianceOverview | null>(null);
   const violationsHeading = useRef<HTMLHeadingElement>(null);
   const policiesHeading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -169,10 +171,10 @@ export default function ComplianceDashboard({
   // Before all are read, the press reads the rest; more than the server gives in
   // one answer cannot be listed as a whole.
   const canShowViolations =
-    overview.violations > 0 && !violations.failed &&
+    overview !== null && overview.violations > 0 && !violations.failed &&
     (violations.complete && violationsOf === null
       ? !violations.loading && violatingDevices === overview.violations
-      : overview.violations <= MAX_VIOLATIONS && violations.limit < MAX_VIOLATIONS);
+      : overview.violations <= MAX_VIOLATIONS && !violations.allCapped);
   const canShowActivePolicies = activePolicies.total > 0 && activeListed;
   const goTo = (heading: HTMLHeadingElement | null) => {
     if (!heading) return;
@@ -218,8 +220,19 @@ export default function ComplianceDashboard({
   const organizations = useOrgStore((s) => s.organizations);
   const organizationName = (orgId: string | null | undefined) =>
     orgId ? organizations.find((org) => org.id === orgId)?.name : undefined;
+  /** The name of a policy, with its owner where another policy has the same one. */
+  const distinctName = (policy: Pick<Policy, "id" | "name" | "orgId">) => {
+    const name = softwarePolicyDisplayName(policy.name);
+    const shared = [...namedPolicies.values()].some(
+      (other) => other.id !== policy.id && softwarePolicyDisplayName(other.name) === name,
+    );
+    const owner = policy.orgId ? organizationName(policy.orgId) : i18n.t("policies:software.complianceDashboard.allOrgs");
+    return shared && owner ? `${name} (${owner})` : name;
+  };
+  // An inactive policy that the violations are narrowed to is a choice as well.
+  const chosenPolicy = violationsOf !== null && !activeIds.has(violationsOf) ? namedPolicies.get(violationsOf) : undefined;
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   // Security agent coverage (read-only). Own fetch: a failure only omits the strip.
   const [coverageSummary, setCoverageSummary] = useState<
     CoverageVendorSummary[]
@@ -279,6 +292,17 @@ export default function ComplianceDashboard({
     setViolationsOf(id);
     writeDashboardHash(VIOLATIONS_HASH_KEY, id);
   };
+  // The number counts every active policy, so the list opens without a search or a filter.
+  const showActivePolicies = () => {
+    setPolicyStatus("active");
+    seedRouterHistoryState();
+    window.location.hash = writeHashKeys(
+      window.location.hash,
+      { [POLICY_STATUS_HASH_KEY]: null, q: null, filters: null, page: null },
+      SOFTWARE_PAGE_TABS,
+    );
+    goTo(policiesHeading.current);
+  };
   const showViolations = async () => {
     if (violationsOf !== null) chooseViolationsOf(null);
     if (!violations.complete || violationsOf !== null) await violations.loadAll();
@@ -293,35 +317,43 @@ export default function ComplianceDashboard({
     reloadInactive();
     setError(null);
     void readViolations();
-    try {
-      const [active, overviewData] = await Promise.all([
-        readSoftwarePolicies(true),
-        fetchWithAuth("/software-policies/compliance/overview")
-          .then((res) => readBody<Partial<ComplianceOverview> | null>(res)),
-      ]);
-      // An older answer never replaces a newer one.
-      if (run !== newestRefresh.current) return;
-      setActivePolicies(active);
+    // Each answer is used on its own: one that fails does not hide the other.
+    const [active, numbers] = await Promise.allSettled([
+      readSoftwarePolicies(true),
+      fetchWithAuth("/software-policies/compliance/overview")
+        .then((res) => readBody<Partial<ComplianceOverview> | null>(res)),
+    ]);
+    // An older answer never replaces a newer one.
+    if (run !== newestRefresh.current) return;
+    if (active.status === "fulfilled") {
+      setActivePolicies(active.value);
       setActiveRead(true);
-      setOverview({
-        total: Number(overviewData?.total ?? 0),
-        compliant: Number(overviewData?.compliant ?? 0),
-        violations: Number(overviewData?.violations ?? 0),
-        unknown: Number(overviewData?.unknown ?? 0),
-      });
-    } catch (err) {
-      // Null: the session ended, and the redirect to the login page takes over.
-      if (loadErrorFromThrown(err) === null || run !== newestRefresh.current) return;
-      setError(i18n.t("policies:software.complianceDashboard.failedToLoadSoftwarePolicyData"));
-    } finally {
-      if (run === newestRefresh.current) setLoading(false);
     }
+    if (numbers.status === "fulfilled") {
+      setOverview({
+        total: Number(numbers.value?.total ?? 0),
+        compliant: Number(numbers.value?.compliant ?? 0),
+        violations: Number(numbers.value?.violations ?? 0),
+        unknown: Number(numbers.value?.unknown ?? 0),
+      });
+    }
+    // Null: the session ended, and the redirect to the login page takes over.
+    if ([active, numbers].some((read) => read.status === "rejected" && loadErrorFromThrown(read.reason) !== null)) {
+      setError(i18n.t("policies:software.complianceDashboard.failedToLoadSoftwarePolicyData"));
+    }
+    setLoading(false);
   }, [reloadInactive, readViolations]);
   useEffect(() => {
     refresh();
   }, [refresh]);
+  const canWrite = can("devices", "write");
+  const mayCreate = useRef(canWrite);
+  mayCreate.current = canWrite;
+  // A restored session learns the permissions a moment later: the link waits for them.
+  const permissionsKnown = permissions !== undefined;
   // Support prefill from prop or URL: ?prefill=1&name=...&vendor=...&mode=...
   useEffect(() => {
+    if (!permissionsKnown) return;
     let name = "";
     let prefillVendor = "";
     let mode: "allowlist" | "blocklist" | "audit" | null = null;
@@ -341,7 +373,7 @@ export default function ComplianceDashboard({
         window.location.pathname + (search ? `?${search}` : "") + window.location.hash,
       );
     }
-    if (name) {
+    if (name && mayCreate.current) {
       setSelectedPolicy({
         id: "",
         name: `${name} Policy`,
@@ -355,7 +387,7 @@ export default function ComplianceDashboard({
       setPrefillNonce((n) => n + 1);
       setModalMode("create");
     }
-  }, [prefill]);
+  }, [prefill, permissionsKnown]);
   const handleCreate = () => {
     setSelectedPolicy(null);
     setModalMode("create");
@@ -724,7 +756,6 @@ export default function ComplianceDashboard({
   };
   const [formDirty, setFormDirty] = useState(false);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: closeModal });
-  const canWrite = can("devices", "write");
   // What cannot be saved is shown, not offered for a change.
   const formReadOnly = modalMode === "edit" && (!canWrite || Boolean(selectedPolicy?.managedByLinkId));
   const formTitle =
@@ -817,7 +848,7 @@ export default function ComplianceDashboard({
               <button
                 type="button"
                 aria-label={i18n.t("policies:software.complianceDashboard.showActivePolicies", { count: activePolicies.total })}
-                onClick={() => { choosePolicyStatus("active"); goTo(policiesHeading.current); }}
+                onClick={showActivePolicies}
                 className="text-primary hover:underline"
               >
                 {activePolicies.total}
@@ -831,8 +862,8 @@ export default function ComplianceDashboard({
           <p className="text-sm text-muted-foreground">
             {i18n.t("policies:software.complianceDashboard.devicesChecked")}
           </p>
-          <p className="mt-2 text-2xl font-bold" data-testid="software-devices-checked">{overview.total}</p>
-          {overview.unknown > 0 && (
+          <p className="mt-2 text-2xl font-bold" data-testid="software-devices-checked">{overview?.total ?? "–"}</p>
+          {overview !== null && overview.unknown > 0 && (
             <p className="mt-1 text-xs text-muted-foreground" data-testid="software-devices-unknown">
               {i18n.t("policies:software.complianceDashboard.devicesUnknown", { count: overview.unknown })}
             </p>
@@ -843,7 +874,7 @@ export default function ComplianceDashboard({
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
             {i18n.t("policies:software.complianceDashboard.compliant")}
           </div>
-          <p className="mt-2 text-2xl font-bold" data-testid="software-devices-compliant">{overview.compliant}</p>
+          <p className="mt-2 text-2xl font-bold" data-testid="software-devices-compliant">{overview?.compliant ?? "–"}</p>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -861,7 +892,7 @@ export default function ComplianceDashboard({
                 {overview.violations}
               </button>
             ) : (
-              overview.violations
+              overview?.violations ?? "–"
             )}
           </p>
         </div>
@@ -1033,8 +1064,8 @@ export default function ComplianceDashboard({
         onRetryPolicies={namesMissing && inactivePolicies.error ? reloadInactive : undefined}
         notShown={(id) => readById.get(id) === null || (activeListed && inactive !== null && missing(inactive) === 0)}
         policy={violationsOf}
-        policyChoices={[...activeRows]
-          .map(({ id, name }) => ({ id, name: softwarePolicyDisplayName(name) }))
+        policyChoices={(chosenPolicy ? [...activeRows, chosenPolicy] : activeRows)
+          .map((policy) => ({ id: policy.id, name: distinctName(policy) }))
           .sort((a, b) => a.name.localeCompare(b.name))}
         onChoosePolicy={chooseViolationsOf}
         openingKey={openingKey}
@@ -1166,7 +1197,7 @@ export default function ComplianceDashboard({
           onConfirm={() => void handleConfirmDelete(selectedPolicy)}
           title={i18n.t("policies:software.complianceDashboard.deactivatePolicy")}
           message={i18n.t("policies:software.complianceDashboard.deactivateQuestion", {
-            name: softwarePolicyDisplayName(selectedPolicy.name),
+            name: distinctName(selectedPolicy),
             interpolation: { escapeValue: false },
           })}
           confirmLabel={i18n.t("policies:software.complianceDashboard.deactivate")}

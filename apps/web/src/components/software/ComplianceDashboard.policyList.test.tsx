@@ -207,6 +207,82 @@ describe('the list of software policies', () => {
     expect(screen.queryByTestId('software-policies-inline-remediate-pol-1')).toBeNull();
   });
 
+  it('opens all active policies from their number, whatever was searched before', async () => {
+    render(<ComplianceDashboard />);
+    await findPolicy('No Games');
+    search('games');
+    await waitFor(() => expect(names()).toEqual(['No Games']));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the active policies: 4' }));
+    await waitFor(() => expect(names()).toHaveLength(4));
+    expect(screen.getByTestId('software-policies-filter-search')).toHaveValue('');
+  });
+
+  it('says whose policy it is where two organizations have one of the same name', async () => {
+    stored = [policy('pol-a', 'Default Blocklist'), policy('pol-b', 'Default Blocklist', { orgId: GLOBEX })];
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(names()).toHaveLength(2));
+    expect([...(screen.getByTestId('violations-policy') as HTMLSelectElement).options].map((option) => option.text))
+      .toEqual(['All policies', 'Default Blocklist (Acme)', 'Default Blocklist (Globex)']);
+    pressPolicyAction('deactivate', 'pol-b');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Deactivate Default Blocklist (Globex)?');
+  });
+
+  it('does not say that there are no policies when the inactive ones could not be read', async () => {
+    stored = [];
+    window.history.replaceState(null, '', '/software-policies#policyStatus=all');
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes('isActive=false') ? json({}, 500) : serve(url, init));
+    render(<ComplianceDashboard />);
+    expect(await screen.findByTestId('software-policy-inactive-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('software-policies-empty')).toBeNull();
+  });
+
+  it('lists the policies when only the numbers of devices cannot be read, and shows no 0 for those', async () => {
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes('/compliance/overview') ? json({}, 500) : serve(url, init));
+    render(<ComplianceDashboard />);
+    await findPolicy('No Games');
+    expect(screen.getByTestId('software-policy-count')).toHaveTextContent('4');
+    for (const id of ['checked', 'compliant', 'violating']) expect(screen.getByTestId(`software-devices-${id}`)).toHaveTextContent(/^–$/);
+    expect(screen.getByText('Failed to load software policy data')).toBeInTheDocument();
+  });
+
+  it('opens no form from a link for a person who may not create a policy', async () => {
+    h.user.permissions = [{ resource: 'devices', action: 'read' }];
+    window.history.replaceState(null, '', '/software-policies?prefill=1&name=Steam');
+    render(<ComplianceDashboard />);
+    await findPolicy('No Games');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the form of a link once the permissions are known', async () => {
+    h.user.permissions = undefined as never;
+    window.history.replaceState(null, '', '/software-policies?prefill=1&name=Steam');
+    const { rerender } = render(<ComplianceDashboard />);
+    await findPolicy('No Games');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    h.user.permissions = [{ resource: 'devices', action: '*' }];
+    rerender(<ComplianceDashboard prefill={undefined} />);
+    expect(await screen.findByDisplayValue('Steam Policy')).toBeInTheDocument();
+  });
+
+  it('reads the pages again when a policy left while they were read', async () => {
+    stored = Array.from({ length: 401 }, (_, i) => policy(`pol-${i}`, `Policy ${i}`));
+    const serve = fetchMock.getMockImplementation()!;
+    let left = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const answer = await serve(url, init);
+      if (!left && url.includes('isActive=true')) { left = true; stored = stored.slice(1); }
+      return answer;
+    });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByTestId('software-policy-count')).toHaveTextContent('400'));
+    search('Policy 200');
+    await waitFor(() => expect(names()).toEqual(['Policy 200']));
+  });
+
   it('keeps the page, its search and the list on screen while it is read again', async () => {
     render(<ComplianceDashboard />);
     await findPolicy('No Games');
@@ -306,6 +382,28 @@ describe('the windows of a policy', () => {
     const choice = screen.getByTestId('software-rule-catalog-0') as HTMLSelectElement;
     await waitFor(() => expect(within(choice).getByRole('option', { name: 'Package 229' })).toBeInTheDocument());
     expect(screen.queryByTestId('software-catalog-truncated')).toBeNull();
+  });
+
+  it('keeps the link of a rule selected when the catalog answers after the form opened', async () => {
+    catalog = [{ id: 'cat-1', name: 'Package 1' }];
+    stored = [policy('pol-1', 'No Games', { rules: { software: [{ name: 'Tool', catalogId: 'cat-1' }] } })];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/software/catalog?')) await held;
+      return serve(url, init);
+    });
+    await openForm();
+    const choice = screen.getByTestId('software-rule-catalog-0');
+    expect(choice).toHaveDisplayValue('Linked package (not in this list)');
+    await act(async () => { release(); });
+    await waitFor(() => expect(choice).toHaveDisplayValue('Package 1'));
+    fireEvent.blur(choice);
+    fireEvent.click(screen.getByRole('button', { name: 'Update Policy' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
+    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!;
+    expect(JSON.parse(String(sent.body)).rules.software[0].catalogId).toBe('cat-1');
   });
 
   it('keeps the link of a rule in sight, and in the save, when its package is not in the list', async () => {

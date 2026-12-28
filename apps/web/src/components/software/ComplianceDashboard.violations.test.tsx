@@ -393,7 +393,7 @@ describe('The four numbers', () => {
   it('reads the rest of the violations when its number is pressed, then shows exactly those devices', async () => {
     stored = Array.from({ length: 130 }, (_, i) => violation(i));
     overview = { ...overview, violations: 130 };
-    active = { ...active, pagination: { total: 120 } };
+    active = { data: [policy('pol-1', 'No Games'), policy('pol-2', 'No Toolbars')], pagination: { total: 120 } };
     render(<ComplianceDashboard />);
     await waitFor(() => expect(rows()).toHaveLength(25));
     // The active policies: the server has more than it listed.
@@ -402,6 +402,12 @@ describe('The four numbers', () => {
     await waitFor(() => expect(rows()).toHaveLength(130));
     await waitFor(() => expect(target('recent-violations')).toHaveFocus());
     expect(note()).toHaveTextContent('All entries are shown: 130.');
+    // Narrowed to one policy, the number still leads back to all of them.
+    fireEvent.change(screen.getByTestId('violations-policy'), { target: { value: 'pol-1' } });
+    await waitFor(() => expect(urls('/violations').at(-1)).toContain('policyId=pol-1'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the devices with violations: 130' }));
+    await waitFor(() => expect(screen.getByTestId('violations-policy')).toHaveValue(''));
+    await waitFor(() => expect(rows()).toHaveLength(130));
   });
 
   it('leaves the number of violations text when it is more than the list can hold', async () => {
@@ -442,6 +448,13 @@ describe('The four numbers', () => {
     render(<ComplianceDashboard />);
     expect(await screen.findByText('No current violations of this policy.')).toBeInTheDocument();
     expect(urls('/violations').at(-1)).toContain('policyId=pol-9');
+  });
+
+  it('names an inactive policy that the address chooses, also without a violation', async () => {
+    window.history.replaceState(null, '', '/software-policies#violationsOf=pol-off');
+    violationsAnswer = () => json({ data: [] });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByTestId('violations-policy')).toHaveDisplayValue('Stopped Policy'));
   });
 
   it('leaves the number of violations text after a failed read', async () => {

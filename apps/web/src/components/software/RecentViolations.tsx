@@ -201,15 +201,20 @@ export function useRecentViolations(policyId: string | null) {
   });
   const wantedLimit = useRef<number>(VIOLATION_LIMITS[0]);
   const lastRead = useRef(0);
+  // All policies together have more rows than one answer gives.
+  const [allCapped, setAllCapped] = useState(false);
   const wantedPolicy = useRef(policyId);
   const read = useCallback(async () => {
     const limit = wantedLimit.current;
     const id = ++lastRead.current;
+    const ofAll = wantedPolicy.current === null;
     setState((prev) => ({ ...prev, loading: true, failed: false }));
     try {
       const body = await readBody(await fetchWithAuth(`/software-policies/violations?limit=${limit}${wantedPolicy.current ? `&policyId=${encodeURIComponent(wantedPolicy.current)}` : ""}`));
       const rows = asList<ViolationRow>(body, "violations");
-      if (id === lastRead.current) setState({ rows, limit, loading: false, failed: false });
+      if (id !== lastRead.current) return;
+      setState({ rows, limit, loading: false, failed: false });
+      if (ofAll) setAllCapped(rows.length >= MAX_VIOLATIONS);
     } catch (err) {
       console.warn("[ComplianceDashboard] Failed to load violations:", err);
       if (id === lastRead.current) setState((prev) => ({ ...prev, loading: false, failed: true }));
@@ -231,7 +236,7 @@ export function useRecentViolations(policyId: string | null) {
     void read();
   }, [policyId, read]);
   const complete = state.rows !== null && state.rows.length < state.limit;
-  return { ...state, complete, read, loadMore, loadAll };
+  return { ...state, complete, allCapped, read, loadMore, loadAll };
 }
 
 /** The applications a row is about, each once. */
@@ -339,9 +344,7 @@ export default function RecentViolations({ violations, policyOf, policiesRead, o
             <option value="">{i18n.t("policies:software.complianceDashboard.violationsOfAllPolicies")}</option>
             {policy !== null && !policyChoices.some((choice) => choice.id === policy) && (
               <option value={policy}>
-                {policyOf(policy)
-                  ? softwarePolicyDisplayName(policyOf(policy)!.name)
-                  : i18n.t("policies:software.complianceDashboard.policyNameNotLoaded")}
+                {i18n.t("policies:software.complianceDashboard.policyNameNotLoaded")}
               </option>
             )}
             {policyChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}

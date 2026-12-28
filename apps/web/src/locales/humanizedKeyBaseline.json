@@ -2242,7 +2242,6 @@
   "policies.software.builtinPackageDetail.goToSetup",
   "policies.software.builtinPackageDetail.openIntegrations",
   "policies.software.builtinPackageDetail.readyToDeploy",
-  "policies.software.complianceDashboard.areYouSureYouWantToDeactivate",
   "policies.software.complianceDashboard.checkCompliance",
   "policies.software.complianceDashboard.complianceCheckQueued",
   "policies.software.complianceDashboard.createPolicy",

@@ -9,7 +9,7 @@ import { FilterBar } from "../shared/filter/FilterBar";
 import { ObjectList, type ListColumn, type ListSource } from "../shared/list";
 import type { ListQueryState, ObjectAction } from "../shared/list/types";
 import SoftwarePolicyCoverageBadge from "./SoftwarePolicyCoverageBadge";
-import { matchesPolicy, policyFilterFields, policyFilterSupports, policyModeLabel } from "./softwarePolicyFilter";
+import { matchesPolicy, policyFilterFields, policyFilterSupports, policyModeLabel, withOwners } from "./softwarePolicyFilter";
 import type { SoftwarePolicy } from "./softwarePolicies";
 import { softwarePolicyDisplayName } from "./softwarePolicyName";
 
@@ -71,7 +71,7 @@ export default function SoftwarePolicyList({
     ),
     [policies, orgNames],
   );
-  const fields = useMemo(() => policyFilterFields(t, owners), [t, language, owners]);
+  const fields = useMemo(() => policyFilterFields(t).map(withOwners(owners)), [t, language, owners]);
 
   const nameCell = (policy: SoftwarePolicy): ReactNode => (
     <div className="flex flex-wrap items-center gap-2">

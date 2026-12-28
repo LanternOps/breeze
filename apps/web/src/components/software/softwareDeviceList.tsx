@@ -11,7 +11,8 @@ import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../shared/l
 import type { ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceAction } from '../devices/list/deviceActions';
-import { SOFTWARE_REMOVAL_COLUMN_ID } from './removal/removalColumn';
+import type { TFunction } from 'i18next';
+import { SOFTWARE_REMOVAL_COLUMN_ID, softwareRemovalFilterFields } from './removal/removalColumn';
 
 /** Preference key of the drawer's list. */
 export const SOFTWARE_APP_DEVICES_LIST_ID = 'software.app-devices';
@@ -105,7 +106,7 @@ export function softwareVersionColumn(): ListColumn<DeviceRow> {
 }
 
 /** The version as a filter of the drawer's list, named so that one set by a link can be read and taken out. */
-export function softwareVersionFilterField(): FilterFieldDefinition {
+function softwareVersionFilterField(): FilterFieldDefinition {
   return {
     key: SOFTWARE_VERSION_COLUMN_ID,
     label: i18n.t('policies:software.deviceDrawer.version'),
@@ -113,6 +114,11 @@ export function softwareVersionFilterField(): FilterFieldDefinition {
     type: 'string',
     operators: ['equals'],
   };
+}
+
+/** What the filter bar of an application's devices offers. */
+export function applicationDeviceFilterFields(t: TFunction<'policies'>): FilterFieldDefinition[] {
+  return [softwareVersionFilterField(), ...softwareRemovalFilterFields(t)];
 }
 
 const MAX_VERSION_LENGTH = 100;

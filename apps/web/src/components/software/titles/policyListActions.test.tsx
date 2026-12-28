@@ -457,6 +457,22 @@ describe('software title bulk actions', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('a late answer to one question leaves the next one open', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    let answer!: (res: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    await act(() => h.action('approve').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    const submit = await screen.findByTestId('software-titles-ticked-confirm-submit');
+    fireEvent.click(submit);
+    fireEvent.keyDown(submit, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull());
+    await act(() => h.action('deny').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    expect(await screen.findByTestId('software-titles-ticked-confirm')).toHaveTextContent('Deny 2 applications?');
+    await act(async () => { answer(json(bulkResult())); });
+    await waitFor(() => expect(screen.getByTestId('software-titles-ticked-confirm-submit')).toBeEnabled());
+    expect(screen.getByTestId('software-titles-ticked-confirm')).toHaveTextContent('Deny 2 applications?');
+  });
+
   it('the question names ten titles and counts the others', async () => {
     const h = mountHarness(ctx({ orgId: ORG_A }));
     const ids = Array.from({ length: 13 }, (_, i) => titleRowId(row({ name: `App ${String(i + 1).padStart(2, '0')}` })));

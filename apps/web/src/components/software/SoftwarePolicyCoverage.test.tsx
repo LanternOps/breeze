@@ -102,13 +102,13 @@ describe("SoftwarePolicyCoverageBadge", () => {
 
   it("leads to the configuration policy of each policy that wins, and gives one without a name as text", async () => {
     fetchMock.mockResolvedValueOnce(
-      json({ data: { assignedDeviceCount: 5, appliesToDeviceCount: 0, overriddenBy: [WINNER, { ...WINNER, policyId: null, name: null, configPolicyId: "c-hidden" }] } }),
+      json({ data: { assignedDeviceCount: 5, appliesToDeviceCount: 0, overriddenBy: [WINNER, { ...WINNER, policyId: null, name: null, configPolicyId: "c-hidden", configPolicyName: null }] } }),
     );
     render(<SoftwarePolicyCoverageBadge policyId="p-links" />);
     const by = await screen.findByTestId("software-policy-overridden-by");
-    expect(within(by).getByRole("link", { name: '"Default Allowlist"' })).toHaveAttribute("href", "/configuration-policies/c-allow");
+    expect(within(by).getByRole("link", { name: "Default Allowlist Config" })).toHaveAttribute("href", "/configuration-policies/c-allow");
     expect(within(by).getAllByRole("link")).toHaveLength(1);
-    expect(by).toHaveTextContent('Overridden by "Default Allowlist", another software policy');
+    expect(by).toHaveTextContent('Overridden by "Default Allowlist" (Default Allowlist Config), another software policy');
   });
 
   it("asks once for a policy that is drawn as a row and as a card", async () => {
