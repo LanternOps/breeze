@@ -343,8 +343,8 @@ describe('the window and the opened list are in the address (SF3)', () => {
   const counted = { ...totals, neverScanned: 4, stale: 3 };
 
   /** Answers the summary for the category and the window it was asked for. */
-  function serveReport() {
-    return serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 2 }), (url) => {
+  function serveReport(total = 2) {
+    return serveDeviceList(fetchMock, () => ({ rows: ROWS(), total }), (url) => {
       if (!url.startsWith('/devices/management-posture/summary')) return json({ data: [] });
       const params = new URLSearchParams(url.split('?')[1]);
       const data = SUMMARY(params.get('category') ?? 'rmm').data;
@@ -377,13 +377,16 @@ describe('the window and the opened list are in the address (SF3)', () => {
 
   it('a reload keeps the page and the sort of the opened list', async () => {
     window.history.replaceState(
-      null, '', `/devices/posture#rmm&open=${ORG_A},NinjaOne,installed&posture.sort=managementPosture.version.desc`,
+      null, '', `/devices/posture#rmm&open=${ORG_A},NinjaOne,installed&posture.sort=managementPosture.version.desc&posture.page=2`,
     );
-    const server = serveReport();
+    const server = serveReport(120);
     render(<FleetPostureReport />);
     await table();
     expect(lastQuery(server).sort).toEqual({ key: 'managementPosture.version', dir: 'desc' });
+    expect(lastQuery(server).page).toBe(2);
     expect(window.location.hash).toContain('posture.sort=');
+    expect(window.location.hash).toContain('posture.page=2');
+    expect(screen.getByTestId(`${LIST}-pager-range`)).toHaveTextContent('51');
   });
 
   it('a link opens the devices behind "Stale scans", counted with its window', async () => {

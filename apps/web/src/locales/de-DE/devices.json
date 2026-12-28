@@ -232,6 +232,7 @@
       "offline": "Offline eingereiht — läuft nach 1 Stunde ab",
       "delivered": "Zugestellt — wartet auf Ausführung",
       "noExpected": "Übersprungen — keine erwartete Zeitzone",
+      "otherOrganization": "Nicht gesendet: Das Gerät gehört nicht mehr zur Organisation dieses Berichts.",
       "outcomes": "Befehlsergebnisse",
       "checking": "Aktuell erwartete Zeitzone wird geprüft"
     },

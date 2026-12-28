@@ -1,16 +1,18 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { EntityLink } from '../../shared/EntityLink';
 import { ColumnChooser, DeviceCell, useListPreferences } from '../../shared/list';
 import { ListCards } from '../../shared/list/ListCards';
+import { ListSortSelect } from '../../shared/list/ListSortSelect';
 import { ListTable, resolveColumns } from '../../shared/list/ListTable';
 import type { ListRowSelection } from '../../shared/list/parts';
 import type { ListColumn, ListContext } from '../../shared/list/types';
 import type { ListSelectionApi } from '../../shared/list/useListSelection';
 import { DeviceMenuOnDemand } from '../DeviceMenu';
 import type { Device } from '../deviceTypes';
+import type { DeviceChange } from '../useDeviceRecordActions';
 import { FLEET_PAGE_SIZE, type FleetSortKey } from './fleetState';
 import type { FleetTimeRow } from './fleetTypes';
 
@@ -26,8 +28,8 @@ const HEALTH_BADGE = {
 const rowId = (row: FleetTimeRow) => row.deviceId;
 const rowName = (row: FleetTimeRow) => deviceDisplayLabel(row.displayName, row.hostname);
 const isRemoved = (row: Pick<FleetTimeRow, 'status'>) => row.status === 'decommissioned';
-/** Whether the row says something else of the device than its menu has just read. */
-const isOutdated = (row: FleetTimeRow, device: Device) =>
+/** Whether the row says something else of the device than its menu has just read; the page shows the status by itself. */
+export const isOutdated = (row: FleetTimeRow, device: Device) =>
   isRemoved(device) !== isRemoved(row) || device.orgId !== row.orgId
   || (device.siteId || null) !== row.siteId
   || (device.displayName || null) !== (row.displayName || null) || device.hostname !== row.hostname;
@@ -124,13 +126,37 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
   ], [t]);
 }
 
+/** "Select all on this page" above the cards; the table has it in its head. */
+function PageTick({ selection, busy }: { selection: ListRowSelection<FleetTimeRow>; busy: boolean }) {
+  const { t } = useTranslation('common');
+  const box = useRef<HTMLInputElement>(null);
+  const { pageState } = selection;
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = pageState === 'some';
+  }, [pageState]);
+  return (
+    <label className="mb-3 flex min-h-11 items-center gap-3 px-4 text-sm">
+      <input
+        ref={box}
+        type="checkbox"
+        className="h-5 w-5 shrink-0"
+        checked={pageState === 'all'}
+        disabled={busy}
+        onChange={() => selection.onTogglePage()}
+        data-testid="time-cards-select-page"
+      />
+      {t('list.selection.selectPage')}
+    </label>
+  );
+}
+
 type Sort = { key: FleetSortKey; dir: 'asc' | 'desc' };
 
 /**
  * The devices of the time report, drawn with the parts of the shared list. Not
  * `DeviceListView`: that one reads `POST /devices/query`, which has no time status.
  */
-export default function TimeDeviceList({ rows, total, page, summary, selection, busy, sort, onSort, onSortChange, nameOrganization, onOutdated }: {
+export default function TimeDeviceList({ rows, total, page, summary, selection, busy, sort, onSort, onSortChange, nameOrganization, onRead, onChanged }: {
   rows: FleetTimeRow[];
   total: number;
   page: number;
@@ -148,8 +174,10 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
   onSortChange: (sort: Sort | null) => void;
   /** Devices of more than one organization stand here: the questions of the menu say whose one is. */
   nameOrganization: boolean;
-  /** The menu found the device gone, or other than its row says. */
-  onOutdated: () => void;
+  /** The menu read the device; null: it is gone. `asked`: the number of the request. */
+  onRead: (row: FleetTimeRow, device: Device | null, asked: number) => void;
+  /** The menu moved, removed or restored the device. */
+  onChanged: (row: FleetTimeRow, change: DeviceChange) => void;
 }) {
   const { t } = useTranslation('devices');
   const columns = useTimeColumns();
@@ -166,6 +194,8 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
     () => resolveColumns(columns, prefs.preferences.columns.map(({ id }) => id), visible, CONTEXT),
     [columns, prefs.preferences, visible],
   );
+  // The choice of the order stands above the cards, so theirs is left out.
+  const cardColumns = useMemo(() => shown.map((column) => ({ ...column, sortKey: undefined })), [shown]);
   const ticks: ListRowSelection<FleetTimeRow> | undefined = selection && {
     isSelected: selection.isSelected,
     selectableReason: (row) => (busy ? t('timeFleet.loading') : selection.selectableReason(row)),
@@ -180,10 +210,8 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
       name={rowName(row)}
       testId={`${testId}-${row.deviceId}`}
       nameOrganization={nameOrganization}
-      onRead={(device) => {
-        if (!device || isRemoved(device) !== isRemoved(row)) selection?.untickRows([row]);
-        if (!device || isOutdated(row, device)) onOutdated();
-      }}
+      onRead={(device, asked) => onRead(row, device, asked)}
+      onChanged={(change) => onChanged(row, change)}
     />
   );
   return (
@@ -213,16 +241,26 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
         busy={busy}
         testId="time"
         cards={
-          <ListCards
-            columns={shown}
-            rows={rows}
-            getRowId={rowId}
-            sort={sort}
-            onSortChange={(next) => onSortChange(next as Sort | null)}
-            selection={ticks}
-            renderRowActions={menu('time-cards-menu')}
-            testId="time-cards"
-          />
+          <>
+            {/* The orders of all columns: the list keeps its order when the column is hidden. */}
+            <ListSortSelect
+              options={columns.flatMap(({ sortKey, label }) => (sortKey ? [{ key: sortKey, label }] : []))}
+              sort={sort}
+              onSortChange={(next) => onSortChange(next as Sort | null)}
+              testId="time-cards-sort"
+            />
+            {ticks && <PageTick selection={ticks} busy={busy} />}
+            <ListCards
+              columns={cardColumns}
+              rows={rows}
+              getRowId={rowId}
+              sort={null}
+              onSortChange={() => {}}
+              selection={ticks}
+              renderRowActions={menu('time-cards-menu')}
+              testId="time-cards"
+            />
+          </>
         }
       />
     </div>

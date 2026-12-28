@@ -37,6 +37,14 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
 import "../../lib/i18n";
 
+/** What the server has just done to a device, as far as a list has to know at once. */
+export interface DeviceChange {
+  /** The organization it was moved to. */
+  orgId?: string;
+  /** It was removed or deleted. */
+  removed?: boolean;
+}
+
 export interface DeviceRecordActionsHost {
   deviceId: string;
   /** The device as the host last read it; null until then. */
@@ -45,6 +53,8 @@ export interface DeviceRecordActionsHost {
   reload: () => unknown;
   /** The device was removed or deleted and the host still shows it. */
   onRemoved: () => void;
+  /** It was moved or restored. Told before the device is read again, as that read can fail. */
+  onChanged?: (change: DeviceChange) => void;
   /** A script was queued for the device the host still shows. */
   onScriptQueued?: (executionId?: string) => void;
   /** Where the fields of the device are edited; only its record has that place. */
@@ -66,6 +76,7 @@ export function useDeviceRecordActions({
   device,
   reload,
   onRemoved,
+  onChanged,
   onScriptQueued,
   onEditDetails,
   onActed,
@@ -428,6 +439,7 @@ export function useDeviceRecordActions({
               errorFallback: t("deviceRecord.toasts.restoreFailed", { hostname: named(device) }),
               successMessage: t("deviceRecord.toasts.restored", { hostname: named(device) }),
             });
+            onChanged?.({});
             await reload();
             return;
           } catch (err) {
@@ -558,6 +570,7 @@ export function useDeviceRecordActions({
             type: "success",
             message: t("deviceRecord.toasts.movedToSite", { hostname: named(device) }),
           });
+          onChanged?.({});
           void reload();
         }}
       />
@@ -578,7 +591,7 @@ export function useDeviceRecordActions({
           open
           device={{ id: device.id, hostname: named(device), orgId: device.orgId, orgName: device.orgName }}
           onClose={() => setMoveOrgDialogOpen(false)}
-          onCompleted={({ targetOrgName, lost }) => {
+          onCompleted={({ targetOrgId, targetOrgName, lost }) => {
             showToast({
               type: "success",
               message: [
@@ -587,6 +600,7 @@ export function useDeviceRecordActions({
                 lost && lost.staticGroupMemberships > 0 && t("deviceDetailPage.movedLostGroups", { count: lost.staticGroupMemberships }),
               ].filter(Boolean).join(". "),
             });
+            onChanged?.({ orgId: targetOrgId });
             // Refetch rather than trust the echoed row: the route disconnects
             // the agent after commit, so status and org fields settle server-side.
             void reload();

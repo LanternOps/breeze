@@ -232,6 +232,7 @@
       "offline": "Queued offline — expires after 1 hour",
       "delivered": "Delivered — awaiting execution",
       "noExpected": "Skipped — no expected timezone",
+      "otherOrganization": "Not sent: the device is no longer in the organization of this report.",
       "outcomes": "Command outcomes",
       "checking": "Checking current expected timezone"
     },

@@ -232,6 +232,7 @@
       "offline": "In coda offline — scade dopo 1 ora",
       "delivered": "Consegnato — in attesa di esecuzione",
       "noExpected": "Ignorato — nessun fuso orario previsto",
+      "otherOrganization": "Non inviato: il dispositivo non fa più parte dell'organizzazione di questo report.",
       "outcomes": "Esiti dei comandi",
       "checking": "Verifica del fuso orario attualmente previsto"
     },
