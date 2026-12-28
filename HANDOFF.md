@@ -93,3 +93,55 @@ None. `gh issue` and `gh pr` were not used.
 ## Release note
 
 The dashboard, Analytics, the audit trail and the log search say more about what they show: offline devices have their name, organization and last contact, alerts and devices can be acted on from the dashboard, log searches can be narrowed to devices, sites and categories, and a reload keeps ranges, filters and loaded lines.
+
+## Round 2
+
+Ten points of an independent review of `8b5346c587`, fixed on the same branch and PR. All of them held. `main` was merged first. Where this part differs from the parts above, this one is right.
+
+| # | Point | Outcome | Seen red first |
+|---|---|---|---|
+| 1 | `/logs`: a saved search shows the times of the search before | fixed: the fields take the end from the answer, and the start is always the chosen length before it, also while the answer is awaited | 4 tests: the fields, Custom, another End, before the answer (24 hours in place of 168) |
+| 2 | `/audit`: Load more over a list that grows at the top | fixed: from read 2 on `to` is the first line's time plus 1 ms, or the person's earlier end; "there is more" comes from a full read | a) 73 of 75 lines; b) 30 lines in place of 50, with newer ones at the bottom |
+| 3 | `/audit`: reload of a long text search | fixed: three reads at most with text (20 without), each shown as it comes | 1 test: nothing on screen after the first read |
+| 4 | `/logs`: the switch in the header drops the filters | fixed: registered with `keepHashAcrossOrgSwitch`, without `device` and `site`; a saved search stays chosen | 2 tests through the real `applyOrgSwitch`; only the router is a stand-in |
+| 5 | `/logs`: the order of a saved search is lost | fixed: carried along, also in the address (`sort=`) and when saved; the page names it and has "Show newest first" | 2 tests |
+| 6 | `/logs`: devices or sites of another organization | fixed: the page says how many of the chosen ones are not there. Nothing is said when the lists could not be read | 2 tests: a link and a saved search |
+| 7 | `/logs`: security logs left out without a category | fixed: the note stands in both cases | the present test, made longer |
+| 8 | `/`: the row stays after maintenance was set | fixed: read again when the device goes into maintenance or is removed. Opening the menu alone does not do it | 1 test, for maintenance; the removed device has none |
+| 9 | Device picker with English text in the code | fixed: all of its texts, 8 languages | 1 test, in German |
+| 10 | Unrated patches link: test never red | shown: with `critical` in place of `unrated` in the link the test fails, and passes again with the right filter. No code changed | yes, by that change |
+
+### Tests that changed
+
+- `AuditLogViewer.loadMore.test.tsx`: the test with two new lines and one press is replaced by the two for point 2.
+- `AuditLogViewer.hash.test.tsx`: its made-up answers held one line while more were announced. They are full reads now, because "there is more" comes from that.
+- `DeviceTargetSelector.test.tsx`: it replaced the translations by their keys. It uses the real ones now, because the picker inside it has its texts there.
+
+### Checks
+
+On the branch tip, with `main` merged (one later commit of `main` changes only Rust lock and audit files of two desktop apps and is not in):
+
+| Command | Result |
+|---|---|
+| `npx vitest run` over `components/{dashboard,analytics,audit,logs,filters,shared}`, `lib/__tests__`, `lib/i18n`, `locales`, `hooks` (in `apps/web`) | 300 files, 4643 passed, 1 todo, 2 failed: old assertions of `DeviceTargetSelector.test.tsx` that expected translation keys. Corrected in the last commit; then `components/filters` alone: 17 files, 327 passed |
+| `npx vitest run` over the folders of the other pages that use the device picker | 309 files, 5564 passed |
+| `npx eslint src` (in `apps/web`) | no errors |
+| `pnpm pre-pr`, with `astro check` for the web app in it | 58 passed, 0 failed, 0 skipped |
+
+### Not verified
+
+- Nothing was looked at in a browser, and Playwright was not run.
+- The whole API and web suites and the integration suites are left to CI.
+
+### Refused calls
+
+None.
+
+### Worth knowing
+
+- When the number of audit entries is an exact multiple of 25, Load more shows once more and then goes away.
+- The text that the device picker shows for a failed read is the server's, or a short English one from `hooks/useDeviceOptions.ts` when the server gives none. That hook was not on the list and is unchanged.
+- "Not in this organization or were removed" is one sentence, because the answer of the API does not tell the two apart.
+- The note about missing devices stands only while the page may read the list; for sites that needs the permission to read sites.
+- The count mode of a saved search is not carried into a custom one: that one always counts by estimate and says so.
+
