@@ -233,7 +233,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
   const [rowDelete, setRowDelete] = useState<TicketSummary | null>(null);
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
-  const [bulkClose, setBulkClose] = useState<{ body: BulkBody; withOpenSteps: number } | null>(null);
+  const [bulkQuestion, setBulkQuestion] = useState<{ body: BulkBody; title: string; withOpenSteps: number } | null>(null);
   // Ids with an in-flight restore (archived queue) — disables their row button.
   const [restoringIds, setRestoringIds] = useState<Set<string>>(new Set());
   // Ticket config (custom statuses + priority labels). null = not loaded / fetch
@@ -547,7 +547,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   useEffect(() => {
     setBulkDeleteIds(null);
     setRowDelete(null);
-    setBulkClose(null);
+    setBulkQuestion(null);
   }, [viewQuery]);
 
   const heldMatchesFocus = heldTicket !== null && focusKey !== null
@@ -891,19 +891,35 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     return canSelect && ids.length > 0 && ids.length <= MAX_BULK_TICKETS ? ids : null;
   };
 
+  // Asked first: the change reaches every ticket ticked, also those on other pages.
   const applyBulk = () => {
     const ticketIds = bulkTargets();
-    if (!ticketIds || (!bulkAssignee && !bulkStatus)) return;
-    const body: BulkBody = bulkStatus
-      ? { ticketIds, action: 'status', status: bulkStatus }
-      : { ticketIds, action: 'assign', assigneeId: bulkAssignee === 'unassign' ? null : bulkAssignee };
-    // Closing one ticket asks about its open checklist steps; so do several.
-    const withOpenSteps = bulkStatus !== 'closed' ? 0 : ticketIds.filter((id) => {
-      const steps = seenTickets.current.get(id)?.checklist;
-      return steps ? steps.done < steps.total : false;
-    }).length;
-    if (withOpenSteps > 0) setBulkClose({ body, withOpenSteps });
-    else void sendBulk(body);
+    if (!ticketIds) return;
+    const count = ticketIds.length;
+    if (bulkStatus) {
+      const closing = bulkStatus === 'closed';
+      // Closing one ticket says that checklist steps are open; so do several.
+      const withOpenSteps = !closing ? 0 : ticketIds.filter((id) => {
+        const steps = seenTickets.current.get(id)?.checklist;
+        return steps ? steps.done < steps.total : false;
+      }).length;
+      setBulkQuestion({
+        body: { ticketIds, action: 'status', status: bulkStatus },
+        title: closing
+          ? t('ticketsPage.bulkQuestion.close', { count })
+          : t('ticketsPage.bulkQuestion.status', { count, status: translatedStatusLabel(config, bulkStatus as TicketStatus, t) }),
+        withOpenSteps,
+      });
+    } else if (bulkAssignee) {
+      const person = assignees?.find((u) => u.id === bulkAssignee);
+      setBulkQuestion({
+        body: { ticketIds, action: 'assign', assigneeId: bulkAssignee === 'unassign' ? null : bulkAssignee },
+        title: bulkAssignee === 'unassign'
+          ? t('ticketsPage.bulkQuestion.unassign', { count })
+          : t('ticketsPage.bulkQuestion.assign', { count, name: person?.name || person?.email || '' }),
+        withOpenSteps: 0,
+      });
+    }
   };
 
   // Restore a soft-deleted ticket from the archived queue (tickets:manage).
@@ -1403,15 +1419,16 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       )}
 
       <ConfirmDialog
-        open={bulkClose !== null}
-        onClose={() => setBulkClose(null)}
-        onConfirm={() => { if (bulkClose) void sendBulk(bulkClose.body); setBulkClose(null); }}
-        title={t('ticketsPage.bulkCloseDialog.title', { count: bulkClose?.body.ticketIds.length ?? 0 })}
-        message={t('ticketsPage.bulkCloseDialog.message', { count: bulkClose?.withOpenSteps ?? 0 }) + notOnPage(bulkClose?.body.ticketIds)}
-        confirmLabel={t('ticketsPage.bulkCloseDialog.confirm')}
+        open={bulkQuestion !== null}
+        onClose={() => setBulkQuestion(null)}
+        onConfirm={() => { if (bulkQuestion) void sendBulk(bulkQuestion.body); setBulkQuestion(null); }}
+        title={bulkQuestion?.title ?? ''}
+        message={((bulkQuestion?.withOpenSteps ? t('ticketsPage.bulkQuestion.openSteps', { count: bulkQuestion.withOpenSteps }) : '')
+          + notOnPage(bulkQuestion?.body.ticketIds)).trim()}
+        confirmLabel={bulkQuestion?.withOpenSteps ? t('ticketsPage.bulkQuestion.closeAnyway') : t('common:actions.apply')}
         variant="warning"
-        dialogTestId="tickets-bulk-close-dialog"
-        confirmTestId="tickets-bulk-close-confirm"
+        dialogTestId="tickets-bulk-question"
+        confirmTestId="tickets-bulk-question-confirm"
       />
       <ConfirmDialog
         open={rowDelete !== null}

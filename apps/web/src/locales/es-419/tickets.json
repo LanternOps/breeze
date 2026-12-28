@@ -78,24 +78,8 @@
       "readOnly": "Los chats anteriores son de solo lectura. Usa «Iniciar chat» para comenzar una conversación.",
       "ended": "Finalizado"
     },
-    "loading": "Cargando tickets...",
     "loadFailed": "Los tickets no se pudieron cargar.",
-    "empty": "No hay entradas para este dispositivo.",
-    "newestShown": "Se muestran los {{shown}} tickets más recientes de {{count}}.",
-    "status": {
-      "new": "Nuevo",
-      "open": "Abierto",
-      "pending": "Pendiente",
-      "on_hold": "En espera",
-      "resolved": "Resuelto",
-      "closed": "Cerrado"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alto",
-      "normal": "Normal",
-      "low": "Bajo"
-    }
+    "empty": "No hay entradas para este dispositivo."
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} respuesta sin leer",
@@ -559,15 +543,23 @@
         "assigneeWrongPartner": "el cesionario pertenece a otro socio",
         "concurrentModification": "modificado por alguien más",
         "ticketPartnerUnresolvable": "socio de ticket irresoluble",
+        "ticketMerged": "fusionado en otro ticket",
+        "assigneeNotEligible": "la persona no puede trabajar en el ticket",
         "other": "otros errores"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "¿Cerrar {{count}} ticket?",
-      "title_other": "¿Cerrar {{count}} tickets?",
-      "message_one": "{{count}} de ellos tiene pasos de la lista de verificación sin terminar.",
-      "message_other": "{{count}} de ellos tienen pasos de la lista de verificación sin terminar.",
-      "confirm": "Cerrar de todos modos"
+    "bulkQuestion": {
+      "close_one": "¿Cerrar {{count}} ticket?",
+      "close_other": "¿Cerrar {{count}} tickets?",
+      "status_one": "¿Cambiar el estado de {{count}} ticket a {{status}}?",
+      "status_other": "¿Cambiar el estado de {{count}} tickets a {{status}}?",
+      "assign_one": "¿Asignar {{count}} ticket a {{name}}?",
+      "assign_other": "¿Asignar {{count}} tickets a {{name}}?",
+      "unassign_one": "¿Quitar la asignación de {{count}} ticket?",
+      "unassign_other": "¿Quitar la asignación de {{count}} tickets?",
+      "openSteps_one": "{{count}} de ellos tiene pasos de la lista de verificación sin terminar.",
+      "openSteps_other": "{{count}} de ellos tienen pasos de la lista de verificación sin terminar.",
+      "closeAnyway": "Cerrar de todos modos"
     },
     "bulkDeleteDialog": {
       "title": "¿Eliminar ticket {{count}}?",

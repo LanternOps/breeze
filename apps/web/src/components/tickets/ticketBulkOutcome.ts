@@ -15,9 +15,11 @@ function skipReasonLabel(code: string, t: TFunction): string {
     ASSIGNEE_WRONG_PARTNER: t('tickets:ticketsPage.bulk.reason.assigneeWrongPartner'),
     CONCURRENT_MODIFICATION: t('tickets:ticketsPage.bulk.reason.concurrentModification'),
     TICKET_PARTNER_UNRESOLVABLE: t('tickets:ticketsPage.bulk.reason.ticketPartnerUnresolvable'),
+    TICKET_MERGED: t('tickets:ticketsPage.bulk.reason.ticketMerged'),
+    ASSIGNEE_NOT_ELIGIBLE: t('tickets:ticketsPage.bulk.reason.assigneeNotEligible'),
     OTHER: t('tickets:ticketsPage.bulk.reason.other'),
   };
-  return labels[code] ?? code.toLowerCase().replace(/_/g, ' ');
+  return labels[code] ?? labels.OTHER!;
 }
 
 // Shared toast for a POST /tickets/bulk aggregate result. `verb` is the past-

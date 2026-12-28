@@ -31,6 +31,8 @@ interface Props {
    *  (the organization record's Tickets tab), where every row would otherwise
    *  repeat the same name the page's own header already shows. */
   hideOrg?: boolean;
+  /** The same for the device name (the device record's Tickets tab). */
+  hideDevice?: boolean;
   /** The host moves the selection with ArrowUp/ArrowDown itself (TicketsPage's
    *  window-level j/k hook). Otherwise the list moves focus between rows. */
   hostHandlesArrowKeys?: boolean;
@@ -76,7 +78,7 @@ function OwnerBadge({ ticket, t }: { ticket: TicketSummary; t: TFunction }) {
   );
 }
 
-function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hostHandlesArrowKeys = false, rowActions }: Props) {
+function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hideDevice = false, hostHandlesArrowKeys = false, rowActions }: Props) {
   const { t } = useTranslation('tickets');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const anyBulkSelected = (bulkSelectedIds?.size ?? 0) > 0;
@@ -208,7 +210,7 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
               )}
             >
               <div className="min-w-0 flex-1 basis-full @xl:basis-0">
-                <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} />
+                <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} hideDevice={hideDevice} />
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs">
                 <OwnerBadge ticket={ticket} t={t} />

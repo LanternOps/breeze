@@ -78,24 +78,8 @@
       "readOnly": "Les chats précédents sont en lecture seule. Sélectionnez « Démarrer le chat » pour lancer une nouvelle conversation.",
       "ended": "Terminé"
     },
-    "loading": "Chargement des tickets...",
     "loadFailed": "Les tickets n’ont pas été chargés.",
-    "empty": "Pas de contraventions pour cet appareil.",
-    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
-    "status": {
-      "new": "Nouveau",
-      "open": "Ouvrir",
-      "pending": "En attente",
-      "on_hold": "En attente",
-      "resolved": "Résolu",
-      "closed": "Fermé"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "Élevée",
-      "normal": "Normal",
-      "low": "Faible"
-    }
+    "empty": "Pas de contraventions pour cet appareil."
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} réponse non lue",
@@ -559,15 +543,23 @@
         "assigneeWrongPartner": "Le Césari appartient à un autre partenaire",
         "concurrentModification": "modifié par quelqu’un d’autre",
         "ticketPartnerUnresolvable": "partenaire de ticket insoluble",
+        "ticketMerged": "fusionné dans un autre ticket",
+        "assigneeNotEligible": "la personne ne peut pas travailler sur le ticket",
         "other": "Autres erreurs"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "Fermer {{count}} ticket ?",
-      "title_other": "Fermer {{count}} tickets ?",
-      "message_one": "{{count}} d’entre eux a des étapes de liste de contrôle non terminées.",
-      "message_other": "{{count}} d’entre eux ont des étapes de liste de contrôle non terminées.",
-      "confirm": "Fermer quand même"
+    "bulkQuestion": {
+      "close_one": "Fermer {{count}} ticket ?",
+      "close_other": "Fermer {{count}} tickets ?",
+      "status_one": "Passer le statut de {{count}} ticket à {{status}} ?",
+      "status_other": "Passer le statut de {{count}} tickets à {{status}} ?",
+      "assign_one": "Assigner {{count}} ticket à {{name}} ?",
+      "assign_other": "Assigner {{count}} tickets à {{name}} ?",
+      "unassign_one": "Retirer l’assignation de {{count}} ticket ?",
+      "unassign_other": "Retirer l’assignation de {{count}} tickets ?",
+      "openSteps_one": "{{count}} d’entre eux a des étapes de liste de contrôle non terminées.",
+      "openSteps_other": "{{count}} d’entre eux ont des étapes de liste de contrôle non terminées.",
+      "closeAnyway": "Fermer quand même"
     },
     "bulkDeleteDialog": {
       "title": "Supprimer {{count}} ticket ?",

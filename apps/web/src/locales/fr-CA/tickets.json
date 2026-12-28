@@ -78,24 +78,8 @@
       "readOnly": "Les chats précédents sont en lecture seule. Sélectionnez « Démarrer le chat » pour lancer une nouvelle conversation.",
       "ended": "Terminé"
     },
-    "loading": "Chargement des billets...",
     "loadFailed": "Les billets n’ont pas été chargés.",
-    "empty": "Aucun billet pour cet appareil.",
-    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
-    "status": {
-      "new": "Nouveau",
-      "open": "Ouvert",
-      "pending": "En attente",
-      "on_hold": "En attente",
-      "resolved": "Résolu",
-      "closed": "Fermé"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "Élevée",
-      "normal": "Normal",
-      "low": "Faible"
-    }
+    "empty": "Aucun billet pour cet appareil."
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} réponse non lue",
@@ -559,15 +543,23 @@
         "assigneeWrongPartner": "la personne assignée appartient à un autre partenaire",
         "concurrentModification": "modifié par quelqu’un d’autre",
         "ticketPartnerUnresolvable": "partenaire du billet introuvable",
+        "ticketMerged": "fusionné dans un autre billet",
+        "assigneeNotEligible": "la personne ne peut pas travailler sur le billet",
         "other": "autres erreurs"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "Fermer {{count}} billet?",
-      "title_other": "Fermer {{count}} billets?",
-      "message_one": "{{count}} d’entre eux a des étapes de liste de vérification non terminées.",
-      "message_other": "{{count}} d’entre eux ont des étapes de liste de vérification non terminées.",
-      "confirm": "Fermer quand même"
+    "bulkQuestion": {
+      "close_one": "Fermer {{count}} billet?",
+      "close_other": "Fermer {{count}} billets?",
+      "status_one": "Changer le statut de {{count}} billet à {{status}}?",
+      "status_other": "Changer le statut de {{count}} billets à {{status}}?",
+      "assign_one": "Assigner {{count}} billet à {{name}}?",
+      "assign_other": "Assigner {{count}} billets à {{name}}?",
+      "unassign_one": "Retirer l’assignation de {{count}} billet?",
+      "unassign_other": "Retirer l’assignation de {{count}} billets?",
+      "openSteps_one": "{{count}} d’entre eux a des étapes de liste de vérification non terminées.",
+      "openSteps_other": "{{count}} d’entre eux ont des étapes de liste de vérification non terminées.",
+      "closeAnyway": "Fermer quand même"
     },
     "bulkDeleteDialog": {
       "title": "Supprimer {{count}} billet ?",

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketsPage from './TicketsPage';
@@ -80,7 +80,8 @@ beforeEach(() => {
       await gate?.(url);
       return json({ data, pagination: { page, limit, total: count } });
     }
-    if (url === '/ticket-categories' || url === '/users') return json({ data: [] });
+    if (url === '/users') return json({ data: [{ id: 'u-2', name: 'Dana', email: 'dana@example.com' }] });
+    if (url === '/ticket-categories') return json({ data: [] });
     return json({ error: 'x' }, 403);
   });
 });
@@ -360,28 +361,55 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(101));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
-    const dialog = await screen.findByTestId('tickets-bulk-close-dialog');
+    const dialog = await screen.findByTestId('tickets-bulk-question');
     expect(dialog).toHaveTextContent('Close 3 tickets?');
     expect(dialog).toHaveTextContent('1 of them has open checklist steps.');
     expect(dialog).toHaveTextContent('2 of them are not on this page.');
     expect(bulkBodies()).toEqual([]);
-    fireEvent.click(screen.getByTestId('tickets-bulk-close-confirm'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     await waitFor(() => expect(bulkBodies()).toEqual([{ ticketIds: ['tk-1', 'tk-2', 'tk-101'], action: 'status', status: 'closed' }]));
   });
 
-  it('closing tickets without open steps, or another status, does not ask', async () => {
-    rowOf = (n) => ticket(n, { checklist: n === 1 ? { done: 0, total: 1 } : null });
+  it.each([
+    ['tickets-bulk-status', 'pending', 'Set the status of 2 tickets to Pending?', { action: 'status', status: 'pending' }],
+    ['tickets-bulk-status', 'closed', 'Close 2 tickets?', { action: 'status', status: 'closed' }],
+    ['tickets-bulk-assignee', 'u-2', 'Assign 2 tickets to Dana?', { action: 'assign', assigneeId: 'u-2' }],
+    ['tickets-bulk-assignee', 'unassign', 'Unassign 2 tickets?', { action: 'assign', assigneeId: null }],
+  ])('a change of several tickets (%s: %s) asks with their number and the new value', async (field, value, question, body) => {
     render(<TicketsPage />);
+    fireEvent.click(await listed(1));
     fireEvent.click(await listed(2));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+    if (value === 'u-2') await screen.findByRole('option', { name: 'Dana' });
+    fireEvent.change(screen.getByTestId(field), { target: { value } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
-    await waitFor(() => expect(bulkBodies()).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull());
+    expect(await screen.findByTestId('tickets-bulk-question')).toHaveTextContent(question);
+    expect(screen.getByTestId('tickets-bulk-question')).not.toHaveTextContent('checklist');
+    expect(bulkBodies()).toEqual([]);
+    fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
+    await waitFor(() => expect(bulkBodies()).toEqual([{ ticketIds: ['tk-1', 'tk-2'], ...body }]));
+  });
+
+  it('a change that is not confirmed is not sent, and the selection stays', async () => {
+    render(<TicketsPage />);
     fireEvent.click(await listed(1));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
-    await waitFor(() => expect(bulkBodies()).toHaveLength(2));
-    expect(screen.queryByTestId('tickets-bulk-close-dialog')).toBeNull();
+    await screen.findByTestId('tickets-bulk-question');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('tickets-bulk-question')).toBeNull());
+    expect(bulkBodies()).toEqual([]);
+    expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('1 selected');
+  });
+
+  it('the result says in words why tickets were not changed, also for a merged ticket and a person who may not work on it', async () => {
+    bulk = async () => json({ data: { updated: 1, skipped: 4, failed: 0, total: 5, skippedReasons: { TICKET_MERGED: 1, ASSIGNEE_NOT_ELIGIBLE: 2, SOMETHING_NEW: 1 } } });
+    render(<TicketsPage />);
+    fireEvent.click(await listed(1));
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls[0]![0].message).toBe('1 updated, 4 skipped — 1 merged into another ticket, 2 assignee may not work on the ticket, 1 other errors');
   });
 
   it('two quick presses send one request; without an answer the selection stays and the list is read again', async () => {
@@ -390,6 +418,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(1));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
     act(() => { const b = screen.getByTestId('tickets-bulk-apply'); b.click(); b.click(); });
+    act(() => { const b = screen.getByTestId('tickets-bulk-question-confirm'); b.click(); b.click(); });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
     expect(bulkBodies()).toHaveLength(1);
     await waitFor(() => expect(listUrls()).toHaveLength(2));
@@ -403,6 +432,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(1));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
     await listed(101);
     await act(async () => { answer(); });
@@ -417,6 +447,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(1));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     for (const id of ['tickets-bulk-apply', 'tickets-bulk-delete']) {
       expect(screen.getByTestId(id)).toBeDisabled();
       expect(screen.getByTestId(id)).toHaveAttribute('title', 'The last change is still running.');
@@ -435,6 +466,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(1));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
     await screen.findByTestId('ticket-workbench-mock');
     rowOf = (n) => ticket(n + 1);
@@ -455,7 +487,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(1));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
-    expect(await screen.findByTestId('tickets-bulk-close-dialog')).toHaveTextContent('1 of them has open checklist steps.');
+    expect(await screen.findByTestId('tickets-bulk-question')).toHaveTextContent('1 of them has open checklist steps.');
   });
 
   it('a page of some gateway with status 200 is no answer', async () => {
@@ -464,6 +496,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(1));
     fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
     expect(showToast).toHaveBeenCalledTimes(1);
   });

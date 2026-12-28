@@ -59,7 +59,7 @@ const TABS: Record<CoreTab, true> = {
 const NAMES_NO_ORG: readonly RegExp[] = [
   new RegExp(`^/devices/${DEVICE_ID}(/|$)`),
   new RegExp(`^/onedrive/devices/${DEVICE_ID}/state$`),
-  /^\/(auth|users\/me|extensions|config$|config\/preview-features|config\/features|partner\/me|orgs\/partners|orgs\/organizations|system)(\/|$)/,
+  /^\/(auth|users\/me|extensions|config$|config\/preview-features|config\/features|partner\/me|orgs\/partners|orgs\/organizations|system|ticket-config$)(\/|$)/,
 ];
 
 interface Sent { method: string; path: string; orgId: string | null }

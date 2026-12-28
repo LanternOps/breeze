@@ -78,24 +78,8 @@
       "readOnly": "Le chat precedenti sono di sola lettura. Usa «Avvia chat» per iniziare una nuova conversazione.",
       "ended": "Terminata"
     },
-    "loading": "Caricamento ticket...",
     "loadFailed": "Impossibile caricare i ticket.",
-    "empty": "Nessun ticket per questo dispositivo.",
-    "newestShown": "Sono mostrati i {{shown}} ticket più recenti di {{count}}.",
-    "status": {
-      "new": "Nuovo",
-      "open": "Aperto",
-      "pending": "In attesa",
-      "on_hold": "In sospeso",
-      "resolved": "Risolto",
-      "closed": "Chiuso"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normale",
-      "low": "Bassa"
-    }
+    "empty": "Nessun ticket per questo dispositivo."
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} risposta non letta",
@@ -559,15 +543,23 @@
         "assigneeWrongPartner": "l'assegnatario appartiene a un altro partner",
         "concurrentModification": "modificato da qualcun altro",
         "ticketPartnerUnresolvable": "partner del ticket non risolvibile",
+        "ticketMerged": "unito a un altro ticket",
+        "assigneeNotEligible": "la persona non può lavorare sul ticket",
         "other": "altri errori"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "Chiudere {{count}} ticket?",
-      "title_other": "Chiudere {{count}} ticket?",
-      "message_one": "{{count}} di questi ha passaggi della checklist ancora aperti.",
-      "message_other": "{{count}} di questi hanno passaggi della checklist ancora aperti.",
-      "confirm": "Chiudi comunque"
+    "bulkQuestion": {
+      "close_one": "Chiudere {{count}} ticket?",
+      "close_other": "Chiudere {{count}} ticket?",
+      "status_one": "Impostare lo stato di {{count}} ticket su {{status}}?",
+      "status_other": "Impostare lo stato di {{count}} ticket su {{status}}?",
+      "assign_one": "Assegnare {{count}} ticket a {{name}}?",
+      "assign_other": "Assegnare {{count}} ticket a {{name}}?",
+      "unassign_one": "Rimuovere l’assegnazione di {{count}} ticket?",
+      "unassign_other": "Rimuovere l’assegnazione di {{count}} ticket?",
+      "openSteps_one": "{{count}} di questi ha passaggi della checklist ancora aperti.",
+      "openSteps_other": "{{count}} di questi hanno passaggi della checklist ancora aperti.",
+      "closeAnyway": "Chiudi comunque"
     },
     "bulkDeleteDialog": {
       "title": "Eliminare {{count}} ticket?",

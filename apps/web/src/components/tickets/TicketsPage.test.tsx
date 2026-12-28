@@ -943,6 +943,7 @@ describe('TicketsPage', () => {
 
       fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         const bulkCall = fetchMock.mock.calls.find((call) => String(call[0]) === '/tickets/bulk');
@@ -973,6 +974,7 @@ describe('TicketsPage', () => {
 
       fireEvent.change(screen.getByTestId('tickets-bulk-assignee'), { target: { value: 'unassign' } });
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         const bulkCall = fetchMock.mock.calls.find((call) => String(call[0]) === '/tickets/bulk');
@@ -1233,6 +1235,7 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
       fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalledWith(
@@ -1263,6 +1266,7 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-select-tk-breach'));
       fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalledWith(
@@ -1286,6 +1290,7 @@ describe('TicketsPage', () => {
 
       fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '3 updated' });
@@ -1419,6 +1424,7 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
       fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalled());
       // Re-opening the resolved ticket's key no longer finds the stale snapshot:
       // the page looks it up and, outside this view, says so.
@@ -1452,6 +1458,7 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-select-tk-healthy'));
       fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalled();

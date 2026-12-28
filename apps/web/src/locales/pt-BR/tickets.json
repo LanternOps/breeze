@@ -78,24 +78,8 @@
       "readOnly": "Os chats anteriores são somente para leitura. Use “Iniciar chat” para começar uma nova conversa.",
       "ended": "Encerrado"
     },
-    "loading": "Carregando chamados...",
     "loadFailed": "Falha ao carregar chamados.",
-    "empty": "Nenhum chamado para este dispositivo.",
-    "newestShown": "São exibidos os {{shown}} tickets mais recentes de {{count}}.",
-    "status": {
-      "new": "Novo",
-      "open": "Aberto",
-      "pending": "Pendente",
-      "on_hold": "Em espera",
-      "resolved": "Resolvido",
-      "closed": "Fechado"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normal",
-      "low": "Baixa"
-    }
+    "empty": "Nenhum chamado para este dispositivo."
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} resposta não lida",
@@ -559,15 +543,23 @@
         "assigneeWrongPartner": "responsável pertence a outro parceiro",
         "concurrentModification": "modificado por outra pessoa",
         "ticketPartnerUnresolvable": "parceiro do chamado não resolvível",
+        "ticketMerged": "mesclado em outro chamado",
+        "assigneeNotEligible": "a pessoa não pode trabalhar no chamado",
         "other": "outros erros"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "Fechar {{count}} chamado?",
-      "title_other": "Fechar {{count}} chamados?",
-      "message_one": "{{count}} deles tem etapas do checklist em aberto.",
-      "message_other": "{{count}} deles têm etapas do checklist em aberto.",
-      "confirm": "Fechar mesmo assim"
+    "bulkQuestion": {
+      "close_one": "Fechar {{count}} chamado?",
+      "close_other": "Fechar {{count}} chamados?",
+      "status_one": "Mudar o status de {{count}} chamado para {{status}}?",
+      "status_other": "Mudar o status de {{count}} chamados para {{status}}?",
+      "assign_one": "Atribuir {{count}} chamado a {{name}}?",
+      "assign_other": "Atribuir {{count}} chamados a {{name}}?",
+      "unassign_one": "Remover a atribuição de {{count}} chamado?",
+      "unassign_other": "Remover a atribuição de {{count}} chamados?",
+      "openSteps_one": "{{count}} deles tem etapas do checklist em aberto.",
+      "openSteps_other": "{{count}} deles têm etapas do checklist em aberto.",
+      "closeAnyway": "Fechar mesmo assim"
     },
     "bulkDeleteDialog": {
       "title": "Excluir {{count}} chamado?",

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceTicketsTab from './DeviceTicketsTab';
 
@@ -7,9 +7,25 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
+vi.mock('../../lib/ticketConfigApi', async (orig) => ({
+  ...(await orig<object>()),
+  fetchTicketConfig: vi.fn(async () => ({ statuses: [], priorities: { urgent: { label: 'P1' } } })),
+}));
+const navigateTo = vi.fn();
+vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
+
+const ticket = (n: number, over: object = {}) => ({
+  id: `t${n}`, internalNumber: `T-${n}`, subject: `Printer ${n}`, status: 'open', priority: 'normal', source: 'portal',
+  orgId: 'org-device', orgName: 'Contoso', deviceId: 'dev-1', deviceHostname: 'WS-01', assignedTo: null, assigneeName: null,
+  categoryId: null, dueDate: null, slaBreachedAt: null, firstResponseAt: null,
+  createdAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z', ...over,
+});
+const answer = (data: unknown[], total = data.length) => ({ ok: true, json: async () => ({ data, pagination: { total } }) });
+const urls = () => fetchWithAuth.mock.calls.map(([url]) => String(url));
 
 describe('DeviceTicketsTab', () => {
   beforeEach(() => {
+    navigateTo.mockReset();
     fetchWithAuth.mockReset();
     fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ data: [] }) });
   });
@@ -22,24 +38,72 @@ describe('DeviceTicketsTab', () => {
     await waitFor(() => expect(screen.getByTestId('device-tickets-empty')).toBeInTheDocument());
 
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
-    const [url, options] = fetchWithAuth.mock.calls[0];
-    expect(url).toBe('/tickets?deviceId=dev-1&limit=50&sort=newest');
+    const [url, options] = fetchWithAuth.mock.calls[0]!;
+    expect(url).toBe('/tickets?deviceId=dev-1&sort=newest&limit=50&page=1');
     expect(options).toMatchObject({ orgIdOverride: 'org-device' });
   });
 
   it('does not pin an org when the device org is unknown', async () => {
     render(<DeviceTicketsTab deviceId="dev-1" />);
     await waitFor(() => expect(screen.getByTestId('device-tickets-empty')).toBeInTheDocument());
-    const [, options] = fetchWithAuth.mock.calls[0];
+    const [, options] = fetchWithAuth.mock.calls[0]!;
     expect(options?.orgIdOverride).toBeUndefined();
   });
 
-  it('says that older tickets are left out', async () => {
-    fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({
-      data: [{ id: 't1', internalNumber: 'T-1', subject: 'Printer', status: 'open', priority: 'normal' }],
-      pagination: { page: 1, limit: 50, total: 63 },
-    }) });
+  it('shows what the ticket queue shows: owner, requester, the partner\'s own names, and unread replies', async () => {
+    fetchWithAuth.mockResolvedValue(answer([ticket(1, { priority: 'urgent', assignedTo: 'u-1', assigneeName: 'Dana Fox', submitterName: 'Kim', unreadReplies: 2, status: 'pending', statusName: 'Waiting for parts' })]));
+    render(<DeviceTicketsTab deviceId="dev-1" orgId="org-device" />);
+    const row = await screen.findByTestId('ticket-row-t1');
+    for (const text of ['T-1', 'Printer 1', 'Dana Fox', 'Kim', 'Waiting for parts']) expect(row).toHaveTextContent(text);
+    await waitFor(() => expect(screen.getByTestId('ticket-priority-chip-t1')).toHaveTextContent('P1'));
+    expect(screen.getByTestId('ticket-row-unread-t1')).toHaveTextContent('2');
+    // The record names the device and its organization already.
+    expect(row).not.toHaveTextContent('WS-01');
+    expect(row).not.toHaveTextContent('Contoso');
+  });
+
+  it('a row opens its ticket, by click and by Enter', async () => {
+    fetchWithAuth.mockResolvedValue(answer([ticket(1), ticket(2)]));
     render(<DeviceTicketsTab deviceId="dev-1" />);
-    expect(await screen.findByText('The newest 1 of 63 tickets are shown.')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('ticket-row-t2'));
+    expect(navigateTo).toHaveBeenLastCalledWith('/tickets/t2');
+    fireEvent.keyDown(screen.getByTestId('ticket-row-t1'), { key: 'Enter' });
+    expect(navigateTo).toHaveBeenLastCalledWith('/tickets/t1');
+  });
+
+  it('older tickets are on the next page', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => answer([ticket(url.includes('page=2') ? 51 : 1)], 63));
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await screen.findByTestId('ticket-row-t1');
+    fireEvent.click(screen.getByTestId('device-tickets-pager-next'));
+    expect(await screen.findByTestId('ticket-row-t51')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-row-t1')).toBeNull();
+    expect(urls().at(-1)).toContain('page=2');
+  });
+
+  it('the late answer for another device is dropped', async () => {
+    let release!: () => void;
+    fetchWithAuth.mockImplementation((url: string) => (url.includes('dev-1')
+      ? new Promise((resolve) => { release = () => resolve(answer([ticket(1)])); })
+      : Promise.resolve(answer([ticket(2)]))));
+    const { rerender } = render(<DeviceTicketsTab deviceId="dev-1" />);
+    rerender(<DeviceTicketsTab deviceId="dev-2" />);
+    await screen.findByTestId('ticket-row-t2');
+    await act(async () => { release(); });
+    expect(screen.getByTestId('ticket-row-t2')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-row-t1')).toBeNull();
+  });
+
+  it('a failed read offers Retry; a refusal does not', async () => {
+    fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+    const { unmount } = render(<DeviceTicketsTab deviceId="dev-1" />);
+    fetchWithAuth.mockResolvedValue(answer([ticket(1)]));
+    fireEvent.click(await screen.findByRole('button', { name: /retry/i }));
+    expect(await screen.findByTestId('ticket-row-t1')).toBeInTheDocument();
+    unmount();
+    fetchWithAuth.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    expect(await screen.findByTestId('device-tickets-error')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 });

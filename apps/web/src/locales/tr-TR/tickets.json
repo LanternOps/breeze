@@ -78,24 +78,8 @@
       "readOnly": "Önceki sohbetler salt okunurdur. Yeni bir konuşma için “Sohbeti başlat” seçeneğini kullanın.",
       "ended": "Sona erdi"
     },
-    "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
-    "empty": "Bu cihaz için bilet yok.",
-    "newestShown": "{{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
-    "status": {
-      "new": "Yeni",
-      "open": "Aç",
-      "pending": "Beklemede",
-      "on_hold": "Beklemede",
-      "resolved": "Çözüldü",
-      "closed": "Kapalı"
-    },
-    "priority": {
-      "urgent": "Acil",
-      "high": "Yüksek",
-      "normal": "Normal",
-      "low": "Düşük"
-    }
+    "empty": "Bu cihaz için bilet yok."
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} okunmamış yanıt",
@@ -559,15 +543,23 @@
         "assigneeWrongPartner": "atanan kişi başka bir ortağa ait",
         "concurrentModification": "başkası tarafından değiştirildi",
         "ticketPartnerUnresolvable": "bilet ortağı çözülemiyor",
+        "ticketMerged": "başka bir biletle birleştirildi",
+        "assigneeNotEligible": "kişi bu bilet üzerinde çalışamaz",
         "other": "diğer hatalar"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "{{count}} bilet kapatılsın mı?",
-      "title_other": "{{count}} bilet kapatılsın mı?",
-      "message_one": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
-      "message_other": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
-      "confirm": "Yine de kapat"
+    "bulkQuestion": {
+      "close_one": "{{count}} bilet kapatılsın mı?",
+      "close_other": "{{count}} bilet kapatılsın mı?",
+      "status_one": "{{count}} biletin durumu “{{status}}” olarak ayarlansın mı?",
+      "status_other": "{{count}} biletin durumu “{{status}}” olarak ayarlansın mı?",
+      "assign_one": "{{count}} bilet şu kişiye atansın mı: {{name}}?",
+      "assign_other": "{{count}} bilet şu kişiye atansın mı: {{name}}?",
+      "unassign_one": "{{count}} biletin ataması kaldırılsın mı?",
+      "unassign_other": "{{count}} biletin ataması kaldırılsın mı?",
+      "openSteps_one": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
+      "openSteps_other": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
+      "closeAnyway": "Yine de kapat"
     },
     "bulkDeleteDialog": {
       "title": "{{count}} bileti silinsin mi?",

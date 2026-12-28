@@ -1,18 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
+import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '../../stores/auth';
 import EarlierChats from '../endpointMessages/EarlierChats';
-import SlaChip from './SlaChip';
-import { statusConfig, priorityConfig, type TicketSummary } from './ticketConfig';
-import { cn } from '@/lib/utils';
+import { lastPage, ListPager } from '../shared/list/ListPager';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { readBody, useRead } from '../shared/states/useRead';
+import TicketQueueList from './TicketQueueList';
+import type { TicketSummary } from './ticketConfig';
 
 type DeviceTicketsProps = { deviceId: string; orgId?: string };
+type TicketsAnswer = { data?: TicketSummary[]; pagination?: { total?: number } };
+
+const PAGE_SIZE = 50;
+const NO_TICKETS: TicketSummary[] = [];
+const openTicket = (ticket: TicketSummary) => void navigateTo(`/tickets/${ticket.id}`);
 
 export default function DeviceTicketsTab(props: DeviceTicketsProps) {
   return (
     <>
-      <TicketList {...props} />
+      {/* Keyed: another device begins on its own first page. */}
+      <TicketList key={props.deviceId} {...props} />
       <EarlierChats {...props} />
     </>
   );
@@ -20,84 +31,56 @@ export default function DeviceTicketsTab(props: DeviceTicketsProps) {
 
 function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
-  const [tickets, setTickets] = useState<TicketSummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [page, setPage] = useState(1);
+  const [config, setConfig] = useState<TicketConfig | null>(null);
+  const read = useRead(`/tickets?deviceId=${deviceId}&sort=newest&limit=${PAGE_SIZE}&page=${page}`, async (url) =>
+    // Pin to the device's own org: the ambient switcher org would AND to
+    // zero rows for a device in another org (#11644).
+    readBody<TicketsAnswer>(await fetchWithAuth(url, orgId ? { orgIdOverride: orgId } : undefined)));
+  const tickets = read.data?.data ?? NO_TICKETS;
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
-      const res = await fetchWithAuth(
-        `/tickets?deviceId=${deviceId}&limit=50&sort=newest`,
-        // Pin to the device's own org: the ambient switcher org would AND to
-        // zero rows for a device in another org (#11644).
-        orgId ? { orgIdOverride: orgId } : undefined,
-      );
-      if (res.ok) {
-        const body = await res.json();
-        setTickets((body.data ?? []) as TicketSummary[]);
-        setTotal(body.pagination?.total ?? 0);
-      } else {
-        setError(true);
-      }
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId, orgId]);
+  // The pager stays while the next page is read, so its button keeps the focus.
+  const lastTotal = useRef(0);
+  if (read.data) lastTotal.current = read.data.pagination?.total ?? tickets.length;
+  const total = lastTotal.current;
+  const last = lastPage(total, PAGE_SIZE);
 
-  useEffect(() => { void load(); }, [load]);
+  // The list got shorter than the page shown.
+  const pastTheEnd = read.data !== null && tickets.length === 0 && total > 0 && page > last;
+  useEffect(() => { if (pastTheEnd) setPage(last); }, [pastTheEnd, last]);
 
-  if (loading) {
-    return <p className="p-4 text-sm text-muted-foreground" data-testid="device-tickets-loading">{t('deviceTicketsTab.loading')}</p>;
-  }
-  if (error) {
-    return (
-      <div className="p-4 text-center" data-testid="device-tickets-error">
-        <p className="text-sm text-muted-foreground">{t('deviceTicketsTab.loadFailed')}</p>
-        <button type="button" onClick={() => void load()} className="mt-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="device-tickets-retry">{t('common:actions.retry')}</button>
-      </div>
-    );
-  }
-  if (tickets.length === 0) {
-    return (
-      <p className="p-4 text-sm text-muted-foreground" data-testid="device-tickets-empty">
-        {t('deviceTicketsTab.empty')}
-      </p>
-    );
-  }
+  useEffect(() => {
+    let current = true;
+    void fetchTicketConfig().then((answer) => { if (current) setConfig(answer); });
+    return () => { current = false; };
+  }, []);
 
   return (
-    <>
-    {total > tickets.length && (
-      <p className="px-4 py-2.5 text-sm text-muted-foreground">
-        {t('deviceTicketsTab.newestShown', { shown: tickets.length, count: total })}
-      </p>
-    )}
-    <ul className="divide-y" data-testid="device-tickets-list">
-      {tickets.map((ticket) => (
-        <li key={ticket.id}>
-          <a
-            href={`/tickets/${ticket.id}`}
-            className="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted/50"
-            data-testid={`device-ticket-row-${ticket.id}`}
-          >
-            <span className="font-mono text-xs text-muted-foreground">{ticket.internalNumber}</span>
-            <span className="truncate font-medium">{ticket.subject}</span>
-            <span className={cn('ml-auto inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium', statusConfig[ticket.status].color)}>
-              {t(/* i18n-dynamic */ `deviceTicketsTab.status.${ticket.status}`)}
-            </span>
-            <span className={cn('inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium', priorityConfig[ticket.priority].color)}>
-              {t(/* i18n-dynamic */ `deviceTicketsTab.priority.${ticket.priority}`)}
-            </span>
-            <SlaChip ticket={ticket} />
-          </a>
-        </li>
-      ))}
-    </ul>
-    </>
+    <StateRegion label={t('ticketsPage.title')}>
+      {read.error ? (
+        <LoadErrorState error={read.error} title={t('deviceTicketsTab.loadFailed')} onRetry={read.reload} testId="device-tickets-error" />
+      ) : !read.loading && total === 0 ? (
+        <p className="p-4 text-sm text-muted-foreground" data-testid="device-tickets-empty">{t('deviceTicketsTab.empty')}</p>
+      ) : (
+        <div className="rounded-lg border" data-testid={read.data ? 'device-tickets-list' : 'device-tickets-loading'}>
+          <TicketQueueList tickets={tickets} selectedId={null} onSelect={openTicket} loading={read.loading || pastTheEnd} config={config} hideOrg hideDevice />
+          {total > PAGE_SIZE && (
+            <div className="border-t px-4 py-2">
+              <ListPager
+                page={page}
+                pageSize={PAGE_SIZE}
+                pageSizes={[PAGE_SIZE]}
+                total={total}
+                pageRowCount={tickets.length}
+                onPageChange={setPage}
+                onPageSizeChange={() => {}}
+                busy={read.loading}
+                testId="device-tickets-pager"
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </StateRegion>
   );
 }
