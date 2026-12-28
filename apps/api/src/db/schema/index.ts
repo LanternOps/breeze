@@ -186,6 +186,7 @@ export * from './remediationSuggestions';
 export * from './fixMemory';
 export * from './fixInstructions';
 export * from './pax8';
+export * from './cipp';
 export * from './pax8Orders';
 export * from './accounting';
 export * from './onedriveHelper';

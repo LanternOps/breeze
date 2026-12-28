@@ -16,7 +16,6 @@ import {
 } from '@breeze/extension-sdk';
 import type { ExtensionTenancyDeclaration } from '@breeze/extension-sdk';
 import workspaceExtension from '@breeze/ext-workspace';
-import cippExtension from '@breeze/ext-cipp';
 
 /** One statically-imported, first-party extension. */
 export interface BuiltinExtension {
@@ -260,14 +259,6 @@ export const BUILTINS: readonly BuiltinExtension[] = [
     // BREEZE_WISP_ENABLED — the connector needs pgvector and the engine does
     // not, so enabling Wisp must never imply loading this built-in.
     enableEnvAliases: ['BREEZE_WISP_CONNECTOR_ENABLED'],
-  }),
-  defineBuiltin({
-    module: cippExtension,
-    name: 'cipp',
-    packageDir: 'ee/cipp',
-    packageName: '@breeze/ext-cipp',
-    // Default OFF: CIPP sync needs an operator-configured CIPP-API connection.
-    enableEnvVar: 'BREEZE_CIPP_ENABLED',
   }),
 ];
 

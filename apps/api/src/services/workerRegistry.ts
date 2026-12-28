@@ -1356,6 +1356,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    name: 'cippSyncWorker',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/cippSyncWorker');
+      return { init: m.initCippSyncWorker, shutdown: m.shutdownCippSyncWorker };
+    },
+  },
+  {
     name: 'tdSynnexSftpSyncWorker',
     placement: 'global',
     load: async () => {
