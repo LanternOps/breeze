@@ -1,6 +1,6 @@
 /** Tool Catalog W5 (#5220) D4 — built-in step rendering in the flow step list. */
 import { render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FlowStepList } from './FlowStepList';
 import { resetFlowLookups } from './flowLookups';
 import { runLogoutHooks } from '../../stores/logoutHooks';
@@ -19,6 +19,9 @@ beforeEach(() => {
   // Default: lists unavailable, so steps fall back to the id.
   fetchWithAuth.mockResolvedValue(json({}, false));
 });
+
+const orgStoreBefore = useOrgStore.getState();
+afterEach(() => useOrgStore.setState(orgStoreBefore, true));
 
 const step = (id: string, tool: string, input: Record<string, unknown>) =>
   ({ id, tool, input, approval: 'default', onFailure: 'stop', timeoutSec: 60 }) as never;
@@ -207,6 +210,28 @@ describe('FlowStepList names instead of ids', () => {
     expect(screen.queryByText('Open delivery settings')).toBeNull();
     expect(screen.getAllByTestId('script-record-link')).toHaveLength(1);
     expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain('A script that was deleted or that you cannot see');
+  });
+
+  // The delivery page opens a channel only under its own scope: its organization, or all organizations for one of the MSP.
+  it.each([
+    ['of one organization, with all chosen', 'org-a', null, 'Acme'],
+    ['of one organization, with another chosen', 'org-a', 'org-b', 'Acme'],
+    ['of the MSP, with one organization chosen', null, 'org-b', 'All organizations'],
+  ])('a channel %s is a name with what to choose, not a link that opens nothing', async (_name, owner, current, choose) => {
+    useOrgStore.setState({ currentOrgId: current, allOrgs: current === null, organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Beta' }] as never });
+    fetchWithAuth.mockResolvedValue(json({ data: [{ id: CHANNEL_ID, name: 'Ops Slack', type: 'slack', orgId: owner }] }));
+    render(<FlowStepList steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]} summaries={[summary('tell', 'notify', 3)]} />);
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack'));
+    expect(screen.queryByTestId('notificationChannel-record-link')).toBeNull();
+    expect(screen.getByTestId('flow-step-channel-scope').textContent).toContain(choose);
+  });
+
+  it.each([['its organization', 'org-a'], ['all organizations, for one of the MSP', null]])('a channel is a link with %s chosen', async (_name, owner) => {
+    useOrgStore.setState({ currentOrgId: owner, allOrgs: owner === null, organizations: [{ id: 'org-a', name: 'Acme' }] as never });
+    fetchWithAuth.mockResolvedValue(json({ data: [{ id: CHANNEL_ID, name: 'Ops Slack', type: 'slack', orgId: owner }] }));
+    render(<FlowStepList steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]} summaries={[summary('tell', 'notify', 3)]} />);
+    expect(await screen.findByTestId('notificationChannel-record-link')).toHaveAttribute('href', `/alerts/delivery#channel=${CHANNEL_ID}`);
+    expect(screen.queryByTestId('flow-step-channel-scope')).toBeNull();
   });
 
   it('links the script of a run_script step, and leaves a value from the run as text', async () => {

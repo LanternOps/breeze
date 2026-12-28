@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { FLOW_STEP_DEFAULTS, type FlowDocumentV1, type FlowStepSummary } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
+import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 import { formatSeconds } from './flowRunFormat';
 import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
@@ -105,6 +106,26 @@ function ScriptLine({ id, names }: { id: string; names: FlowStepNames }) {
   return <>{name === undefined ? text(id) : <>{before}<EntityLink kind="script" id={id} name={name} />{after}</>}</>;
 }
 
+/**
+ * A channel by name. The page of all channels opens one only under its own scope: its organization, or all
+ * organizations for one of the MSP. Under another scope the name says what to choose.
+ */
+function ChannelName({ id, name, orgId }: { id: string; name: string; orgId: string | null }) {
+  const { t } = useTranslation('flows');
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations) ?? [];
+  if (orgId === (currentOrgId ?? null)) return <EntityLink kind="notificationChannel" id={id} hash={`channel=${encodeURIComponent(id)}`} name={name} />;
+  const scope = orgId === null ? t('common:layout.org.allOrganizations') : organizations.find((o) => o.id === orgId)?.name;
+  return (
+    <>
+      {name}
+      {scope !== undefined && (
+        <span className="font-sans text-muted-foreground" data-testid="flow-step-channel-scope">{' '}{t('step.notify.chooseScope', { scope })}</span>
+      )}
+    </>
+  );
+}
+
 /** What a W5 built-in step does, at a glance (#5220). Reads the literal input; no lookups. */
 function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; tool: BuiltinDisplayTool; input: unknown; names: FlowStepNames }) {
   const { t } = useTranslation('flows');
@@ -112,18 +133,17 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
   const tools = Array.isArray(data.tools) ? data.tools.filter((x): x is string => typeof x === 'string') : [];
   const fields = topLevelFields(data.output);
   // Known only when the server listed the channel to this viewer.
-  const channelName = names.channels.get(String(data.channelId));
+  const channel = names.channels.get(String(data.channelId));
   const [channelBefore, channelAfter] = t('step.notify.channel', { channel: SLOT }).split(SLOT);
   return (
     <div className="mt-2 space-y-0.5 text-xs" data-testid={`flow-step-builtin-${stepId}`}>
       <div className="font-medium">{t(/* i18n-dynamic */ `step.builtin.${tool}`)}</div>
       {tool === 'notify' && typeof data.channelId === 'string' && (
         <div className="font-mono" title={data.channelId}>
-          {channelName === undefined ? t('step.notify.channel', { channel: data.channelId }) : (
+          {channel === undefined ? t('step.notify.channel', { channel: data.channelId }) : (
             <>
               {channelBefore}
-              {/* The address that opens this channel on the page of all channels. */}
-              <EntityLink kind="notificationChannel" id={data.channelId} hash={`channel=${encodeURIComponent(data.channelId)}`} name={channelName} />
+              <ChannelName id={data.channelId} name={channel.name} orgId={channel.orgId} />
               {channelAfter}
             </>
           )}
