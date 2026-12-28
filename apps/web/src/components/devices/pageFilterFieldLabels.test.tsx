@@ -22,6 +22,7 @@ import { flowFilterFields } from '../flows/flowFilterCatalog';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
+import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
@@ -67,6 +68,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
+  edrFilterFields: { factory: edrFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   findingFilterFields: { factory: findingFilterFields as Factory, ns: 'threatFilters' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
