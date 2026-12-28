@@ -329,6 +329,20 @@ describe('ToolSourcesPage', () => {
         expect(row()).toHaveTextContent('Hudu EU');
       });
 
+      it('an answer from before a saved edit does not bring the old source back', async () => {
+        const broken = source({ status: 'error', lastError: 'refused' });
+        api.listToolSources.mockResolvedValue([broken]);
+        await start();
+        let release: (read: unknown) => void = () => {};
+        api.getToolSource.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        api.updateToolSource.mockResolvedValue({ ...broken, name: 'Hudu EU', updatedAt: '2026-11-01T00:00:00.000Z' });
+        await saveEdit('tool-source-name', 'Hudu EU');
+        await act(async () => { release(broken); });
+        expect(row()).toHaveTextContent('Hudu EU');
+        expect(row()).toHaveTextContent('Discovering tools…');
+      });
+
       it('offers no second discovery', async () => {
         await start();
         fireEvent.click(within(row()).getByRole('button'));
