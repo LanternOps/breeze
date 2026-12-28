@@ -977,6 +977,20 @@ describe('manage_maintenance_windows handler', () => {
     expect(db.update).not.toHaveBeenCalled();
   });
 
+  it('says that standalone windows suppress nothing: in the description, the inputs and the list (#15483)', async () => {
+    expect(tool.definition.description).toMatch(/standalone.*suppress nothing/i);
+    const inputs = tool.definition.input_schema.properties as Record<string, { description: string }>;
+    for (const key of ['suppressAlerts', 'suppressPatching', 'suppressAutomations']) {
+      expect(inputs[key]!.description).not.toMatch(/^Suppress/);
+    }
+    const auth = {
+      user: { id: 'u1' }, orgId: 'org-1', scope: 'organization', partnerId: null,
+      accessibleOrgIds: ['org-1'], canAccessOrg: () => true, orgCondition: () => undefined,
+    } as any;
+    // `active_now` and `get`: in the site-scope and device-scope suites.
+    expect(JSON.parse(await tool.handler({ action: 'list' }, auth)).note).toMatch(/standalone windows.*suppress nothing/i);
+  });
+
   // Regression guard for the #2131 scripted-edit self-recursion bug:
   // maintenanceWindowWhere once called ITSELF instead of orgWhere, so every
   // invocation blew the stack and safeHandler masked it as a JSON error.

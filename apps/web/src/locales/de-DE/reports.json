@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "Letzte 30 Tage",
       "downtime": "Ausfallzeit {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Wartungsfenster ausgeschlossen",
+        "maintenanceApplied": "Wartungsfenster aus Konfigurationsrichtlinien ausgeschlossen",
         "maintenanceSkipped": "Wartungsfenster nicht ausgeschlossen: zu viele Geräte zum Prüfen",
         "maintenanceUnavailable": "Wartungsfenster nicht ausgeschlossen: Status nicht verfügbar",
         "none": "Keine Ausschlüsse",
@@ -180,7 +180,7 @@
       },
       "form": {
         "cancel": "Abbrechen",
-        "excludeMaintenance": "Geräte im Wartungsfenster ausschließen",
+        "excludeMaintenance": "Geräte im Wartungsfenster einer Konfigurationsrichtlinie ausschließen",
         "excludeWeekends": "Wochenenden ausschließen",
         "measurementWindow": "Messzeitraum",
         "name": "Bezeichnung",

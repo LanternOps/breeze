@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "Son 30 gün",
       "downtime": "Kesinti {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Bakım pencereleri hariç",
+        "maintenanceApplied": "Yapılandırma ilkesi bakım pencereleri hariç",
         "maintenanceSkipped": "Bakım pencereleri hariç tutulmadı: kontrol edilecek cihaz sayısı çok fazla",
         "maintenanceUnavailable": "Bakım pencereleri hariç tutulmadı: durum kullanılamıyor",
         "none": "Hariç tutulan yok",
@@ -180,7 +180,7 @@
       },
       "form": {
         "cancel": "İptal",
-        "excludeMaintenance": "Bakım penceresindeki cihazları hariç tut",
+        "excludeMaintenance": "Yapılandırma ilkesinin bakım penceresindeki cihazları hariç tut",
         "excludeWeekends": "Hafta sonlarını hariç tut",
         "measurementWindow": "Ölçüm aralığı",
         "name": "Ad",

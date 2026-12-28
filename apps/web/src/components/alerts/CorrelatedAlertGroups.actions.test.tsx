@@ -7,6 +7,10 @@ import { useOrgStore } from '../../stores/orgStore';
 import { i18n } from '@/lib/i18n';
 import germanAlerts from '@/locales/de-DE/alerts.json';
 
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+  hasPermission: () => true,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -54,11 +58,12 @@ const press = (scope: HTMLElement, name: RegExp) => fireEvent.click(within(scope
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/');
   groups = [makeGroup('g1', [member('a1'), member('a2', 'acknowledged'), member('a3'), member('a4', 'resolved')]), makeGroup('g2', [member('b1'), member('b2')], 'org-b')];
   post = () => json({ updated: 3, skipped: 1 });
   tickets = () => json({ data: [] });
   listReads = 0;
-  useOrgStore.setState({
+  useOrgStore.setState({ serviceManagementMode: 'native',
     currentOrgId: null, allOrgs: true, organizationsLoaded: true, error: null,
     organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Globex' }] as never,
   });
@@ -107,13 +112,11 @@ describe('Resolve group', () => {
     expect(within(g1).getByRole('button', { name: /Acknowledge group/ })).toBeInTheDocument();
   });
 
-  it('does not ask below three alerts, the rule of the list', async () => {
+  it('asks for two alerts as well', async () => {
     render(<CorrelatedAlertGroups />);
     press(await section('Alert b1'), /Resolve group/);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() => expect(postsTo('/correlations/g2/resolve')).toHaveLength(1));
-    // Nobody was asked, so the message does not speak of a question.
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '3 alerts resolved' })));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('2 alerts');
+    expect(postsTo('/correlations/g2/resolve')).toHaveLength(0);
   });
 
   it('says how many were resolved, and that the group changed when the number is another one', async () => {
@@ -196,6 +199,8 @@ describe('after an action', () => {
         const g2 = await section('Alert b1');
         const before = listReads;
         press(g2, name);
+        const confirm = screen.queryByTestId('group-resolve-confirm');
+        if (confirm) fireEvent.click(confirm);
         await waitFor(() => expect(listReads).toBe(before + 1));
         view.unmount();
       }
@@ -285,7 +290,7 @@ describe('the 50 most recent groups', () => {
     groups = Array.from({ length: 50 }, (_, i) => makeGroup(`g${i}`, [member(`m${i}`), member(`n${i}`)]));
     render(<CorrelatedAlertGroups />);
     expect(await screen.findByTestId('groups-limit-note')).toHaveTextContent('50 most recent');
-    expect(screen.getByText('Incidents').parentElement).toHaveTextContent('in the 50 most recent groups');
+    expect(screen.getByText('Groups').parentElement).toHaveTextContent('in the 50 most recent groups');
   });
 
   it('says nothing below 50', async () => {

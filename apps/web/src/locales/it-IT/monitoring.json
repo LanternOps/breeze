@@ -27,10 +27,15 @@
       "owner": "Responsabile"
     },
     "allOrgs": "Tutte le org",
-    "policiesCount_one": "{{count}} criterio",
-    "policiesCount_other": "{{count}} criteri",
+    "policiesCount_one": "{{count}} criterio di configurazione",
+    "policiesCount_other": "{{count}} criteri di configurazione",
+    "policiesTitle": "Criteri di configurazione con “{{name}}”",
+    "policiesHidden": "Non elencati qui: {{total}}",
     "notDeployed": "Non distribuito",
     "toggleEnabled": "Abilitato: {{name}}",
+    "switchedOn": "Monitor {{name}} abilitato",
+    "switchedOff": "Monitor {{name}} disabilitato",
+    "deleted": "Monitor {{name}} eliminato",
     "errors": {
       "fetch": "Impossibile caricare i monitor",
       "delete": "Impossibile eliminare il monitor",
@@ -48,21 +53,21 @@
       "disableTitle_one": "Disattivare questo monitor?",
       "disableTitle_other": "Disattivare {{formatted}} monitor?",
       "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
-      "attached_one": "{{formatted}} di questi è associato a criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
-      "attached_other": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri.",
+      "attached_one": "{{formatted}} di questi è associato a criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+      "attached_other": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri.",
       "disableTitle": "Disattivare {{formatted}} monitor?",
-      "attached": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri."
+      "attached": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri."
     },
     "builtIn": "Integrato",
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
-      "description": "Associa i monitor integrati a una policy."
+      "description": "Collega i monitor integrati a un criterio di configurazione."
     },
-    "attachedOne_one": "È associato a {{formatted}} criterio: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
-    "attachedOne_other": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
+    "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
     "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
-    "attachedOne": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri."
+    "attachedOne": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
   "monitorFilters": {
     "searchScope": "Cerca monitor per nome, tipo, gravità, distribuzione o responsabile",
@@ -148,6 +153,7 @@
       "settings": "Impostazioni",
       "activity": "Attività"
     },
+    "kindFixed": "Il tipo viene impostato alla creazione del monitor. Per controllare altro, crea un nuovo monitor.",
     "fields": {
       "match": "Corrispondenza",
       "name": "Nome",
@@ -183,8 +189,7 @@
       "create": "Crea monitor",
       "test": "Prova su un dispositivo",
       "deploy": "Distribuisci a…",
-      "delete": "Elimina",
-      "backToMonitors": "Torna ai monitor"
+      "delete": "Elimina"
     },
     "errors": {
       "load": "Impossibile caricare il monitor",
@@ -201,7 +206,7 @@
     "deleted": "Monitor eliminato",
     "detached": "Monitor scollegato",
     "loading": "Caricamento monitor…",
-    "noAttachments": "Non ancora distribuito in nessun criterio.",
+    "noAttachments": "Non ancora collegato a nessun criterio di configurazione.",
     "testResult": {
       "triggered": "Condizione soddisfatta su {{device}}",
       "notTriggered": "Condizione non soddisfatta su {{device}}"
@@ -236,7 +241,8 @@
       "sitesFailed": "Impossibile caricare le sedi.",
       "manage": "Gestisci la consegna",
       "draft": "L’anteprima usa i valori attuali dell’editor.",
-      "skipped": "Ignorato {{id}}: {{reason}}",
+      "skipped": "Ignorato {{name}}: {{reason}}",
+      "skippedUnknown": "Ignorato un canale non presente in questo elenco: {{reason}}",
       "skipReasons": {
         "disabled": "disabilitato",
         "unavailable": "non disponibile"
@@ -445,27 +451,33 @@
     "noMonitorsForOrganizationGroup": "Nessun monitor può controllare questo gruppo. Un gruppo dell’organizzazione accetta solo i monitor di quell’organizzazione e i monitor a livello di partner, e non ce ne sono.",
     "partnerWideMonitorsHidden": "I monitor a livello di partner non sono elencati: per distribuirli serve l’accesso completo al partner.",
     "existingPolicy": "Collega a un criterio di configurazione esistente",
-    "newPolicy": "Crea un criterio per",
+    "newPolicy": "Crea un criterio di configurazione per",
     "levels": {
       "organization": "questa organizzazione",
       "site": "un sito",
       "device_group": "un gruppo di dispositivi"
     },
     "selectPolicy": "Criterio di configurazione",
-    "attachToPolicy": "Collega a un criterio…",
+    "attachToPolicy": "Collega a un criterio di configurazione…",
     "selectTarget": "Destinazione",
     "noOrgSelected": "Seleziona un'organizzazione per la distribuzione.",
-    "policyName": "Nome del criterio",
+    "unknownOrganization": "Organizzazione sconosciuta",
+    "policyName": "Nome del criterio di configurazione",
+    "defaultName": "Monitor – {{target}}",
     "attach": "Collega",
     "attached": "Monitor collegato",
     "cancel": "Annulla",
     "detachConfirm": "Scollegare da {{policy}}?",
+    "detach": "Scollega",
+    "detachFrom": "Scollega da {{policy}}",
+    "detachMessage": "Il monitor “{{name}}” non controlla più i dispositivi che lo ricevono da “{{policy}}”: lì i suoi avvisi si interrompono, a meno che un altro criterio di configurazione lo colleghi ancora.",
     "errors": {
       "loadGroups": "Impossibile caricare i gruppi di dispositivi.",
       "loadSites": "Impossibile caricare i siti.",
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
       "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
+      "notAttachable": "Questo monitor non può essere collegato a quel criterio di configurazione. Un criterio per tutte le organizzazioni accetta solo monitor per tutte le organizzazioni, e quello di un’organizzazione non accetta monitor di un’altra.",
       "loadMonitors": "Impossibile caricare i monitor.",
       "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
@@ -506,6 +518,12 @@
       "owner": "Responsabile",
       "active": "Attivo"
     },
+    "targets": {
+      "all": "Tutti i dispositivi",
+      "org": "Organizzazione",
+      "group": "Gruppo di dispositivi",
+      "device": "Dispositivo"
+    },
     "convert": "Converti in monitor",
     "converted": "Convertita",
     "notConvertible": "Le condizioni di questa regola non possono essere espresse come un singolo monitor.",
@@ -545,6 +563,7 @@
       "source": "Criterio di origine"
     },
     "empty": "Nessun dispositivo è ancora coperto da questo monitor.",
+    "openPolicy": "Apri criterio",
     "errors": {
       "fetch": "Impossibile caricare i dispositivi"
     }
@@ -583,6 +602,8 @@
       "title": "Episodi",
       "empty": "Ancora nessun episodio su questo dispositivo.",
       "loadFailed": "Impossibile caricare gli episodi di questo dispositivo.",
+      "openAlert": "Apri l’avviso",
+      "noAlert": "Nessun avviso",
       "endReason": {
         "recovered": "Ripristinato",
         "monitorDetached": "Monitor scollegato"
@@ -600,12 +621,12 @@
     "banner": {
       "rowsCount_one": "{{count}} regola legacy",
       "rowsCount_other": "{{count}} regole legacy",
-      "policiesCount_one": "{{count}} policy",
-      "policiesCount_other": "{{count}} policy",
+      "policiesCount_one": "{{count}} criterio di configurazione",
+      "policiesCount_other": "{{count}} criteri di configurazione",
       "text": "{{rows}} in {{policies}} non sono ancora state convertite in monitor.",
       "review": "Esamina",
       "convertEverything": "Converti tutto…",
-      "confirmTitle": "Convertire tutte le regole legacy, i controlli e le automazioni attivate da avvisi in tutte le policy?",
+      "confirmTitle": "Convertire tutte le regole legacy, i controlli e le automazioni attivate da avvisi in tutti i criteri di configurazione?",
       "confirmBody": "{{rows}} in {{policies}} dell’intero partner. Le righe convertite vengono ritirate sul posto. Le altre restano ora da esaminare o ritirare manualmente; una versione futura converte le rimanenti e ritira quelle non convertibili.",
       "confirmRun": "Converti tutto",
       "convertedAll": "Convertite {{rows}} in {{policies}}; {{unconvertible}} non convertibili.",
