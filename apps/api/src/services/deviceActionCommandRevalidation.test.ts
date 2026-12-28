@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   DEVICE_ACTION_REVALIDATED_TYPES,
+  revalidateCisRemediation,
   revalidateDeviceActionAuthority,
   revalidateSoftwareUninstall,
 } from './deviceActionCommandRevalidation';
@@ -54,13 +55,15 @@ describe('claim-time authority for device actions and software installs', () => 
   it('covers reboot, shutdown, safe-mode reboot, forced reboot, containment, software install, uninstall and update, and service restart', () => {
     expect([...DEVICE_ACTION_REVALIDATED_TYPES].sort()).toEqual(
       [
-        'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'repair_package', 'restart_service',
+        'apply_cis_remediation', 'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'repair_package', 'restart_service',
         'shutdown', 'software_install', 'software_uninstall', 'software_update', 'verify_packages',
       ],
     );
     for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
       // An uninstall is also judged by its policy when nobody asked for it (softwareUninstallClaimRecheck.integration.test.ts).
-      expect(commandRevalidations[type]).toBe(type === 'software_uninstall' ? revalidateSoftwareUninstall : revalidateDeviceActionAuthority);
+      // A CIS fix is also judged by its approver (cisRemediationSettles.integration.test.ts).
+      const own: Record<string, unknown> = { software_uninstall: revalidateSoftwareUninstall, apply_cis_remediation: revalidateCisRemediation };
+      expect(commandRevalidations[type]).toBe(own[type] ?? revalidateDeviceActionAuthority);
       // A lost registration cancels the row instead of delivering it unchecked.
       expect(REVALIDATION_REQUIRED_TYPES.has(type)).toBe(true);
     }
@@ -76,6 +79,8 @@ describe('claim-time authority for device actions and software installs', () => 
     'software_uninstall', 'software_update',
     // #14129: the broken-install Repair and Re-check routes queue these on devices:execute.
     'repair_package', 'verify_packages',
+    // #15470: the CIS fix routes and the assistant's tool queue it on devices:execute.
+    'apply_cis_remediation',
   ])(
     'refuses %s for a requester without devices:execute',
     async (type) => {
@@ -154,5 +159,47 @@ describe('claim-time authority for device actions and software installs', () => 
     const reader = readerFor({ orgId, siteId }, null);
     await expect(revalidateCommandForDelivery(reader, rowOf('reboot', null))).resolves.toBeNull();
     await expect(revalidateCommandForDelivery(reader, rowOf('software_install', null))).resolves.toBeNull();
+  });
+});
+
+/** The database cases are in cisRemediationSettles.integration.test.ts. */
+describe('the approver of a CIS fix (#15470)', () => {
+  const approverId = '00000000-0000-4000-8000-000000000006';
+  const row = { ...rowOf('apply_cis_remediation'), payload: { actionId: '00000000-0000-4000-8000-000000000007' } };
+
+  /** The action read has `approvedBy`; everything else is a device both people qualify for. Counts resolver statements. */
+  function reads(approvedBy: string) {
+    const execute = vi.fn(async () => [{
+      active: true,
+      authority: authority(DEVICES_EXECUTE),
+      requesters: { [userId]: { platformAdmin: false, memberships: [authority(DEVICES_EXECUTE)] } },
+    }]);
+    return {
+      execute,
+      reader: {
+        select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ orgId, siteId, approvedBy }] }) }) }),
+        transaction: async (fn: (sp: unknown) => Promise<unknown>) => fn({ execute }),
+      } as never,
+    };
+  }
+
+  it('reads one person once when they requested and approved it', async () => {
+    const { reader, execute } = reads(userId);
+    await expect(revalidateCommandForDelivery(reader, row)).resolves.toBeNull();
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the approver as well when it is someone else', async () => {
+    const { reader, execute } = reads(approverId);
+    await expect(revalidateCommandForDelivery(reader, row)).resolves.toBeNull();
+    // The requester's authority, whether the approver is active, the approver's authority.
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('throws on a failed read, so the claim holds the command', async () => {
+    const { reader, execute } = reads(approverId);
+    execute.mockResolvedValueOnce([{ active: true, authority: authority(DEVICES_EXECUTE), requesters: {} }] as never)
+      .mockRejectedValueOnce(new Error('db down'));
+    await expect(revalidateCommandForDelivery(reader, row)).rejects.toThrow('db down');
   });
 });

@@ -29,6 +29,7 @@ import {
 import type { MfaMethod, PasskeyAuthenticationOptions, PasskeyRegistrationOptions, Tokens, UserPreferences } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useAvatarBlobUrl } from '@/lib/avatarBlobCache';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -36,6 +37,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ErrorState } from '../shared/states/ErrorState';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import {
   stashSsoReauthIntent,
   takeSsoReauthIntent,
@@ -254,13 +256,6 @@ function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${formatNumber(n / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB`;
   return `${formatNumber(n / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
-}
-
-function formatPasskeyDate(value?: string | null): string {
-  if (!value) return 'Never';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Unknown';
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 type ProfilePageProps = {
@@ -574,7 +569,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     currentPassword: string;
     newPassword: string;
     confirmPassword: string;
-  }) => {
+  }): Promise<boolean> => {
     setPasswordError(undefined);
     setPasswordSuccess(undefined);
     try {
@@ -595,9 +590,11 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         throw new Error(errorData.message ?? t('profilePage.failedToChangePassword'));
       }
 
-      setPasswordSuccess(t('profilePage.passwordChangedSuccessfully'));
+      setPasswordSuccess(t('profilePage.passwordChanged'));
+      return true;
     } catch (error) {
       setPasswordError(error instanceof Error ? error.message : t('profilePage.failedToChangePassword'));
+      return false;
     } finally {
       setIsChangingPassword(false);
     }
@@ -1845,7 +1842,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   if (userLoadError && !user) {
     return (
       <div className="mx-auto max-w-2xl space-y-8">
-        <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
+        <PageHeader title={t('profilePage.profileSettings')} />
         <ErrorState
           title={t('profilePage.failedToLoadProfileData')}
           message={userLoadError.message}
@@ -1868,11 +1865,10 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   return (
     <UnsavedFormsContext.Provider value={registerForm}>
     <div className="mx-auto max-w-2xl space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('profilePage.manageYourAccountSettingsAndSecurityPreferences')}</p>
-      </div>
+      <PageHeader
+        title={t('profilePage.profileSettings')}
+        description={t('profilePage.manageYourAccountSettingsAndSecurityPreferences')}
+      />
 
       {/* Profile Information */}
       <form
@@ -1982,7 +1978,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
             className="h-10 w-full rounded-md border bg-muted px-3 text-sm text-muted-foreground"
           />
           <p className="text-xs text-muted-foreground">
-            {t('profilePage.emailCannotBeChangedContactSupportForAssistance')}</p>
+            {t('profilePage.emailCannotBeChangedHere')}</p>
         </div>
 
         {profileError && (
@@ -2115,7 +2111,9 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
                       <p className="truncate text-sm font-medium">{passkey.name || t('profilePage.passkey')}</p>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      {t('profilePage.lastUsedAt', { date: formatPasskeyDate(passkey.lastUsedAt) })}
+                      {passkey.lastUsedAt
+                        ? t('profilePage.lastUsedAt', { date: formatDate(passkey.lastUsedAt) })
+                        : t('profilePage.neverUsed')}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
