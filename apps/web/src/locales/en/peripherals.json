@@ -49,6 +49,7 @@
       "explain": "This adds an exception to the policy “{{policy}}”. It applies on every device that the policy covers.",
       "explainPartnerWide": "This adds an exception to the policy “{{policy}}”, which covers all organizations. It applies on their devices too.",
       "partnerWideOnly": "The policy “{{policy}}” covers all organizations. Only someone who manages policies for all organizations can add an exception to it.",
+      "already": "“{{policy}}” already lets this peripheral through. Events from before that change still show what happened then.",
       "which": "What to allow",
       "one": "Only this one, by its serial number ({{serial}})",
       "model": "Every one of this make and model ({{model}})",

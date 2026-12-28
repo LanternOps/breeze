@@ -49,6 +49,7 @@
       "explain": "Isto adiciona uma exceção à política “{{policy}}”. Ela se aplica a todos os dispositivos cobertos pela política.",
       "explainPartnerWide": "Isto adiciona uma exceção à política “{{policy}}”, que cobre todas as organizações. Ela também se aplica aos dispositivos delas.",
       "partnerWideOnly": "A política “{{policy}}” cobre todas as organizações. Somente quem gerencia políticas de todas as organizações pode adicionar uma exceção a ela.",
+      "already": "“{{policy}}” já permite este periférico. Os eventos anteriores a essa alteração ainda mostram o que aconteceu na época.",
       "which": "O que permitir",
       "one": "Somente este, pelo número de série ({{serial}})",
       "model": "Todos desta marca e modelo ({{model}})",

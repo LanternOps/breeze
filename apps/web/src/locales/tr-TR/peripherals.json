@@ -49,6 +49,7 @@
       "explain": "Bu işlem “{{policy}}” politikasına bir istisna ekler. İstisna, politikanın kapsadığı her cihazda geçerlidir.",
       "explainPartnerWide": "Bu işlem, tüm kuruluşları kapsayan “{{policy}}” politikasına bir istisna ekler. İstisna onların cihazlarında da geçerlidir.",
       "partnerWideOnly": "“{{policy}}” politikası tüm kuruluşları kapsar. Buna yalnızca tüm kuruluşların politikalarını yöneten biri istisna ekleyebilir.",
+      "already": "“{{policy}}” bu çevre birimine zaten izin veriyor. Bu değişiklikten önceki olaylar hâlâ o zaman olanı gösterir.",
       "which": "Neye izin verilecek",
       "one": "Yalnızca bu, seri numarasına göre ({{serial}})",
       "model": "Bu marka ve modelin tümü ({{model}})",

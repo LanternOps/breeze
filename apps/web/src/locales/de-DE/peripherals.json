@@ -49,6 +49,7 @@
       "explain": "Dadurch wird der Richtlinie „{{policy}}“ eine Ausnahme hinzugefügt. Sie gilt auf allen Geräten, für die die Richtlinie gilt.",
       "explainPartnerWide": "Dadurch wird der Richtlinie „{{policy}}“, die für alle Organisationen gilt, eine Ausnahme hinzugefügt. Sie gilt auch auf deren Geräten.",
       "partnerWideOnly": "Die Richtlinie „{{policy}}“ gilt für alle Organisationen. Nur Personen, die Richtlinien für alle Organisationen verwalten, können ihr eine Ausnahme hinzufügen.",
+      "already": "„{{policy}}“ lässt dieses Peripheriegerät bereits zu. Ereignisse aus der Zeit vor dieser Änderung zeigen weiterhin, was damals geschah.",
       "which": "Was zugelassen wird",
       "one": "Nur dieses eine, anhand der Seriennummer ({{serial}})",
       "model": "Jedes dieser Marke und dieses Modells ({{model}})",

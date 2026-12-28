@@ -291,15 +291,16 @@ export default function PeripheralActivityLog() {
                       />
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {event.policyId ? (
+                      {/* Without its name the policy is not this person's to read: a link to it would fail. */}
+                      {event.policyId && event.policyName ? (
                         <HashLink hash={policyHash(event.policyId)} className="text-primary hover:underline" data-testid="peripheral-activity-policy-name">
-                          {event.policyName || `${event.policyId.slice(0, 8)}...`}
+                          {event.policyName}
                         </HashLink>
-                      ) : event.policyName || <MissingValue reason="none" />}
+                      ) : event.policyId ? `${event.policyId.slice(0, 8)}...` : <MissingValue reason="none" />}
                     </td>
                     {mayWrite && (
                       <td className="sticky right-0 bg-card px-4 py-1.5 text-right">
-                        {event.eventType === "blocked" && event.policyId && allowChoices({ ...event, policyId: event.policyId }).length > 0 && (
+                        {event.eventType === "blocked" && event.policyId && event.policyName && allowChoices({ ...event, policyId: event.policyId }).length > 0 && (
                           <button
                             type="button"
                             onClick={() => setAllowing({ policyId: event.policyId!, vendor: event.vendor, product: event.product, serialNumber: event.serialNumber })}

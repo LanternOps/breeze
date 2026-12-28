@@ -16,7 +16,10 @@ import { RowOrganization, useShowRowOrganization } from "../security/RowOrganiza
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import HashLink from "../shared/HashLink";
 import { PERIPHERAL_TABS, policyHash, useMayChangePolicy, type PeripheralPolicy } from "./peripheralView";
-import { ErrorState, MissingValue, NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
+import { ErrorState, MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
+import { showToast } from "../shared/Toast";
+import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
+import { parseHashGrammar } from "../../lib/hashParams";
 
 /** The most policies one answer holds. */
 const MOST = 500;
@@ -39,6 +42,31 @@ const actionBadge: Record<string, string> = {
   read_only: "bg-warning/15 text-warning-ink border-warning/30",
   alert: "bg-warning/15 text-warning-ink border-warning/30",
 };
+
+const storedPolicyUrl = (id: string) => `/peripherals/policies/${encodeURIComponent(id)}`;
+const readStoredPolicy = async (url: string, signal?: AbortSignal) =>
+  (await readBody<{ data: PeripheralPolicy }>(await fetchWithAuth(url, { signal }))).data;
+
+/** What an address shows: a tab, and on it a policy or none. */
+const viewOf = (hash: string) => {
+  const { tab, params } = parseHashGrammar(hash, PERIPHERAL_TABS);
+  return `${tab ?? "policies"}/${params.policy?.[0] ?? ""}`;
+};
+
+/**
+ * The form of the policy that the address names, as it is stored now: a row of the list may
+ * be older than a colleague's change, and saving it would undo that. It keeps the one it was
+ * opened with; opened again, it is read again.
+ */
+function OpenPolicy({ id, onClose }: { id: string; onClose: (refresh?: boolean) => void }) {
+  const { t } = useTranslation("peripherals");
+  const { mayChange } = useMayChangePolicy();
+  const stored = useRead(storedPolicyUrl(id), readStoredPolicy);
+  const opened = useRef<PeripheralPolicy | null>(null);
+  opened.current ??= stored.data;
+  if (opened.current) return mayChange(opened.current) ? <PeripheralPolicyForm policy={opened.current} onClose={onClose} /> : null;
+  return stored.error && <ErrorState title={t("peripheralPoliciesList.openFailed")} onRetry={stored.reload} testId="peripheral-policy-open-error" />;
+}
 
 export default function PeripheralPoliciesList() {
   const { t } = useTranslation("peripherals");
@@ -68,14 +96,9 @@ export default function PeripheralPoliciesList() {
   }, { keepOnFailure: ({ policies }) => policies.length > 0 });
   const clearFilters = () => setParams({ class: null, action: null, active: null });
 
-  // The form opens with the policy as it is stored now: a row of the list may be older than a
-  // colleague's change, and saving it would undo that. It keeps this one while it is open.
+  // Back and links ask before they drop what was typed into the form.
+  const { register, leaveViewDialog } = useUnsavedForms({ view: `policies/${openId ?? ""}`, viewOf });
   const inList = read.data?.policies.some(({ id }) => id === openId);
-  const stored = useRead(canWrite && openId ? `/peripherals/policies/${encodeURIComponent(openId)}` : null, async (url, signal) =>
-    (await readBody<{ data: PeripheralPolicy }>(await fetchWithAuth(url, { signal }))).data);
-  const opened = useRef<PeripheralPolicy | null>(null);
-  if (opened.current?.id !== openId) opened.current = stored.data?.id === openId ? stored.data : null;
-  const editing = opened.current && mayChange(opened.current) ? opened.current : null;
 
   const handleFormClose = (refresh?: boolean) => {
     setCreating(false);
@@ -83,23 +106,36 @@ export default function PeripheralPoliciesList() {
     if (refresh) read.reload();
   };
 
+  // Switching on sends the whole rule, so the question is about the stored one: the row may be older.
+  const asking = useRef(false);
+  const askSwitch = async (policy: PeripheralPolicy) => {
+    if (policy.isActive) return setSwitching(policy);
+    if (asking.current) return;
+    asking.current = true;
+    try {
+      const stored = await readStoredPolicy(storedPolicyUrl(policy.id));
+      if (stored.isActive) read.reload();
+      else setSwitching(stored);
+    } catch (err) {
+      // Null: the session ended, and the login page takes over.
+      if (loadErrorFromThrown(err)) showToast({ type: "error", message: t("peripheralPoliciesList.openFailed") });
+    } finally {
+      asking.current = false;
+    }
+  };
+
   const switchPolicy = async () => {
     if (!switching || busy) return;
-    const { id, name, isActive } = switching;
+    const { id, name, deviceClass, action, isActive } = switching;
     setBusy(true);
     try {
       surfaceSyncWarning(await runAction({
-        request: async () => {
-          if (isActive) return fetchWithAuth(`/peripherals/policies/${id}/disable`, { method: "POST" });
-          // Switching on sends the whole rule, so it is read first: the row may be older than the policy.
-          const now = await fetchWithAuth(`/peripherals/policies/${id}`);
-          if (!now.ok) return now;
-          const { data } = (await now.json()) as { data: PeripheralPolicy };
-          return fetchWithAuth("/peripherals/policies", {
-            method: "POST",
-            body: JSON.stringify({ id, name: data.name, deviceClass: data.deviceClass, action: data.action, isActive: true }),
-          });
-        },
+        request: () => isActive
+          ? fetchWithAuth(`/peripherals/policies/${id}/disable`, { method: "POST" })
+          : fetchWithAuth("/peripherals/policies", {
+              method: "POST",
+              body: JSON.stringify({ id, name, deviceClass, action, isActive: true }),
+            }),
         errorFallback: t("peripheralPolicyForm.errors.save"),
         successMessage: t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${isActive ? "offDone" : "onDone"}`, { name }),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
@@ -318,7 +354,7 @@ export default function PeripheralPoliciesList() {
                         {mayChange(policy) && (
                           <button
                             type="button"
-                            onClick={() => setSwitching(policy)}
+                            onClick={() => void askSwitch(policy)}
                             aria-label={t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${policy.isActive ? "offNamed" : "onNamed"}`, { name: policy.name })}
                             data-testid={`peripheral-policy-switch-${policy.id}`}
                             className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
@@ -343,16 +379,12 @@ export default function PeripheralPoliciesList() {
         )}
       </ReadRegion>
 
-      {stored.error && !editing && (
-        <ErrorState title={t("peripheralPoliciesList.openFailed")} onRetry={stored.reload} testId="peripheral-policy-open-error" />
-      )}
-      {(creating || editing) && (
-        <PeripheralPolicyForm
-          key={editing?.id ?? "new"}
-          policy={editing}
-          onClose={handleFormClose}
-        />
-      )}
+      <UnsavedFormsContext.Provider value={register}>
+        {canWrite && openId
+          ? <OpenPolicy key={openId} id={openId} onClose={handleFormClose} />
+          : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
+      </UnsavedFormsContext.Provider>
+      {leaveViewDialog}
       {switching && (
         <ConfirmDialog
           open

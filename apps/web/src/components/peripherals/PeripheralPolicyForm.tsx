@@ -7,6 +7,7 @@ import { runAction, ActionError } from "@/lib/runAction";
 import type { PeripheralPolicy } from "./peripheralView";
 import { useTranslation } from "react-i18next";
 import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { Drawer } from "../shared/Drawer";
 
@@ -112,6 +113,7 @@ export default function PeripheralPolicyForm({
 
   const entered = JSON.stringify([ownerScope, fleet.orgId, name, deviceClass, action, isActive, exceptions]);
   const [opened] = useState(entered);
+  useUnsavedForm(entered !== opened);
   const guard = useDiscardGuard({ dirty: entered !== opened, busy: saving, onClose: () => onClose() });
 
   const targetLabel = isEdit && policy ? targetSummary(policy, t) : null;

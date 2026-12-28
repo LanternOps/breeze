@@ -22,6 +22,19 @@ export const peripheralName = ({ vendor, product, serialNumber }: BlockedPeriphe
 export const allowChoices = ({ vendor, product, serialNumber }: BlockedPeripheral): Array<'one' | 'model'> =>
   [...(serialNumber ? ['one' as const] : []), ...(vendor && product ? ['model' as const] : [])];
 
+const covers = (rule: unknown, value: string | null | undefined) => !rule || String(rule).toLowerCase() === (value ?? '').toLowerCase();
+
+/** The choices that an exception of the policy covers already, matched as the agent matches them. */
+function coveredChoices(blocked: BlockedPeripheral, policy: PeripheralPolicy): Array<'one' | 'model'> {
+  const matching = (policy.exceptions ?? []).filter((rule) =>
+    rule.allow === true
+    && Boolean(rule.vendor || rule.product || rule.serialNumber)
+    && !(rule.expiresAt && Date.parse(String(rule.expiresAt)) < Date.now())
+    && covers(rule.vendor, blocked.vendor) && covers(rule.product, blocked.product) && covers(rule.serialNumber, blocked.serialNumber));
+  if (matching.length === 0) return [];
+  return matching.some((rule) => !rule.serialNumber) ? ['one', 'model'] : ['one'];
+}
+
 /** Lets a blocked peripheral through: an exception in the policy that stopped it. */
 export default function AllowPeripheralDialog({ blocked, onClose }: { blocked: BlockedPeripheral; onClose: () => void }) {
   const { t } = useTranslation('peripherals');
@@ -30,15 +43,18 @@ export default function AllowPeripheralDialog({ blocked, onClose }: { blocked: B
   const { mayChange } = useMayChangePolicy();
   const { policyId, vendor, product, serialNumber } = blocked;
   const model = [vendor, product].filter(Boolean).join(' ');
-  const choices = allowChoices(blocked);
-  const [chosen, setChosen] = useState(choices[0]);
+  const [picked, setPicked] = useState<'one' | 'model' | null>(null);
   const [saving, setSaving] = useState(false);
   const read = useRead(`/peripherals/policies/${policyId}`, async (url, signal) =>
     (await readBody<{ data: PeripheralPolicy }>(await fetchWithAuth(url, { signal }))).data);
   const policy = read.data;
+  // An event from before an exception still offers Allow, and the server would add the same one again.
+  const covered = policy ? coveredChoices(blocked, policy) : [];
+  const choices = allowChoices(blocked).filter((choice) => !covered.includes(choice));
+  const chosen = picked ?? choices[0];
 
   const save = async () => {
-    if (!policy || saving) return;
+    if (!policy || !chosen || saving) return;
     setSaving(true);
     try {
       surfaceSyncWarning(await runAction({
@@ -79,6 +95,8 @@ export default function AllowPeripheralDialog({ blocked, onClose }: { blocked: B
             <p className="text-sm">{t('peripheralActivityLog.allow.partnerWideOnly', { policy: found.name })}</p>
           ) : (
             <>
+              {covered.length > 0 && <p className="mb-2 text-sm">{t('peripheralActivityLog.allow.already', { policy: found.name })}</p>}
+              {choices.length > 0 && <>
               <p className="text-sm text-muted-foreground">
                 {t(/* i18n-dynamic */ `peripheralActivityLog.allow.${found.orgId === null ? 'explainPartnerWide' : 'explain'}`, { policy: found.name })}
               </p>
@@ -86,11 +104,12 @@ export default function AllowPeripheralDialog({ blocked, onClose }: { blocked: B
                 <legend className="sr-only">{t('peripheralActivityLog.allow.which')}</legend>
                 {choices.map((choice) => (
                   <label key={choice} className="flex items-start gap-2 text-sm">
-                    <input type="radio" name={group} className="mt-0.5" checked={choice === chosen} onChange={() => setChosen(choice)} />
+                    <input type="radio" name={group} className="mt-0.5" checked={choice === chosen} onChange={() => setPicked(choice)} />
                     <span>{t(/* i18n-dynamic */ `peripheralActivityLog.allow.${choice}`, { model, serial: serialNumber })}</span>
                   </label>
                 ))}
               </fieldset>
+              </>}
             </>
           )}
         </ReadRegion>
@@ -99,7 +118,7 @@ export default function AllowPeripheralDialog({ blocked, onClose }: { blocked: B
         <button type="button" onClick={onClose} disabled={saving} className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50">
           {t('common:actions.cancel')}
         </button>
-        {policy && mayChange(policy) && (
+        {policy && chosen && mayChange(policy) && (
           <button type="button" onClick={() => void save()} disabled={saving} data-testid="peripheral-allow-confirm" className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
             {t('peripheralPoliciesList.actions.allow')}
           </button>

@@ -49,6 +49,7 @@
       "explain": "Viene aggiunta un’eccezione al criterio “{{policy}}”. Si applica a tutti i dispositivi coperti dal criterio.",
       "explainPartnerWide": "Viene aggiunta un’eccezione al criterio “{{policy}}”, che copre tutte le organizzazioni. Si applica anche ai loro dispositivi.",
       "partnerWideOnly": "Il criterio “{{policy}}” copre tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può aggiungervi un’eccezione.",
+      "already": "“{{policy}}” consente già questa periferica. Gli eventi precedenti a quella modifica mostrano ancora ciò che è successo allora.",
       "which": "Che cosa consentire",
       "one": "Solo questa, in base al numero di serie ({{serial}})",
       "model": "Tutte quelle di questa marca e modello ({{model}})",

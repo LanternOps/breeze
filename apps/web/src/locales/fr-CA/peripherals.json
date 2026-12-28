@@ -49,6 +49,7 @@
       "explain": "Une exception est ajoutée à la politique « {{policy}} ». Elle s’applique sur tous les appareils que la politique couvre.",
       "explainPartnerWide": "Une exception est ajoutée à la politique « {{policy}} », qui couvre toutes les organisations. Elle s’applique aussi sur leurs appareils.",
       "partnerWideOnly": "La politique « {{policy}} » couvre toutes les organisations. Seule une personne qui gère les politiques de toutes les organisations peut y ajouter une exception.",
+      "already": "« {{policy}} » autorise déjà ce périphérique. Les événements antérieurs à cette modification montrent toujours ce qui s’est passé alors.",
       "which": "Ce qui est autorisé",
       "one": "Uniquement celui-ci, d’après son numéro de série ({{serial}})",
       "model": "Tous ceux de cette marque et de ce modèle ({{model}})",
