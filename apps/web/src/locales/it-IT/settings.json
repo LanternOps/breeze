@@ -8407,8 +8407,8 @@
       "noUndo": "Non esiste un'unica azione che annulli lo spostamento."
     },
     "keys": {
-      "heading": "Chiavi API attive create da questa persona ({{total}})",
-      "note": "Questo elenco non distingue le chiavi che appartengono a un'entità servizio. Quelle continuano a funzionare; le altre vengono revocate.",
+      "revoked": "Chiavi API attive che lo spostamento revoca ({{total}})",
+      "kept": "Chiavi attive di entità servizio create da questa persona, che continuano a funzionare ({{total}})",
       "error": "Impossibile caricare le chiavi API attive create da questa persona, quindi non sono elencate qui."
     },
     "noFactor": "Questo spostamento richiede un'app di autenticazione o una passkey sul tuo account, che non ha nessuna delle due. Configurane una e riprova.",

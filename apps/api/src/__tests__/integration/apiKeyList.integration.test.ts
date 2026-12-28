@@ -6,7 +6,7 @@ import './setup';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { apiKeys } from '../../db/schema';
+import { apiKeys, servicePrincipals } from '../../db/schema';
 import { apiKeyRoutes } from '../../routes/apiKeys';
 import { createIntegrationTestClient, createOrganization, createPartner, createUser, type IntegrationTestClient } from './db-utils';
 import { getTestDb } from './setup';
@@ -31,7 +31,7 @@ async function key(name: string, extra: Partial<typeof apiKeys.$inferInsert> = {
 async function list(query: string) {
   const res = await admin.get(`/api-keys?${query}`);
   expect(res.status).toBe(200);
-  const body = await res.json() as { data: Array<{ id: string; name: string; status: string; orgName: string }>; pagination: { total: number } };
+  const body = await res.json() as { data: Array<{ id: string; name: string; status: string; orgName: string; principalType: string }>; pagination: { total: number } };
   return { names: body.data.map((k) => k.name).sort(), rows: body.data, total: body.pagination.total };
 }
 
@@ -56,6 +56,18 @@ describe('GET /api-keys filters', () => {
     expect((await list('search=zz9q')).names).toEqual(['By prefix']);
     expect(await list('search=backup&limit=1&page=2')).toMatchObject({ rows: [expect.anything()], total: 2 });
     expect((await list('search=backup')).rows[0]!.orgName).toBe(admin.env.organization.name);
+  });
+
+  runDb('says which keys belong to a service principal, in the list and in the details', async () => {
+    const [principal] = await getTestDb().insert(servicePrincipals).values({
+      orgId: admin.env.organization.id, name: 'Nightly export', createdBy: admin.env.user.id,
+    }).returning({ id: servicePrincipals.id });
+    await key('Own');
+    const serviceId = await key('Of the principal', { principalType: 'service', principalId: principal!.id });
+
+    expect(Object.fromEntries((await list('status=active')).rows.map((k) => [k.name, k.principalType])))
+      .toEqual({ Own: 'human', 'Of the principal': 'service' });
+    expect(await (await admin.get(`/api-keys/${serviceId}`)).json()).toMatchObject({ principalType: 'service' });
   });
 
   runDb('lets the expiry date decide between active and expired, as the details do', async () => {

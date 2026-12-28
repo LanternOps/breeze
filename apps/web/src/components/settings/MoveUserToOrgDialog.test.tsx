@@ -38,8 +38,9 @@ const ROLES = [
 ];
 const SITES = [{ id: 'site-a', name: 'Head office' }, { id: 'site-b', name: 'Warehouse' }];
 const KEYS = [
-  { id: 'k-1', name: 'Reporting', keyPrefix: 'brz_aaaa', orgName: 'Acme Dental', createdBy: PAT.id },
-  { id: 'k-2', name: 'Somebody else', keyPrefix: 'brz_bbbb', orgName: 'Acme Dental', createdBy: 'u-other' },
+  { id: 'k-1', name: 'Reporting', keyPrefix: 'brz_aaaa', orgName: 'Acme Dental', createdBy: PAT.id, principalType: 'human' },
+  { id: 'k-2', name: 'Somebody else', keyPrefix: 'brz_bbbb', orgName: 'Acme Dental', createdBy: 'u-other', principalType: 'human' },
+  { id: 'k-3', name: 'Nightly export', keyPrefix: 'brz_cccc', orgName: 'Brightside Law', createdBy: PAT.id, principalType: 'service' },
 ];
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -192,15 +193,25 @@ describe('MoveUserToOrgDialog — consequences', () => {
     expect(moves()).toHaveLength(0);
   });
 
-  it('list the active keys the person created, over all organizations', async () => {
+  it('list the active keys the person created, over all organizations, and which of them stay', async () => {
     show();
     await chooseOrg();
-    const keys = await screen.findByTestId('move-user-keys');
-    expect(keys).toHaveTextContent('Active API keys they created (1)');
-    expect(keys).toHaveTextContent('Reporting brz_aaaa · Acme Dental');
-    expect(keys).not.toHaveTextContent('Somebody else');
+    const revoked = await screen.findByTestId('move-user-keys-revoked');
+    expect(revoked).toHaveTextContent('Active API keys the move revokes (1)');
+    expect(within(revoked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Reporting brz_aaaa · Acme Dental']);
+    const kept = screen.getByTestId('move-user-keys-kept');
+    expect(kept).toHaveTextContent('which keep working (1)');
+    expect(within(kept).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Nightly export brz_cccc · Brightside Law']);
     const read = vi.mocked(fetchWithAuth).mock.calls.find(([path]) => String(path).startsWith('/api-keys'));
     expect(read![1]).toMatchObject({ skipOrgIdInjection: true });
+  });
+
+  it('leave out a group of keys that is empty', async () => {
+    reads['/api-keys'] = () => page(KEYS.filter((key) => key.principalType === 'human'));
+    show();
+    await chooseOrg();
+    await screen.findByTestId('move-user-keys-revoked');
+    expect(screen.queryByTestId('move-user-keys-kept')).toBeNull();
   });
 
   it('say that the keys could not be read instead of listing none', async () => {

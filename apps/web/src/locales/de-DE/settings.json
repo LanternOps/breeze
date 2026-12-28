@@ -8351,8 +8351,8 @@
       "noUndo": "Es gibt keinen einzelnen Schritt, der dies rückgängig macht."
     },
     "keys": {
-      "heading": "Aktive API-Schlüssel, die die Person erstellt hat ({{total}})",
-      "note": "Diese Liste zeigt nicht, welche Schlüssel zu einem Dienstprinzipal gehören. Diese funktionieren weiter, die übrigen werden widerrufen.",
+      "revoked": "Aktive API-Schlüssel, die durch das Verschieben widerrufen werden ({{total}})",
+      "kept": "Von der Person erstellte aktive Schlüssel für Dienstprinzipale, die weiter funktionieren ({{total}})",
       "error": "Die aktiven API-Schlüssel, die die Person erstellt hat, konnten nicht geladen werden und sind daher hier nicht aufgeführt."
     },
     "noFactor": "Für das Verschieben ist eine Authentifizierungs-App oder ein Passkey in Ihrem eigenen Konto erforderlich, und beides fehlt. Richten Sie eines davon ein und versuchen Sie es dann erneut.",

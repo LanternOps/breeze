@@ -8417,8 +8417,8 @@
       "noUndo": "Não há uma ação única que desfaça isso."
     },
     "keys": {
-      "heading": "Chaves de API ativas que a pessoa criou ({{total}})",
-      "note": "Esta lista não distingue as chaves que pertencem a uma entidade de serviço. Essas continuam funcionando; as outras são revogadas.",
+      "revoked": "Chaves de API ativas que a mudança revoga ({{total}})",
+      "kept": "Chaves ativas de entidades de serviço que a pessoa criou e que continuam funcionando ({{total}})",
       "error": "Não foi possível carregar as chaves de API ativas que a pessoa criou, por isso elas não aparecem aqui."
     },
     "noFactor": "Esta mudança exige um app autenticador ou uma chave de acesso na sua própria conta, e ela não tem nenhum dos dois. Configure um e tente novamente.",
