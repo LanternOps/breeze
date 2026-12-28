@@ -37,6 +37,7 @@ import {
   buildUnsuppressAlertCas,
 } from '../../services/alertService';
 import { acknowledgeAlert } from '../../services/alertActions';
+import { isAlertStale, staleAlertColumn, staleAlertCondition, staleAlertFields, staleAlertFilter } from '../../services/alertStaleness';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { publishEvent } from '../../services/eventBus';
 import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
@@ -465,6 +466,10 @@ alertsRoutes.get(
       conditions.push(hideAiNoiseCondition(perms?.allowedSiteIds === undefined));
     }
 
+    if (query.stale) {
+      conditions.push(staleAlertFilter(query.stale === 'true'));
+    }
+
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
     // Get total count. A site filter joins devices exactly as the rows do, so
@@ -510,6 +515,9 @@ alertsRoutes.get(
         createdAt: alerts.createdAt,
         deviceHostname: devices.hostname,
         deviceDisplayName: devices.displayName,
+        // #13532 — read together, so the flag and its time agree.
+        deviceLastSeenAt: devices.lastSeenAt,
+        stale: staleAlertColumn(),
         ruleName: alertRules.name,
         // Org name for the fleet (All-organizations) view, where the web list
         // shows an Organization column so cross-org rows stay legible.
@@ -584,9 +592,10 @@ alertsRoutes.get(
     const correlatedAlerts = attachAlertCorrelationSummaries(alertsWithSubjects, correlationRows);
     const data = correlatedAlerts.map((alert) => {
       const verdict = verdictMap.get(alert.id);
-      const { deviceDisplayName, ...rest } = alert;
+      const { deviceDisplayName, deviceLastSeenAt, ...rest } = alert;
       return fillStoredAlertCopy({
         ...rest,
+        ...staleAlertFields(alert.stale, deviceLastSeenAt),
         aiVerdict: verdict
           ? {
             ...projectAlertAiVerdictSummary(verdict),
@@ -643,7 +652,8 @@ alertsRoutes.get(
             bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
             openBySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
             byStatus: { active: 0, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
-            total: 0
+            total: 0,
+            stale: 0
           });
         }
         orgFilter = inArray(alerts.orgId, orgIds) as ReturnType<typeof eq>;
@@ -703,6 +713,14 @@ alertsRoutes.get(
       .where(and(visibleFilter, inArray(alerts.status, ['active', 'acknowledged'])))
       .groupBy(alerts.severity);
 
+    // #13532 — open alerts on offline devices, a subset of the open counts
+    // above (which still include them). Equals `GET /alerts?stale=true`.
+    const staleResult = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(alerts)
+      .leftJoin(devices, devicesJoin)
+      .where(and(visibleFilter, staleAlertCondition()));
+
     // Format response
     const bySeverity = {
       critical: 0,
@@ -737,7 +755,8 @@ alertsRoutes.get(
       bySeverity,
       openBySeverity,
       byStatus,
-      total: Number(totalResult[0]?.count ?? 0)
+      total: Number(totalResult[0]?.count ?? 0),
+      stale: Number(staleResult[0]?.count ?? 0)
     });
   }
 );
@@ -849,7 +868,7 @@ alertsRoutes.post(
 
     // Action-specific. `acknowledge` accepts ALERTS_ACKNOWLEDGE or
     // ALERTS_WRITE; every other action still demands ALERTS_WRITE.
-    const { action, alertIds, until } = parsed.data;
+    const { action, alertIds, until, onlyIfStale } = parsed.data;
     if (!(action === 'acknowledge' ? canWrite || canAck : canWrite)) {
       throw new HTTPException(403, { message: 'Permission denied' });
     }
@@ -902,6 +921,9 @@ alertsRoutes.post(
     const updatedIds: string[] = [];
     const skippedIds: string[] = [];
     const failedIds: string[] = [];
+    // #13532 — the part of `skippedIds` an `onlyIfStale` resolve left open
+    // because the alert is no longer stale.
+    const notStaleIds: string[] = [];
 
     for (const alert of accessible) {
       try {
@@ -973,8 +995,24 @@ alertsRoutes.post(
               resolvedBy: auth.user.id,
               resolutionReason: 'manual',
             })
-            .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
+            // #13532 — `onlyIfStale` is re-checked by this statement, so a
+            // device that came back since the caller listed the alert keeps it.
+            .where(and(
+              eq(alerts.id, alert.id),
+              eq(alerts.status, alert.status),
+              onlyIfStale ? staleAlertCondition() : undefined,
+            ))
             .returning({ id: alerts.id }));
+          if (onlyIfStale && written.length === 0) {
+            // Nothing written: say which precondition failed. An alert still in
+            // the status we read was refused for not being stale.
+            const unchanged = await withDbTransaction(async () => db
+              .select({ id: alerts.id })
+              .from(alerts)
+              .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
+              .limit(1));
+            if (unchanged.length > 0) notStaleIds.push(alert.id);
+          }
         }
         if (written.length === 0) {
           // Status changed between our snapshot and the write — don't emit
@@ -1093,11 +1131,15 @@ alertsRoutes.post(
           updated: b.updated.length,
           skipped: b.skipped.length,
           failed: b.failed.length,
+          ...(onlyIfStale ? { onlyIfStale: true } : {}),
         },
       });
     }
 
-    return c.json({ ...results, updatedIds, skippedIds, failedIds });
+    return c.json({
+      ...results, updatedIds, skippedIds, failedIds,
+      ...(onlyIfStale ? { notStaleIds } : {}),
+    });
   }
 );
 
@@ -1594,7 +1636,10 @@ alertsRoutes.get(
       .where(and(eq(sites.id, siteId), eq(sites.orgId, alert.orgId)))
       .limit(1);
 
+    const stale = await isAlertStale(alert.id);
+
     return c.json(withMlAlertContext(fillStoredAlertCopy({
+      ...staleAlertFields(stale, device?.lastSeenAt),
       ...alertWithActorNames,
       ...alertWithSubject,
       orgName: org?.name ?? null,
