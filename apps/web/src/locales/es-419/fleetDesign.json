@@ -13,6 +13,7 @@
     "empty": "Todavía no hay diseños de flota para esta organización.",
     "loadError": "No se pudieron cargar los diseños de flota.",
     "detailLoadError": "No se pudo cargar este diseño de flota.",
+    "detailStale": "No se pudo volver a leer este diseño, por lo que lo que ve aquí puede estar desactualizado.",
     "loadingDesign": "Cargando diseño…",
     "downloadPdf": "Descargar PDF",
     "downloadFailed": "No se pudo descargar el PDF.",
@@ -83,6 +84,8 @@
     "none": "No hay nada aquí.",
     "applied": "Aplicado",
     "unnamedDevice": "Un dispositivo",
+    "functionGroup": "Grupo de dispositivos “{{name}}”",
+    "functionPolicy": "Política “{{name}}”",
     "findingCount": "{{title}} — {{count}} dispositivos",
     "functionMeta": "{{count}} dispositivos · {{pct}}% de confianza",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -135,7 +138,14 @@
   "result": {
     "applied": "Se aplicaron {{count}} elemento(s).",
     "skipped": "Se omitieron {{count}} elemento(s) ya aplicados.",
-    "partial": "Aplicado parcialmente — falló en el paso {{step}}: {{reason}}",
+    "partial": "Solo se aplicó una parte del diseño.",
+    "stoppedAt": {
+      "groups": "Se detuvo en los grupos de dispositivos: no se creó ni cambió ninguno, ni nada de lo que sigue.",
+      "policies": "Se detuvo en las políticas de supervisión: no se creó ni cambió ninguna, ni nada de lo que sigue.",
+      "scripts": "Se detuvo en los scripts: no se creó ninguno, ni nada de lo que sigue.",
+      "roles": "Se detuvo en las correcciones de rol: no se hizo ninguna.",
+      "other": "El resto no se pudo aplicar."
+    },
     "rollback": "Revertir lo aplicado",
     "rollbackDone": "Se revirtieron {{count}} elemento(s).",
     "rollbackRefused": "Algunos elementos no se pudieron revertir:",

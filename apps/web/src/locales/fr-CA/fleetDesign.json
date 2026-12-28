@@ -13,6 +13,7 @@
     "empty": "Aucune conception de flotte pour cette organisation pour le moment.",
     "loadError": "Échec du chargement des conceptions de flotte.",
     "detailLoadError": "Échec du chargement de cette conception de flotte.",
+    "detailStale": "Cette conception n’a pas pu être relue; ce qui est affiché ici n’est peut-être plus à jour.",
     "loadingDesign": "Chargement de la conception…",
     "downloadPdf": "Télécharger le PDF",
     "downloadFailed": "Échec du téléchargement du PDF.",
@@ -83,6 +84,8 @@
     "none": "Rien ici.",
     "applied": "Appliqué",
     "unnamedDevice": "Un appareil",
+    "functionGroup": "Groupe d’appareils « {{name}} »",
+    "functionPolicy": "Politique « {{name}} »",
     "findingCount": "{{title}} — {{count}} appareils",
     "functionMeta": "{{count}} appareils · {{pct}}% de confiance",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -135,7 +138,14 @@
   "result": {
     "applied": "{{count}} élément(s) appliqué(s).",
     "skipped": "{{count}} élément(s) déjà appliqué(s) ignoré(s).",
-    "partial": "Partiellement appliqué — échec à l'étape {{step}} : {{reason}}",
+    "partial": "Seule une partie de la conception a été appliquée.",
+    "stoppedAt": {
+      "groups": "L’application s’est arrêtée aux groupes d’appareils : aucun n’a été créé ni modifié, ni rien de ce qui suit.",
+      "policies": "L’application s’est arrêtée aux politiques de surveillance : aucune n’a été créée ni modifiée, ni rien de ce qui suit.",
+      "scripts": "L’application s’est arrêtée aux scripts : aucun n’a été créé, ni rien de ce qui suit.",
+      "roles": "L’application s’est arrêtée aux corrections de rôle : aucune n’a été faite.",
+      "other": "Le reste n’a pas pu être appliqué."
+    },
     "rollback": "Annuler ce qui a été appliqué",
     "rollbackDone": "{{count}} élément(s) annulé(s).",
     "rollbackRefused": "Certains éléments n'ont pas pu être annulés :",

@@ -547,6 +547,42 @@ describe('FleetDesignPage', () => {
     await waitFor(() => expect(listDesignsMock.mock.calls.length).toBe(reads + 1));
   });
 
+  it('keeps what a rollback refused when the design cannot be read again, and offers Retry', async () => {
+    listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
+    rollbackMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ rolledBack: [], refused: [{ itemRef: 'monitoring:shared_workstation:rule:0', reason: 'modified_since_apply' }] }),
+    });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+    getDesignMock.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(await screen.findByTestId('fleet-design-rollback-confirm'));
+
+    expect(await screen.findByTestId('fleet-design-detail-error')).toHaveTextContent('may be out of date');
+    expect(screen.getByTestId('fleet-design-rollback-refused')).toHaveTextContent('High CPU: it was changed after the design was applied');
+
+    const reads = getDesignMock.mock.calls.length;
+    fireEvent.click(screen.getByTestId('fleet-design-detail-retry'));
+    await waitFor(() => expect(getDesignMock.mock.calls.length).toBe(reads + 1));
+    await waitFor(() => expect(screen.queryByTestId('fleet-design-detail-error')).toBeNull());
+    expect(screen.getByTestId('fleet-design-rollback-refused')).toBeInTheDocument();
+  });
+
+  it('offers Retry for a design that could not be read at all, and never shows another one in its place', async () => {
+    listDesignsMock.mockResolvedValue([LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-3' }]);
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    await screen.findByTestId('fleet-design-section-found');
+    getDesignMock.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(screen.getByTestId('fleet-design-list-row-run-3'));
+    expect(await screen.findByTestId('fleet-design-detail-error')).toHaveTextContent('Failed to load this Fleet Design.');
+    expect(screen.queryByTestId('fleet-design-section-found')).toBeNull();
+    fireEvent.click(screen.getByTestId('fleet-design-detail-retry'));
+    await screen.findByTestId('fleet-design-section-found');
+    expect(getDesignMock).toHaveBeenLastCalledWith('run-3');
+  });
+
   it('says which items a rollback left as they are, by name and with the reason in words', async () => {
     listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
     rollbackMock.mockResolvedValue({

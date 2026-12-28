@@ -13,6 +13,7 @@
     "empty": "Nessuna progettazione flotta ancora per questa organizzazione.",
     "loadError": "Impossibile caricare le progettazioni flotta.",
     "detailLoadError": "Impossibile caricare questa progettazione flotta.",
+    "detailStale": "Non è stato possibile rileggere questa progettazione, quindi ciò che vedi potrebbe non essere aggiornato.",
     "loadingDesign": "Caricamento progettazione…",
     "downloadPdf": "Scarica PDF",
     "downloadFailed": "Impossibile scaricare il PDF.",
@@ -83,6 +84,8 @@
     "none": "Niente qui.",
     "applied": "Applicato",
     "unnamedDevice": "Un dispositivo",
+    "functionGroup": "Gruppo di dispositivi “{{name}}”",
+    "functionPolicy": "Criterio “{{name}}”",
     "findingCount": "{{title}} — {{count}} dispositivi",
     "functionMeta": "{{count}} dispositivi · {{pct}}% di confidenza",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -135,7 +138,14 @@
   "result": {
     "applied": "{{count}} elemento/i applicato/i.",
     "skipped": "{{count}} elemento/i già applicato/i ignorato/i.",
-    "partial": "Applicato parzialmente — errore al passaggio {{step}}: {{reason}}",
+    "partial": "È stata applicata solo una parte della progettazione.",
+    "stoppedAt": {
+      "groups": "Si è fermata ai gruppi di dispositivi: nessuno è stato creato o modificato, né nulla di ciò che segue.",
+      "policies": "Si è fermata ai criteri di monitoraggio: nessuno è stato creato o modificato, né nulla di ciò che segue.",
+      "scripts": "Si è fermata agli script: nessuno è stato creato, né nulla di ciò che segue.",
+      "roles": "Si è fermata alle correzioni di ruolo: nessuna è stata eseguita.",
+      "other": "Il resto non è stato applicato."
+    },
     "rollback": "Ripristina quanto applicato",
     "rollbackDone": "{{count}} elemento/i ripristinato/i.",
     "rollbackRefused": "Alcuni elementi non è stato possibile ripristinarli:",

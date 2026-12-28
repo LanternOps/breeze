@@ -12,7 +12,9 @@ export function designItemName(t: T, ref: string, outcome?: FleetDesignOutcome, 
     case "policy":
     case "functions": {
       const entry = [...(sections?.functions ?? []), ...(sections?.unsure.lowConfidenceFunctions ?? [])].find((f) => f.functionKey === key);
-      return getDeviceFunctionLabel(key, entry?.label);
+      const name = getDeviceFunctionLabel(key, entry?.label);
+      // One function has both: the group of its devices, and the policy with its monitoring.
+      return section === "policy" ? t("items.functionPolicy", { name }) : t("items.functionGroup", { name });
     }
     case "monitoring": {
       const entry = sections?.monitoring.find((m) => m.functionKey === key);
@@ -60,6 +62,17 @@ function reasonText(t: T, reason: string): string {
     case "policy_missing": return t("reasons.policyGone");
     case "scripts_write_required": return t("reasons.needsScriptsWrite");
     default: return reason;
+  }
+}
+
+/** Where an apply stopped, by the number of its step; the server's own reason is technical text. */
+export function applyStoppedText(t: T, step: number): string {
+  switch (step) {
+    case 1: return t("result.stoppedAt.groups");
+    case 3: return t("result.stoppedAt.policies");
+    case 4: return t("result.stoppedAt.scripts");
+    case 5: return t("result.stoppedAt.roles");
+    default: return t("result.stoppedAt.other");
   }
 }
 

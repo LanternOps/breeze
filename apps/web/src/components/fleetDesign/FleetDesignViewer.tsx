@@ -99,7 +99,7 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
   const { sections } = outcome;
   const roleCorrectionLabel = (rc: FleetDesignOutcome["sections"]["unsure"]["roleCorrections"][number]) => (
     <>
-      <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? rc.deviceId} />{" "}
+      <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? t("items.unnamedDevice")} />{" "}
       {t("items.roleCorrectionLabel", { from: getDeviceRoleLabel(rc.currentRole), to: getDeviceRoleLabel(rc.proposedRole) })}
     </>
   );
@@ -290,7 +290,7 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
             <ul className="mt-1 list-disc space-y-1 pl-5">
               {sections.unsure.unreachableDevices.map((id) => (
                 <li key={id}>
-                  <EntityLink kind="device" id={id} name={deviceNames[id] ?? id} className={deviceNames[id] ? undefined : "font-mono text-xs"} />
+                  <EntityLink kind="device" id={id} name={deviceNames[id] ?? t("items.unnamedDevice")} />
                 </li>
               ))}
             </ul>

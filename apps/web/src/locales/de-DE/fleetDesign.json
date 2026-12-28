@@ -13,6 +13,7 @@
     "empty": "Für diese Organisation gibt es noch keine Flottendesigns.",
     "loadError": "Flottendesigns konnten nicht geladen werden.",
     "detailLoadError": "Dieses Flottendesign konnte nicht geladen werden.",
+    "detailStale": "Dieses Design konnte nicht erneut gelesen werden, daher ist die Anzeige möglicherweise veraltet.",
     "loadingDesign": "Design wird geladen …",
     "downloadPdf": "PDF herunterladen",
     "downloadFailed": "Das PDF konnte nicht heruntergeladen werden.",
@@ -83,6 +84,8 @@
     "none": "Hier gibt es nichts.",
     "applied": "Angewendet",
     "unnamedDevice": "Ein Gerät",
+    "functionGroup": "Gerätegruppe „{{name}}“",
+    "functionPolicy": "Richtlinie „{{name}}“",
     "findingCount": "{{title}} — {{count}} Geräte",
     "functionMeta": "{{count}} Geräte · {{pct}}% Konfidenz",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -135,7 +138,14 @@
   "result": {
     "applied": "{{count}} Element(e) angewendet.",
     "skipped": "{{count}} bereits angewendete Element(e) übersprungen.",
-    "partial": "Teilweise angewendet — Fehler bei Schritt {{step}}: {{reason}}",
+    "partial": "Nur ein Teil des Designs wurde angewendet.",
+    "stoppedAt": {
+      "groups": "Der Vorgang brach bei den Gerätegruppen ab: Keine davon wurde erstellt oder geändert, auch nichts, was danach kommt.",
+      "policies": "Der Vorgang brach bei den Überwachungsrichtlinien ab: Keine davon wurde erstellt oder geändert, auch nichts, was danach kommt.",
+      "scripts": "Der Vorgang brach bei den Skripten ab: Keines davon wurde erstellt, auch nichts, was danach kommt.",
+      "roles": "Der Vorgang brach bei den Rollenkorrekturen ab: Keine davon wurde vorgenommen.",
+      "other": "Der Rest konnte nicht angewendet werden."
+    },
     "rollback": "Angewendete Änderungen zurücksetzen",
     "rollbackDone": "{{count}} Element(e) zurückgesetzt.",
     "rollbackRefused": "Einige Elemente konnten nicht zurückgesetzt werden:",

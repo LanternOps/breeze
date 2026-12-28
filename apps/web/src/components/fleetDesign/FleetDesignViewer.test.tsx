@@ -222,7 +222,8 @@ describe('monitor-shaped rule proposals (W05c2 Task 15)', () => {
     render(<Harness outcome={outcome} deviceNames={{ d3: 'FILE-01', d4: 'KIOSK-02' }} />);
     expect(screen.getByRole('link', { name: 'FILE-01' })).toHaveAttribute('href', '/devices/d3');
     expect(screen.getByText('KIOSK-02').closest('a')).toHaveAttribute('href', '/devices/d4');
-    // Not sent (gone, or not for this reader): the id stays.
-    expect(screen.getByText('d5')).toBeInTheDocument();
+    // Not sent (gone, or not for this reader): a word, never the id.
+    expect(screen.getByRole('link', { name: 'A device', hidden: true })).toHaveAttribute('href', '/devices/d5');
+    expect(screen.queryByText('d5')).toBeNull();
   });
 });

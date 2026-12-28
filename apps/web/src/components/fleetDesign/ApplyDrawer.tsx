@@ -14,7 +14,7 @@ import { EntityLink } from "../shared/EntityLink";
 import { ActionError, runAction } from "@/lib/runAction";
 import { apply, previewApply, rollback } from "@/lib/api/fleetDesign";
 import { getDeviceRoleLabel } from "@/lib/deviceRoles";
-import { DesignProblemList } from "./designItems";
+import { applyStoppedText, DesignProblemList } from "./designItems";
 
 /**
  * Fleet Designer W03 (#5653) — the apply drawer: preview -> confirm -> apply,
@@ -215,8 +215,8 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
             <p className="text-sm">{t("result.applied", { count: result.applied.length })}</p>
             {result.skipped.length > 0 && <p className="text-sm text-muted-foreground">{t("result.skipped", { count: result.skipped.length })}</p>}
             {result.partial && (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
-                <p>{t("result.partial", { step: result.partial.failedStep, reason: result.partial.reason })}</p>
+              <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning" data-testid="fleet-design-apply-drawer-partial">
+                <p>{t("result.partial")} {applyStoppedText(t, result.partial.failedStep)}</p>
                 {result.rollbackAvailable && !rollbackResult && (
                   <button
                     type="button"

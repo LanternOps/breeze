@@ -294,6 +294,8 @@ export default function FleetDesignPage() {
   };
 
   const detailSeq = useRef(0);
+  /** The design on the screen, or null. */
+  const detailShownRef = useRef<string | null>(null);
   const loadDetail = useCallback(
     async (reportRunId: string) => {
       const seq = ++detailSeq.current;
@@ -305,10 +307,18 @@ export default function FleetDesignPage() {
         if (seq !== detailSeq.current) return;
         setDetail(d);
         setLedger(l);
+        detailShownRef.current = reportRunId;
         // The design decides: a link can open one of another organization.
         showOrgOfDesign(d.orgId);
       } catch {
         if (seq !== detailSeq.current) return;
+        // Read again (after an apply or a rollback, say), the design stays, and with
+        // it what that action left undone.
+        if (detailShownRef.current === reportRunId) {
+          setDetailError(t("page.detailStale"));
+          return;
+        }
+        detailShownRef.current = null;
         setDetail(null);
         setLedger([]);
         setDetailError(t("page.detailLoadError"));
@@ -355,6 +365,7 @@ export default function FleetDesignPage() {
       detailSeq.current += 1; // drop an answer still on its way
       setDetailLoading(false);
       setDetailError(undefined);
+      detailShownRef.current = null;
       setDetail(null);
       setLedger([]);
     }
@@ -664,8 +675,18 @@ export default function FleetDesignPage() {
       )}
       </StateRegion>
 
-      {detailLoading && <p className="text-sm text-muted-foreground">{t("page.loadingDesign")}</p>}
-      {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+      <StateRegion label={t("page.title")} className="empty:hidden">
+      {detailLoading && <p className="text-sm text-muted-foreground" data-state-loading="">{t("page.loadingDesign")}</p>}
+      {detailError && selectedRunId && (
+        <ReadFailed
+          variant={outcome ? "warning" : "inline"}
+          message={detailError}
+          onRetry={() => loadDetail(selectedRunId)}
+          testId="fleet-design-detail-error"
+          retryTestId="fleet-design-detail-retry"
+        />
+      )}
+      </StateRegion>
 
       {outcome && selectedRunId && (
         <div className="space-y-4">

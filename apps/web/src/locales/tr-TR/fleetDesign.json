@@ -13,6 +13,7 @@
     "empty": "Bu kuruluş için henüz Filo Tasarımı yok.",
     "loadError": "Filo Tasarımları yüklenemedi.",
     "detailLoadError": "Bu Filo Tasarımı yüklenemedi.",
+    "detailStale": "Bu tasarım yeniden okunamadı, bu yüzden burada gördükleriniz güncel olmayabilir.",
     "loadingDesign": "Tasarım yükleniyor…",
     "downloadPdf": "PDF İndir",
     "downloadFailed": "PDF indirilemedi.",
@@ -83,6 +84,8 @@
     "none": "Burada hiçbir şey yok.",
     "applied": "Uygulandı",
     "unnamedDevice": "Bir cihaz",
+    "functionGroup": "“{{name}}” cihaz grubu",
+    "functionPolicy": "“{{name}}” ilkesi",
     "findingCount": "{{title}} — {{count}} cihaz",
     "functionMeta": "{{count}} cihaz · %{{pct}} güven",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -135,7 +138,14 @@
   "result": {
     "applied": "{{count}} öğe uygulandı.",
     "skipped": "Zaten uygulanmış {{count}} öğe atlandı.",
-    "partial": "Kısmen uygulandı — {{step}}. adımda başarısız oldu: {{reason}}",
+    "partial": "Tasarımın yalnızca bir kısmı uygulandı.",
+    "stoppedAt": {
+      "groups": "İşlem cihaz gruplarında durdu: hiçbiri oluşturulmadı veya değiştirilmedi, sonrakiler de uygulanmadı.",
+      "policies": "İşlem izleme ilkelerinde durdu: hiçbiri oluşturulmadı veya değiştirilmedi, sonrakiler de uygulanmadı.",
+      "scripts": "İşlem betiklerde durdu: hiçbiri oluşturulmadı, sonrakiler de uygulanmadı.",
+      "roles": "İşlem rol düzeltmelerinde durdu: hiçbiri yapılmadı.",
+      "other": "Geri kalanı uygulanamadı."
+    },
     "rollback": "Uygulananları geri al",
     "rollbackDone": "{{count}} öğe geri alındı.",
     "rollbackRefused": "Bazı öğeler geri alınamadı:",

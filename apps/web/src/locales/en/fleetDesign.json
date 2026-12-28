@@ -13,6 +13,7 @@
     "empty": "No Fleet Designs yet for this organization.",
     "loadError": "Failed to load Fleet Designs.",
     "detailLoadError": "Failed to load this Fleet Design.",
+    "detailStale": "This design could not be read again, so what you see here may be out of date.",
     "loadingDesign": "Loading design…",
     "downloadPdf": "Download PDF",
     "downloadFailed": "Failed to download the PDF.",
@@ -83,6 +84,8 @@
     "none": "Nothing here.",
     "applied": "Applied",
     "unnamedDevice": "A device",
+    "functionGroup": "Device group “{{name}}”",
+    "functionPolicy": "Policy “{{name}}”",
     "findingCount": "{{title}} — {{count}} devices",
     "functionMeta": "{{count}} devices · {{pct}}% confidence",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -135,7 +138,14 @@
   "result": {
     "applied": "Applied {{count}} item(s).",
     "skipped": "Skipped {{count}} item(s) already applied.",
-    "partial": "Partially applied — failed at step {{step}}: {{reason}}",
+    "partial": "Only part of the design was applied.",
+    "stoppedAt": {
+      "groups": "It stopped at the device groups: none of them was created or changed, nor anything that comes after them.",
+      "policies": "It stopped at the monitoring policies: none of them was created or changed, nor anything that comes after them.",
+      "scripts": "It stopped at the scripts: none of them was created, nor anything that comes after them.",
+      "roles": "It stopped at the role corrections: none of them was made.",
+      "other": "The rest could not be applied."
+    },
     "rollback": "Roll back what was applied",
     "rollbackDone": "Rolled back {{count}} item(s).",
     "rollbackRefused": "Some items could not be rolled back:",

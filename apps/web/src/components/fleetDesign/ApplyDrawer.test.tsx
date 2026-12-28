@@ -187,6 +187,41 @@ describe('ApplyDrawer', () => {
     expect(onApplied).toHaveBeenCalled();
   });
 
+  it('tells the device group from the policy of the same function', async () => {
+    previewApplyMock.mockResolvedValue(jsonResponse({
+      ...EMPTY_PREVIEW,
+      blockers: [
+        { itemRef: 'functions:workstation', reason: 'modified_since_apply' },
+        { itemRef: 'policy:workstation', reason: 'modified_since_apply' },
+      ],
+    }));
+    render(<ApplyDrawer open reportRunId="run-1" approvalBase={{ ...EMPTY_BASE, functions: ['workstation'] }} onClose={vi.fn()} onApplied={vi.fn()} />);
+    const items = within(await screen.findByTestId('fleet-design-apply-drawer-blockers')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items[0]).toMatch(/^Device group “workstation”: /);
+    expect(items[1]).toMatch(/^Policy “workstation”: /);
+  });
+
+  it.each([
+    [1, 'the device groups'],
+    [3, 'the monitoring policies'],
+    [4, 'the scripts'],
+    [5, 'the role corrections'],
+    [9, 'could not be applied'],
+  ])('says in words where an apply stopped (step %i), not in the text of the server', async (failedStep, words) => {
+    previewApplyMock.mockResolvedValue(jsonResponse(EMPTY_PREVIEW));
+    applyMock.mockResolvedValue(jsonResponse({
+      applied: ['functions:workstation'], skipped: [], rollbackAvailable: true,
+      partial: { failedStep, reason: 'insert or update on table "x" violates constraint' },
+    }));
+    render(<ApplyDrawer open reportRunId="run-1" approvalBase={{ ...EMPTY_BASE, functions: ['workstation'] }} onClose={vi.fn()} onApplied={vi.fn()} />);
+    await waitFor(() => expect(previewApplyMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('fleet-design-apply-drawer-confirm'));
+    const partial = await screen.findByTestId('fleet-design-apply-drawer-partial');
+    expect(partial).toHaveTextContent('Only part of the design was applied');
+    expect(partial).toHaveTextContent(words);
+    expect(partial).not.toHaveTextContent('constraint');
+  });
+
   it('blocks confirm and shows the reasons when preview reports blockers', async () => {
     const preview: FleetDesignApplyPreview = {
       ...EMPTY_PREVIEW,
@@ -233,7 +268,7 @@ describe('ApplyDrawer', () => {
     expect(items[0]).toBe('Spooler: the function it belongs to is not selected');
     expect(items[1]).toMatch(/^Disk over 90%: it was written in an older format/);
     expect(items[2]).toMatch(/^Clear temp: .*secret/);
-    expect(items[3]).toMatch(/^Lobby kiosk: /);
+    expect(items[3]).toMatch(/^Device group “Lobby kiosk”: /);
     expect(items[4]).toBe('LAB-02: its role was set by hand');
     // Unknown to this version: as sent, never hidden.
     expect(items[5]).toBe('retired:7: a_newer_reason');
