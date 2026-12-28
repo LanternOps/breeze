@@ -71,6 +71,8 @@ describe('PatchJobsList', () => {
     expect(table.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
     const link = table.getByRole('link', { name: 'Acme Corp' });
     expect(link).toHaveAttribute('href', '/organizations/org-1');
+    fireEvent.click(link);
+    expect(onSelectJob).not.toHaveBeenCalled();
     expect(within(table.getByTestId('patch-job-row-job-2')).getByText('Unknown organization')).toBeInTheDocument();
     expect(within(screen.getByTestId('responsive-table-cards')).getByRole('link', { name: 'Acme Corp' })).toBeInTheDocument();
   });

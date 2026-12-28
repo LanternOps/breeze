@@ -23,8 +23,18 @@ type Props = {
   deniedReason?: string;
   /** Saves; true when it worked. The outcome has been told. */
   onSave: (ring: UpdateRingItem | null, values: UpdateRingFormValues) => Promise<boolean>;
+  /** Shows the list in place of the editor, whose address must not stay in the history. */
+  onSaved: () => void;
   previewHeld: (ringId: string, values: UpdateRingFormValues) => Promise<RingHeldCount>;
 };
+
+// Browsers call the listeners on window in the order they were added, some of them capture or
+// not. This one is added when the module loads, so it comes before those of the page, which
+// would close the editor before it could ask.
+let onAddressChange: ((event: HashChangeEvent) => void) | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('hashchange', (event) => onAddressChange?.(event), true);
+}
 
 /** What the form was opened with. It outlives a later read of the rings, so what was typed does too. */
 type Subject = { ring: UpdateRingItem | null; orders: number[] };
@@ -34,7 +44,7 @@ type Subject = { ring: UpdateRingItem | null; orders: number[] };
  * `#rings/<ring id>` or `#rings/new` (#14905). Every way out changes the
  * address, and a change of address is where unsaved input is asked about.
  */
-export default function RingEditor({ target, rings, loading, failure, onRetry, mayEdit, deniedReason, onSave, previewHeld }: Props) {
+export default function RingEditor({ target, rings, loading, failure, onRetry, mayEdit, deniedReason, onSave, onSaved, previewHeld }: Props) {
   const { t } = useTranslation('patches');
   const isNew = target === NEW_RING;
   const listed = isNew ? undefined : rings.find((ring) => ring.id === target);
@@ -52,11 +62,10 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   useUnsavedGuard(dirty && !settled.current, t('updateRingForm.discardChanges.message'));
 
-  const latest = useRef({ dirty, target });
-  latest.current = { dirty, target };
+  const latest = useRef({ dirty, target, leavingTo });
+  latest.current = { dirty, target, leavingTo };
   useEffect(() => {
     const page = window.location.pathname;
-    // Capture: before the page's own listeners read the new address.
     const onHashChange = (event: HashChangeEvent) => {
       const { hash, pathname } = window.location;
       if (pathname !== page || settled.current || !latest.current.dirty) return;
@@ -65,8 +74,8 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
       replaceUrl(event.oldURL);
       setLeavingTo(hash);
     };
-    window.addEventListener('hashchange', onHashChange, true);
-    return () => window.removeEventListener('hashchange', onHashChange, true);
+    onAddressChange = onHashChange;
+    return () => { if (onAddressChange === onHashChange) onAddressChange = null; };
   }, []);
 
   const goTo = (hash: string) => {
@@ -82,7 +91,12 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
     if (!subject || saving) return;
     setSaving(true);
     try {
-      if (await onSave(subject.ring, values) && mounted.current) leave(withRingEditor(null));
+      if (await onSave(subject.ring, values) && mounted.current) {
+        settled.current = true;
+        onSaved();
+        // Asked for while the save was on its way: nothing is lost now, so go there.
+        if (latest.current.leavingTo !== null) goTo(latest.current.leavingTo);
+      }
     } finally {
       if (mounted.current) setSaving(false);
     }

@@ -1,18 +1,31 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+
+// Chromium calls the listeners on window in the order they were added, capture or not; jsdom
+// calls capture first. Without the flag jsdom keeps the order of the browser.
+vi.hoisted(() => {
+  for (const name of ['addEventListener', 'removeEventListener'] as const) {
+    const original = window[name].bind(window) as (type: string, listener: unknown, options?: unknown) => void;
+    window[name] = ((type: string, listener: unknown, options?: unknown) =>
+      original(type, listener, type === 'hashchange' ? undefined : options)) as typeof window.addEventListener;
+  }
+});
 
 // #12305, #14905: the ring editor is a long form with an address of its own. No way out of it
 // throws the input away without asking.
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 import PatchesPage from './PatchesPage';
+import RingEditor from './RingEditor';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
 import { useUiStore } from '../../stores/uiStore';
 
 vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: access.partnerWide } }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [] });
   return { useOrgStore: Object.assign(read, { getState: read }) };
@@ -21,10 +34,16 @@ vi.mock('../../lib/authScope', () => {
   const claims = () => ({ scope: 'partner', partnerId: 'p1', orgId: null });
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved' as const, claims: claims() }) };
 });
+const access = vi.hoisted(() => ({ permissions: [] as unknown[] | undefined, mayWrite: true, partnerWide: true }));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({
+    permissions: access.permissions,
+    can: (resource: string, action: string) => access.permissions !== undefined && (access.mayWrite || `${resource}.${action}` !== 'devices.write'),
+  }),
   hasPermission: () => true,
 }));
+
+beforeEach(() => { Object.assign(access, { permissions: [], mayWrite: true, partnerWide: true }); });
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
@@ -105,6 +124,110 @@ describe('PatchesPage ring editor in the address (#14905)', () => {
     answer = json({ data: [RING] });
     fireEvent.click(within(failed).getByRole('button'));
     await waitFor(() => expect(nameInput().value).toBe('Pilot'));
+  });
+
+  it('says that a viewer without the permission may not open the form of a ring', async () => {
+    access.mayWrite = false;
+    window.history.replaceState({}, '', '/patches#rings/ring-1');
+    render(<PatchesPage />);
+    expect(await screen.findByTestId('ring-editor-denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('ring-form-submit')).not.toBeInTheDocument();
+  });
+
+  it('gives the reason to a viewer without access to all organizations', async () => {
+    access.partnerWide = false;
+    window.history.replaceState({}, '', '/patches#rings/ring-1');
+    render(<PatchesPage />);
+    expect(await screen.findByTestId('ring-editor-denied')).toHaveTextContent(/organizations/i);
+    expect(screen.queryByTestId('ring-form-submit')).not.toBeInTheDocument();
+  });
+
+  it('waits while the permissions are not known, and then opens the ring', async () => {
+    access.permissions = undefined;
+    window.history.replaceState({}, '', '/patches#rings/ring-1');
+    const view = render(<PatchesPage />);
+    expect(await screen.findByTestId('ring-editor-loading')).toBeInTheDocument();
+    access.permissions = [];
+    view.rerender(<PatchesPage />);
+    await waitFor(() => expect(nameInput().value).toBe('Pilot'));
+  });
+});
+
+describe('PatchesPage ring editor and Back (#14905)', () => {
+  // Stands in for Astro's router: a step that reaches it reads the whole page again.
+  // Like the router, it ignores an entry without a state.
+  const reread = vi.fn();
+  const router = (event: PopStateEvent) => { if (event.state) reread(); };
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useUiStore.setState({ dirtyFormCount: 0 });
+    delete (window as { __breezeSamePageHistory?: unknown }).__breezeSamePageHistory;
+    // eslint-disable-next-line no-new-func -- the shipped script, which every layout loads before the router
+    new Function(readFileSync(join(process.cwd(), 'public/same-page-history.js'), 'utf8'))();
+    window.addEventListener('popstate', router, true);
+    document.dispatchEvent(new Event('astro:after-swap'));
+    window.history.pushState({ index: 1 }, '', '/patches');
+    serve(() => json({ data: [RING] }));
+  });
+  afterEach(() => window.removeEventListener('popstate', router, true));
+
+  it('steps back from a ring and from the tab without reading the page again', async () => {
+    render(<PatchesPage />);
+    await go('#rings');
+    fireEvent.click(await screen.findByTestId('ring-edit-ring-1'));
+    await waitFor(() => expect(nameInput().value).toBe('Pilot'));
+    window.history.back();
+    await settle();
+    expect(await screen.findByTestId('ring-edit-ring-1')).toBeInTheDocument();
+    window.history.back();
+    await settle();
+    expect(window.location.hash).toBe('');
+    expect(reread).not.toHaveBeenCalled();
+  });
+
+  it('asks once, in the page, when Back would lose what was typed', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<PatchesPage />);
+    await go('#rings/new');
+    fireEvent.change(nameInput(), { target: { value: 'Pilot' } });
+    await waitFor(() => expect(useUiStore.getState().dirtyFormCount).toBe(1));
+    window.history.back();
+    await settle();
+    expect(await screen.findByTestId('discard-ring-changes-confirm')).toBeInTheDocument();
+    expect(nameInput().value).toBe('Pilot');
+    expect(ask).not.toHaveBeenCalled();
+    expect(reread).not.toHaveBeenCalled();
+    ask.mockRestore();
+  });
+
+  it('gives the entry of the list its state, so a later Back from another page works', async () => {
+    render(<PatchesPage />);
+    await go('#rings/ring-1');
+    fireEvent.click(await screen.findByTestId('ring-editor-back'));
+    await settle();
+    expect(window.location.hash).toBe('#rings');
+    expect(window.history.state).not.toBeNull();
+  });
+
+  it('does not open an empty form again on Back after a ring was created', async () => {
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/update-rings') return json({ data: init?.method === 'POST' ? RING : [RING] });
+      if (url.startsWith('/patches')) return json({ data: [] });
+      return json({}, false, 404);
+    });
+    render(<PatchesPage />);
+    await go('#rings');
+    await go('#rings/new');
+    fireEvent.change(nameInput(), { target: { value: 'Pilot' } });
+    fireEvent.click(screen.getByTestId('ring-form-submit'));
+    await waitFor(() => expect(editor()).not.toBeInTheDocument());
+    expect(window.location.hash).toBe('#rings');
+    window.history.back();
+    await settle();
+    expect(editor()).not.toBeInTheDocument();
+    expect(await screen.findByTestId('ring-edit-ring-1')).toBeInTheDocument();
   });
 });
 
@@ -196,6 +319,36 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     await waitFor(() => expect(editor()).not.toBeInTheDocument());
     expect(discardDialog()).not.toBeInTheDocument();
     expect(window.location.hash).toBe('#rings');
+  });
+
+  it('keeps what was typed when the rings are read again without the ring', async () => {
+    window.history.replaceState({}, '', '/patches#rings/ring-1');
+    const editorWith = (rings: typeof RING[], loading: boolean) => (
+      <RingEditor target="ring-1" rings={rings} loading={loading} failure={null} onRetry={vi.fn()} mayEdit onSave={vi.fn()} onSaved={vi.fn()} previewHeld={vi.fn()} />
+    );
+    const view = render(editorWith([RING], false));
+    fireEvent.change(nameInput(), { target: { value: 'Pilot two' } });
+    view.rerender(editorWith([RING], true));
+    view.rerender(editorWith([], false));
+    expect(nameInput().value).toBe('Pilot two');
+  });
+
+  it('goes where the person was going when the save finishes while the question is open', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/update-rings' && init?.method === 'POST') return new Promise<Response>((done) => { answer = done; });
+      if (url === '/update-rings' || url.startsWith('/patches')) return json({ data: [] });
+      return json({}, false, 404);
+    });
+    await openAndType();
+    fireEvent.click(screen.getByTestId('ring-form-submit'));
+    await waitFor(() => expect(screen.getByTestId('ring-form-submit')).toBeDisabled());
+    await go('#jobs');
+    expect(await screen.findByTestId('discard-ring-changes-confirm')).toBeInTheDocument();
+    await act(async () => { answer(json({ data: RING })); });
+    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
+    expect(window.location.hash).toBe('#jobs');
   });
 });
 

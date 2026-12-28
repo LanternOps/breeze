@@ -35,6 +35,7 @@ import { PageHeader } from '../shared/PageHeader';
 import { runAction, ActionError } from '@/lib/runAction';
 import { asList, hasList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useVendorUpdatesGate } from '../../stores/featuresStore';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -200,6 +201,8 @@ export default function PatchesPage() {
 
   // Before every hook that reads the hash: what they read is the form the page keeps.
   usePatchListLinks();
+  // Back out of a ring or a job stays on the page as it is.
+  usePageHistory();
 
   // Start from the SSR-safe default; the hash (with the org-scope guard) is
   // applied post-mount by the sync effect below, avoiding an SSR hydration
@@ -991,6 +994,12 @@ export default function PatchesPage() {
     seedRouterHistoryState();
   };
 
+  // In place of the editor's entry: Back must not open the form that was just saved.
+  const closeSavedRing = () => {
+    writeHash(withRingEditor(null));
+    setRingEditorTarget(null);
+  };
+
   // #8909: a deleted ring strands every config policy linked to it (patching is
   // held until another ring is chosen). Ask the API who is affected BEFORE the
   // destructive call, then always confirm by name: even an unlinked ring carries
@@ -1061,6 +1070,7 @@ export default function PatchesPage() {
         mayEdit={permissions === undefined ? undefined : canWriteRings && !partnerWideDenied}
         deniedReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
         onSave={saveRing}
+        onSaved={closeSavedRing}
         previewHeld={previewHeld}
       />
     );

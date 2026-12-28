@@ -182,6 +182,9 @@ function HeldIndefinitelyCell({ ring, t }: { ring: UpdateRingItem; t: TFunction<
   );
 }
 
+/** The row actions stay in view while the table scrolls sideways. */
+const STICKY_END = 'sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+
 export default function UpdateRingList({
   rings,
   onEdit,
@@ -255,7 +258,7 @@ export default function UpdateRingList({
               <th className="px-4 py-3" title={t('updateRingList.heldIndefinitelyHint')}>{t('updateRingList.table.heldIndefinitely')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.devices')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.updated')}</th>
-              <th className="px-4 py-3 text-right">{t('updateRingList.table.actions')}</th>
+              <th className={`px-4 py-3 text-right ${STICKY_END} bg-muted`}>{t('updateRingList.table.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -304,7 +307,7 @@ export default function UpdateRingList({
                   <td className="px-4 py-3 text-muted-foreground">
                     {ring.updatedAt ? formatDate(ring.updatedAt) : t('updateRingList.emptyValue')}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={`px-4 py-3 ${STICKY_END} bg-card`}>
                     <div className="flex items-center justify-end gap-2">
                       {onEdit && (
                         <button
