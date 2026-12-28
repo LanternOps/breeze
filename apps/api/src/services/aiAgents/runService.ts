@@ -52,6 +52,7 @@ import { deploymentRegion } from '../workspace/workspacePaths';
 import { isWorkspaceBreakerOpen } from '../workspace/workspaceBreaker';
 import { isToolAllowlisted } from './toolAllowlist';
 import { isDeviceInMaintenanceWindow } from '../deploymentEngine';
+import { checkDeviceMaintenanceWindow } from '../featureConfigResolver';
 import { publishEvent } from '../eventBus';
 import { captureException } from '../sentry';
 import type { ResolvedModel } from '../aiModels/resolveModel';
@@ -1782,7 +1783,13 @@ export async function createAndEnqueueAgentRun(
     // evaluated only when an alertContext is supplied, and ticket admissions
     // never carry one.
     if (effective.triggers.respectMaintenanceWindows && deviceId) {
-      if (await isDeviceInMaintenanceWindow(deviceId)) return skip('maintenance_window');
+      // A standalone window or the window of the device's winning configuration
+      // policy, whatever it suppresses. A failed read throws and ends the
+      // admission: no catch here, or an unreadable window would let the run in.
+      if (
+        await isDeviceInMaintenanceWindow(deviceId)
+        || (await checkDeviceMaintenanceWindow(deviceId)).active
+      ) return skip('maintenance_window');
     }
 
     // 4a. AI Suggested Fixes W3 (plan Decisions, Q1 = C:
