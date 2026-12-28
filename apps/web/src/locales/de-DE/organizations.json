@@ -718,11 +718,9 @@
     "partnerScopeHint": "Die Organisationen eines Partners werden angezeigt; die Summen unten gelten nur für diesen Partner",
     "title": "Organisationen",
     "description": "Jeder Kunde, was ihm noch fehlt und was offen ist.",
-    "loading": "Organisationen werden geladen…",
     "actions": {
       "addOrganization": "Organisation hinzufügen",
       "tryAgain": "Erneut versuchen",
-      "clearFilters": "Filter zurücksetzen",
       "openRecord": "Datensatz öffnen",
       "contact": "{{name}} kontaktieren",
       "newTicket": "Neues Ticket",
@@ -733,21 +731,17 @@
       "restore": "Wiederherstellen",
       "restoring": "Wird wiederhergestellt…"
     },
-    "rowMenu": { "label": "Aktionen für {{name}}" },
     "search": { "label": "Organisationen, Kontakte und E-Mail-Adressen durchsuchen" },
-    "lens": { "label": "Ansicht", "setup": "Einrichtung", "account": "Konto", "both": "Beide" },
     "filters": {
-      "label": "Filtern",
-      "all": "Alle",
       "setupIncomplete": "Einrichtung unvollständig",
       "accountMissing": "Kontodaten fehlen",
       "openTickets": "Offene Tickets",
       "trial": "Testphase",
       "archived": "Archiviert",
-      "unlinked": "Nicht verknüpft"
+      "unlinked": "Nicht verknüpft",
+      "notHere": "Die Organisationsliste kann hiernach nicht gefiltert werden"
     },
-    "sort": { "label": "Sortieren", "manual": "Manuelle Reihenfolge", "name": "A bis Z", "tickets": "Offene Tickets" },
-    "columns": { "organization": "Organisation", "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "actions": "Zeilenaktionen", "integrations": "Integrationen" },
+    "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptansprechpartner" },
     "band": {
       "label": "Bereitschaft der Organisationen",
       "all": "Organisationen",
@@ -781,7 +775,6 @@
       "complete": "Vollständig",
       "notApplicable": "Nicht zutreffend",
       "unavailable": "Nicht verfügbar",
-      "stillNeeded": "Noch offen",
       "link": "{{chip}} für {{orgName}}",
       "noActiveContract": "Kein aktiver Vertrag",
       "noBackup": "Kein Backup konfiguriert"
@@ -853,14 +846,9 @@
     },
     "empty": {
       "title": "Noch keine Organisationen",
-      "description": "Fügen Sie Ihren ersten Kunden hinzu, um Einrichtung und Kontodaten im Blick zu behalten.",
-      "noMatches": "Keine Organisationen entsprechen Ihrer Suche oder Ihrem Filter.",
-      "noCheckedMatches": "Keine der geprüften Organisationen passt."
+      "description": "Fügen Sie Ihren ersten Kunden hinzu, um Einrichtung und Kontodaten im Blick zu behalten."
     },
     "archived": {
-      "loading": "Archivierte Organisationen werden geladen…",
-      "empty": "Keine archivierten Organisationen.",
-      "noMatches": "Keine archivierten Organisationen entsprechen Ihrer Suche.",
       "truncatedNote": "Zeigt die ersten {{count}} archivierten Organisationen. Suchen Sie, um die Liste einzugrenzen.",
       "fetchError": "Archivierte Organisationen konnten nicht geladen werden"
     },
@@ -889,7 +877,8 @@
     "unchecked": {
       "title_one": "{{count}} Organisation konnte nicht geprüft werden",
       "title_other": "{{count}} Organisationen konnten nicht geprüft werden",
-      "hint": "Sie fehlen in dieser Liste, obwohl sie dazugehören könnten."
+      "hint": "Sie fehlen in dieser Liste, obwohl sie dazugehören könnten.",
+      "object": "geprüfte Organisationen"
     },
     "mergeNotice": {
       "dismiss": "Ausblenden",

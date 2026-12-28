@@ -4,9 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { fetchWithAuth } from '@/stores/auth';
-import { ALPHA, mockBoardApi } from './boardTestKit';
+import { ALPHA, BETA, mockBoardApi, signInForBoard } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
@@ -46,6 +50,7 @@ vi.mock('@/lib/permissions', () => ({
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
 beforeEach(() => {
+  signInForBoard();
   vi.mocked(fetchWithAuth).mockReset();
   window.location.hash = '';
   window.localStorage.clear();
@@ -57,25 +62,25 @@ describe('OrganizationsBoardPage — focus around the archive dialog', () => {
     const user = userEvent.setup();
     render(<OrganizationsBoardPage />);
     await screen.findByTestId('responsive-table-desktop');
-    await user.click(desktop().getByTestId(`org-board-more-${ALPHA.id}`));
-    await user.click(screen.getByTestId('org-board-menu-archive'));
+    await user.click(desktop().getByTestId(`org-board-menu-${ALPHA.id}`));
+    await user.click(screen.getByTestId(/^org-board-action-archive-/));
     // The dialog takes focus once, some frames after it opened.
     await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
     return user;
   };
 
-  it('Close of the result gives focus to the page heading: the row went with its menu button', async () => {
+  it('Close of the result gives focus to the row that took the place of the archived one', async () => {
     const user = await openArchive();
     await user.click(screen.getByTestId('org-archive-submit'));
     await screen.findByTestId('org-archive-done');
-    expect(desktop().queryByTestId(`org-board-more-${ALPHA.id}`)).toBeNull();
+    expect(desktop().queryByTestId(`org-board-menu-${ALPHA.id}`)).toBeNull();
     await user.click(screen.getByTestId('org-archive-close'));
-    await waitFor(() => expect(screen.getByTestId('org-board-heading')).toHaveFocus());
+    await waitFor(() => expect(desktop().getByTestId(`org-board-name-${BETA.id}`)).toHaveFocus());
   });
 
   it('Cancel gives focus back to the menu button of the row', async () => {
     const user = await openArchive();
     await user.click(screen.getByTestId('org-archive-cancel'));
-    await waitFor(() => expect(desktop().getByTestId(`org-board-more-${ALPHA.id}`)).toHaveFocus());
+    await waitFor(() => expect(desktop().getByTestId(`org-board-menu-${ALPHA.id}`)).toHaveFocus());
   });
 });

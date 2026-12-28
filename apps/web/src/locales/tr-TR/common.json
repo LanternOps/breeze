@@ -3594,6 +3594,7 @@
     },
     "objects": {
       "sites": "siteler",
+      "organizations": "kuruluşlar",
       "catalogItems": "katalog öğeleri",
       "configurationPolicies": "yapılandırma politikaları",
       "peripheralPolicies": "çevre birimi politikaları",

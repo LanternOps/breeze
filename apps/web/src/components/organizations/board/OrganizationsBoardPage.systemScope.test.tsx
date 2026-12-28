@@ -4,12 +4,16 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { useEventStream } from '@/hooks/useEventStream';
-import { ALPHA, BETA, GAMMA, ALL_CAPS, readinessFor, jsonResponse } from './boardTestKit';
+import { ALPHA, BETA, GAMMA, ALL_CAPS, readinessFor, jsonResponse, signInForBoard } from './boardTestKit';
 
 // Same mocking convention as W02's page tests. If W02's boardTestKit.ts exports a
 // fetch router (`mockBoardApi` or similar), use it instead of `mockApi` below so
 // the org-list and readiness fixtures have one definition.
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 // orgStore.ts calls registerOrgIdProvider() from '@/stores/auth' at import time; the
 // mock above has no such export, so the real store must never load (same pattern as
 // OrganizationsBoardPage.render.test.tsx).
@@ -54,6 +58,7 @@ function requests(path: string) {
   return fetchMock.mock.calls.map(([url]) => new URL(String(url), 'http://localhost')).filter((url) => url.pathname === path);
 }
 beforeEach(() => {
+  signInForBoard();
   fetchMock.mockReset();
   window.location.hash = '';
   window.localStorage.clear();
@@ -78,7 +83,7 @@ it('disables manual reordering for a system session with only one partner', asyn
   mockApi([P1, P1]);
   render(<OrganizationsBoardPage />);
   await screen.findByTestId('org-board-table');
-  expect(screen.getByTestId('org-board-sort')).toHaveValue('manual');
+  expect(screen.queryByRole('columnheader', { name: 'Order' })).not.toBeInTheDocument();
   expect(screen.queryAllByTestId('org-board-drag-handle')).toHaveLength(0);
 });
 it('labels partner options with shortened ids and organization counts and explains the totals', async () => {
@@ -103,6 +108,6 @@ it('selects the first partner and refetches only the selected partner organizati
   await waitFor(() => expect(requests('/orgs/account-readiness').at(-1)?.searchParams.get('partnerId')).toBe(P2));
   expect(requests('/orgs/account-readiness').at(-1)?.searchParams.get('orgIds')).toBe(BETA.id);
   await waitFor(() => expect(requests('/events/ws-ticket').at(-1)?.searchParams.get('partnerId')).toBe(P2));
-  expect(screen.queryAllByTestId(`org-board-row-${ALPHA.id}`)).toHaveLength(0);
-  expect(screen.getAllByTestId(`org-board-row-${BETA.id}`).length).toBeGreaterThan(0);
+  expect(screen.queryAllByTestId(`org-board-table-row-${ALPHA.id}`)).toHaveLength(0);
+  expect(screen.getAllByTestId(`org-board-table-row-${BETA.id}`).length).toBeGreaterThan(0);
 });

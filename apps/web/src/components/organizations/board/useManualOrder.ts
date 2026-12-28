@@ -98,7 +98,10 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
 
   const onDragOver = useCallback(
     (event: DragEvent<HTMLElement>, org: Organization) => {
-      if (!draggedOrgId || draggedOrgId === org.id) return;
+      if (!draggedOrgId || draggedOrgId === org.id) {
+        setDragOverOrgId(null);
+        return;
+      }
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       if (dragOverOrgId !== org.id) setDragOverOrgId(org.id);

@@ -22,6 +22,8 @@ export interface ArchivedOrganizationsApi {
   all: { count: number; truncated: boolean } | null;
   /** Drop a row locally (after a restore) without waiting for a refetch. */
   remove: (orgId: string) => void;
+  /** Reads again after an error. */
+  retry: () => void;
 }
 
 /**
@@ -96,5 +98,7 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
     setReadAll((prev) => (prev ? { ...prev, count: Math.max(0, prev.count - 1) } : prev));
   }, []);
 
-  return { archivedOrgs, loading, error, truncated, loaded, all: readAll, remove };
+  const retry = useCallback(() => void fetchArchived(search.trim()), [fetchArchived, search]);
+
+  return { archivedOrgs, loading, error, truncated, loaded, all: readAll, remove, retry };
 }

@@ -3594,6 +3594,7 @@
     },
     "objects": {
       "sites": "siti",
+      "organizations": "organizzazioni",
       "catalogItems": "articoli del catalogo",
       "configurationPolicies": "criteri di configurazione",
       "peripheralPolicies": "criteri per le periferiche",

@@ -718,11 +718,9 @@
     "partnerScopeHint": "Tek bir iş ortağının kuruluşları gösteriliyor; aşağıdaki toplamlar yalnızca bu iş ortağına aittir",
     "title": "Kuruluşlar",
     "description": "Her müşteri, hâlâ neye ihtiyacı olduğu ve neyin açık olduğu.",
-    "loading": "Kuruluşlar yükleniyor…",
     "actions": {
       "addOrganization": "Kuruluş ekle",
       "tryAgain": "Tekrar deneyin",
-      "clearFilters": "Filtreleri temizle",
       "openRecord": "Kaydı aç",
       "contact": "{{name}} ile iletişime geç",
       "newTicket": "Yeni bilet",
@@ -733,21 +731,17 @@
       "restore": "Geri yükle",
       "restoring": "Geri yükleniyor…"
     },
-    "rowMenu": { "label": "{{name}} için işlemler" },
     "search": { "label": "Kuruluş, kişi ve e-posta ara" },
-    "lens": { "label": "Görünüm", "setup": "Kurulum", "account": "Hesap", "both": "Her ikisi" },
     "filters": {
-      "label": "Filtrele",
-      "all": "Tümü",
       "setupIncomplete": "Kurulum tamamlanmadı",
       "accountMissing": "Hesap verileri eksik",
       "openTickets": "Açık biletler",
       "trial": "Deneme",
       "archived": "Arşivlenenler",
-      "unlinked": "Bağlı olmayan"
+      "unlinked": "Bağlı olmayan",
+      "notHere": "Kuruluşlar listesi buna göre filtrelenemez"
     },
-    "sort": { "label": "Sırala", "manual": "Elle sıralama", "name": "A'dan Z'ye", "tickets": "Açık biletler" },
-    "columns": { "organization": "Kuruluş", "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "actions": "Satır işlemleri", "integrations": "Entegrasyonlar" },
+    "columns": { "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "integrations": "Entegrasyonlar", "order": "Sıra", "name": "Kuruluş", "status": "Durum", "devices": "Cihazlar", "sites": "Siteler", "contact": "Birincil kişi" },
     "band": {
       "label": "Kuruluş hazırlığı",
       "all": "Kuruluşlar",
@@ -781,7 +775,6 @@
       "complete": "Tamam",
       "notApplicable": "Uygulanamaz",
       "unavailable": "Kullanılamıyor",
-      "stillNeeded": "Hâlâ gerekli",
       "link": "{{orgName}} için {{chip}}",
       "noActiveContract": "Etkin sözleşme yok",
       "noBackup": "Yedekleme yapılandırılmamış"
@@ -853,14 +846,9 @@
     },
     "empty": {
       "title": "Henüz kuruluş yok",
-      "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin.",
-      "noMatches": "Aramanızla veya filtrenizle eşleşen kuruluş yok.",
-      "noCheckedMatches": "Denetlenen kuruluşların hiçbiri eşleşmiyor."
+      "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin."
     },
     "archived": {
-      "loading": "Arşivlenen kuruluşlar yükleniyor…",
-      "empty": "Arşivlenmiş kuruluş yok.",
-      "noMatches": "Aramanızla eşleşen arşivlenmiş kuruluş yok.",
       "truncatedNote": "İlk {{count}} arşivlenmiş kuruluş gösteriliyor. Listeyi daraltmak için arama yapın.",
       "fetchError": "Arşivlenen kuruluşlar yüklenemedi"
     },
@@ -889,7 +877,8 @@
     "unchecked": {
       "title_one": "{{count}} kuruluş denetlenemedi",
       "title_other": "{{count}} kuruluş denetlenemedi",
-      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar."
+      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar.",
+      "object": "denetlenen kuruluşlar"
     },
     "mergeNotice": {
       "dismiss": "Kapat",

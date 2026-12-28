@@ -718,11 +718,9 @@
     "partnerScopeHint": "Exibindo as organizações de um único parceiro; os totais abaixo se referem apenas a esse parceiro",
     "title": "Organizações",
     "description": "Cada cliente, o que ainda falta e o que está em aberto.",
-    "loading": "Carregando organizações…",
     "actions": {
       "addOrganization": "Adicionar organização",
       "tryAgain": "Tente novamente",
-      "clearFilters": "Limpar filtros",
       "openRecord": "Abrir registro",
       "contact": "Contatar {{name}}",
       "newTicket": "Novo chamado",
@@ -733,21 +731,17 @@
       "restore": "Restaurar",
       "restoring": "Restaurando…"
     },
-    "rowMenu": { "label": "Ações para {{name}}" },
     "search": { "label": "Buscar organizações, contatos e e-mails" },
-    "lens": { "label": "Visão", "setup": "Configuração", "account": "Conta", "both": "Ambas" },
     "filters": {
-      "label": "Filtrar",
-      "all": "Todas",
       "setupIncomplete": "Configuração incompleta",
       "accountMissing": "Dados da conta ausentes",
       "openTickets": "Chamados abertos",
       "trial": "Avaliação",
       "archived": "Arquivadas",
-      "unlinked": "Sem vínculo"
+      "unlinked": "Sem vínculo",
+      "notHere": "A lista de organizações não pode ser filtrada por isto"
     },
-    "sort": { "label": "Ordenar", "manual": "Ordem manual", "name": "De A a Z", "tickets": "Chamados abertos" },
-    "columns": { "organization": "Organização", "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "actions": "Ações da linha", "integrations": "Integrações" },
+    "columns": { "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "integrations": "Integrações", "order": "Ordem", "name": "Organização", "status": "Status", "devices": "Dispositivos", "sites": "Locais", "contact": "Contato principal" },
     "band": {
       "label": "Prontidão das organizações",
       "all": "Organizações",
@@ -781,7 +775,6 @@
       "complete": "Completo",
       "notApplicable": "Não se aplica",
       "unavailable": "Indisponível",
-      "stillNeeded": "Ainda pendente",
       "link": "{{chip}} de {{orgName}}",
       "noActiveContract": "Nenhum contrato ativo",
       "noBackup": "Nenhum backup configurado"
@@ -853,14 +846,9 @@
     },
     "empty": {
       "title": "Ainda não há organizações",
-      "description": "Adicione seu primeiro cliente para começar a acompanhar a configuração e os dados da conta.",
-      "noMatches": "Nenhuma organização corresponde à sua busca ou filtro.",
-      "noCheckedMatches": "Nenhuma das organizações verificadas corresponde."
+      "description": "Adicione seu primeiro cliente para começar a acompanhar a configuração e os dados da conta."
     },
     "archived": {
-      "loading": "Carregando organizações arquivadas…",
-      "empty": "Nenhuma organização arquivada.",
-      "noMatches": "Nenhuma organização arquivada corresponde à sua pesquisa.",
       "truncatedNote": "Mostrando as primeiras {{count}} organizações arquivadas. Pesquise para restringir a lista.",
       "fetchError": "Falha ao carregar as organizações arquivadas"
     },
@@ -889,7 +877,8 @@
     "unchecked": {
       "title_one": "Não foi possível verificar {{count}} organização",
       "title_other": "Não foi possível verificar {{count}} organizações",
-      "hint": "Elas não aparecem nesta lista, embora possam fazer parte dela."
+      "hint": "Elas não aparecem nesta lista, embora possam fazer parte dela.",
+      "object": "organizações verificadas"
     },
     "mergeNotice": {
       "dismiss": "Dispensar",

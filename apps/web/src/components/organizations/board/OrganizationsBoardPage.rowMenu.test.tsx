@@ -3,9 +3,13 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { fetchWithAuth } from '@/stores/auth';
-import { ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds } from './boardTestKit';
+import { ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds, signInForBoard } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/shared/Toast', () => ({ showToast }));
 const navigateTo = vi.hoisted(() => vi.fn());
@@ -49,13 +53,14 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
 function openMenu(id: string) {
-  fireEvent.click(desktop().getByTestId(`org-board-more-${id}`));
+  fireEvent.click(desktop().getByTestId(`org-board-menu-${id}`));
   return within(screen.getByRole('menu'));
 }
 const itemIds = (menu: ReturnType<typeof within>) =>
-  menu.getAllByRole('menuitem').map((el: HTMLElement) => (el.getAttribute('data-testid') ?? '').replace('org-board-menu-', ''));
+  menu.getAllByRole('menuitem').map((el: HTMLElement) => (el.getAttribute('data-testid') ?? '').split('-')[3]);
 
 beforeEach(() => {
+  signInForBoard();
   vi.useFakeTimers();
   fetchMock.mockReset();
   navigateTo.mockReset();
@@ -80,18 +85,38 @@ describe('OrganizationsBoardPage — row menu', () => {
     render(<OrganizationsBoardPage />);
     await flush();
     const menu = openMenu(ALPHA.id);
-    expect(itemIds(menu)).toEqual(['open-record', 'contact', 'new-ticket', 'work-here', 'settings', 'archive', 'merge']);
-    expect(menu.getAllByRole('separator')).toHaveLength(2);
-    expect(menu.getByTestId('org-board-menu-open-record')).toHaveAttribute('href', `/organizations/${ALPHA.id}`);
-    const contact = menu.getByTestId('org-board-menu-contact');
+    expect(itemIds(menu)).toEqual(['openRecord', 'contact', 'newTicket', 'workHere', 'settings', 'archive', 'merge']);
+    const contact = menu.getByTestId(/^org-board-action-contact-/);
     expect(contact).toHaveTextContent('Contact Jane Doe');
     expect(contact).toHaveTextContent('jane@alpha.test · +1 555 0100');
-    expect(contact).toHaveAttribute('href', 'mailto:jane@alpha.test');
-    expect(menu.getByTestId('org-board-menu-new-ticket')).toHaveAttribute('href', `/tickets/new#orgId=${ALPHA.id}`);
-    expect(menu.getByTestId('org-board-menu-merge').className).toContain('text-destructive');
+    expect(menu.getByTestId(/^org-board-action-merge-/).className).toContain('text-destructive');
   });
 
-  it('a nameless contact is named by its email; a contact with only a mobile number gets a tel: link', async () => {
+  it('opens the record, a new ticket of the organization, and a mail to its contact', async () => {
+    const opened: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.href);
+    });
+    mockBoardApi(fetchMock, {
+      readiness: { [BETA.id]: readinessFor(BETA, { account: { primaryContact: { name: 'Sam', email: null, phone: null, mobile: '+15550300' } } }) },
+    });
+    render(<OrganizationsBoardPage />);
+    await flush();
+    const choose = async (id: string, action: RegExp) => {
+      fireEvent.click(openMenu(id).getByTestId(action));
+      await flush();
+    };
+    await choose(ALPHA.id, /-openRecord-/);
+    expect(navigateTo).toHaveBeenLastCalledWith(`/organizations/${ALPHA.id}`);
+    await choose(ALPHA.id, /-newTicket-/);
+    expect(navigateTo).toHaveBeenLastCalledWith(`/tickets/new#orgId=${ALPHA.id}`);
+    await choose(ALPHA.id, /-contact-/);
+    await choose(BETA.id, /-contact-/);
+    expect(opened).toEqual(['mailto:jane@alpha.test', 'tel:+15550300']);
+    click.mockRestore();
+  });
+
+  it('a nameless contact is named by its email, one with a name by its name', async () => {
     mockBoardApi(fetchMock, {
       readiness: {
         [ALPHA.id]: readinessFor(ALPHA, { account: { primaryContact: { name: null, email: 'ops@alpha.test', phone: null, mobile: null } } }),
@@ -101,12 +126,10 @@ describe('OrganizationsBoardPage — row menu', () => {
     render(<OrganizationsBoardPage />);
     await flush();
     const alpha = openMenu(ALPHA.id);
-    expect(alpha.getByTestId('org-board-menu-contact')).toHaveTextContent('Contact ops@alpha.test');
-    expect(alpha.getByTestId('org-board-menu-contact')).toHaveAttribute('href', 'mailto:ops@alpha.test');
+    expect(alpha.getByTestId(/^org-board-action-contact-/)).toHaveTextContent('Contact ops@alpha.test');
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     const beta = openMenu(BETA.id);
-    expect(beta.getByTestId('org-board-menu-contact')).toHaveTextContent('Contact Sam');
-    expect(beta.getByTestId('org-board-menu-contact')).toHaveAttribute('href', 'tel:+1 555 0300');
+    expect(beta.getByTestId(/^org-board-action-contact-/)).toHaveTextContent('Contact Sam');
   });
 
   it('hides Contact when there is no primary contact', async () => {
@@ -120,7 +143,7 @@ describe('OrganizationsBoardPage — row menu', () => {
     mockBoardApi(fetchMock, { mode: 'external' });
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(itemIds(openMenu(ALPHA.id))).not.toContain('new-ticket');
+    expect(itemIds(openMenu(ALPHA.id))).not.toContain('newTicket');
   });
 
   it('hides New ticket without tickets:write', async () => {
@@ -128,7 +151,7 @@ describe('OrganizationsBoardPage — row menu', () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(itemIds(openMenu(ALPHA.id))).not.toContain('new-ticket');
+    expect(itemIds(openMenu(ALPHA.id))).not.toContain('newTicket');
   });
 
   it('hides Merge outside partner scope', async () => {
@@ -145,9 +168,11 @@ describe('OrganizationsBoardPage — row menu', () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    fireEvent.click(openMenu(ALPHA.id).getByTestId('org-board-menu-work-here'));
+    fireEvent.click(openMenu(ALPHA.id).getByTestId(/^org-board-action-workHere-/));
+    await flush();
     expect(applyOrgSwitchMock).toHaveBeenCalledWith(ALPHA.id, 'Switched to Alpha Ltd');
-    fireEvent.click(openMenu(BETA.id).getByTestId('org-board-menu-settings'));
+    fireEvent.click(openMenu(BETA.id).getByTestId(/^org-board-action-settings-/));
+    await flush();
     expect(navigateTo).toHaveBeenCalledWith(`/settings/organizations/${BETA.id}`);
   });
 
@@ -156,8 +181,8 @@ describe('OrganizationsBoardPage — row menu', () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(within(desktop().getByTestId(`org-board-row-${BETA.id}`)).getByTestId('org-board-workspace-marker')).toHaveTextContent('Workspace');
-    expect(within(desktop().getByTestId(`org-board-row-${ALPHA.id}`)).queryByTestId('org-board-workspace-marker')).not.toBeInTheDocument();
+    expect(within(desktop().getByTestId(`org-board-table-row-${BETA.id}`)).getByTestId('org-board-workspace-marker')).toHaveTextContent('Workspace');
+    expect(within(desktop().getByTestId(`org-board-table-row-${ALPHA.id}`)).queryByTestId('org-board-workspace-marker')).not.toBeInTheDocument();
     expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id]); // marker only, never pinned to the top
   });
 });
@@ -167,7 +192,8 @@ describe('OrganizationsBoardPage — archive and merge dialogs', () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    fireEvent.click(openMenu(ALPHA.id).getByTestId('org-board-menu-archive'));
+    fireEvent.click(openMenu(ALPHA.id).getByTestId(/^org-board-action-archive-/));
+    await flush();
     expect(screen.getByTestId('org-archive-modal')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('org-archive-submit'));
     await flush();
@@ -184,7 +210,8 @@ describe('OrganizationsBoardPage — archive and merge dialogs', () => {
     render(<OrganizationsBoardPage />);
     await flush();
     store.fetchOrganizations.mockClear();
-    fireEvent.click(openMenu(ALPHA.id).getByTestId('org-board-menu-archive'));
+    fireEvent.click(openMenu(ALPHA.id).getByTestId(/^org-board-action-archive-/));
+    await flush();
     fireEvent.click(screen.getByTestId('org-archive-submit'));
     await flush();
     expect(store.fetchOrganizations).toHaveBeenCalledTimes(1);
@@ -194,7 +221,8 @@ describe('OrganizationsBoardPage — archive and merge dialogs', () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    fireEvent.click(openMenu(ALPHA.id).getByTestId('org-board-menu-merge'));
+    fireEvent.click(openMenu(ALPHA.id).getByTestId(/^org-board-action-merge-/));
+    await flush();
     fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: BETA.id } });
     await flush();
     fireEvent.change(screen.getByTestId('org-merge-confirm-input'), { target: { value: ALPHA.name } });
@@ -212,7 +240,8 @@ describe('OrganizationsBoardPage — archive and merge dialogs', () => {
     render(<OrganizationsBoardPage />);
     await flush();
     store.fetchOrganizations.mockClear();
-    fireEvent.click(openMenu(ALPHA.id).getByTestId('org-board-menu-merge'));
+    fireEvent.click(openMenu(ALPHA.id).getByTestId(/^org-board-action-merge-/));
+    await flush();
     fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: BETA.id } });
     await flush();
     fireEvent.change(screen.getByTestId('org-merge-confirm-input'), { target: { value: ALPHA.name } });

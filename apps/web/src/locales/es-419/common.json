@@ -3594,6 +3594,7 @@
     },
     "objects": {
       "sites": "sitios",
+      "organizations": "organizaciones",
       "catalogItems": "artículos del catálogo",
       "configurationPolicies": "políticas de configuración",
       "peripheralPolicies": "políticas de periféricos",
