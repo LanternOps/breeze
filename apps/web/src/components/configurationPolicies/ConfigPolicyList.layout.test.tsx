@@ -1,8 +1,11 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: {} }) })) }));
+const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth }));
+const answered = { ok: true, status: 200, json: async () => ({ data: {} }) };
+beforeEach(() => fetchWithAuth.mockReset().mockResolvedValue(answered));
 
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
 
@@ -55,5 +58,43 @@ describe('ConfigPolicyList layout', () => {
     render(<ConfigPolicyList policies={[policy('p1', 'Servers')]} onEdit={vi.fn()} canChange={() => false} />);
     expect(screen.getByTestId('config-policies-cards-card-p1')).toBeInTheDocument();
     expect(screen.queryByTestId('config-policies-cards-card-actions-p1')).toBeNull();
+  });
+});
+
+describe('ConfigPolicyList while the state of a policy changes', () => {
+  it('the card does not start a second change that the row began, also after the width changed', async () => {
+    const user = userEvent.setup();
+    const finish: (() => void)[] = [];
+    const patches: string[] = [];
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
+      if (init?.method !== 'PATCH') return Promise.resolve(answered);
+      patches.push(url);
+      return new Promise((resolve) => finish.push(() => resolve(answered)));
+    });
+    render(<ConfigPolicyList policies={[policy('p1', 'Servers'), policy('p2', 'Laptops')]} onStatusChanged={vi.fn()} />);
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    const row = within(screen.getByTestId('config-policies-table-row-p1'));
+    const card = within(cards.getByTestId('config-policies-cards-card-p1'));
+
+    await user.click(row.getByTestId('config-policy-row-more'));
+    await user.click(await screen.findByTestId('config-policy-row-archive'));
+    await waitFor(() => expect(patches).toHaveLength(1));
+
+    await user.click(card.getByTestId('config-policy-row-more'));
+    const again = await screen.findByTestId('config-policy-row-archive');
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    await user.click(again);
+    expect(patches).toHaveLength(1);
+    await user.keyboard('{Escape}');
+
+    // Another policy is not held up.
+    await user.click(within(cards.getByTestId('config-policies-cards-card-p2')).getByTestId('config-policy-row-more'));
+    expect(await screen.findByTestId('config-policy-row-archive')).not.toHaveAttribute('aria-disabled');
+    await user.keyboard('{Escape}');
+
+    await act(async () => finish[0]!());
+    await user.click(card.getByTestId('config-policy-row-more'));
+    await waitFor(() => expect(screen.getByTestId('config-policy-row-archive')).not.toHaveAttribute('aria-disabled'));
+    expect(patches).toHaveLength(1);
   });
 });

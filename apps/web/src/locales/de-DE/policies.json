@@ -186,6 +186,7 @@
       "breezeDefaults": "Breeze-Standardeinstellungen",
       "newPolicy": "Neue Richtlinie",
       "totalPolicies": "Gesamtrichtlinien",
+      "siteLimited": "Ihr Zugriff ist auf einige Standorte beschränkt. Konfigurationsrichtlinien reichen darüber hinaus, daher können Sie sie ansehen, aber nicht ändern.",
       "deletePolicy": "Richtlinie löschen",
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
@@ -867,6 +868,8 @@
         "shownOfAll": "Zeigt {{shown}} von {{total}}. Tippen Sie, um alle zu durchsuchen.",
         "shownOfMatches": "Zeigt {{shown}} von {{total}} Treffern.",
         "caseAfterFirst": "Nach den ersten {{shown}} von {{total}} unterscheidet die Suche Groß- und Kleinschreibung.",
+        "caseNotLoaded": "Bei Einträgen, die noch nicht geladen sind, unterscheidet die Suche Groß- und Kleinschreibung.",
+        "notAllLoaded": "Noch sind nicht alle Einträge geladen.",
         "listMoved": "Die Liste hat sich beim Lesen geändert. Einige Einträge fehlen möglicherweise.",
         "showMore": "Mehr anzeigen"
       },

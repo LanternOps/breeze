@@ -141,7 +141,8 @@ export default function PeripheralControlTab({
                 <a
                   href={`/peripherals${policyHash(selectedPolicyId)}`}
                   onClick={(event) => claimSamePageHashClick(event)}
-                  className="text-primary hover:underline"
+                  // A parent's form is locked and takes no pointer; its link does.
+                  className="pointer-events-auto text-primary hover:underline"
                 >
                   {linkedPolicySummary.name}
                 </a>

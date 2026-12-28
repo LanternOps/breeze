@@ -939,7 +939,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
   });
 
   it.each([
-    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&search=zulu'],
+    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&includeSystem=true&search=zulu'],
     [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package', '/software/catalog?limit=100&search=zulu'],
   ])('%j stays as it is through a search and a change of another field', async (action, text, searchUrl) => {
     open(action);
@@ -993,7 +993,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     open(step, step, step, step, { type: 'run_script', scriptId: 's8' });
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
     const reads = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
-    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts?limit=200&includeSystem=true')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
     expect(reads('/scripts/s8')).toBe(1);
 
@@ -1001,7 +1001,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
-    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts?limit=200&includeSystem=true')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
   });
 
@@ -1011,5 +1011,49 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     fireEvent.click(picker());
     fireEvent.click(await screen.findByText('Near script'));
     expect(await savedAction()).toEqual({ type: 'run_script', scriptId: 's1' });
+  });
+});
+
+describe('AutomationTab — the scripts a policy can use', () => {
+  const SCRIPTS = [
+    { id: 'a', name: 'Script of A', orgId: 'org-a', isSystem: false },
+    { id: 'b', name: 'Script of B', orgId: 'org-b', isSystem: false },
+    { id: 'all', name: 'For everyone', orgId: null, isSystem: false },
+    { id: 'sys', name: 'Built in', orgId: null, isSystem: true },
+  ];
+  const openPicker = async (orgId: string | null) => {
+    render(
+      <AutomationTab policyId="policy-1" linkedPolicyId={null} onLinkChanged={vi.fn()} orgId={orgId} existingLink={{
+        id: 'l1', featureType: 'automation', featurePolicyId: null,
+        inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggers: [], actions: [{ type: 'run_script', scriptId: '' }], onFailure: 'stop' }] },
+      }} />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!);
+    await screen.findByText('For everyone');
+  };
+  const listed = () => [...document.querySelectorAll('[data-picker-row] .font-medium')].map((e) => e.textContent);
+
+  // The API as it is for all organizations: `orgId` narrows the list, `includeSystem` adds the built-in ones.
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://x');
+      if (url.pathname !== '/scripts') return makeJsonResponse({ data: [], pagination: { total: 0 } });
+      const org = url.searchParams.get('orgId');
+      const data = SCRIPTS.filter((s) => (s.isSystem ? url.searchParams.get('includeSystem') === 'true' : !org || !s.orgId || s.orgId === org))
+        .filter((s) => s.name.includes(url.searchParams.get('search') ?? ''));
+      return makeJsonResponse({ data, pagination: { total: data.length } });
+    });
+  });
+
+  it('for a policy of one organization: its own, those for all and the built-in ones', async () => {
+    await openPicker('org-a');
+    expect(listed()).toEqual(['Script of A', 'For everyone', 'Built in']);
+  });
+
+  it('for a policy of the MSP: none of a single organization', async () => {
+    await openPicker(null);
+    expect(listed()).toEqual(['For everyone', 'Built in']);
   });
 });

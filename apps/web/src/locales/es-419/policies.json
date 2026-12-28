@@ -186,6 +186,7 @@
       "breezeDefaults": "Breeze Valores predeterminados",
       "newPolicy": "Nueva política",
       "totalPolicies": "Políticas totales",
+      "siteLimited": "Su acceso está limitado a algunos sitios. Las políticas de configuración van más allá de ellos, por lo que puede verlas, pero no modificarlas.",
       "deletePolicy": "Eliminar política",
       "deleteBlockedByChildren": "Elimine primero las políticas que heredan de esta:"
     },
@@ -867,6 +868,8 @@
         "shownOfAll": "Muestra {{shown}} de {{total}}. Escriba para buscar en todos.",
         "shownOfMatches": "Muestra {{shown}} de {{total}} coincidencias.",
         "caseAfterFirst": "Después de los primeros {{shown}} de {{total}}, la búsqueda distingue mayúsculas de minúsculas.",
+        "caseNotLoaded": "En las entradas que aún no se cargaron, la búsqueda distingue mayúsculas de minúsculas.",
+        "notAllLoaded": "Todavía no se cargaron todas las entradas.",
         "listMoved": "La lista cambió mientras se leía. Es posible que falten algunas entradas.",
         "showMore": "Mostrar más"
       },

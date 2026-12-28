@@ -193,3 +193,24 @@ describe('PeripheralControlTab — Save with no policy chosen', () => {
     await waitFor(() => expect(screen.queryByText('Choose a policy to link first.')).toBeNull());
   });
 });
+
+describe('PeripheralControlTab — the linked policy of a parent', () => {
+  it('its link takes a click in the locked form', async () => {
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () => url.startsWith('/peripherals/policies/')
+        ? { data: { id: 'x', name: 'No USB storage', deviceClass: 'storage', action: 'block', targetType: 'organization', isActive: true } }
+        : { data: [], pagination: { total: 0 } },
+    })) as never);
+    // What the two classes do; jsdom has no stylesheet.
+    const css = document.createElement('style');
+    css.textContent = '.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}';
+    document.head.append(css);
+    render(<PeripheralControlTab {...baseProps} parentLink={parentLink('9a1f0c1e-0000-4000-8000-000000000001')} />);
+    const link = await screen.findByRole('link', { name: 'No USB storage' });
+    // The form around it is locked. (user-event sends no click into a disabled fieldset; a browser does, to a link.)
+    expect(getComputedStyle(link.closest('fieldset')!.parentElement!).pointerEvents).toBe('none');
+    expect(getComputedStyle(link).pointerEvents).toBe('auto');
+    css.remove();
+  });
+});

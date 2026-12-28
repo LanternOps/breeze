@@ -36,10 +36,15 @@ type InlineEntityPickerProps = {
   /** The route takes `search`: the typed text goes there. Without it, every page is read and searched here. */
   serverSearch?: boolean;
   /**
-   * That search tells upper from lower case: once somebody types, the other pages are read as well and
-   * searched here without regard to case. The server's matches are shown meanwhile, and past the limit.
+   * That search tells upper from lower case: when it finds nothing, the other pages are read and searched
+   * here without regard to case. Until then, and past the limit, the picker says how far it did that.
    */
   serverSearchMatchesCase?: boolean;
+  /**
+   * False for a row of the list that must not be offered. The server counts those too, so the picker then
+   * says that there is more, and not how much.
+   */
+  usable?: (row: any) => boolean;
   /** The rows are records with a page: the choice then links to its own. */
   recordKind?: EntityKind;
   label: string;
@@ -68,6 +73,7 @@ export default function InlineEntityPicker({
   itemEndpoint,
   serverSearch = false,
   serverSearchMatchesCase = false,
+  usable,
   label,
   recordKind,
   placeholder = i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.select"),
@@ -85,24 +91,25 @@ export default function InlineEntityPicker({
   const valueId = `${ownId}-value`;
   const transformRef = useRef(transform);
   transformRef.current = transform;
+  const usableRef = useRef(usable);
+  usableRef.current = usable;
+  const toOptions = (rows: any[]) => transformRef.current(usableRef.current ? rows.filter(usableRef.current) : rows);
   // What was chosen here last, so that a row found by a search keeps its name after it.
   const [picked, setPicked] = useState<EntityOption | null>(null);
 
   const typed = search.trim();
   const settled = useDebouncedSearch(search);
   const [walk, setWalk] = useState(false);
-  const base = usePickerRows(items ? null : endpoint, { all: walk, pageBy: "page" });
+  const base = usePickerRows(items ? null : endpoint, { all: open && walk, paused: !open, pageBy: "page" });
   const baseUnread = base.rows.length === 0 && !!base.error;
   // The server is asked only for what the rows that are here cannot answer.
-  const askServer = !items && serverSearch && typed !== "" && !base.loading && (base.partial || baseUnread);
+  const askServer = open && !items && serverSearch && typed !== "" && !base.loading && (base.partial || baseUnread);
   const found = usePickerRows(
     askServer && settled ? withParams(endpoint, { search: settled }) : null,
-    // As many rows as the list has here. Both have the same order, so a match among the rows that
-    // are here and not in this answer is one that the server does not count.
-    { all: false, atLeast: base.received, pageBy: "page" },
+    { all: false, paused: !open, pageBy: "page" },
   );
-  const baseOptions = useMemo(() => items ?? transformRef.current(base.rows), [items, base.rows]);
-  const foundOptions = useMemo(() => transformRef.current(found.rows), [found.rows]);
+  const baseOptions = useMemo(() => items ?? toOptions(base.rows), [items, base.rows]);
+  const foundOptions = useMemo(() => toOptions(found.rows), [found.rows]);
 
   const q = typed.toLowerCase();
   const matches = useMemo(
@@ -116,10 +123,12 @@ export default function InlineEntityPicker({
     const here = new Set(matches.map((o) => o.id));
     return [...matches, ...foundOptions.filter((o) => !here.has(o.id))];
   }, [answered, matches, foundOptions]);
-  // Which of the matches here the server counts as well is known once its answer reaches as far.
-  const countKnown = !askServer || !found.more || found.received >= base.received;
-  /** The pages are searched here beside the server's search. */
-  const searchesPages = serverSearch && serverSearchMatchesCase && typed !== "";
+  // Both lists have the same order: which of the matches here the server counts as well is known once
+  // its answer reaches as far as the rows that are here.
+  const countKnown = !usable && (!askServer || !found.more || found.received >= base.received);
+  /** Nothing that the server found can be chosen: the pages may hold the text in other letters. */
+  const searchesPages =
+    serverSearchMatchesCase && answered && !found.error && !found.more && foundOptions.length === 0;
   /** The list that "Show more", Retry and the count are about. */
   const list = askServer ? found : base;
   const loading = base.loading || (askServer && !answered);
@@ -140,16 +149,16 @@ export default function InlineEntityPicker({
   const stored = useStoredName(unlisted ? itemEndpoint : undefined, value);
   const chosenName = selected?.name ?? (unlisted && stored.status === "known" ? stored.name : null);
   // A route without a search is read to its end once somebody opens the picker, not before: a tab
-  // that only shows a stored choice asks for one page.
+  // that only shows a stored choice asks for one page. Closing the picker stops the reading.
   const needsAll = !items && open && (!serverSearch || searchesPages);
   useEffect(() => {
-    if (needsAll) setWalk(true);
+    setWalk(needsAll);
   }, [needsAll]);
 
   // Rows are still missing that could change what is shown.
   const readingOn =
     list.readsOn ||
-    (open && !loading && !base.error && (!serverSearch || searchesPages) && (base.reading || (base.more && !walk)));
+    (needsAll && !loading && !base.error && (base.reading || (base.more && !walk)));
 
   const rowsRef = useRef<HTMLDivElement>(null);
   // Set by "Show more": the row that takes focus once the answer is there, for the button may be gone.
@@ -193,6 +202,11 @@ export default function InlineEntityPicker({
         );
   }
   function partialText(): string {
+    if (!countKnown) {
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.inlineEntityPicker.notAllLoaded",
+      );
+    }
     if (list.moved) {
       return i18n.t(
         "policies:configurationPolicies.featureTabs.inlineEntityPicker.listMoved",
@@ -368,7 +382,7 @@ export default function InlineEntityPicker({
                 />
               </div>
             )}
-            {!loading && !readingOn && !failed && options.length === 0 && (
+            {!loading && !readingOn && !failed && options.length === 0 && !(usable && list.more) && (
               <div className="px-2 py-3 text-center text-xs text-muted-foreground">
                 {typed === "" || (!askServer && baseOptions.length === 0)
                   ? i18n.t(
@@ -381,15 +395,17 @@ export default function InlineEntityPicker({
             )}
           </StateRegion>
           {/* The list is longer than what is read of it: only the server looked at the rest. */}
-          {searchesPages && !loading && !readingOn && !base.error && base.more && (
+          {serverSearchMatchesCase && answered && !loading && !readingOn && !base.error && base.more && (
             <p data-testid="inline-entity-picker-case" className="border-t px-2 py-1.5 text-xs text-muted-foreground">
-              {i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.caseAfterFirst", {
-                shown: formatNumber(base.held),
-                total: formatNumber(base.total ?? 0),
-              })}
+              {usable
+                ? i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.caseNotLoaded")
+                : i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.caseAfterFirst", {
+                    shown: formatNumber(base.held),
+                    total: formatNumber(base.total ?? 0),
+                  })}
             </p>
           )}
-          {!loading && !readingOn && !(askServer && baseUnread) && countKnown && list.partial && (
+          {!loading && !readingOn && !(askServer && baseUnread) && list.partial && (
             <div className="flex items-center justify-between gap-2 border-t px-2 py-1.5 text-xs text-muted-foreground">
               <p data-testid="inline-entity-picker-partial">{partialText()}</p>
               {serverSearch && list.more && !list.error && (

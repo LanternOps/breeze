@@ -186,6 +186,7 @@
       "breezeDefaults": "Predefiniti Breeze",
       "newPolicy": "Nuovo criterio",
       "totalPolicies": "Criteri totali",
+      "siteLimited": "Il tuo accesso è limitato ad alcune sedi. I criteri di configurazione vanno oltre, quindi puoi visualizzarli ma non modificarli.",
       "deletePolicy": "Elimina criterio",
       "deleteBlockedByChildren": "Elimina prima i criteri che ereditano da questo:"
     },
@@ -867,6 +868,8 @@
         "shownOfAll": "Mostra {{shown}} di {{total}}. Digita per cercare tra tutti.",
         "shownOfMatches": "Mostra {{shown}} di {{total}} corrispondenze.",
         "caseAfterFirst": "Dopo i primi {{shown}} elementi su {{total}}, la ricerca distingue tra maiuscole e minuscole.",
+        "caseNotLoaded": "Per le voci non ancora caricate, la ricerca distingue tra maiuscole e minuscole.",
+        "notAllLoaded": "Non tutte le voci sono ancora caricate.",
         "listMoved": "L’elenco è cambiato durante la lettura. Alcune voci potrebbero mancare.",
         "showMore": "Mostra altri"
       },

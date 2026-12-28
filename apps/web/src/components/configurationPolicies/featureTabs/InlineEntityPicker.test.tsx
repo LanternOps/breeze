@@ -394,30 +394,18 @@ describe('InlineEntityPicker finds what the rows show', () => {
     expect(await screen.findByText('Tool 210')).toBeInTheDocument();
   });
 
-  it('gives no count when a page of the search failed that could change it', async () => {
+  it('gives no count when fewer of the matches were read than of the list, and still reads more', async () => {
     listRoute(rowsOf(350, 'chrome'));
-    const base = m.fetchWithAuth.getMockImplementation()!;
-    m.fetchWithAuth.mockImplementation((url: string) =>
-      url.includes('search=') && url.includes('page=2') ? Promise.resolve(json({}, 500)) : base(url));
     mount();
     fireEvent.click(trigger());
     await screen.findByText('chrome 1');
     fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
     await screen.findByText('chrome 200');
     type('chrome');
-    expect(await screen.findByTestId('inline-entity-picker-error-retry')).toBeInTheDocument();
+    // Which of the 200 rows here the server counts as well is known for the first 100 only.
+    await waitFor(() => expect(screen.getByTestId('inline-entity-picker-partial')).toHaveTextContent('Not all entries are loaded yet.'));
     expect(listed()).toHaveLength(200);
-    expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
-  });
-
-  it('counts right after more pages of the list were read than of the search', async () => {
-    listRoute(rowsOf(350, 'chrome'));
-    mount();
-    fireEvent.click(trigger());
-    await screen.findByText('chrome 1');
     fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
-    await screen.findByText('chrome 200');
-    type('chrome');
     await waitFor(() => expect(screen.getByTestId('inline-entity-picker-partial')).toHaveTextContent('Shows 200 of 350'));
   });
 
@@ -550,4 +538,107 @@ describe('InlineEntityPicker with a server search that tells upper from lower ca
       'After the first 2,000 of 2,401, the search tells upper from lower case.',
     );
   }, 15_000);
+});
+
+describe('InlineEntityPicker asks for no more than somebody looks at', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const picker = (props: Partial<React.ComponentProps<typeof InlineEntityPicker>> = {}) => (
+    <InlineEntityPicker value="" onChange={vi.fn()} endpoint="/scripts?limit=200" serverSearch serverSearchMatchesCase label="Script" {...props} />
+  );
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+  /** The pages after the first wait until they are answered by hand. */
+  const holdPages = (total: number) => {
+    const waiting: (() => void)[] = [];
+    m.fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('search=')) return Promise.resolve(json({ data: [], pagination: { total: 0 } }));
+      const page = Number(new URLSearchParams(url.split('?')[1]).get('page') ?? 1);
+      const answer = json({ data: rowsOf(100, 'Alpha').map((r) => ({ ...r, id: `p${page}-${r.id}` })), pagination: { total } });
+      return page === 1 ? Promise.resolve(answer) : new Promise<Response>((resolve) => waiting.push(() => resolve(answer)));
+    });
+    return waiting;
+  };
+
+  it('a broad search is one request, and the next page of matches comes on demand', async () => {
+    listRoute(rowsOf(2400, 'Alpha'));
+    render(picker());
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('Alpha');
+    await waitFor(() => expect(screen.getByTestId('inline-entity-picker-partial')).toHaveTextContent('Shows 100 of 2400'));
+    await settle();
+    expect(urls()).toEqual(['/scripts?limit=200', '/scripts?limit=200&search=Alpha']);
+    // The rows that were not read may hold the word in other letters: that is said, not hidden.
+    expect(screen.getByTestId('inline-entity-picker-case')).toHaveTextContent('After the first 100 of 2,400');
+    fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
+    await screen.findByText('Alpha 101');
+    await settle();
+    expect(urls()).toHaveLength(3);
+  });
+
+  it('a second search after the pages were read is one request again', async () => {
+    listRoute([...rowsOf(2400, 'Alpha'), { id: 'z', name: 'Zulu' }]);
+    render(picker());
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('zulu');
+    await screen.findByTestId('inline-entity-picker-case', {}, { timeout: 10_000 });
+    const before = urls().length;
+    type('Alpha');
+    await waitFor(() => expect(urls().at(-1)).toContain('search=Alpha'));
+    await settle();
+    expect(urls()).toHaveLength(before + 1);
+  }, 15_000);
+
+  it.each(['is closed', 'is left'])('stops reading pages when the picker %s', async (how) => {
+    const waiting = holdPages(1000);
+    const view = render(picker());
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('zulu');
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    if (how === 'is left') view.unmount();
+    else fireEvent.click(trigger());
+    await act(async () => waiting[0]!());
+    await settle();
+    expect(waiting).toHaveLength(1);
+    if (how === 'is left') return;
+    // Opened again it goes on where it stopped.
+    fireEvent.click(trigger());
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    expect(urls().at(-1)).toContain('page=3');
+  });
+
+  it('sends no search for text that was typed just before it was closed', async () => {
+    listRoute(rowsOf(240, 'Alpha'));
+    render(picker());
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('Alpha 2');
+    fireEvent.click(trigger());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 450)); });
+    expect(urls()).toEqual(['/scripts?limit=200']);
+  });
+
+  it('leaves out rows that cannot be used, and gives no count that would include them', async () => {
+    const mixed = rowsOf(150, 'Alpha').map((r, i) => ({ ...r, orgId: i % 2 ? 'other' : null }));
+    listRoute(mixed);
+    render(picker({ usable: (row) => row.orgId === null }));
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    expect(screen.queryByText('Alpha 2')).toBeNull();
+    expect(screen.getByTestId('inline-entity-picker-partial')).toHaveTextContent('Not all entries are loaded yet.');
+    fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
+    expect(await screen.findByText('Alpha 149')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha 150')).toBeNull();
+  });
+
+  it('does not say "none" while the rows that were read are all of others and more can be read', async () => {
+    listRoute([...rowsOf(100, 'Alpha').map((r) => ({ ...r, orgId: 'other' })), { id: 'z', name: 'Zulu', orgId: null } as never]);
+    render(picker({ usable: (row) => row.orgId === null }));
+    fireEvent.click(trigger());
+    const more = await screen.findByTestId('inline-entity-picker-more');
+    expect(screen.queryByText('None available')).toBeNull();
+    fireEvent.click(more);
+    expect(await screen.findByText('Zulu')).toBeInTheDocument();
+  });
 });
