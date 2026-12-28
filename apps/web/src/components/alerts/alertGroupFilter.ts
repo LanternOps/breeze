@@ -12,12 +12,20 @@ type Entry = FilterConditionGroup['conditions'][number];
 
 /** What a group itself can be; its alerts have more states. */
 const GROUP_STATUSES = ['open', 'acknowledged', 'resolved'] as const;
+
+/** The recorded status, or without one what the alerts of the group say. */
+export function alertGroupStatus({ status, alerts }: Pick<AlertGroup, 'status' | 'alerts'>): string {
+  if (status) return status;
+  const unfinished = alerts.filter((alert) => alert.status !== 'resolved' && alert.status !== 'dismissed');
+  if (alerts.length > 0 && unfinished.length === 0) return 'resolved';
+  return unfinished.length > 0 && unfinished.every((alert) => alert.status === 'acknowledged') ? 'acknowledged' : 'open';
+}
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const CHOICE: FilterOperator[] = ['equals', 'in', 'notEquals', 'notIn'];
 
 /** Per field: the values a group can have, and the one that this group has. */
 const FIELDS: Record<string, { takes(value: unknown): boolean; of(group: AlertGroup): string | undefined }> = {
-  status: { takes: (v) => (GROUP_STATUSES as readonly unknown[]).includes(v), of: (g) => g.status ?? 'open' },
+  status: { takes: (v) => (GROUP_STATUSES as readonly unknown[]).includes(v), of: alertGroupStatus },
   severity: { takes: (v) => (severityOrder as readonly unknown[]).includes(v), of: (g) => g.rootCause.severity },
   orgId: { takes: (v) => typeof v === 'string' && UUID.test(v), of: (g) => g.orgId?.toLowerCase() },
 };

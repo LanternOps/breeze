@@ -167,6 +167,7 @@
     "saveAsGroup": "Gerätebedingungen als Gruppe speichern",
     "saveAsGroupTitle": "Speichert die Gerätebedingungen dieses Filters als Gerätegruppe",
     "sitesFailed": "Standorte konnten nicht geladen werden",
+    "orgsFailed": "Organisationen konnten nicht geladen werden",
     "refused": {
       "nested": "Bedingungen für die Warnung können nur mit UND und außerhalb einer Gruppe verknüpft werden",
       "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
@@ -652,7 +653,9 @@
       "search": "Gruppen nach Warnung oder Gerät durchsuchen",
       "notHere": "Die Alarmgruppen können danach nicht gefiltert werden",
       "object": "Alarmgruppen",
-      "shown": "{{shown}} von {{total}} Gruppen",
+      "shown_one": "{{shown}} von {{total}} Gruppe",
+      "shown_other": "{{shown}} von {{total}} Gruppen",
+      "hidesLinked": "Der Filter blendet die Gruppe aus, die diese Adresse öffnet.",
       "showAllGroups": "Alle Gruppen anzeigen",
       "showAllAlerts": "Alle gruppierten Warnungen anzeigen"
     },

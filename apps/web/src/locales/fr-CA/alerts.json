@@ -167,6 +167,7 @@
     "saveAsGroup": "Enregistrer les conditions d’appareil comme groupe",
     "saveAsGroupTitle": "Enregistre les conditions d’appareil de ce filtre comme groupe d’appareils",
     "sitesFailed": "Impossible de charger les sites",
+    "orgsFailed": "Impossible de charger les organisations",
     "refused": {
       "nested": "Les conditions sur l’alerte ne peuvent être jointes que par ET, hors d’un groupe",
       "twice": "La liste accepte une seule condition sur ce champ",
@@ -652,7 +653,9 @@
       "search": "Rechercher des groupes par alerte ou appareil",
       "notHere": "Les groupes d’alertes ne peuvent pas être filtrés selon ce critère",
       "object": "groupes d’alertes",
-      "shown": "{{shown}} groupes sur {{total}}",
+      "shown_one": "{{shown}} groupe sur {{total}}",
+      "shown_other": "{{shown}} groupes sur {{total}}",
+      "hidesLinked": "Le filtre masque le groupe que cette adresse ouvre.",
       "showAllGroups": "Afficher tous les groupes",
       "showAllAlerts": "Afficher toutes les alertes groupées"
     },

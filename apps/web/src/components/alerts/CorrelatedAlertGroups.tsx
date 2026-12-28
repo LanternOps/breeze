@@ -21,7 +21,7 @@ import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePermissions } from '../../lib/permissions';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { usePageHistory } from '../../lib/usePageHistory';
 import AlertActionDialogs from './AlertActionDialogs';
@@ -29,7 +29,7 @@ import AlertGroupFilterBar from './AlertGroupFilterBar';
 import AlertGroupMember, { DeviceName, groupStatusClass, severityClass } from './AlertGroupMember';
 import AlertSubjectChip from './AlertSubjectChip';
 import { isOpenTicketStatus } from './alertConfig';
-import { alertGroupFilterSupports, matchesAlertGroup } from './alertGroupFilter';
+import { alertGroupFilterSupports, alertGroupStatus, matchesAlertGroup } from './alertGroupFilter';
 import { useAlertActions } from './useAlertActions';
 import {
   buildRcaTicketNote, confidenceText, evidenceDomId, evidenceMetadataDetails, formatGroupDateTime, formatPercent, knownLabel,
@@ -138,6 +138,15 @@ export default function CorrelatedAlertGroups() {
   const shownLinkedGroup = useRef<AlertGroup | null>(null);
   shownLinkedGroup.current = linkedGroup;
   const [linkFailed, setLinkFailed] = useState(false);
+  /** The group in the address, kept up with whoever writes it. */
+  const [addressed, setAddressed] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => setAddressed(linkedGroupId());
+    read();
+    const events = ['hashchange', 'popstate', URL_CHANGE_EVENT];
+    events.forEach((name) => window.addEventListener(name, read));
+    return () => events.forEach((name) => window.removeEventListener(name, read));
+  }, []);
   const { can } = usePermissions();
   const canResolve = can('alerts', 'write');
   const canAcknowledge = can('alerts', 'acknowledge');
@@ -495,6 +504,7 @@ export default function CorrelatedAlertGroups() {
   const allGroups = linkedGroup ? [linkedGroup, ...groups] : groups;
   const isFiltered = filterState.filter !== null || filterState.search.trim() !== '';
   const shownGroups = filterState.held ? [] : allGroups.filter((group) => matchesAlertGroup(group, filterState.filter, filterState.search));
+  const hidesLinked = !filterState.held && allGroups.some((group) => group.id === addressed) && !shownGroups.some((group) => group.id === addressed);
   // The rows a tile has counted: every group of the list, without a filter and without an older group above it.
   const showCounted = (expand: boolean) => {
     filterState.clearFilters();
@@ -577,8 +587,16 @@ export default function CorrelatedAlertGroups() {
             <AlertGroupFilterBar state={filterState} supports={supports} groups={allGroups} orgNames={orgNames} />
             {/* Mounted before it has words, so that they are announced. */}
             <p role="status" className="text-xs text-muted-foreground empty:hidden" data-testid="alert-groups-count">
-              {isFiltered && !filterState.held && t('correlatedAlertGroups.filters.shown', { shown: shownGroups.length, total: allGroups.length })}
+              {isFiltered && !filterState.held && t('correlatedAlertGroups.filters.shown', { count: allGroups.length, shown: shownGroups.length, total: allGroups.length })}
             </p>
+            {hidesLinked && (
+              <p role="status" className="flex flex-wrap items-center gap-2 text-sm" data-testid="group-link-hidden">
+                {t('correlatedAlertGroups.filters.hidesLinked')}
+                <button type="button" onClick={filterState.clearFilters} className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted">
+                  {t('alertList.clearFilters')}
+                </button>
+              </p>
+            )}
           </div>
         )}
 
@@ -630,16 +648,9 @@ export default function CorrelatedAlertGroups() {
                             >
                               {t(/* i18n-dynamic */ `correlatedAlertGroups.severity.${group.rootCause.severity}`)}
                             </span>
-                            {group.status && (
-                              <span
-                                className={cn(
-                                  'rounded-full border px-2 py-0.5 font-medium',
-                                  groupStatusClass(group.status)
-                                )}
-                              >
-                                {t(/* i18n-dynamic */ `correlatedAlertGroups.status.${group.status}`)}
-                              </span>
-                            )}
+                            <span className={cn('rounded-full border px-2 py-0.5 font-medium', groupStatusClass(alertGroupStatus(group)))}>
+                              {t(/* i18n-dynamic */ `correlatedAlertGroups.status.${alertGroupStatus(group)}`)}
+                            </span>
                             <span>{group.relatedCount} {t('correlatedAlertGroups.related')}</span>
                             <span>{t('correlatedAlertGroups.score')} {formatScore(group.correlationScore)}</span>
                             <span>{formatPercent(group.noiseReductionPercent)} {t('correlatedAlertGroups.noiseCut')}</span>

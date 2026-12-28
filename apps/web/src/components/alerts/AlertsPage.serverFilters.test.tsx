@@ -617,13 +617,12 @@ describe('AlertsPage: the organization of the alert (#14905)', () => {
     expect(lastAlertsCall().get('orgId')).toBe(ORG_A);
   });
 
-  it('names an organization of a link that is not in the list, without its id', async () => {
+  it('shows the id of an organization of a link that is not in the list', async () => {
     mockApi(() => ({ data: [], total: 0 }));
     const gone = 'cccccccc-1111-4222-8333-444455556666';
     window.location.hash = inOrg(gone);
     render(<AlertsPage />);
     const chip = await screen.findByTestId('alert-filter-chip-orgId');
-    expect(chip).toHaveTextContent('Unknown organization');
-    expect(chip).not.toHaveTextContent(gone);
+    expect(chip).toHaveTextContent(gone);
   });
 });

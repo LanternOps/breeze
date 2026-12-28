@@ -167,6 +167,7 @@
     "saveAsGroup": "Save device conditions as group",
     "saveAsGroupTitle": "Saves the device conditions of this filter as a device group",
     "sitesFailed": "Sites could not be loaded",
+    "orgsFailed": "Organizations could not be loaded",
     "refused": {
       "nested": "Conditions on the alert can only be joined with AND, outside a group",
       "twice": "The list takes one condition on this field",
@@ -652,7 +653,9 @@
       "search": "Search groups by alert or device",
       "notHere": "The alert groups cannot be filtered by this",
       "object": "alert groups",
-      "shown": "{{shown}} of {{total}} groups",
+      "shown_one": "{{shown}} of {{total}} group",
+      "shown_other": "{{shown}} of {{total}} groups",
+      "hidesLinked": "The filter hides the group that this address opens.",
       "showAllGroups": "Show all groups",
       "showAllAlerts": "Show all grouped alerts"
     },

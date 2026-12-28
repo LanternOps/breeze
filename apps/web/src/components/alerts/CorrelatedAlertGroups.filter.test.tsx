@@ -121,6 +121,41 @@ describe('search and filter of the alert groups', () => {
   });
 });
 
+describe('a group the address opens', () => {
+  it('says that the filter hides it, and shows it when the filter is cleared', async () => {
+    open('#q=cpu&group=g1');
+    const notice = await screen.findByTestId('group-link-hidden');
+    expect(notice).toHaveTextContent('The filter hides the group that this address opens.');
+    expect(groupTitles()).toEqual(['High CPU']);
+    fireEvent.click(within(notice).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(groupTitles()).toEqual(['Disk full', 'High CPU']));
+    expect(window.location.hash).toContain('group=g1');
+    expect(screen.queryByTestId('group-link-hidden')).toBeNull();
+  });
+
+  it('says nothing for a group that is shown, and follows the address', async () => {
+    open('#q=cpu&group=g2');
+    await screen.findAllByText('High CPU');
+    expect(screen.queryByTestId('group-link-hidden')).toBeNull();
+    act(() => {
+      window.history.replaceState(null, '', '#q=cpu&group=g1');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByTestId('group-link-hidden')).toBeInTheDocument();
+  });
+
+  it('is an entry that Back can open again', async () => {
+    open();
+    await screen.findAllByText('Disk full');
+    act(() => {
+      window.history.pushState(null, '', '#group=g2');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    // Without a state the router ignores the entry, and Back leaves the wrong page on screen.
+    expect(window.history.state).not.toBeNull();
+  });
+});
+
 describe('the tiles', () => {
   it('"Groups" shows as many groups as it says, also under a filter and beside an older group', async () => {
     open('#q=old&group=g9');
@@ -151,6 +186,20 @@ describe('the tiles', () => {
     const editor = await screen.findByTestId('alert-groups-filter-chip-status-editor');
     expect(editor).toHaveTextContent('Acknowledged');
     for (const never of ['Suppressed', 'Dismissed']) expect(editor).not.toHaveTextContent(never);
+  });
+
+  it.each([
+    [['resolved', 'dismissed'], 'Resolved'],
+    [['acknowledged', 'resolved'], 'Acknowledged'],
+    [['acknowledged', 'active'], 'Open'],
+  ])('a group without a recorded status whose alerts are %j is shown and found as %s', async (statuses, shown) => {
+    const alerts = DISK.alerts.map((alert, i) => ({ ...alert, status: statuses[i]! }));
+    fetchMock.mockImplementation(() => Promise.resolve(json({ groups: [{ ...DISK, status: undefined, alerts }] })));
+    open(`#${filterHash('status', shown.toLowerCase())}`);
+    expect(await screen.findByTestId('alert-groups-count')).toHaveTextContent('1 of 1 group');
+    expect(screen.getByTestId('alert-groups-count')).not.toHaveTextContent('groups');
+    expect(groupTitles()).toEqual(['Disk full']);
+    expect(within(document.querySelector('section')!).getAllByText(shown).length).toBeGreaterThan(0);
   });
 
   it('counts the alerts that are listed, not those the group says it has', async () => {

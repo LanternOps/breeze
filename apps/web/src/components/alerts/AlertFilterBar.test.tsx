@@ -102,6 +102,19 @@ describe('AlertFilterBar', () => {
     expect(setFilter.mock.calls.at(-1)![0]).toEqual({ operator: 'AND', conditions: [{ field: 'device.orgId', operator: 'in', value: ['org-9', 'org-1'] }] });
   });
 
+  it.each([
+    ['loading while the organizations are read', { organizations: [], organizationsLoaded: false }, 'Loading…'],
+    ['a failed read', { organizations: [], organizationsLoaded: false, error: 'boom' }, 'Organizations could not be loaded'],
+    ['the id when the list does not hold it', {}, OTHER],
+    ['its name', { organizations: [{ id: OTHER, name: 'Globex' }] }, 'Globex'],
+  ])('the chip of the organization shows %s', (_name, store, text) => {
+    useOrgStore.setState(store as never);
+    render(<Host conditions={[{ field: 'orgId', operator: 'equals', value: OTHER }]} />);
+    const chip = screen.getByTestId('alert-filter-chip-orgId');
+    expect(chip).toHaveTextContent(text);
+    expect(chip).not.toHaveTextContent('Unknown organization');
+  });
+
   it('offers only the devices of the organization and the site in view', async () => {
     render(<Host conditions={[{ field: 'deviceId', operator: 'equals', value: DEVICE }]} siteId="site-7" />);
     fireEvent.click(screen.getByTestId('alert-filter-chip-deviceId'));

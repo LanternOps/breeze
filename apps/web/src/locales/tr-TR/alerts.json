@@ -167,6 +167,7 @@
     "saveAsGroup": "Cihaz koşullarını grup olarak kaydet",
     "saveAsGroupTitle": "Bu filtrenin cihaz koşullarını bir cihaz grubu olarak kaydeder",
     "sitesFailed": "Siteler yüklenemedi",
+    "orgsFailed": "Kuruluşlar yüklenemedi",
     "refused": {
       "nested": "Uyarıyla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
       "twice": "Liste bu alanda tek bir koşul kabul eder",
@@ -652,7 +653,9 @@
       "search": "Grupları uyarıya veya cihaza göre ara",
       "notHere": "Uyarı grupları buna göre filtrelenemez",
       "object": "uyarı grupları",
-      "shown": "{{total}} gruptan {{shown}} tanesi",
+      "shown_one": "{{total}} gruptan {{shown}} tanesi",
+      "shown_other": "{{total}} gruptan {{shown}} tanesi",
+      "hidesLinked": "Filtre, bu adresin açtığı grubu gizliyor.",
       "showAllGroups": "Tüm grupları göster",
       "showAllAlerts": "Gruplandırılmış tüm uyarıları göster"
     },
