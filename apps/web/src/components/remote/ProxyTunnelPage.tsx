@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { ArrowLeft, X, Globe, Network, ExternalLink, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
@@ -13,7 +13,7 @@ import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ErrorState, StateRegion } from '../shared/states';
 import { ProxyTargetError } from './ProxyTargetError';
-import { isProxyTargetCode, targetOnPort, type ProxyTargetCode } from './proxyTargetCodes';
+import { isNotAllowlisted, isProxyTargetCode, targetOnPort, type ProxyTargetCode } from './proxyTargetCodes';
 import {
   HOST_MODE_SANDBOX,
   PATH_MODE_SANDBOX,
@@ -68,6 +68,9 @@ type CookieBlockedReason = 'cookie' | 'storage';
 // agent (25 s), for a frame that never reports a load.
 const ATTEMPT_SETTLED_AFTER_MS = 40_000;
 
+// How long the way to the new session waits for the old one to close.
+const CLOSE_WAIT_MS = 2_000;
+
 /**
  * Network Proxy page. Renders the proxied device's web UI in an iframe. The
  * server picks the transport and returns the URL with each one-time
@@ -116,6 +119,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const [sessionFields, setSessionFields] = useState<SessionFields | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
+  const [portNotAllowed, setPortNotAllowed] = useState<number | null>(null);
   // The device's agent moved and the API ended this tunnel (`agent_moved`): a
   // new one is opened by itself on the schedule of agentMoved.ts.
   const [movedRestarting, setMovedRestarting] = useState(false);
@@ -140,10 +144,6 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const attemptRef = useRef({ loadsLeft: 0 });
   const attemptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pollOrderRef = useRef({ started: 0, applied: 0 });
-  // Another tab opened the page, so the row no longer says why this frame
-  // failed: ask here again too. A ref,
-  // because the ticket is minted by a callback further down.
-  const reloadFrameRef = useRef<() => void>(() => {});
 
   // Poll GET /tunnels/:id — authoritative for both a server-side
   // failure/teardown AND honest idle detection (server-computed `idleSeconds`,
@@ -179,10 +179,10 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
             if (attempt === attemptRef.current && attempt.loadsLeft > 0) setAskingAgain(true);
           } else if (settled && attempt === attemptRef.current && order > pollOrderRef.current.applied) {
             pollOrderRef.current.applied = order;
-            const openedElsewhere = targetCodeRef.current !== null && code === null;
             setAskingAgain(false);
-            showTargetCode(code);
-            if (openedElsewhere) reloadFrameRef.current();
+            // An error stays until this page asks again: the frame's ticket is
+            // used up, and a row cleared elsewhere says nothing about it.
+            if (code) showTargetCode(code);
           }
         }
       } else if (res.status !== 401) {
@@ -275,12 +275,6 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     }
   }, [requestTarget, stableT, startAttempt]);
 
-  reloadFrameRef.current = () => {
-    // The shown ticket was used up by the frame that failed.
-    setProxyTarget(null);
-    void mintTicket();
-  };
-
   // The iframe's ticket was consumed by the iframe, so the new tab mints its
   // own. The tab is opened synchronously inside the click (an `await` first
   // would get it popup-blocked), detached from this window so device content
@@ -357,6 +351,13 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       throw statusError(extractApiError(body, t('proxyTunnelPage.errors.tunnelFailed')), res.status);
     }
     const newSession = await res.json();
+    if (port) {
+      // This session has no use any more. Best effort: the new one waits only briefly.
+      const closed = fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }).catch((err) => {
+        console.error(`[network-proxy] Failed to close tunnel ${tunnelId}:`, err);
+      });
+      await Promise.race([closed, new Promise((resolve) => { setTimeout(resolve, CLOSE_WAIT_MS); })]);
+    }
     if (isCancelled?.()) {
       // The page is gone: close what it made, and go nowhere.
       fetchWithAuth(`/tunnels/${newSession.id}`, { method: 'DELETE' }).catch((err) => {
@@ -370,16 +371,21 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     if (assetId) params.set('asset', assetId);
     const qs = params.toString();
     window.location.href = `/remote/proxy/${newSession.id}${qs ? `?${qs}` : ''}`;
-  }, [sessionFields, target, assetId, t]);
+  }, [tunnelId, sessionFields, target, assetId, t]);
 
   const createTunnelAndNavigate = useCallback(async (forceSkipTlsVerify?: boolean, port?: 80 | 443) => {
     if (!sessionFields) return;
     setReconnecting(true);
     setReconnectError(null);
+    setPortNotAllowed(null);
     try {
-      await openNewTunnel(forceSkipTlsVerify, undefined, port);
+      await openNewTunnel(forceSkipTlsVerify, () => goneRef.current, port);
     } catch (err) {
       setReconnecting(false);
+      if (port && isNotAllowlisted(err)) {
+        setPortNotAllowed(port);
+        return;
+      }
       setReconnectError(err instanceof Error ? err.message : t('proxyTunnelPage.errors.tunnelFailed'));
     }
   }, [sessionFields, openNewTunnel, t]);
@@ -414,11 +420,18 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     };
   }, []);
 
+  // The button that asks again goes away with its panel: keyboard focus then goes
+  // to what takes its place, the frame or, when it fails again, the next Retry.
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const followFocusRef = useRef(false);
+
   // Idle-but-connectable branch, and "Try again" after the device did not serve
   // its page: re-mint a ticket and reload the iframe in place — no new tunnel row.
   const handleReconnectIdle = useCallback(async () => {
+    followFocusRef.current = true;
     setReconnecting(true);
     setReconnectError(null);
+    setPortNotAllowed(null);
     const ok = await mintTicket();
     setReconnecting(false);
     if (ok) {
@@ -484,6 +497,14 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // did, the device page. A failed page is not put back behind the overlay:
   // its ticket is used up.
   const showTargetError = targetCode !== null && !isTerminal && !error && !showExpiredOverlay;
+  // Before StateRegion looks for lost focus, which it does right after the change.
+  useLayoutEffect(() => {
+    if (!followFocusRef.current || showExpiredOverlay) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const next = contentRef.current?.querySelector<HTMLElement>('iframe, [data-state-retry]');
+    next?.focus();
+    if (next && next.tagName !== 'IFRAME') followFocusRef.current = false;
+  }, [showTargetError, showExpiredOverlay, error, proxyTarget]);
   // "Connected" would be about the session; the person asked for the page.
   const shownStatus = askingAgain && status === 'active' ? 'connecting' : status;
 
@@ -560,7 +581,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
         </div>
       </div>
 
-      <div className="relative flex-1 min-h-0">
+      <div ref={contentRef} className="relative flex-1 min-h-0">
         {isTlsUntrusted ? (
           <div className="flex h-full items-start justify-center overflow-auto p-8">
             <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
@@ -635,41 +656,47 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
               </div>
             </div>
           </div>
-        ) : targetCode ? (
-          showTargetError && (
-            <ProxyTargetError
-              code={targetCode}
-              bridgeDeviceId={sessionFields?.deviceId ?? null}
-              port={sessionFields?.targetPort ?? 0}
-              busy={reconnecting}
-              actionError={reconnectError}
-              onRetry={() => void handleReconnectIdle()}
-              onTryPort={handleTryPort}
-            />
-          )
-        ) : proxyTarget ? (
-          <iframe
-            ref={frameRef}
-            src={proxyTarget.src}
-            title={t('proxyTunnelPage.proxiedService')}
-            data-testid="network-proxy-frame"
-            data-proxy-mode={proxyTarget.mode}
-            // The proxied device is untrusted.
-            // Host mode: allow-same-origin is safe ONLY because resolveProxyTarget
-            // proved the URL is this tunnel's own origin, not on or under the
-            // app/API host (spec §6); the device keeps its origin so its SPA works.
-            // Path mode: the device shares the API origin, so omitting
-            // allow-same-origin forces it into an opaque origin that cannot read
-            // this app's cookies/storage or reach the parent frame (defense in
-            // depth with the server-set sandbox CSP).
-            sandbox={proxyTarget.mode === 'host' ? HOST_MODE_SANDBOX : PATH_MODE_SANDBOX}
-            className="h-full w-full border-0"
-            onLoad={handleFrameLoad}
-          />
         ) : (
-          <div className="flex h-full items-center justify-center p-8 text-sm text-muted-foreground">
-            {t('proxyTunnelPage.preparingConnection')}
-          </div>
+          <StateRegion label={t('proxyTunnelPage.proxiedService')} className="h-full">
+            {targetCode ? (
+              showTargetError && (
+                <ProxyTargetError
+                  code={targetCode}
+                  bridgeDeviceId={sessionFields?.deviceId ?? null}
+                  port={sessionFields?.targetPort ?? 0}
+                  busy={reconnecting}
+                  actionError={reconnectError}
+                  portNotAllowed={portNotAllowed}
+                  assetId={assetId}
+                  onRetry={() => void handleReconnectIdle()}
+                  onTryPort={handleTryPort}
+                />
+              )
+            ) : proxyTarget ? (
+              <iframe
+                ref={frameRef}
+                src={proxyTarget.src}
+                title={t('proxyTunnelPage.proxiedService')}
+                data-testid="network-proxy-frame"
+                data-proxy-mode={proxyTarget.mode}
+                // The proxied device is untrusted.
+                // Host mode: allow-same-origin is safe ONLY because resolveProxyTarget
+                // proved the URL is this tunnel's own origin, not on or under the
+                // app/API host (spec §6); the device keeps its origin so its SPA works.
+                // Path mode: the device shares the API origin, so omitting
+                // allow-same-origin forces it into an opaque origin that cannot read
+                // this app's cookies/storage or reach the parent frame (defense in
+                // depth with the server-set sandbox CSP).
+                sandbox={proxyTarget.mode === 'host' ? HOST_MODE_SANDBOX : PATH_MODE_SANDBOX}
+                className="h-full w-full border-0"
+                onLoad={handleFrameLoad}
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center p-8 text-sm text-muted-foreground">
+                {t('proxyTunnelPage.preparingConnection')}
+              </div>
+            )}
+          </StateRegion>
         )}
 
         {blockedReason && !showExpiredOverlay && (

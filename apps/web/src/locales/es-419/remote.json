@@ -430,6 +430,8 @@
     "targetErrors": {
       "tryHttp": "Probar el puerto 80 (HTTP)",
       "tryHttps": "Probar el puerto 443 (HTTPS)",
+      "portNotAllowed": "El puerto {{port}} de este dispositivo aún no está permitido.",
+      "allowPort": "Abra el dispositivo de red y conéctese desde allí para permitirlo",
       "timeout": {
         "title": "El dispositivo no respondió en el puerto {{port}}",
         "body": "El equipo puente intentó conectarse. Es posible que el dispositivo esté apagado o que no tenga una página web en este puerto.",

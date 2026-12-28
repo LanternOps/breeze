@@ -430,6 +430,8 @@
     "targetErrors": {
       "tryHttp": "Essayer le port 80 (HTTP)",
       "tryHttps": "Essayer le port 443 (HTTPS)",
+      "portNotAllowed": "Le port {{port}} de cet appareil n’est pas encore autorisé.",
+      "allowPort": "Ouvrez l’appareil réseau et connectez-vous de là pour l’autoriser",
       "timeout": {
         "title": "L’appareil n’a pas répondu sur le port {{port}}",
         "body": "L’ordinateur relais a essayé de se connecter. L’appareil est peut-être éteint ou n’a pas de page web sur ce port.",

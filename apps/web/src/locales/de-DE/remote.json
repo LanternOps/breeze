@@ -430,6 +430,8 @@
     "targetErrors": {
       "tryHttp": "Port 80 (HTTP) versuchen",
       "tryHttps": "Port 443 (HTTPS) versuchen",
+      "portNotAllowed": "Port {{port}} dieses Geräts ist noch nicht erlaubt.",
+      "allowPort": "Netzwerkgerät öffnen und den Port durch Verbinden von dort erlauben",
       "timeout": {
         "title": "Das Gerät hat auf Port {{port}} nicht geantwortet",
         "body": "Der Brückencomputer hat versucht, eine Verbindung herzustellen. Das Gerät ist möglicherweise ausgeschaltet oder hat auf diesem Port keine Webseite.",

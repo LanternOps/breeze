@@ -10,8 +10,11 @@ import {
   tunnelFailureCsp,
   tunnelFailurePage,
   tunnelFailureReply,
+  tunnelFailureResponse,
+  isEmbeddedFrameRequest,
   type TunnelFailureCode,
 } from './tunnelTargetFailure';
+import { CLOUDFLARE_SWALLOWED_STATUSES } from '../lib/cdnSwallowedStatuses';
 
 const GET = 'Get "https://192.168.1.50:443/": ';
 
@@ -173,6 +176,36 @@ describe('isMainPageRequest', () => {
     ['HEAD', { accept: 'text/html' }, false],
   ] as Array<[string, Record<string, string>, boolean]>)('%s %j -> %s', (method, headers, expected) => {
     expect(isMainPageRequest(method, (name) => headers[name])).toBe(expected);
+  });
+});
+
+describe('isEmbeddedFrameRequest', () => {
+  it.each([
+    ['GET', { 'sec-fetch-dest': 'iframe' }, true],
+    ['GET', { 'sec-fetch-dest': 'frame' }, false],
+    ['GET', { 'sec-fetch-dest': 'document' }, false],
+    ['GET', { 'sec-fetch-dest': 'script', accept: 'text/html' }, false],
+    ['GET', { accept: 'text/html,*/*' }, true],
+    ['GET', { accept: '*/*' }, false],
+  ] as Array<[string, Record<string, string>, boolean]>)('%s %j -> %s', (method, headers, expected) => {
+    expect(isEmbeddedFrameRequest(method, (name) => headers[name])).toBe(expected);
+  });
+});
+
+describe('tunnelFailureResponse', () => {
+  const codes: TunnelFailureCode[] = [...TUNNEL_TARGET_CODES, 'agent_timeout', 'agent_offline', 'agent_error'];
+  it.each(codes)('%s: a page goes out with a status whose body a CDN leaves alone; a part of a page keeps its own', async (code) => {
+    const reply = tunnelFailureReply(code);
+    const page = tunnelFailureResponse(reply, { mainPage: true, frameRules: "frame-ancestors 'self'" });
+    expect(page.status).toBe(503);
+    expect(CLOUDFLARE_SWALLOWED_STATUSES).not.toContain(page.status);
+    expect(await page.text()).toContain(reply.message.split('.')[0]);
+    expect(tunnelFailureResponse(reply, { mainPage: false, frameRules: '' }).status).toBe(reply.status);
+  });
+
+  it('is a 503 also for a failure that has another status', () => {
+    const page = tunnelFailureResponse({ status: 409, message: 'moved' }, { mainPage: true, frameRules: '' });
+    expect(page.status).toBe(503);
   });
 });
 

@@ -430,6 +430,8 @@
     "targetErrors": {
       "tryHttp": "80 numaralı bağlantı noktasını dene (HTTP)",
       "tryHttps": "443 numaralı bağlantı noktasını dene (HTTPS)",
+      "portNotAllowed": "Bu cihazın {{port}} numaralı bağlantı noktasına henüz izin verilmiyor.",
+      "allowPort": "İzin vermek için ağ cihazını açın ve oradan bağlanın",
       "timeout": {
         "title": "Cihaz {{port}} numaralı bağlantı noktasında yanıt vermedi",
         "body": "Köprü bilgisayar bağlanmayı denedi. Cihaz kapalı olabilir veya bu bağlantı noktasında bir web sayfası bulunmayabilir.",

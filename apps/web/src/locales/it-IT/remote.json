@@ -430,6 +430,8 @@
     "targetErrors": {
       "tryHttp": "Prova la porta 80 (HTTP)",
       "tryHttps": "Prova la porta 443 (HTTPS)",
+      "portNotAllowed": "La porta {{port}} di questo dispositivo non è ancora consentita.",
+      "allowPort": "Apri il dispositivo di rete e connettiti da lì per consentirla",
       "timeout": {
         "title": "Il dispositivo non ha risposto sulla porta {{port}}",
         "body": "Il computer ponte ha provato a connettersi. Il dispositivo potrebbe essere spento o non avere una pagina web su questa porta.",

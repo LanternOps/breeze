@@ -217,16 +217,63 @@ describe('ProxyTunnelPage: the device did not serve its page', () => {
     });
   });
 
-  it('opens the page by itself once the device has answered in another tab', async () => {
+  it('keeps the error until this page tries again, also when the code goes away elsewhere', async () => {
     await openFailed('target_timeout');
     row.errorMessage = null;
-    await flush(5000);
-    await flush();
-    expect(failure()).toBeNull();
-    expect(mints()).toHaveLength(2);
-    expect(frame()!.getAttribute('src')).toContain('__bzt=TKT-2');
     await flush(10_000);
-    expect(mints()).toHaveLength(2);
+    expect(failure()).toHaveTextContent('The device did not answer on port 443');
+    expect(frame()).toBeNull();
+    expect(mints()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('proxy-target-error-retry'));
+    await flush();
+    await loadFrame();
+    expect(failure()).toBeNull();
+    expect(frame()).not.toBeNull();
+  });
+
+  describe('keyboard focus after Try again', () => {
+    const press = async (id: string) => {
+      const button = screen.getByTestId(id);
+      button.focus();
+      fireEvent.click(button);
+      await flush();
+    };
+
+    it('goes to the frame, and to Try again when the page fails again', async () => {
+      await openFailed('target_timeout');
+      await press('proxy-target-error-retry');
+      expect(document.activeElement).toBe(frame());
+      row.errorMessage = 'target_refused';
+      await loadFrame();
+      expect(document.activeElement).toBe(screen.getByTestId('proxy-target-error-retry'));
+      await press('proxy-target-error-retry');
+      expect(document.activeElement).toBe(frame());
+    });
+
+    it('goes to the next Retry when no ticket could be had, and from there to the frame', async () => {
+      await openFailed('target_timeout');
+      const working = mint;
+      mint = () => makeResponse({ error: 'No proxy access' }, 403);
+      await press('proxy-target-error-retry');
+      expect(document.activeElement).toBe(screen.getByTestId('proxy-open-error-retry'));
+      mint = working;
+      await press('proxy-open-error-retry');
+      expect(document.activeElement).toBe(frame());
+    });
+
+    it('stays where the person has put it meanwhile', async () => {
+      await openFailed('target_timeout');
+      await press('proxy-target-error-retry');
+      screen.getByTestId('proxy-close').focus();
+      await loadFrame();
+      expect(failure()).not.toBeNull();
+      expect(document.activeElement).toBe(screen.getByTestId('proxy-close'));
+    });
+
+    it('is not taken when the first page fails without a retry', async () => {
+      await openFailed('target_timeout');
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   it('a reload of this page asks the device again before it repeats the old code', async () => {
@@ -314,17 +361,80 @@ describe('ProxyTunnelPage: the device did not serve its page', () => {
       expect(hrefs).toEqual(['/remote/proxy/tunnel-456?target=10.1.2.209%3A443']);
     });
 
-    it('says why when the new session is refused, and keeps the choices', async () => {
-      create = () => makeResponse({ error: 'Target not permitted by allowlist.' }, 403);
+    const closes = () => calls(`/tunnels/${TUNNEL_ID}`, 'DELETE');
+
+    it('closes the old session once the new one exists', async () => {
+      await openFailed('target_refused');
+      create = () => {
+        expect(closes()).toHaveLength(0);
+        return makeResponse({ id: 'tunnel-456' });
+      };
+      fireEvent.click(screen.getByTestId(HTTP));
+      await flush();
+      expect(closes()).toHaveLength(1);
+      expect(hrefs).toHaveLength(1);
+    });
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('offline'))],
+      ['does not end', () => new Promise<Response>(() => {})],
+    ])('opens the new page also when that %s', async (_name, answer) => {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await openFailed('target_refused');
+      const usual = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url, opts) => (opts?.method === 'DELETE' ? answer() : usual(url, opts)));
+      fireEvent.click(screen.getByTestId(HTTP));
+      await flush(3000);
+      expect(hrefs).toEqual(['/remote/proxy/tunnel-456?target=10.1.2.209%3A80']);
+      quiet.mockRestore();
+    });
+
+    it('goes nowhere when the person has left the page meanwhile, and closes the new session too', async () => {
+      await openFailed('target_refused');
+      let answer!: (res: Response) => void;
+      const usual = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url, opts) => (url === '/tunnels' && opts?.method === 'POST'
+        ? new Promise<Response>((resolve) => { answer = resolve; }) : usual(url, opts)));
+      fireEvent.click(screen.getByTestId(HTTP));
+      await flush();
+      cleanup();
+      await act(async () => answer(makeResponse({ id: 'tunnel-456' })));
+      await flush();
+      expect(hrefs).toEqual([]);
+      expect(calls('/tunnels/tunnel-456', 'DELETE')).toHaveLength(1);
+    });
+
+    it.each([['asset-789', '/devices/network/asset-789'], [undefined, null]])(
+      'says that the port is not allowed yet, and where to allow it (asset %s)', async (assetId, href) => {
+        create = () => makeResponse({ error: 'Target not permitted by allowlist. Add a destination rule first.' }, 403);
+        await openFailed('target_refused', {}, { assetId });
+        fireEvent.click(screen.getByTestId(HTTP));
+        await flush();
+        const said = screen.getByTestId('proxy-target-error-action');
+        expect(said).toHaveTextContent('Port 80 of this device is not allowed yet.');
+        expect(said).not.toHaveTextContent('allowlist');
+        expect(said.querySelector('a')?.getAttribute('href') ?? null).toBe(href);
+        // Nothing is allowed from here, and the session stays.
+        expect(fetchMock.mock.calls.filter(([url]) => /allowlist|proxy-connect/.test(url))).toEqual([]);
+        expect(closes()).toHaveLength(0);
+        fireEvent.click(screen.getByTestId('proxy-target-error-retry'));
+        await flush();
+        await loadFrame();
+        expect(failure()).not.toBeNull();
+        expect(screen.queryByTestId('proxy-target-error-action')).toBeNull();
+      });
+
+    it('says why when the new session is refused for another reason, and keeps the choices', async () => {
+      create = () => makeResponse({ error: 'Source IP not permitted' }, 403);
       await openFailed('target_refused');
       fireEvent.click(screen.getByTestId(HTTP));
       await flush();
-      expect(screen.getByText('Target not permitted by allowlist.')).toBeInTheDocument();
+      expect(screen.getByText('Source IP not permitted')).toBeInTheDocument();
       expect(hrefs).toEqual([]);
       expect(screen.getByTestId(HTTP)).not.toHaveAttribute('aria-disabled');
       fireEvent.click(screen.getByTestId('proxy-target-error-retry'));
       await flush();
-      expect(screen.queryByText('Target not permitted by allowlist.')).toBeNull();
+      expect(screen.queryByText('Source IP not permitted')).toBeNull();
     });
   });
 

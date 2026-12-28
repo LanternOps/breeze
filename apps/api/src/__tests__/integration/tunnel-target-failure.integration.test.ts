@@ -42,16 +42,19 @@ async function openSession() {
     targetHost: '10.0.0.50', targetPort: 443, scheme: 'https',
   }).returning();
   const id = session!.id;
-  /** What a new ticket does: "Try again", a reload, a new tab. */
-  const enter = () => {
+  let cookie = '';
+  let page = '';
+  /** What a new ticket does: "Try again" and a reload in the frame, or a new tab. */
+  const enter = async (dest: 'iframe' | 'document' = 'iframe') => {
     consumeWsTicketMock.mockResolvedValueOnce({
       ok: true, sessionId: id, sessionType: 'tunnel-http', userId: env.user.id, expiresAt: Date.now() + 60_000,
     });
-    return app.request(`/api/v1/tunnel-http/${id}/?__bzt=synthetic-ticket`);
+    const entered = await app.request(`/api/v1/tunnel-http/${id}/?__bzt=synthetic-ticket`, { headers: { 'sec-fetch-dest': dest } });
+    cookie = entered.headers.get('set-cookie')!.match(/(bz_tunnel_[^=]+=[^;]+)/)![1]!;
+    page = entered.headers.get('location')!;
+    return entered;
   };
-  const entered = await enter();
-  const cookie = (entered.headers.get('set-cookie') ?? '').match(/(bz_tunnel_[^=]+=[^;]+)/)![1]!;
-  const page = entered.headers.get('location')!;
+  await enter();
 
   const row = async () => {
     const [current] = await getTestDb()
@@ -76,10 +79,10 @@ describe('what the device did, on the tunnel session row (real PostgreSQL)', () 
 
   runDb('a failed page stores its code and leaves the session open; an answered page clears it', async () => {
     const { row, request } = await openSession();
-    expect((await request(failed('target_timeout'), 'iframe')).status).toBe(504);
+    expect((await request(failed('target_timeout'), 'iframe')).status).toBe(503);
     expect(await row()).toEqual({ status: 'active', errorMessage: 'target_timeout' });
     // The last page is the one that counts.
-    expect((await request(failed('target_refused'), 'iframe')).status).toBe(502);
+    expect((await request(failed('target_refused'), 'iframe')).status).toBe(503);
     expect(await row()).toEqual({ status: 'active', errorMessage: 'target_refused' });
     // A part of a page changes nothing, whatever became of it.
     await request(failed('target_timeout'), 'image');
@@ -95,12 +98,28 @@ describe('what the device did, on the tunnel session row (real PostgreSQL)', () 
     await request(failed('target_refused'), 'iframe');
     expect((await enter()).status).toBe(302);
     expect(await row()).toEqual({ status: 'active', errorMessage: null });
-    expect((await request(failed('timeout waiting for agent command result'), 'iframe')).status).toBe(504);
+    expect((await request(failed('timeout waiting for agent command result'), 'iframe')).status).toBe(503);
     expect(await row()).toEqual({ status: 'active', errorMessage: null });
     // Any other reason stays.
     await set({ errorMessage: 'something else' });
     await enter();
     expect(await row()).toEqual({ status: 'active', errorMessage: 'something else' });
+  });
+
+  runDb('a tab\'s ticket leaves the code of the frame, and its pages change nothing', async () => {
+    const { row, request, enter } = await openSession();
+    await request(failed('target_refused'), 'iframe');
+    await enter('document');
+    await request(answered, 'document');
+    await request(failed('target_timeout'), 'document');
+    await request(failed('target_timeout'), 'iframe');
+    expect(await row()).toEqual({ status: 'active', errorMessage: 'target_refused' });
+  });
+
+  runDb('an answer clears a code that was stored after the request had read the row', async () => {
+    const { row, set, request } = await openSession();
+    await request(answered, 'iframe', () => set({ errorMessage: 'target_timeout' }));
+    expect(await row()).toEqual({ status: 'active', errorMessage: null });
   });
 
   runDb('never writes over how a session ended, also when it ends while the device is asked', async () => {

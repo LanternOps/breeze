@@ -28,6 +28,12 @@ export function otherWebPort(code: ProxyTargetCode, port: number): 80 | 443 | nu
   return port === 80 ? 443 : null;
 }
 
+/** POST /tunnels refused a target that no allowlist rule covers (apps/api/src/routes/tunnels.ts, which sends no code). */
+export function isNotAllowlisted(error: unknown): boolean {
+  const { status, message } = (error ?? {}) as { status?: number; message?: string };
+  return status === 403 && /^Target not permitted by allowlist/.test(message ?? '');
+}
+
 /** `target` as the page shows it, on another port. */
 export function targetOnPort(target: string, host: string, port: number, nextPort: number): string {
   const suffix = `:${port}`;

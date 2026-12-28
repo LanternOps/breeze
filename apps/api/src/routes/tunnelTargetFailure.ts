@@ -117,6 +117,22 @@ export function isMainPageRequest(method: string, header: (name: string) => stri
   return method.toUpperCase() === 'GET' && /\btext\/html\b/i.test(header('accept') ?? '');
 }
 
+/**
+ * Whether a request opens a page in the frame that Breeze shows. A tab
+ * (`document`) and a frame of a device's own frameset (`frame`) are not it.
+ */
+export function isEmbeddedFrameRequest(method: string, header: (name: string) => string | undefined): boolean {
+  const destination = header('sec-fetch-dest')?.trim().toLowerCase();
+  return destination ? destination === 'iframe' : isMainPageRequest(method, header);
+}
+
+/**
+ * Status of every failure page. A CDN in front of the server puts its own page
+ * in place of a 502 or 504 (lib/cdnSwallowedStatuses.ts), and the person has to
+ * read this one.
+ */
+const FAILURE_PAGE_STATUS = 503;
+
 const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const PAGE_STYLE = 'body{margin:0;padding:3rem 1.5rem;font:16px/1.5 system-ui,sans-serif;color:#1f2937;background:#fff}'
   + 'main{max-width:32rem;margin:0 auto}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0}'
@@ -146,7 +162,7 @@ export function tunnelFailureResponse(
     return new Response(failure.message, { status: failure.status, headers: { 'content-type': 'text/plain; charset=UTF-8' } });
   }
   return new Response(tunnelFailurePage(failure.message), {
-    status: failure.status,
+    status: FAILURE_PAGE_STATUS,
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': tunnelFailureCsp(opts.frameRules),

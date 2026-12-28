@@ -27,12 +27,13 @@ import {
 import {
   HOST_COOKIE_AUDIENCE, HTTP_TUNNEL_COOKIE_TTL_SECONDS, activateTunnelSessionOnExchange,
   authorizeTunnelContinuation, bumpTunnelActivity, decodeUpstreamBody, deviceTargetOrigin,
-  dispatchTunnelHttpRequest, loadOwnedTunnelSession, runTunnelRequestGates, signTunnelCookie, verifyTunnelCookie,
-  type TunnelDispatchOutcome,
+  dispatchTunnelHttpRequest, loadOwnedTunnelSession, nextTunnelCookie, readTunnelCookie,
+  runTunnelRequestGates, signTunnelCookie,
+  type TunnelCookie, type TunnelDispatchOutcome,
 } from './tunnelHttpCore';
 import { TUNNEL_ENTER_PATH, admitTunnelHostRequest, isReservedTunnelPath } from './tunnelHostAdmission';
 import { isNullBodyStatus } from './tunnelDeviceResponse';
-import { isMainPageRequest, tunnelFailureResponse } from './tunnelTargetFailure';
+import { isEmbeddedFrameRequest, isMainPageRequest, tunnelFailureResponse } from './tunnelTargetFailure';
 import {
   TUNNEL_FRAME_COOKIE, TUNNEL_TAB_COOKIE, buildHostModeResponseHeaders, buildHostModeUpstreamHeaders, hostModeCsp,
 } from './tunnelHostHeaders';
@@ -76,8 +77,8 @@ function cookieName(context: TunnelCookieContext): string {
 }
 
 /** `__Host-`: no Domain, `Path=/`, `Secure` — a sibling tunnel host can neither set nor overwrite it. */
-async function proxyAuthCookie(userId: string, tunnelId: string, context: TunnelCookieContext): Promise<string> {
-  const value = await signTunnelCookie(userId, tunnelId, { audience: HOST_COOKIE_AUDIENCE, context });
+async function proxyAuthCookie(userId: string, tunnelId: string, context: TunnelCookieContext, first: boolean): Promise<string> {
+  const value = await signTunnelCookie(userId, tunnelId, { audience: HOST_COOKIE_AUDIENCE, context, first });
   return context === 'tab'
     ? generateCookie(TUNNEL_TAB_COOKIE, value, {
       path: '/', secure: true, httpOnly: true, sameSite: 'Lax', maxAge: HTTP_TUNNEL_COOKIE_TTL_SECONDS,
@@ -88,10 +89,10 @@ async function proxyAuthCookie(userId: string, tunnelId: string, context: Tunnel
 }
 
 /** The cookie's JWT binds tunnel id, audience AND context, so a frame token under the tab name fails. */
-async function authenticate(c: Context, tunnelId: string): Promise<{ userId: string; context: TunnelCookieContext } | null> {
+async function authenticate(c: Context, tunnelId: string): Promise<(TunnelCookie & { context: TunnelCookieContext }) | null> {
   for (const context of ['frame', 'tab'] as const) {
-    const userId = await verifyTunnelCookie(getCookie(c, cookieName(context)), tunnelId, { audience: HOST_COOKIE_AUDIENCE, context });
-    if (userId) return { userId, context };
+    const cookie = await readTunnelCookie(getCookie(c, cookieName(context)), tunnelId, { audience: HOST_COOKIE_AUDIENCE, context });
+    if (cookie) return { ...cookie, context };
   }
   return null;
 }
@@ -163,7 +164,8 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
   // refused exchange leaves the row untouched.
   if (!(await isTunnelOriginEnabledForOrg(owned.orgId))) return gateDenied(c, 'Not found', 404);
   // Conditional on the row still being connectable: never reopens a closed session.
-  if (!(await activateTunnelSessionOnExchange(tunnelId, !owned.startedAt))) return gateDenied(c, 'Not found', 404);
+  const framed = context === 'frame';
+  if (!(await activateTunnelSessionOnExchange(tunnelId, !owned.startedAt, { retry: framed }))) return gateDenied(c, 'Not found', 404);
 
   const nonce = randomBytes(16).toString('base64');
   const headers = new Headers({
@@ -171,7 +173,7 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
     'content-security-policy':
       `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; ${hostModeCsp(frameAncestor)}`,
   });
-  headers.append('set-cookie', await proxyAuthCookie(consumed.userId, tunnelId, context));
+  headers.append('set-cookie', await proxyAuthCookie(consumed.userId, tunnelId, context, framed));
   return new Response(enterPage(nonce, tunnelId, frameAncestor, context), { status: 200, headers });
 }
 
@@ -258,6 +260,7 @@ tunnelHostRoutes.all('*', async (c) => {
     return c.body(null, CLIENT_CLOSED_REQUEST);
   }
   const mainPage = isMainPageRequest(c.req.method, (name) => c.req.header(name));
+  const firstPage = auth.first && auth.context === 'frame' && isEmbeddedFrameRequest(c.req.method, (name) => c.req.header(name));
   let outcome: TunnelDispatchOutcome;
   try {
     // All gates and budgets passed: the one point for the activity bump.
@@ -269,7 +272,7 @@ tunnelHostRoutes.all('*', async (c) => {
       path: url.pathname + url.search,
       headers: buildHostModeUpstreamHeaders(c.req.header(), { tunnelOrigin, targetOrigin }),
       bodyB64,
-      mainPage,
+      firstPage,
       signal,
     });
   } finally {
@@ -291,7 +294,8 @@ tunnelHostRoutes.all('*', async (c) => {
     context: auth.context, targetOrigin, frameAncestor: config.frameAncestor,
   });
   // Sliding refresh: appended after the device's own (already filtered) cookies.
-  headers.append('set-cookie', await proxyAuthCookie(auth.userId, tunnelId, auth.context));
+  const refreshed = nextTunnelCookie(auth, { firstPage, status: upstream.status });
+  if (refreshed) headers.append('set-cookie', await proxyAuthCookie(auth.userId, tunnelId, auth.context, refreshed.first));
 
   if (isNullBodyStatus(upstream.status)) {
     headers.delete('content-encoding');

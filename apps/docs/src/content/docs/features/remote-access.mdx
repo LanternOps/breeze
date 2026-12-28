@@ -383,7 +383,7 @@ A proxy session stays alive as long as it's actively used: each request slides t
 
 #### When a page does not open
 
-If the device does not serve its page, the proxy page says what the device did. The session stays open, so you can fix the cause and select **Try again**. A page opened in its own tab shows the same reason in short.
+If the device does not serve its first page, the proxy page says what the device did. The session stays open, so you can fix the cause and select **Try again**. The message stays until you do. If a page fails later, or in its own tab, the same reason is shown in short where that page would be, and the rest keeps working.
 
 | Message | What it means | What to check |
 |---|---|---|
@@ -395,7 +395,7 @@ If the device does not serve its page, the proxy page says what the device did. 
 | The device did not finish its answer on port … | The bridge computer connected, but no complete answer came in time. | Whether the device is busy or still starting. |
 | The device closed the connection on port … | The device ended the connection before it sent a complete page. | Whether the device is restarting. |
 
-When port 80 or 443 fails, the page can also offer the other one: **Try port 80 (HTTP)** or **Try port 443 (HTTPS)**. That opens a new session, and the [allowlist](#network-proxy) must permit the other port as well.
+When port 80 or 443 fails, the page can also offer the other one: **Try port 80 (HTTP)** or **Try port 443 (HTTPS)**. That opens a new session and closes the old one. The [allowlist](#network-proxy) must permit the other port as well. If it does not, the page says that the port is not allowed yet. When you came from a network device, it also links to that device, where connecting to the port allows it.
 
 If the agent on the bridge computer itself does not answer, or reports an error Breeze does not recognize, the message names the bridge agent and not the device.
 

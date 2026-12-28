@@ -2,7 +2,8 @@ import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
-import { ErrorState, StateRegion } from '../shared/states';
+import { ENTITY_LINK_CLASS, entityHref } from '../shared/EntityLink';
+import { ErrorState } from '../shared/states';
 import { useStateRegion } from '../shared/states/StateRegion';
 import { STATE_BUTTON } from '../shared/states/stateButton';
 import { useRemoteDevice } from './useRemoteDevice';
@@ -16,23 +17,31 @@ export interface ProxyTargetErrorProps {
   busy: boolean;
   /** Why the last button did not work. */
   actionError: string | null;
+  /** The port that the last button asked for and that nobody has allowed for this device. */
+  portNotAllowed: number | null;
+  /** The network device whose page allows a port, when it is known. */
+  assetId?: string;
   onRetry(): void;
   onTryPort(port: 80 | 443): void;
 }
 
-/** The session is open, but the device did not serve its page: what it did, and what to try. */
+/**
+ * The session is open, but the device did not serve its page: what it did, and
+ * what to try. Drawn in the `StateRegion` of the page, in turn with its frame.
+ */
 export function ProxyTargetError(props: ProxyTargetErrorProps): JSX.Element {
-  const { t } = useTranslation('remote');
   return (
     <div className="flex h-full items-start justify-center overflow-auto p-8">
-      <StateRegion label={t('proxyTunnelPage.proxiedService')} className="w-full max-w-lg">
+      <div className="w-full max-w-lg">
         <TargetFailure {...props} />
-      </StateRegion>
+      </div>
     </div>
   );
 }
 
-function TargetFailure({ code, bridgeDeviceId, port, busy, actionError, onRetry, onTryPort }: ProxyTargetErrorProps): JSX.Element {
+function TargetFailure({
+  code, bridgeDeviceId, port, busy, actionError, portNotAllowed, assetId, onRetry, onTryPort,
+}: ProxyTargetErrorProps): JSX.Element {
   const { t } = useTranslation('remote');
   const region = useStateRegion();
   // Read when the failure is drawn, not when the page opened: only then does "online" say something about it.
@@ -116,8 +125,15 @@ function TargetFailure({ code, bridgeDeviceId, port, busy, actionError, onRetry,
           </button>
         )}
       </div>
-      {actionError && (
-        <p role="alert" className="mt-2 text-sm text-destructive" data-testid="proxy-target-error-action">{actionError}</p>
+      {(portNotAllowed !== null || actionError) && (
+        <div role="alert" className="mt-2 text-sm text-destructive" data-testid="proxy-target-error-action">
+          <p>{portNotAllowed !== null ? t('proxyTunnelPage.targetErrors.portNotAllowed', { port: portNotAllowed }) : actionError}</p>
+          {portNotAllowed !== null && assetId && (
+            <a href={entityHref('networkDevice', assetId)} className={ENTITY_LINK_CLASS}>
+              {t('proxyTunnelPage.targetErrors.allowPort')}
+            </a>
+          )}
+        </div>
       )}
     </>
   );

@@ -127,10 +127,11 @@ export function collectForwardableHeaders(reqHeaders: Record<string, string>): R
 export async function signTunnelCookie(
   userId: string,
   tunnelId: string,
-  opts: { audience?: string; context?: TunnelCookieContext } = {},
+  opts: { audience?: string; context?: TunnelCookieContext; first?: boolean } = {},
 ): Promise<string> {
   const { key, kid } = getSignKey();
-  const claims: Record<string, string> = { tunnelId };
+  const claims: Record<string, string | boolean> = { tunnelId };
+  if (opts.first) claims.first = true;
   if (opts.context) claims.ctx = opts.context;
   return new SignJWT(claims)
     .setProtectedHeader(buildHeader(kid))
@@ -142,11 +143,19 @@ export async function signTunnelCookie(
     .sign(key);
 }
 
-export async function verifyTunnelCookie(
+export interface TunnelCookie {
+  userId: string;
+  /** Signed for the embedded frame, whose first page has not been answered yet. */
+  first: boolean;
+  /** Seconds since the epoch. */
+  issuedAt: number;
+}
+
+export async function readTunnelCookie(
   token: string | undefined,
   tunnelId: string,
   opts: { audience?: string; context?: TunnelCookieContext } = {},
-): Promise<string | null> {
+): Promise<TunnelCookie | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, getVerifyKey, {
@@ -158,10 +167,34 @@ export async function verifyTunnelCookie(
     if (payload.tunnelId !== tunnelId) return null;
     if ((payload.ctx ?? undefined) !== opts.context) return null;
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) return null;
-    return payload.sub;
+    return { userId: payload.sub, first: payload.first === true, issuedAt: payload.iat ?? 0 };
   } catch {
     return null;
   }
+}
+
+export async function verifyTunnelCookie(...args: Parameters<typeof readTunnelCookie>): Promise<string | null> {
+  return (await readTunnelCookie(...args))?.userId ?? null;
+}
+
+/** A redirect is not the page yet. A 304 is: the browser shows the one it has. */
+const isRedirect = (status: number) => status >= 300 && status < 400 && status !== 304;
+
+/**
+ * The cookie to send with an answered request, or null to leave the browser's
+ * as it is. The first page's answer ends the claim; its redirects keep it.
+ *
+ * Any other request may run beside the first page, and its answer may come
+ * later, so it sends no cookie with the claim: that would bring it back. Only
+ * once the cookie is half used up, so that it does not run out in use.
+ */
+export function nextTunnelCookie(
+  cookie: Pick<TunnelCookie, 'first' | 'issuedAt'>,
+  request: { firstPage: boolean; status: number },
+): { first: boolean } | null {
+  if (!cookie.first) return { first: false };
+  if (request.firstPage) return { first: isRedirect(request.status) };
+  return Date.now() / 1000 - cookie.issuedAt > HTTP_TUNNEL_COOKIE_TTL_SECONDS / 2 ? { first: true } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -328,8 +361,9 @@ export type TunnelDispatchOutcome =
       reason: TunnelFailureCode | 'agent_moved' | 'tls_cert_untrusted' | 'malformed_response' | 'tunnel_closed' };
 
 /**
- * Keep what the device did to a main page on the session row, where the app
- * page around it reads it; null: the device answered one. The session stays as
+ * Keep what the device did to the first page of the embedded frame on the
+ * session row, where the app page around it reads it; null: the device answered
+ * it. The session stays as
  * it is, so the person can try again in it. Only over an empty value or
  * another of these codes, and only while the row is connectable: how a session
  * ended is never overwritten.
@@ -337,8 +371,8 @@ export type TunnelDispatchOutcome =
  * A failure here is reported and goes no further: the person still gets the
  * page, or the message, that the request itself had.
  */
-async function noteMainPageOutcome(tunnelId: string, stored: string | null, code: TunnelTargetCode | null): Promise<void> {
-  if (code === null ? !isTunnelTargetCode(stored) : stored === code) return;
+async function noteFirstPageOutcome(tunnelId: string, code: TunnelTargetCode | null): Promise<void> {
+  // The database compares, not this process: the row it read may be old by now.
   const replaceable = code === null
     ? inArray(tunnelSessions.errorMessage, [...TUNNEL_TARGET_CODES])
     : or(isNull(tunnelSessions.errorMessage), inArray(tunnelSessions.errorMessage, TUNNEL_TARGET_CODES.filter((c) => c !== code)));
@@ -366,8 +400,8 @@ export async function dispatchTunnelHttpRequest(
   session: ReachableTunnel,
   request: {
     method: string; path: string; headers: Record<string, string[]>; bodyB64: string;
-    /** The request opens a page (`isMainPageRequest`): its outcome is kept on the session row. */
-    mainPage?: boolean;
+    /** The first page of the embedded frame (cookie claim `first`): its outcome is kept on the session row. */
+    firstPage?: boolean;
     /** Aborts when the browser leaves. A page nobody waits for any more says nothing about the next one. */
     signal?: AbortSignal;
   },
@@ -442,8 +476,8 @@ export async function dispatchTunnelHttpRequest(
       return { ok: false, status: 502, message: 'Untrusted upstream certificate', reason: 'tls_cert_untrusted' };
     }
     const code = classifyTunnelFailure(err);
-    if (request.mainPage && isTunnelTargetCode(code) && !request.signal?.aborted) {
-      await noteMainPageOutcome(tunnelId, current.session.errorMessage, code);
+    if (request.firstPage && isTunnelTargetCode(code) && !request.signal?.aborted) {
+      await noteFirstPageOutcome(tunnelId, code);
     }
     return { ok: false, ...tunnelFailureReply(code), reason: code };
   }
@@ -455,7 +489,7 @@ export async function dispatchTunnelHttpRequest(
   } catch {
     return { ok: false, status: 502, message: 'Malformed upstream response', reason: 'malformed_response' };
   }
-  if (request.mainPage) await noteMainPageOutcome(tunnelId, current.session.errorMessage, null);
+  if (request.firstPage && !isRedirect(upstream.status)) await noteFirstPageOutcome(tunnelId, null);
   return { ok: true, upstream };
 }
 
@@ -500,14 +534,17 @@ export function upstreamHeaderValue(headers: Record<string, string[]> | undefine
  * (spec §4): an exchange racing Close can never flip a closed row back to
  * active. Returns false when nothing matched (caller answers 404, no cookie).
  *
- * A new ticket is a new attempt, so what the device did in the one before goes:
- * if the agent fails this time, the page must not tell the old reason.
+ * `retry`: the ticket is the embedded frame's, so a new attempt of the page
+ * begins and what the device did in the one before goes: if the agent fails this
+ * time, the page must not tell the old reason. A tab's ticket leaves it.
  */
-export async function activateTunnelSessionOnExchange(tunnelId: string, setStartedAt: boolean): Promise<boolean> {
-  const updates: Record<string, unknown> = {
-    status: 'active',
-    errorMessage: sql`CASE WHEN ${inArray(tunnelSessions.errorMessage, [...TUNNEL_TARGET_CODES])} THEN NULL ELSE ${tunnelSessions.errorMessage} END`,
-  };
+export async function activateTunnelSessionOnExchange(
+  tunnelId: string, setStartedAt: boolean, opts: { retry?: boolean } = {},
+): Promise<boolean> {
+  const updates: Record<string, unknown> = { status: 'active' };
+  if (opts.retry) {
+    updates.errorMessage = sql`CASE WHEN ${inArray(tunnelSessions.errorMessage, [...TUNNEL_TARGET_CODES])} THEN NULL ELSE ${tunnelSessions.errorMessage} END`;
+  }
   if (setStartedAt) updates.startedAt = new Date();
   const rows = await withSystemDbAccessContext(async () =>
     db.update(tunnelSessions)

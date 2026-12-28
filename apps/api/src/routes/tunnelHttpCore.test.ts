@@ -55,6 +55,8 @@ import {
   type ReachableTunnel,
   signTunnelCookie,
   verifyTunnelCookie,
+  nextTunnelCookie,
+  readTunnelCookie,
 } from './tunnelHttpCore';
 
 import { TUNNEL_TARGET_CODES } from './tunnelTargetFailure';
@@ -111,8 +113,10 @@ describe('tunnelHttpCore', () => {
     expect(cond.op).toBe('and');
     expect(cond.a).toContainEqual({ op: 'eq', a: ['ts.id', TUNNEL_ID] });
     expect(cond.a).toContainEqual({ op: 'inArray', a: ['ts.status', [...CONNECTABLE_TUNNEL_STATUSES]] });
-    // The same write drops a target code of the attempt before (proved on PostgreSQL in the integration suite).
-    expect(Object.keys(setMock.mock.calls[0]![0] as object).sort()).toEqual(['errorMessage', 'startedAt', 'status']);
+    expect(Object.keys(setMock.mock.calls[0]![0] as object).sort()).toEqual(['startedAt', 'status']);
+    // For the embedded frame the same write drops a target code (proved on PostgreSQL in the integration suite).
+    await activateTunnelSessionOnExchange(TUNNEL_ID, false, { retry: true });
+    expect(Object.keys(setMock.mock.calls[1]![0] as object).sort()).toEqual(['errorMessage', 'status']);
   });
 
   describe('dispatch re-reads the row status (replica-safe Close, amended 2026-10-12b item 4)', () => {
@@ -286,13 +290,13 @@ describe('the agent of a proxied page moves (#13656 W3b)', () => {
   });
 });
 
-describe('what the device did is kept for the main page only', () => {
+describe('what the device did is kept for the first page only', () => {
   const session = {
     agentId: 'agent-1', deviceId: 'dev-1', deviceStatus: 'online', deviceSiteId: null, targetHost: '192.168.1.50',
     targetPort: 443, scheme: 'https', skipTlsVerify: false, orgId: 'org-1', type: 'proxy', createdAt: new Date(),
     startedAt: null, lastActivityAt: null,
   } as ReachableTunnel;
-  const page = { method: 'GET', path: '/', headers: {}, bodyB64: '', mainPage: true };
+  const page = { method: 'GET', path: '/', headers: {}, bodyB64: '', firstPage: true };
   const refused = { status: 'failed', error: 'Get "https://192.168.1.50:443/": dial tcp 192.168.1.50:443: connect: connection refused' };
   const answered = { status: 'completed', stdout: JSON.stringify({ status: 500, headers: {}, bodyB64: '' }) };
   const storedReason = (errorMessage: string | null) => {
@@ -329,22 +333,15 @@ describe('what the device did is kept for the main page only', () => {
     expect(withSystemDbAccessContext).toHaveBeenCalledTimes(3);
   });
 
-  it('writes nothing when the row says so already', async () => {
-    storedReason('target_refused');
-    sendCommandMock.mockResolvedValueOnce(refused);
-    await dispatch();
-    expect(setMock).not.toHaveBeenCalled();
-  });
-
-  it('writes nothing for a part of a page, or once nobody waits for the page', async () => {
+  it('writes nothing for any request but the first page, or once nobody waits for the page', async () => {
     sendCommandMock.mockResolvedValue(refused);
-    await dispatch({ ...page, mainPage: false });
+    await dispatch({ ...page, firstPage: false });
     const gone = new AbortController();
     gone.abort();
     await dispatch({ ...page, signal: gone.signal });
     storedReason('target_refused');
     sendCommandMock.mockResolvedValue(answered);
-    await dispatch({ ...page, mainPage: false });
+    await dispatch({ ...page, firstPage: false });
     expect(setMock).not.toHaveBeenCalled();
   });
 
@@ -360,7 +357,8 @@ describe('what the device did is kept for the main page only', () => {
   });
 
   it('an answer of any status clears a code, and only a code', async () => {
-    storedReason('target_timeout');
+    // The row had none when it was read: another request may have stored one since.
+    storedReason(null);
     sendCommandMock.mockResolvedValue(answered);
     await expect(dispatch()).resolves.toMatchObject({ ok: true });
     expect(setMock.mock.calls).toEqual([[{ errorMessage: null }]]);
@@ -369,12 +367,16 @@ describe('what the device did is kept for the main page only', () => {
       { op: 'inArray', a: ['ts.status', [...CONNECTABLE_TUNNEL_STATUSES]] },
       { op: 'inArray', a: ['ts.error', [...TUNNEL_TARGET_CODES]] },
     ] });
-    setMock.mockClear();
-    for (const other of [null, 'something else']) {
-      storedReason(other);
-      await dispatch();
-    }
+  });
+
+  it('a redirect is not the page yet: nothing is cleared; a 304 is an answer', async () => {
+    const status = (code: number) => ({ status: 'completed', stdout: JSON.stringify({ status: code, headers: {}, bodyB64: '' }) });
+    sendCommandMock.mockResolvedValueOnce(status(302));
+    await dispatch();
     expect(setMock).not.toHaveBeenCalled();
+    sendCommandMock.mockResolvedValueOnce(status(304));
+    await dispatch();
+    expect(setMock.mock.calls).toEqual([[{ errorMessage: null }]]);
   });
 
   it.each([
@@ -382,7 +384,7 @@ describe('what the device did is kept for the main page only', () => {
     'Get "https://192.168.1.50:443/": tls: failed to verify certificate: x509: certificate is not standards compliant',
   ])('an untrusted certificate still ends the session, for any request: %s', async (error) => {
     sendCommandMock.mockResolvedValueOnce({ status: 'failed', error });
-    await expect(dispatch({ ...page, mainPage: false })).resolves.toMatchObject({ status: 502, reason: 'tls_cert_untrusted' });
+    await expect(dispatch({ ...page, firstPage: false })).resolves.toMatchObject({ status: 502, reason: 'tls_cert_untrusted' });
     expect(setMock.mock.calls).toEqual([[{ status: 'failed', errorMessage: 'tls_cert_untrusted', endedAt: expect.any(Date) }]]);
   });
 
@@ -398,5 +400,27 @@ describe('what the device did is kept for the main page only', () => {
     expect(captureMock).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(quiet.mock.calls)).not.toContain('192.168.1.50');
     quiet.mockRestore();
+  });
+});
+
+describe('the first-page claim of the tunnel cookie', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  it('is signed and read back; a cookie without it is not for a first page', async () => {
+    await expect(readTunnelCookie(await signTunnelCookie('u-1', TUNNEL_ID, { first: true }), TUNNEL_ID))
+      .resolves.toEqual({ userId: 'u-1', first: true, issuedAt: expect.any(Number) });
+    await expect(readTunnelCookie(await signTunnelCookie('u-1', TUNNEL_ID), TUNNEL_ID)).resolves.toMatchObject({ first: false });
+  });
+
+  it.each([
+    ['no claim: refreshed without one', { first: false, issuedAt: now() }, false, 200, { first: false }],
+    ['the first page is answered: gone', { first: true, issuedAt: now() }, true, 200, { first: false }],
+    ['an error page of the device is an answer', { first: true, issuedAt: now() }, true, 500, { first: false }],
+    ['a 304 is an answer', { first: true, issuedAt: now() }, true, 304, { first: false }],
+    ['the first page redirects: kept', { first: true, issuedAt: now() }, true, 302, { first: true }],
+    // Not sent again, so that an answer that comes late cannot bring the claim back.
+    ['another request, fresh cookie: left as it is', { first: true, issuedAt: now() }, false, 200, null],
+    ['another request, cookie half used up: refreshed, kept', { first: true, issuedAt: now() - 151 }, false, 200, { first: true }],
+  ])('%s', (_name, cookie, firstPage, status, expected) => {
+    expect(nextTunnelCookie(cookie, { firstPage, status })).toEqual(expected);
   });
 });
