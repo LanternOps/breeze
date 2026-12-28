@@ -470,7 +470,9 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 	defer func() {
 		if !ended {
 			state.abandoned = true
-			procPamDestroyWindow.Call(hwnd)
+			if ret, _, callErr := procPamDestroyWindow.Call(hwnd); uint32(ret) == 0 {
+				log.Warn("pam: could not destroy the abandoned elevation window", "error", pamWin32Error("DestroyWindow", callErr).Error())
+			}
 		}
 	}()
 	// Attach the state id before any message that needs it can arrive: the

@@ -51,7 +51,7 @@ func TestPamNativeFreshThread(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	caller := pamTestThreadID()
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		var first, last, thread uintptr
 		if err := (windowsPamDesktopOps{}).RunOnFreshThread(func() {
 			first = pamTestThreadID()

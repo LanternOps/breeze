@@ -164,8 +164,7 @@ func pamDesktopError(err error) error {
 // error 170)"), so a field log identifies the failure without translating a
 // localized message. The errno stays wrapped for errors.Is.
 func pamWin32Error(op string, callErr error) error {
-	var errno syscall.Errno
-	if errors.As(callErr, &errno) {
+	if errno, ok := errors.AsType[syscall.Errno](callErr); ok {
 		if errno == 0 {
 			// Some calls fail without setting the last error; its text would
 			// read "The operation completed successfully."
