@@ -27,6 +27,8 @@ export interface DashboardQueryState<T> {
    * denominator over the new org's zeros. See `fleetPresence` (#3613).
    */
   staleScope: boolean;
+  /** When `data` was read (epoch ms). A failed read leaves it: the data is as old as it was. */
+  updatedAt?: number;
   /**
    * The status of the refusal behind `unavailable` (403 or 404); absent when
    * the slot is switched off (`enabled: false`) or not refused, so a consumer
@@ -153,6 +155,7 @@ export function useDashboardQuery<T>(
           isFetching: false,
           unavailable: false,
           staleScope: false,
+          updatedAt: Date.now(),
         });
       } catch (err) {
         if (seq !== requestSeq.current) return;
@@ -166,6 +169,7 @@ export function useDashboardQuery<T>(
         // the error state when we have nothing to show.
         setState((prev) => ({
           data: prev.data,
+          updatedAt: prev.updatedAt,
           error: err,
           isLoading: false,
           isFetching: false,

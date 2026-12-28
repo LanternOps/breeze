@@ -1183,6 +1183,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	keyClaims := objectKeyClaims{}
 	// verifier is nil without a journal.
 	var verifier *resumeVerifier
+	// sourceGone is set when a check of a file finds the shadow copy gone. The
+	// run then ends below, before the file pass, like after a failed upload.
+	var sourceGone error
 	if journal != nil {
 		var resumedBytes int64
 		// Every check an earlier job's pass already recorded is skipped, and
@@ -1190,6 +1193,8 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		// job's session still ends: the next job carries on from where this
 		// one stopped (#11043, see journal_verification.go).
 		verifier = newResumeVerifier(journal, provider, snapshot.ID)
+		verifier.sourceLiveness = sourceLiveness
+		defer verifier.summarizeUnreadable() // also when the check ends early
 		verifier.prepareReadBacks(provider, files)
 		for _, file := range files {
 			key := journalLookupKey(file)
@@ -1210,6 +1215,10 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				return nil, errBackupStopped
 			}
 			reuse, checked, endRun := verifier.reusable(ctx, file, entry)
+			if errors.Is(endRun, errSourceSnapshotGone) {
+				sourceGone = endRun
+				break
+			}
 			if endRun != nil {
 				if verifier.seed && errors.Is(endRun, errBackupStopped) {
 					return nil, errBackupStopped
@@ -1241,6 +1250,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			resumedBytes += entry.Size
 			keyClaims.claim(entry.BackupPath)
 		}
+		verifier.summarizeUnreadable()
 		if len(resumedFiles) > 0 {
 			markDone(len(resumedFiles), resumedBytes)
 			log.Info("resuming interrupted snapshot from checkpoint journal",
@@ -1304,7 +1314,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// plannedBytes is what the file pass plans to upload, known only when the
 	// decisions are made up front; it feeds the window forecast (#11014).
 	var plannedBytes int64
-	if planner, ok := unwrapProvider(provider).(providers.UploadPlanner); ok {
+	if planner, ok := unwrapProvider(provider).(providers.UploadPlanner); ok && sourceGone == nil {
 		recoverer = recoveryFor(journal, planner)
 		if len(prevIndex) > 0 {
 			options.phases.start("checking")
@@ -1334,6 +1344,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				continue
 			}
 			decision, refEntry, hashed := options.names.decideFileHashed(file, prevIndex)
+			if prev, ok := prevIndex[options.names.liveKey(journalLookupKey(file))]; ok && comparisonFailed(file, prev, decision == decideReference, hashed) {
+				if sourceGone = sourceLiveness(file.sourcePath); sourceGone != nil {
+					break
+				}
+			}
 			markDedupeHashed(file, hashed)
 			if checked != nil {
 				checked()
@@ -1349,7 +1364,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			entries = append(entries, providers.PlannedUpload{LocalPath: file.sourcePath, Key: claims.assign(prefix, file.snapshotPath, naturalKey)})
 			plannedBytes += max(file.size, 0)
 		}
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && sourceGone == nil {
 			if len(prevIndex) > 0 {
 				options.phases.afterCheck(journal)
 			}
@@ -1501,16 +1516,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		// partial manifest lists only the files before it, as the serial
 		// loop's did.
 		drainUploads()
-		detail := fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)",
-			cause, recovery.uploaded, filesTotal, len(errs))
-		log.Error("backup source snapshot is gone mid-run, aborting the run",
-			"snapshotId", snapshot.ID,
-			"filesUploaded", recovery.uploaded,
-			"filesFailed", len(errs),
-			"filesTotal", filesTotal,
-			"resumable", journal != nil,
-			"error", cause.Error(),
-		)
+		detail := sourceGoneError(cause, snapshot.ID, recovery.uploaded, len(errs), filesTotal, journal != nil)
 		if journal != nil {
 			return nil, detail
 		}
@@ -1555,6 +1561,10 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			log.Warn("failed to remove upload.lease after partial publish", "key", leaseKey, "error", delErr.Error())
 		}
 		return snapshot, detail
+	}
+
+	if sourceGone != nil {
+		return abortSourceGone(sourceGone)
 	}
 
 	// The file pass (#8381). Uploads run on up to uploadConcurrency worker
@@ -2250,12 +2260,16 @@ func attemptFileUpload(ctx context.Context, provider providers.BackupProvider, s
 		f.putActivity(true)
 		defer f.putActivity(false)
 	}
-	if p, ok := unwrapProvider(provider).(uploadEvidenceProvider); ok && p.DigestsEnabled() {
+	if p, ok := unwrapProvider(provider).(uploadEvidenceProvider); ok {
 		receipt := new(uploadEvidence)
 		ctx = p.WithUploadEvidence(ctx, func(tier, digest string) {
 			*receipt = uploadEvidence{Tier: tier, Digest: digest}
 		})
-		stored.receipt = receipt
+		if p.DigestsEnabled() {
+			stored.receipt = receipt
+		} else {
+			stored.proof = receipt
+		}
 	}
 	d, err := uploadWithDeadline(ctx, provider, stagingDir, file.sourcePath, backupPath, file.size)
 	stored.UploadDigest = d
@@ -3000,7 +3014,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	if err := workspace.checkProjection(walk.seq, baseCount, journalBytes); err != nil {
 		return nil, err
 	}
-	pass.id, pass.markVerified = snapshot.ID, markVerified
+	pass.id, pass.markVerified, pass.sourceLiveness = snapshot.ID, markVerified, sourceLiveness
 	var recovery recoverySummary
 	if journal != nil && journal.resumed {
 		recovery.id = snapshot.ID
@@ -3014,6 +3028,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	decisions, err := pass.join(ctx, walk, base)
 	if planner && baseCount > 0 && err == nil {
 		options.phases.afterCheck(journal)
+	}
+	if errors.Is(err, errSourceSnapshotGone) {
+		// Nothing was uploaded yet, so without a journal nothing is worth keeping.
+		if journal == nil {
+			stopLeaseRefresh()
+			cleanupSnapshotPrefix(provider, snapshot.ID)
+		}
+		return nil, sourceGoneError(err, snapshot.ID, 0, 0, filesTotal, journal != nil)
 	}
 	if err != nil {
 		if endsRun(err) {
@@ -3770,15 +3792,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 
 	if gone != nil {
 		drainUploads()
-		detail := fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)", gone, uploaded, filesTotal, result.failures)
-		log.Error("backup source snapshot is gone mid-run, aborting the run",
-			"snapshotId", snapshot.ID,
-			"filesUploaded", uploaded,
-			"filesFailed", result.failures,
-			"filesTotal", filesTotal,
-			"resumable", journal != nil,
-			"error", gone.Error(),
-		)
+		detail := sourceGoneError(gone, snapshot.ID, uploaded, result.failures, filesTotal, journal != nil)
 		if journal != nil {
 			return nil, detail
 		}

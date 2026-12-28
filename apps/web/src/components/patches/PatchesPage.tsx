@@ -20,7 +20,8 @@ import HeldVersionsTab from './HeldVersionsTab';
 import PatchJobsList from './PatchJobsList';
 import PatchJobDetail from './PatchJobDetail';
 import UpdateRingList, { type RingHeldCount, type UpdateRingItem } from './UpdateRingList';
-import UpdateRingForm, { DiscardRingChangesDialog, type UpdateRingFormValues } from './UpdateRingForm';
+import RingEditor from './RingEditor';
+import type { UpdateRingFormValues } from './UpdateRingForm';
 import RingSelector, { type UpdateRing } from './RingSelector';
 import type { LoadPatchDevices } from './PatchDevicesPopover';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -30,21 +31,24 @@ import { useJwtClaims } from '../../lib/authScope';
 import { normalizePatch, normalizeRing } from './patchHelpers';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { Dialog } from '../shared/Dialog';
-import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
+import { PageHeader } from '../shared/PageHeader';
 import { runAction, ActionError } from '@/lib/runAction';
 import { asList, hasList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useVendorUpdatesGate } from '../../stores/featuresStore';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { replaceUrl, seedRouterHistoryState } from '../../lib/replaceUrl';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
 import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
-import { orgAgnosticPatchesHash, parsePatchesHash, withOpenPatch, withPatchesTab, withRing, type PatchesTab } from './patchesHash';
+import {
+  NEW_RING, carriesRing, openJobFromHash, orgAgnosticPatchesHash, parsePatchesHash, ringEditorFromHash,
+  withOpenJob, withOpenPatch, withPatchesTab, withRing, withRingEditor, type PatchesTab,
+} from './patchesHash';
 import { usePatchListLinks } from './usePatchListLinks';
 
 type TabKey = PatchesTab;
@@ -58,6 +62,7 @@ type TabKey = PatchesTab;
 //
 // `#patches/<patchId>` deep-links the read-only patch details drawer (#9544): the
 // tab is the segment before the first `/`, the drawer's patch id the rest.
+// `#rings/<ringId>` is the ring's editor, a view of its own in place of the tabs.
 //
 // Tabs are read through the shared hash grammar (#9791 C, patchesHash.ts), so
 // `#compliance&status=failed` and a bare `#status=failed` (no tab token) both
@@ -196,6 +201,8 @@ export default function PatchesPage() {
 
   // Before every hook that reads the hash: what they read is the form the page keeps.
   usePatchListLinks();
+  // Back out of a ring or a job stays on the page as it is.
+  usePageHistory();
 
   // Start from the SSR-safe default; the hash (with the org-scope guard) is
   // applied post-mount by the sync effect below, avoiding an SSR hydration
@@ -203,16 +210,30 @@ export default function PatchesPage() {
   const [activeTab, setActiveTabState] = useState<TabKey>('compliance');
   // The ring lives in the hash (`&ring=`, or the held filter's `&held=`), so a
   // reload keeps it. Used only once the user is known to be let near the rings.
-  const [hashRingId, setHashRingId] = useHashState<string | null>(null, (hash) => parsePatchesHash(hash).ringId);
+  // The address of a tab that is not narrowed to a ring names none, and says nothing of the
+  // chosen one: a job or the ring editor is opened and left without a new read of the patches.
+  const hashRingRef = useRef<string | null>(null);
+  const [hashRingId, setHashRingId] = useHashState<string | null>(null, (hash) =>
+    carriesRing(parsePatchesHash(hash).tab) ? parsePatchesHash(hash).ringId : hashRingRef.current);
   const selectedRingId = canManageRings ? hashRingId : null;
-  const hashRingRef = useRef(hashRingId);
   hashRingRef.current = hashRingId;
+  // `&job=<job id>`: a patch job, open over the Jobs or the Compliance tab.
+  const [selectedJobId, setSelectedJobId] = useHashState<string | null>(null, openJobFromHash);
+  const openJob = useCallback((jobId: string | null) => {
+    setSelectedJobId(jobId);
+    window.location.hash = withOpenJob(window.location.hash, jobId);
+    seedRouterHistoryState();
+  }, [setSelectedJobId]);
+  const [ringEditorTarget, setRingEditorTarget] = useHashState<string | null>(null, ringEditorFromHash);
   const setActiveTab = useCallback((tab: TabKey) => {
     setActiveTabState(tab);
+    // Another tab's address names neither.
+    setSelectedJobId(null);
+    setRingEditorTarget(null);
     setTabInHash(tab, hashRingRef.current);
     // No `t` dependency: this never translates, and a `t` dep re-ran the hash
     // sync effect below on every locale change (#3632).
-  }, []);
+  }, [setSelectedJobId, setRingEditorTarget]);
 
   // Sync the active tab from the hash on mount and on every hashchange — browser
   // back/forward and manual hash edits re-select the tab, mirroring DiscoveryPage.
@@ -302,24 +323,13 @@ export default function PatchesPage() {
   // the drawer selected, which belongs to the org being left. Read at switch
   // time, so it follows tab changes that replaceUrl made without a hashchange.
   useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticPatchesHash(window.location.hash)), []);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   // Which tab the approval modal opens on: 'approve' from Review (the default,
   // for not-yet-decided rows), 'decline' from the Unapprove row action on an
   // already-approved row (#5585).
   const [modalInitialAction, setModalInitialAction] = useState<PatchApprovalAction>('approve');
-  const [ringModalOpen, setRingModalOpen] = useState(false);
-  const [ringSubmitting, setRingSubmitting] = useState(false);
   const [pendingRingDelete, setPendingRingDelete] = useState<{ ring: UpdateRingItem; linked: LinkedPolicy[] } | null>(null);
   const [ringDeleting, setRingDeleting] = useState(false);
-  const [editingRing, setEditingRing] = useState<UpdateRingItem | null>(null);
-  // #12305: an edited ring form ignores stray backdrop clicks; every other way out asks first.
-  const [ringFormDirty, setRingFormDirty] = useState(false);
-  const [confirmDiscardRing, setConfirmDiscardRing] = useState(false);
-  useRegisterDirtyForm(ringModalOpen && ringFormDirty);
-  const closeRingModal = () => { setRingModalOpen(false); setEditingRing(null); };
-  const requestCloseRingModal = () => (ringFormDirty ? setConfirmDiscardRing(true) : closeRingModal());
-
   // Data
   const [rings, setRings] = useState<UpdateRingItem[]>([]);
   const [ringsLoading, setRingsLoading] = useState(true);
@@ -852,7 +862,7 @@ export default function PatchesPage() {
         const devResponse = await fetchWithAuth(`/devices?limit=${DEVICE_SCAN_PAGE_LIMIT}&page=${page}`);
         if (!devResponse.ok) {
           if (devResponse.status === 401) { void navigateTo('/login', { replace: true }); return; }
-          throw new Error(t('patchesPage.errors.loadDevicesForScan'));
+          throw new Error(`devices for the scan: ${devResponse.status}`);
         }
 
         const devBody = await devResponse.json();
@@ -874,7 +884,10 @@ export default function PatchesPage() {
       }
 
       const deviceIds = [...ids];
-      if (deviceIds.length === 0) throw new Error(t('patchesPage.errors.noDevicesForScan'));
+      if (deviceIds.length === 0) {
+        showToast({ type: 'error', message: t('patchesPage.errors.noDevicesForScan') });
+        return;
+      }
 
       // Derive org names from the actual device payloads so the confirmation
       // always names the true scope. Map known orgIds to store names; if an
@@ -893,11 +906,9 @@ export default function PatchesPage() {
 
       setPendingScan({ deviceIds, orgNames });
     } catch (err) {
-      // Pre-scan errors only (device-list fetch failure, no devices).
-      showToast({
-        message: err instanceof Error ? err.message : t('patchesPage.scan.failedFallback'),
-        type: 'error',
-      });
+      // The devices could not be read. What was thrown is no text for the user: it is always English.
+      console.error('[patches] the devices for the scan could not be read', err);
+      showToast({ type: 'error', message: t('patchesPage.errors.loadDevicesForScan') });
     } finally {
       setScanLoading(false);
     }
@@ -913,27 +924,24 @@ export default function PatchesPage() {
     } catch (err) {
       // The scan call above surfaces its own outcome and never throws; a 401
       // from the scan POST already redirected and returned before reaching here.
-      showToast({
-        message: err instanceof Error ? err.message : t('patchesPage.scan.failedFallback'),
-        type: 'error',
-      });
+      console.error('[patches] the scan failed', err);
+      showToast({ type: 'error', message: t('patchesPage.scan.failedFallback') });
     } finally {
       setScanLoading(false);
     }
   };
 
-  const handleRingSubmit = async (values: UpdateRingFormValues) => {
-    const isEditing = !!editingRing;
+  const saveRing = async (ring: UpdateRingItem | null, values: UpdateRingFormValues): Promise<boolean> => {
+    const isEditing = ring !== null;
     // Rings are partner-scoped: only partner/system users can create/edit them.
     // The UI already hides the rings tab and disables New Ring for org users, but
     // guard here too in case the form is somehow reachable.
     if (!canManageRings || partnerWideDenied) {
       showToast({ message: canManageRings ? RINGS_ACCESS_HINT : RING_SCOPE_HINT, type: 'error' });
-      return;
+      return false;
     }
-    setRingSubmitting(true);
     try {
-      const url = isEditing ? `/update-rings/${editingRing.id}` : '/update-rings';
+      const url = isEditing ? `/update-rings/${ring.id}` : '/update-rings';
       await runAction({
         request: () =>
           fetchWithAuth(url, {
@@ -957,17 +965,16 @@ export default function PatchesPage() {
         successMessage: isEditing ? t('patchesPage.toast.ringSaved') : t('patchesPage.toast.ringCreated'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      await fetchRings();
-      setRingModalOpen(false);
-      setEditingRing(null);
     } catch (err) {
-      // runAction already toasted (and 401 already redirected). The dialog stays open.
+      // runAction already toasted (and 401 already redirected). The form stays open.
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: isEditing ? t('patchesPage.errors.updateRing') : t('patchesPage.errors.createRing') });
       }
-    } finally {
-      setRingSubmitting(false);
+      return false;
     }
+    // Not waited for: the ring is saved, whatever comes of this.
+    void fetchRings();
+    return true;
   };
 
   const executeRingDelete = async (ring: UpdateRingItem) => {
@@ -984,6 +991,17 @@ export default function PatchesPage() {
     } catch (err) {
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('patchesPage.errors.deleteRing') });
     }
+  };
+
+  const openRingEditor = (target: string) => {
+    window.location.hash = withRingEditor(target);
+    seedRouterHistoryState();
+  };
+
+  // In place of the editor's entry: Back must not open the form that was just saved.
+  const closeSavedRing = () => {
+    writeHash(withPatchesTab(window.location.hash, 'rings', null));
+    setRingEditorTarget(null);
   };
 
   // #8909: a deleted ring strands every config policy linked to it (patching is
@@ -1044,14 +1062,28 @@ export default function PatchesPage() {
 
   // ---- Derived ----
 
+  if (activeTab === 'rings' && ringEditorTarget !== null) {
+    return (
+      <RingEditor
+        key={ringEditorTarget}
+        target={ringEditorTarget}
+        rings={rings}
+        loading={ringsLoading}
+        failure={ringsFailure}
+        onRetry={fetchRings}
+        mayEdit={permissions === undefined ? undefined : canWriteRings && !partnerWideDenied}
+        deniedReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
+        onSave={saveRing}
+        onSaved={closeSavedRing}
+        previewHeld={previewHeld}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('patchesPage.title')}</h1>
-          <p className="text-muted-foreground">{t('patchesPage.description')}</p>
-        </div>
-        <div className="flex items-center gap-3">
+      <PageHeader title={t('patchesPage.title')} description={t('patchesPage.description')} actions={
+        <>
           {canScan && (activeTab === 'compliance' || activeTab === 'patches') && (
             <button
               type="button"
@@ -1067,10 +1099,7 @@ export default function PatchesPage() {
           {activeTab === 'rings' && canWriteRings && (
             <button
               type="button"
-              onClick={() => {
-                setEditingRing(null);
-                setRingModalOpen(true);
-              }}
+              onClick={() => openRingEditor(NEW_RING)}
               disabled={!canManageRings || partnerWideDenied}
               title={!canManageRings ? RING_SCOPE_HINT : partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               data-testid="patch-new-ring"
@@ -1080,8 +1109,8 @@ export default function PatchesPage() {
               {t('patchesPage.actions.newRing')}
             </button>
           )}
-        </div>
-      </div>
+        </>
+      } />
 
       {/* Tabs */}
       <div className="border-b">
@@ -1166,10 +1195,7 @@ export default function PatchesPage() {
             ) : null}
             <UpdateRingList
               rings={ringRows}
-              onEdit={canWriteRings ? (ring) => {
-                setEditingRing(ring);
-                setRingModalOpen(true);
-              } : undefined}
+              onEdit={canWriteRings ? (ring) => openRingEditor(ring.id) : undefined}
               onDelete={canWriteRings ? handleRingDelete : undefined}
               manageDisabledReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               onSelect={(ring) => {
@@ -1259,7 +1285,8 @@ export default function PatchesPage() {
             scanning={scanLoading}
             onReview={handleReview}
             onView={openPatchDetails}
-            onDeploy={handleDeploy}
+            // Deploy leads to POST /patches/install, which requires devices.execute as well.
+            onDeploy={can('devices', 'execute') ? handleDeploy : undefined}
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
@@ -1282,7 +1309,7 @@ export default function PatchesPage() {
           )}
           <PatchComplianceDeviceList
             ringId={selectedRingId}
-            onOpenJob={setSelectedJobId}
+            onOpenJob={openJob}
             chosenPatchTitles={chosenForInstall.map((patch) => patch.title)}
           />
         </>
@@ -1292,12 +1319,12 @@ export default function PatchesPage() {
       {activeTab === 'vendor-updates' && vendorUpdatesEnabled && <VendorUpdatesView />}
 
       {/* Jobs tab — read-only list of patch_jobs (policy/ring/AI/API-created), #2606 */}
-      {activeTab === 'jobs' && <PatchJobsList onSelectJob={setSelectedJobId} />}
+      {activeTab === 'jobs' && <PatchJobsList onSelectJob={openJob} />}
       {/* Missing apps tab: devices with an app missing after an update (#14129) */}
       {activeTab === 'missing-apps' && <MissingAppsTab />}
 
       {activeTab === 'held-versions' && <HeldVersionsTab />}
-      {selectedJobId && <PatchJobDetail jobId={selectedJobId} onClose={() => setSelectedJobId(null)} />}
+      {selectedJobId && <PatchJobDetail jobId={selectedJobId} onClose={() => openJob(null)} />}
 
       {/* Read-only patch details (#9544) */}
       {activeTab === 'patches' && (
@@ -1389,67 +1416,6 @@ export default function PatchesPage() {
         variant="warning"
         isLoading={scanLoading}
         confirmTestId="confirm-fleet-action"
-      />
-
-      {/* Create / Edit Ring modal */}
-      <Dialog
-        open={ringModalOpen}
-        onClose={requestCloseRingModal}
-        dismissOnBackdrop={!ringFormDirty}
-        title={editingRing ? t('patchesPage.ringModal.editTitle') : t('patchesPage.ringModal.createTitle')}
-        maxWidth="2xl"
-        alignTop
-        className="flex max-h-[90vh] flex-col"
-      >
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <h2 className="text-lg font-semibold">
-            {editingRing ? t('patchesPage.ringModal.editTitle') : t('patchesPage.ringModal.createTitle')}
-          </h2>
-          <button
-            type="button"
-            aria-label={t('patchesPage.actions.close')}
-            onClick={requestCloseRingModal}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            &times;
-          </button>
-        </div>
-        <div className="overflow-y-auto px-6 py-5">
-          <UpdateRingForm
-            key={editingRing?.id ?? 'new'}
-            onSubmit={handleRingSubmit}
-            existingRingOrders={rings.map((ring) => ring.ringOrder)}
-            onCancel={requestCloseRingModal}
-            onDirtyChange={setRingFormDirty}
-            previewHeld={editingRing ? (values) => previewHeld(editingRing.id, values) : undefined}
-            submitLabel={
-              ringSubmitting
-                ? (editingRing ? t('patchesPage.actions.saving') : t('patchesPage.actions.creating'))
-                : (editingRing ? t('patchesPage.actions.saveChanges') : t('patchesPage.actions.createRing'))
-            }
-            loading={ringSubmitting}
-            usage={editingRing ? { deviceCount: editingRing.deviceCount } : undefined}
-            defaultValues={editingRing ? {
-              name: editingRing.name,
-              description: editingRing.description ?? undefined,
-              ringOrder: editingRing.ringOrder,
-              deferralDays: editingRing.deferralDays,
-              deadlineDays: editingRing.deadlineDays,
-              gracePeriodHours: editingRing.gracePeriodHours,
-              autoApprove: editingRing.autoApprove ?? { enabled: false, severities: [], deferralDays: 0 },
-              categoryRules: editingRing.categoryRules,
-              appRules: editingRing.appRules ?? [],
-              featureUpdates: editingRing.featureUpdates,
-              holdFailingVersions: editingRing.holdFailingVersions,
-              restorePreviousOnMissing: editingRing.restorePreviousOnMissing,
-            } : undefined}
-          />
-        </div>
-      </Dialog>
-      <DiscardRingChangesDialog
-        open={confirmDiscardRing}
-        onClose={() => setConfirmDiscardRing(false)}
-        onConfirm={() => { setConfirmDiscardRing(false); closeRingModal(); }}
       />
     </div>
   );

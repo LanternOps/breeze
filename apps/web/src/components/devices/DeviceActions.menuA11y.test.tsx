@@ -89,12 +89,12 @@ describe('unavailable menu items (#9025)', () => {
     const onAction = vi.fn();
     render(<DeviceActions device={{ ...device, status: 'offline' } as Device} onAction={onAction} />);
     await user.click(screen.getByTestId('device-actions-menu'));
-    const reboot = screen.getByRole('menuitem', { name: /^reboot\s*device is offline$/i });
-    expect(reboot.getAttribute('aria-disabled')).toBe('true');
-    expect(reboot.hasAttribute('disabled')).toBe(false);
-    reboot.focus();
-    expect(document.activeElement).toBe(reboot);
-    await user.click(reboot);
+    const refresh = screen.getByRole('menuitem', { name: /^refresh\s*device is offline$/i });
+    expect(refresh.getAttribute('aria-disabled')).toBe('true');
+    expect(refresh.hasAttribute('disabled')).toBe(false);
+    refresh.focus();
+    expect(document.activeElement).toBe(refresh);
+    await user.click(refresh);
     expect(onAction).not.toHaveBeenCalled();
   });
 });
@@ -120,7 +120,8 @@ describe('More actions is the shared menu (#14902)', () => {
     const disabled = screen.getAllByRole('menuitem').filter((el) => el.getAttribute('aria-disabled') === 'true');
     expect(disabled).toContain(reasonOf(/^refresh/i));
     for (const el of disabled) {
-      if (el.dataset.deviceAction !== 'isolation') expect(el).toHaveTextContent(/Device is offline$/);
+      // These two are refused for the agent, not for the connection.
+      if (!['isolation', 'lock'].includes(el.dataset.deviceAction ?? '')) expect(el).toHaveTextContent(/Device is offline$/);
       expect(el).not.toHaveAttribute('title');
     }
   });
@@ -165,16 +166,16 @@ describe('More actions is the shared menu (#14902)', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
-  it('Power stays the same button, with focus, when the device goes offline and comes back', () => {
+  it('Power stays the same button, with focus, when the device is removed and restored', () => {
     const view = render(<DeviceActions device={device} />);
     const power = screen.getByTestId('device-power-menu');
     power.focus();
-    view.rerender(<DeviceActions device={{ ...device, status: 'offline' } as Device} />);
+    view.rerender(<DeviceActions device={{ ...device, status: 'decommissioned' } as Device} />);
     expect(screen.getByTestId('device-power-menu')).toBe(power);
     expect(power).toHaveFocus();
     expect(power).toHaveAttribute('aria-disabled', 'true');
-    expect(power).toHaveAttribute('title', 'Device is offline');
-    expect(power).toHaveAccessibleDescription('Device is offline');
+    expect(power).toHaveAttribute('title', 'Device is removed');
+    expect(power).toHaveAccessibleDescription('Device is removed');
     view.rerender(<DeviceActions device={device} />);
     expect(power).not.toHaveAttribute('aria-disabled');
     expect(power).not.toHaveAttribute('aria-describedby');

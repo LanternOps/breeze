@@ -199,7 +199,7 @@ export default function IncidentsPage() {
         {() => {
           if (rows.length === 0) {
             return kindFilter ? (
-              <NoMatchState onClearFilters={() => chooseKind('')} testId="incidents-no-match" />
+              <NoMatchState object={t('common:stateParts.objects.incidents')} onClearFilters={() => chooseKind('')} testId="incidents-no-match" />
             ) : (
               <EmptyState
                 title={t('longTail.incidents.IncidentsPage.emptyTitle')}

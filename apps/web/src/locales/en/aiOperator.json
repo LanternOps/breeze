@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Linked runs",
-      "empty": "No linked runs yet."
+      "empty": "No linked runs yet.",
+      "numbered": "Run {{number}}"
     },
     "notFound": {
       "title": "Task not found",
@@ -111,7 +112,8 @@
     },
     "errors": {
       "load": "The task failed to load."
-    }
+    },
+    "refreshFailed": "The task could not be updated. This page shows it as of {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "Loading AI tasks…",
@@ -170,8 +172,10 @@
     "loadFailed": "Tasks failed to load.",
     "empty": "No AI tasks yet.",
     "emptyHint": "Tasks you start from the Library, a ticket, a contact or an alert appear here.",
+    "allStates": "All states",
     "loadMore": "Load more",
-    "loadMoreFailed": "More tasks failed to load."
+    "loadMoreFailed": "More tasks failed to load.",
+    "refreshFailed": "The tasks could not be updated. The list shows them as of {{time}}."
   },
   "recipeLibrary": {
     "loading": "Loading recipes...",
@@ -218,6 +222,8 @@
       "offboard": "Offboard a person",
       "notEnabled": "This recipe is not enabled for this deployment.",
       "fromDeviceOrAlert": "Start this recipe from a device or an alert.",
+      "openDevices": "Open devices",
+      "openAlerts": "Open alerts",
       "onboard": "Onboard a person"
     },
     "recipe": {
@@ -233,6 +239,8 @@
   "startRecipe": {
     "title": "Offboard a person",
     "close": "Close",
+    "unnamedContact": "Contact without a name",
+    "unnamedSite": "Site without a name",
     "person": {
       "label": "Person leaving",
       "hintLabel": "Name or email",
@@ -425,6 +433,7 @@
         "effects": "Approve and make the changes",
         "manualWork": "Checklist work",
         "verifyOutcome": "Verify the outcome",
+        "observe": "Observe",
         "document": "Write the record",
         "confirmDetails": "Confirm the new person's details",
         "createAccounts": "Approve and create the accounts",

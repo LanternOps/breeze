@@ -9,7 +9,7 @@ import type { FilterBarState } from '../shared/filter/types';
 import { normalizeTicketFilter } from './ticketFilterQuery';
 import {
   DEFAULT_QUEUE_HASH, canonicalQueueHash, hashFor, isLiveTab, parseQueueHash, readStoredQueueTab, storeQueueTab,
-  type QueueHash, type Tab,
+  type QueueHash, type Tab, type TicketTab,
 } from './ticketsPageHash';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -19,10 +19,37 @@ const SEARCH_DEBOUNCE_MS = 300;
  *  opened from the board: the entry before it is that board. Kept in the entry
  *  itself so it survives Back / Forward, a remount and a reload. */
 const FOCUS_ENTRY_MARK = 'breezeTicketsFocus';
+/** How many changes of the ticket's tab lie between that entry and this one. */
+const TAB_STEPS_MARK = 'breezeTicketsTabSteps';
 /** The view behind a ticket link, in the entry of that link (null: none). */
 const LEFT_VIEW_MARK = 'breezeTicketsLeftView';
 const entryState = (): Record<string, unknown> => (window.history.state as Record<string, unknown> | null) ?? {};
-export const onFocusEntryFromBoard = (): boolean => entryState()[FOCUS_ENTRY_MARK] === true;
+const tabSteps = (): number => {
+  const steps = entryState()[TAB_STEPS_MARK];
+  return typeof steps === 'number' ? steps : 0;
+};
+/** How many entries back the board is that the open ticket was opened from; 0 when it was opened by a link. */
+const stepsToBoard = (): number => (entryState()[FOCUS_ENTRY_MARK] === true ? 1 + tabSteps() : 0);
+const forgetSteps = () => markHistoryEntry({ [TAB_STEPS_MARK]: 0, [FOCUS_ENTRY_MARK]: false });
+/** Whether the entry `steps` back can still be there: a browser keeps a limited number of them. */
+const reaches = (steps: number): boolean => {
+  const at = (window as { navigation?: { currentEntry?: { index: number } | null } }).navigation?.currentEntry?.index;
+  return steps <= (at !== undefined && at >= 0 ? at : window.history.length - 1);
+};
+/**
+ * After so many looks, 100 ms apart, the browser is not going back. Counted in
+ * looks and not in time: a page that was busy for a second has not looked yet,
+ * and the step that waited behind it arrives first.
+ */
+const LOOKS_FOR_STEP = 10;
+interface Rewind {
+  /** On the entry gone back to. */
+  arrive: () => void;
+  /** On the entry the page is still on. */
+  giveUp: () => void;
+  then: Array<() => void>;
+  timer: ReturnType<typeof setInterval>;
+}
 
 /** Whether the person has the tab; null while that is still being asked. */
 export type TabAccess = Record<'review' | 'archived', boolean | null>;
@@ -100,14 +127,66 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     }
   }, [queueHash, searchText]);
 
+  // Going back is not done when `history.go` returns. What is written to the
+  // address meanwhile waits here for the entry it is meant for.
+  const rewinding = useRef<Rewind | null>(null);
+  // Set from the press that leaves the open ticket until the board is there.
+  const leaving = useRef(false);
+  const whenSettled = useCallback((step: () => void) => {
+    if (rewinding.current) rewinding.current.then.push(step);
+    else step();
+  }, []);
+  const settle = useCallback((how: 'arrive' | 'giveUp') => {
+    const step = rewinding.current;
+    if (!step) return;
+    clearInterval(step.timer);
+    rewinding.current = null;
+    step[how]();
+    // One of them can go back again; those after it then wait for that.
+    step.then.forEach(whenSettled);
+  }, [whenSettled]);
+  const rewind = useCallback((steps: number, arrive: () => void, giveUp: () => void) => {
+    let looks = 0;
+    const timer = setInterval(() => { if (++looks === LOOKS_FOR_STEP) settle('giveUp'); }, 100);
+    rewinding.current = { arrive, giveUp, then: [], timer };
+    if (steps === 1) window.history.back();
+    else window.history.go(-steps);
+  }, [settle]);
+  useEffect(() => () => {
+    if (rewinding.current) clearInterval(rewinding.current.timer);
+    rewinding.current = null;
+    leaving.current = false;
+  }, []);
+  /** Runs `write` on the entry the open ticket began with, before the changes of its tab. */
+  const onFirstEntry = useCallback((write: () => void) => {
+    const steps = tabSteps();
+    // The entries before this one cannot be counted any more: it starts with none.
+    const here = () => { write(); forgetSteps(); };
+    if (steps === 0) write();
+    else if (reaches(steps)) rewind(steps, write, here);
+    else here();
+  }, [rewind]);
+
   // Single writer for the hash: state and URL always move together. Omitted
   // fields keep their current values; a comment anchors only one navigation.
-  // `push` adds a history entry (opening a ticket from the board); every other
-  // write replaces the current one.
-  const writeHash = useCallback(({ push, ...changes }: HashPatch) => {
+  // `push` adds a history entry (opening a ticket from the board, a change of
+  // the ticket's tab); every other write replaces the current one, and one that
+  // leaves the ticket replaces the entry the ticket began with, so that Back
+  // never walks through the tabs of the tickets seen.
+  const writeHash = useCallback(function write({ push, ...changes }: HashPatch): void {
+    if (leaving.current) {
+      // The person left the ticket: a press on it that came after has nothing to act on.
+      if (!push && !('selection' in changes)) whenSettled(() => write(changes));
+      return;
+    }
     const now = live.current;
     const queue = changes.queue ?? (now.tab !== 'open' || now.hash.queue ? now.tab : undefined);
-    const next: QueueHash = { ...now.hash, selection: now.focusKey, comment: null, search: now.searchText, ...changes, queue };
+    const here: QueueHash = { ...now.hash, selection: now.focusKey, search: now.searchText, queue };
+    const next: QueueHash = { ...here, comment: null, ...changes };
+    if (queue) next.queue = queue;
+    // Another ticket starts at its conversation.
+    const sameTicket = next.selection !== null && next.selection === now.focusKey;
+    if (!sameTicket) delete next.ticketTab;
     live.current = { hash: next, focusKey: next.selection, tab: queue ?? 'open', searchText: next.search };
     written.current = next;
     const forgets = next.selection === null || changes.queue !== undefined;
@@ -118,19 +197,46 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     // From /tickets/[id] the first move lands on the canonical /tickets URL.
     const page = routeTicketId ? '/tickets' : window.location.pathname;
     const urlOf = (q: QueueHash) => `${page}${window.location.search}${hashFor(q)}`;
-    if (push) {
-      // Back returns to a board with the search as it was typed.
-      if (now.searchText !== now.hash.search) replaceUrl(urlOf({ ...next, selection: now.focusKey }));
-      pushUrl(urlOf(next), { [FOCUS_ENTRY_MARK]: true, ...(LEFT_VIEW_MARK in entryState() && { [LEFT_VIEW_MARK]: null }) });
-    } else {
-      replaceUrl(urlOf(next));
-      if (forgets && LEFT_VIEW_MARK in entryState()) markHistoryEntry({ [LEFT_VIEW_MARK]: null });
-    }
-    pagePath.current = window.location.pathname + window.location.search;
-  }, [setQueueHash, routeTicketId]);
+    const toAddress = () => {
+      if (push) {
+        // Back returns to the search as it was typed, and from a tab of
+        // /tickets/[id] to an entry of this page, not to a page to load.
+        if (now.searchText !== now.hash.search || window.location.pathname !== page) replaceUrl(urlOf(here));
+        pushUrl(urlOf(next), sameTicket
+          ? { [TAB_STEPS_MARK]: tabSteps() + 1 }
+          : { [FOCUS_ENTRY_MARK]: true, ...(TAB_STEPS_MARK in entryState() && { [TAB_STEPS_MARK]: 0 }), ...(LEFT_VIEW_MARK in entryState() && { [LEFT_VIEW_MARK]: null }) });
+      } else {
+        replaceUrl(urlOf(next));
+        if (forgets && LEFT_VIEW_MARK in entryState()) markHistoryEntry({ [LEFT_VIEW_MARK]: null });
+      }
+      pagePath.current = window.location.pathname + window.location.search;
+    };
+    whenSettled(() => (push || sameTicket ? toAddress() : onFirstEntry(toAddress)));
+  }, [setQueueHash, routeTicketId, whenSettled, onFirstEntry]);
 
-  /** From the open ticket to its queue. */
+  /** A tab of the open ticket. Each change is a history entry, as on every record: Back undoes it. */
+  const setTicketTab = useCallback((next: TicketTab) => {
+    if (next === (live.current.hash.ticketTab ?? 'conversation')) return;
+    writeHash({ ticketTab: next === 'details' ? next : undefined, push: true });
+  }, [writeHash]);
+
+  /** From the open ticket to its queue, in place. */
   const closeTicket = useCallback(() => writeHash({ ...leftBoard.current, selection: null }), [writeHash]);
+
+  /** From the open ticket back to the board it was opened from. Without one in the history, in place. */
+  const backToBoard = useCallback(() => {
+    if (leaving.current) return;
+    leaving.current = true;
+    whenSettled(() => {
+      const inPlace = () => { leaving.current = false; closeTicket(); };
+      // The entry openFocus pushed, and those of the ticket's tabs on it (the
+      // popstate claim shows the board), so Esc, Back and Forward agree. The
+      // marks are read from the entry, so they hold after Back then Forward too.
+      const steps = stepsToBoard();
+      if (steps === 0 || !reaches(steps)) inPlace();
+      else rewind(steps, () => { leaving.current = false; }, () => { forgetSteps(); inPlace(); });
+    });
+  }, [whenSettled, rewind, closeTicket]);
 
   // Old filter keys leave the URL once they are read, and a queue other than
   // Open enters it, so the address always names what is on screen.
@@ -147,16 +253,22 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
   // island adds (Chromium: registration order), so the step is claimed
   // through the hook that runs before the router (lib/samePageHistory.ts).
   useEffect(() => claimSamePageHistory((e) => {
+    // The step back that `onFirstEntry` asked for: the page shows what comes next already.
+    if (rewinding.current && !leaving.current) { settle('arrive'); return e.state !== null; }
     // Leaving this page (another path or query) is the router's job.
     if (window.location.pathname + window.location.search !== pagePath.current) return false;
+    const hash = parseQueueHash(window.location.hash);
     setRouteFocus(null);
-    setQueueHash(parseQueueHash(window.location.hash));
+    setQueueHash(hash);
+    // What waited for this entry is written over what the entry holds.
+    if (rewinding.current) live.current = { ...live.current, hash, focusKey: hash.selection, searchText: hash.search };
+    settle('arrive');
     // The sidebar mirrors the URL; its own popstate listener is skipped.
     window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
     // Entries without state (a plain hash assignment) the router ignores
     // anyway; leave those to every other listener.
     return e.state !== null;
-  }), [setQueueHash]);
+  }), [setQueueHash, settle]);
 
   const setTab = useCallback((next: Tab) => {
     if (isLiveTab(next)) storeQueueTab(next);
@@ -189,5 +301,5 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     () => ({ filter, setFilter, search: searchText, setSearch, clearFilters, unreadable: unreadableFilter !== undefined, unreadableFilter, listKey }),
     [filter, setFilter, searchText, setSearch, clearFilters, unreadableFilter, listKey],
   );
-  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, closeTicket, bar };
+  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, setTicketTab, closeTicket, backToBoard, bar };
 }

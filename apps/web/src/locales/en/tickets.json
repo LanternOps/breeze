@@ -37,7 +37,7 @@
     "assist": "Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Work Type"
+    "workTypeOf": "Work type: {{name}}"
   },
   "workType": {
     "label": "Work type",
@@ -81,6 +81,7 @@
     "loading": "Loading tickets...",
     "loadFailed": "Tickets failed to load.",
     "empty": "No tickets for this device.",
+    "newestShown": "The newest {{shown}} of {{count}} tickets are shown.",
     "status": {
       "new": "New",
       "open": "Open",
@@ -105,16 +106,14 @@
     "clearFilters": "Clear filters",
     "ariaLabel": "Ticket queue",
     "selectTicket": "Select {{ticket}}",
-    "timeAgo": {
-      "minutes": "{{count}}m ago",
-      "minutes_one": "{{count}}m ago",
-      "minutes_other": "{{count}}m ago",
-      "hours": "{{count}}h ago",
-      "hours_one": "{{count}}h ago",
-      "hours_other": "{{count}}h ago",
-      "days": "{{count}}d ago",
-      "days_one": "{{count}}d ago",
-      "days_other": "{{count}}d ago"
+    "menu": {
+      "open": "Open ticket",
+      "reply": "Reply",
+      "assignToMe": "Assign to me",
+      "resolve": "Resolve",
+      "openOrg": "Open organization {{name}}",
+      "openDevice": "Open device {{name}}",
+      "delete": "Delete ticket"
     },
     "status": {
       "new": "New",
@@ -143,32 +142,7 @@
     "ariaLabel": "Archived tickets",
     "deleted": "deleted {{relative}}",
     "restore": "Restore",
-    "restoring": "Restoring…",
-    "timeAgo": {
-      "minutes": "{{count}}m ago",
-      "minutes_one": "{{count}}m ago",
-      "minutes_other": "{{count}}m ago",
-      "hours": "{{count}}h ago",
-      "hours_one": "{{count}}h ago",
-      "hours_other": "{{count}}h ago",
-      "days": "{{count}}d ago",
-      "days_one": "{{count}}d ago",
-      "days_other": "{{count}}d ago"
-    },
-    "status": {
-      "new": "New",
-      "open": "Open",
-      "pending": "Pending",
-      "on_hold": "On hold",
-      "resolved": "Resolved",
-      "closed": "Closed"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "High",
-      "normal": "Normal",
-      "low": "Low"
-    }
+    "restoring": "Restoring…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -415,6 +389,16 @@
     "title": "Create ticket",
     "orgsLoadFailed": "Organizations failed to load.",
     "selectOrganization": "Select organization",
+    "orgChange": {
+      "title": "Change the organization to {{org}}?",
+      "titleNone": "Clear the organization?",
+      "message": "This clears what belongs to the current organization: {{items}}. The rest of the ticket stays.",
+      "device": "device {{name}}",
+      "requester": "requester {{name}}",
+      "form": "form {{name}} with its answers",
+      "confirm": "Change organization",
+      "keep": "Keep organization"
+    },
     "subject": "Subject",
     "requesterOptional": "Requester (optional)",
     "defaultYou": "Default (you)",
@@ -423,6 +407,10 @@
     "emailOptional": "Email (optional)",
     "requesterEmail": "Requester email",
     "deviceOptional": "Device (optional)",
+    "deviceChecking": "The device is still being checked.",
+    "deviceUnread": "The chosen device could not be checked. Retry, or remove the device.",
+    "linkedDeviceLost": "The linked device could not be loaded for this organization. The ticket has no device until you link one.",
+    "removeDevice": "Remove device",
     "category": "Category",
     "categoriesFailed": "Categories could not be loaded.",
     "priority": "Priority",
@@ -433,6 +421,14 @@
     "startFromForm": "Start from a form (optional)",
     "formsFailed": "Intake forms could not be loaded.",
     "blankTicketOption": "Blank ticket",
+    "answerErrors": {
+      "required": "This field is required.",
+      "tooLong": "At most {{max}} characters.",
+      "number": "Enter a number.",
+      "date": "Enter a date.",
+      "choice": "Choose one of the options.",
+      "form": "Some answers are not valid. Check the form and try again."
+    },
     "priorityOptions": {
       "low": "Low",
       "normal": "Normal",
@@ -451,10 +447,18 @@
       "description": "Your filter names an assignee as well, so nothing was loaded. Remove that condition to load the list. Your other filters and the search stay.",
       "remove": "Remove assignee filter"
     },
+    "statusHeld": {
+      "title": "This tab has no tickets with that status",
+      "description": "Your filter names a status that this tab does not list, so nothing was loaded. Remove that condition to load the list, or choose another tab. Your other filters and the search stay.",
+      "remove": "Remove status filter"
+    },
+    "status": "Status",
+    "device": "Device",
     "nameNotKnown": "{{field}}: name not known",
     "refused": {
       "nested": "Conditions on tickets can only be joined with AND, outside a group",
       "twice": "The list takes one condition on this field",
+      "statusNotInTab": "This tab does not list tickets with this status",
       "notHere": "The ticket list cannot be filtered by this"
     }
   },
@@ -572,6 +576,10 @@
       "message": "This hides them from all queues; an admin can restore them from Archived.",
       "confirm": "Delete tickets"
     },
+    "rowDeleteDialog": {
+      "title": "Delete ticket {{number}}?",
+      "message": "“{{subject}}” is hidden from all queues. An admin can restore it from the Archived queue."
+    },
     "showMerged": "Show merged",
     "shortcutsButton": "Shortcuts",
     "announce": {
@@ -588,9 +596,6 @@
     "importedOnly": "Imported only"
   },
   "ticketWorkbench": {
-    "notFound": "Ticket not found. It may have been deleted, or you may not have access to it.",
-    "loadFailed": "Ticket failed to load.",
-    "backToQueue": "Back to queue",
     "ticketSubject": "Ticket subject",
     "subjectEditButton": "Edit subject",
     "openFullPage": "Open full page",
@@ -831,6 +836,7 @@
     },
     "requester": {
       "label": "Requester",
+      "contactsOf": "Contacts of {{org}}",
       "someoneElse": "Someone else…",
       "nameAria": "Requester name",
       "emailPlaceholder": "Email (optional)",
@@ -864,6 +870,7 @@
     },
     "delete": {
       "failed": "Delete failed. Retry.",
+      "notKnown": "No answer came back, so it is not known whether the ticket was deleted. The list is loaded again.",
       "deleted": "Ticket deleted"
     },
     "deleteDialog": {
@@ -1107,6 +1114,16 @@
       "LINK_GONE": "That link was already removed."
     }
   },
+  "ticketRecord": {
+    "object": "ticket",
+    "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}}: {{message}}",
+    "errorTitle": "The ticket could not be read",
+    "notFoundDetail": "It may have been deleted, or you may not have access to it.",
+    "backToQueue": "Back to queue",
+    "number": "Number",
+    "requester": "Requester"
+  },
   "ticketFocus": {
     "navLabel": "Ticket navigation",
     "backTo": "Back to {{tab}}",
@@ -1115,7 +1132,6 @@
     "next": "Next ticket",
     "firstOnPage": "This is the first ticket on this page",
     "lastOnPage": "This is the last ticket on this page",
-    "more": "More actions",
     "sections": "Ticket sections",
     "tabs": {
       "conversation": "Conversation",

@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} approvazioni in attesa",
     "pendingApprovals_one": "{{count}} approvazione in attesa",
     "pendingApprovals_other": "{{count}} approvazioni in attesa",
+    "activeAlerts": "{{shown}} avvisi attivi",
+    "activeAlerts_one": "{{shown}} avviso attivo",
+    "activeAlerts_other": "{{shown}} avvisi attivi",
+    "myOpenTickets": "{{shown}} ticket aperti assegnati a te",
+    "myOpenTickets_one": "{{shown}} ticket aperto assegnato a te",
+    "myOpenTickets_other": "{{shown}} ticket aperti assegnati a te",
     "tickets": "Ticket",
     "incidents": "Risposta di sicurezza",
     "remoteAccess": "Accesso remoto",
@@ -72,7 +78,6 @@
     "toolSources": "Fonti degli strumenti",
     "aiAgents": "Agenti AI",
     "customFields": "Campi personalizzati",
-    "moreSettings": "Altre impostazioni",
     "users": "Utenti",
     "roles": "Ruoli",
     "sso": "SSO",
@@ -84,7 +89,7 @@
     "connectedAppsAdmin": "App connesse",
     "sectionSecurity": "Sicurezza",
     "sectionBackup": "Backup",
-    "sectionReporting": "Reportistica",
+    "sectionReporting": "Report",
     "sectionSettings": "Impostazioni",
     "sectionExtensions": "Estensioni",
     "variables": "Variabili",
@@ -92,8 +97,8 @@
     "aiKillSwitch": "Interruttore di emergenza IA",
     "wisp": "Wisp",
     "sectionAi": "IA",
-    "sectionFleetManagement": "Gestione flotta",
-    "sectionBilling": "Fatturazione",
+    "sectionFleetManagement": "Flotta",
+    "sectionBilling": "Servizio e fatturazione",
     "sectionAdministration": "Amministrazione",
     "software": "Software",
     "softwareInventory": "Inventario software",
@@ -101,7 +106,6 @@
     "securityOverview": "Panoramica",
     "aiRisk": "Governance dell'IA",
     "deviceBackup": "Backup dispositivi",
-    "sectionServiceDesk": "Service desk",
     "serviceManagement": "Gestione servizi",
     "ticketing": "Ticket",
     "deliverableTemplates": "Modelli di consegna",
@@ -113,10 +117,6 @@
     "aiModels": "Modelli di IA",
     "autopay": "Autopay",
     "payments": "Pagamenti",
-    "ticketsIncidents": "Incidenti",
-    "ticketsServiceRequests": "Richieste di servizio",
-    "ticketsProblems": "Problemi",
-    "ticketsChanges": "Richieste di modifica",
     "endpointMessages": "Messaggi",
     "securityDetectionRules": "Regole di rilevamento",
     "planAndFeatures": "Piano e funzionalità",
@@ -129,7 +129,13 @@
     "impact": "Impatto",
     "aiKnowledgeSources": "Fonti di conoscenza",
     "wispLockedServer": "Wisp funziona su Breeze Cloud. Non è disponibile su questo server.",
-    "patchAdvisories": "Avvisi sulle patch"
+    "patchAdvisories": "Avvisi sulle patch",
+    "headingManage": "Gestisci",
+    "headingRun": "Esegui",
+    "headingRespond": "Rispondi",
+    "headingProtect": "Proteggi",
+    "headingComply": "Conformità",
+    "headingRecords": "Registri"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -303,6 +309,7 @@
     },
     "updated": {
       "justNow": "Proprio adesso",
+      "oldest": "I dati meno recenti di questa pagina risalgono a quel momento.",
       "secondsAgo": "{{count}}s fa",
       "secondsAgo_one": "{{count}}s fa",
       "secondsAgo_other": "{{count}}s fa",
@@ -337,11 +344,14 @@
       "allOnline": "Tutti i dispositivi online",
       "healthy": "La flotta è operativa",
       "viewOffline": "Visualizza tutti gli {{count}} offline",
+      "lastSeenAt": "Ultima connessione: {{time}}",
+      "neverSeen": "Mai visto",
       "other": "Altro"
     },
     "activity": {
       "title": "Attività recente",
       "viewAuditLog": "Visualizza il registro di controllo",
+      "leftOut": "Le voci di routine, come i report degli agent e i controlli di connessione, sono omesse qui. Il registro di controllo le contiene tutte.",
       "empty": "Nessuna attività ancora",
       "emptyDescription": "Qui verranno visualizzate azioni come la registrazione del dispositivo, l'esecuzione di script e le modifiche alla configurazione.",
       "action": "Azione",
@@ -476,6 +486,7 @@
       "viewPendingDevices": "Visualizza i dispositivi con patch in sospeso",
       "viewFailedDevices": "Visualizza i dispositivi con patch non riuscite",
       "viewCriticalDevices": "Visualizza i dispositivi con patch critiche",
+      "viewUnratedPatches": "Visualizza le patch non valutate",
       "noneScanned": "Nessun dispositivo è stato ancora analizzato per le patch",
       "devicesNotScanned_one": "{{count}} dispositivo non analizzato",
       "devicesNotScanned_other": "{{count}} dispositivi non analizzati"
@@ -964,7 +975,17 @@
       "closeMenu": "Chiudi menu",
       "recent": "Recenti",
       "hideRecent": "Nascondi recenti",
-      "showRecent": "Mostra recenti"
+      "showRecent": "Mostra recenti",
+      "pinned": "Fissate",
+      "pinPage": "Fissa {{page}}",
+      "unpinPage": "Rimuovi {{page}} dalle pagine fissate",
+      "pinsFull": "Puoi fissare fino a {{count}} pagine. Prima rimuovine una.",
+      "pinSaveFailed": "Impossibile salvare le pagine fissate",
+      "containsCurrentPage": "Contiene la pagina corrente",
+      "pinHint": "Punta una pagina qui sotto per fissarla.",
+      "approvalsUnknown": "Impossibile verificare le approvazioni",
+      "alertsUnknown": "Impossibile verificare gli avvisi",
+      "ticketsUnknown": "Impossibile verificare i ticket"
     },
     "orgRequired": {
       "title": "Seleziona un'organizzazione",
@@ -1101,16 +1122,14 @@
         "recentResults": {
           "response": "Risposta",
           "time": "Ora",
-          "title": "Risultati recenti"
+          "title_one": "Ultimo risultato",
+          "title_other": "Ultimi {{count}} risultati",
+          "title_many": "Ultimi {{count}} risultati"
         },
         "status": {
           "degraded": "Degradato"
         },
         "time": {
-          "daysAgo": "{{count}}d fa",
-          "hoursAgo": "{{count}}h fa",
-          "justNow": "Proprio adesso",
-          "minutesAgo": "{{count}}m fa",
           "never": "Mai"
         },
         "types": {
@@ -1164,7 +1183,8 @@
           "response": "Risposta",
           "target": "Obiettivo",
           "monitor": "Monitor",
-          "openMonitor": "Apri monitor"
+          "openMonitor": "Apri monitor",
+          "asset": "Risorsa di rete"
         },
         "loading": "Caricamento monitor...",
         "messages": {
@@ -1174,10 +1194,6 @@
           "degraded": "Degradato"
         },
         "time": {
-          "daysAgo": "{{count}}d fa",
-          "hoursAgo": "{{count}}h fa",
-          "justNow": "Proprio adesso",
-          "minutesAgo": "{{count}}m fa",
           "never": "Mai"
         },
         "types": {
@@ -1187,6 +1203,7 @@
           "tcpPort": "TCP Porta"
         },
         "notConverted": "Non convertito",
+        "openAsset": "Apri la risorsa di rete",
         "regionLabel": "Risultati dei controlli di rete"
       },
       "NetworkCheckConversionBanner": {
@@ -2220,7 +2237,8 @@
           "deviceType": "Switch core",
           "description": "Switch ad alto rendimento con uplink multipli",
           "oidName": "Tempo di attività del sistema",
-          "oidDescription": "Cosa misura questo OID."
+          "oidDescription": "Cosa misura questo OID.",
+          "oidSearch": "Ad esempio 1.3.6.1.2.1.1.3.0 o sysUpTime"
         },
         "oidList": "Elenco OID",
         "oidListDescription": "Configura gli OID che alimentano metriche e soglie.",
@@ -2242,10 +2260,25 @@
         "searchByOidOrName": "Cerca per OID o per nome",
         "loadingOidBrowser": "Caricamento del browser OID...",
         "noMatchingOids": "Nessun OID corrispondente trovato.",
+        "oidBrowserMore": "Sono mostrati {{shown}} OID su {{count}}. Restringi la ricerca per trovare gli altri.",
         "noDescriptionProvided": "Nessuna descrizione fornita.",
         "validatingOids": "Convalida OID in corso...",
         "saving": "Salvataggio...",
-        "saveTemplate": "Salva modello"
+        "saveTemplate": "Salva modello",
+        "saved": "Modello «{{name}}» salvato",
+        "builtInReadOnly": "I modelli predefiniti non possono essere modificati. Crea una copia per adattarla.",
+        "readOnly": "Puoi leggere i modelli SNMP, ma non modificarli.",
+        "makeCopy": "Crea una copia",
+        "needsOrg": "Scegli l'organizzazione a cui appartiene questo modello.",
+        "copyName": "{{name}} (copia)",
+        "unsaved": {
+          "title": "Eliminare le modifiche non salvate?",
+          "message": "Le modifiche a «{{name}}» non sono salvate. Aprendo un altro modello vanno perse.",
+          "messageNew": "Il nuovo modello non è salvato. Aprendone un altro va perso.",
+          "discard": "Elimina le modifiche",
+          "keep": "Continua a modificare",
+          "leave": "Le modifiche al modello SNMP non sono salvate. Uscire dalla pagina?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2285,13 +2318,6 @@
           "maintenance": "Manutenzione",
           "unknown": "Sconosciuto"
         },
-        "relative": {
-          "never": "Mai",
-          "justNow": "Proprio adesso",
-          "minutesAgo": "{{count}}m fa",
-          "hoursAgo": "{{count}}h fa",
-          "daysAgo": "{{count}}d fa"
-        },
         "errors": {
           "fetchAssets": "Impossibile recuperare le risorse di monitoraggio",
           "loadDetails": "Impossibile caricare i dettagli del monitoraggio",
@@ -2315,10 +2341,13 @@
         "summary": {
           "configured": "Configurato",
           "snmpWarnings": "Avvisi SNMP",
-          "shown": "Visualizzati"
+          "shown": "Senza filtri"
         },
         "assets": "Risorse",
         "assetsDescription": "Visualizzazione unificata del polling SNMP e dei controlli di rete per risorsa rilevata.",
+        "search": "Cerca per nome o indirizzo IP",
+        "allTypes": "Tutti i tipi",
+        "allStates": "Tutti gli stati",
         "table": {
           "asset": "Risorsa",
           "overall": "Stato complessivo",
@@ -2397,6 +2426,7 @@
           "collecting": "Raccolta in corso",
           "partial": "Parziale",
           "no_template": "Nessun modello",
+          "no_agent": "Nessun agente nella sede",
           "failing": "Non riuscita",
           "paused": "In pausa",
           "never_polled": "Mai interrogato",
@@ -2806,7 +2836,6 @@
           "savedQueriesFailed": "Impossibile caricare le query salvate.",
           "noRowsExport": "Nessuna riga da esportare."
         },
-        "savePrompt": "Dai un nome a questa query salvata:",
         "title": "Registri eventi",
         "description": "Cerca e analizza i registri della tua flotta.",
         "searchPlaceholder": "codice di errore, origine, traccia dello stack...",
@@ -2821,11 +2850,63 @@
           "error": "Errore",
           "critical": "Critico"
         },
+        "categories": {
+          "security": "Sicurezza",
+          "hardware": "Hardware",
+          "application": "Applicazione",
+          "system": "Sistema"
+        },
+        "securityNotIncluded": "I log di sicurezza non sono in questi risultati: il tuo ruolo non li include.",
+        "scope": {
+          "device": "Dispositivo: {{value}}",
+          "site": "Sito: {{value}}",
+          "all": "tutti",
+          "noneAvailable": "nessuno di quelli salvati è disponibile",
+          "chosen_one": "{{formattedCount}} scelto",
+          "chosen_other": "{{formattedCount}} scelti",
+          "clearDevices": "Cerca in tutti i dispositivi",
+          "clearSites": "Cerca in tutti i siti",
+          "searchSites": "Cerca siti",
+          "noSites": "Nessun sito trovato.",
+          "sitesFailed": "Impossibile caricare i siti.",
+          "missing": {
+            "devices": {
+              "org": "Dispositivi scelti che non sono in questa organizzazione o sono stati rimossi: {{formattedCount}}",
+              "all": "Dispositivi scelti che non sono disponibili per te o sono stati rimossi: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Siti scelti che non sono in questa organizzazione o sono stati rimossi: {{formattedCount}}",
+              "all": "Siti scelti che non sono disponibili per te o sono stati rimossi: {{formattedCount}}"
+            }
+          }
+        },
+        "order": "Ordine: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "prima i meno recenti"
+          },
+          "level": {
+            "asc": "per livello, crescente",
+            "desc": "per livello, decrescente"
+          },
+          "device": {
+            "asc": "per dispositivo, crescente",
+            "desc": "per dispositivo, decrescente"
+          }
+        },
+        "newestFirst": "Mostra prima i più recenti",
         "searchFleetLogs": "Cerca i registri della flotta",
         "saveQuery": "Salva query",
-        "usingSavedFilters": "Questa ricerca usa i filtri salvati.",
+        "saveNeedsOrganization": "Scegli un’organizzazione in alto per salvare una ricerca.",
+        "saveDialog": {
+          "title": "Salva questa ricerca",
+          "description": "I suoi filtri potranno poi essere scelti in “Query salvate”.",
+          "saved": "La ricerca “{{name}}” è stata salvata."
+        },
+        "usingSavedFilters": "I filtri di questa query salvata non possono essere mostrati.",
         "customSearch": "Ricerca personalizzata",
         "savedQueries": "Query salvate",
+        "savedQuery": "Query salvata",
         "exportCsv": "Esporta CSV",
         "resultsTitle": "Risultati della ricerca",
         "loading": "Caricamento...",
@@ -2839,9 +2920,6 @@
         },
         "unknownSite": "Sito sconosciuto",
         "empty": "Nessun log corrispondeva ai filtri correnti.",
-        "pageCount": "Pagina {{page}} di {{totalPages}}",
-        "currentPage": "Pagina {{page}}",
-        "previous": "Precedente",
         "timeRange": "Intervallo di tempo",
         "endIsNow": "Adesso, finché non imposti una fine",
         "ranges": {
@@ -2849,10 +2927,11 @@
           "last24Hours": "Ultime 24 ore",
           "last7Days": "Ultimi 7 giorni",
           "last30Days": "Ultimi 30 giorni",
+          "lastHours_one": "Ultima {{formattedCount}} ora",
+          "lastHours_other": "Ultime {{formattedCount}} ore",
           "custom": "Personalizzato"
         },
         "resultsCountEstimate": "{{shown}} visualizzati su circa {{total}} (stima)",
-        "pageCountEstimate": "Pagina {{page}} di circa {{totalPages}}",
         "exportShown_one": "Esporta la {{formattedCount}} riga visualizzata (CSV)",
         "exportShown_other": "Esporta le {{formattedCount}} righe visualizzate (CSV)"
       }
@@ -2906,7 +2985,7 @@
         "steps": {
           "navigate": {
             "title": "Esplora i tuoi strumenti",
-            "description": "Gli strumenti più utilizzati sono sempre visibili. Espandi sezioni come Sicurezza o Operazioni per trovarne di più."
+            "description": "Le pagine di uso quotidiano sono sempre in alto. Fissa le altre pagine che usi spesso oppure apri un’area come Flotta o Sicurezza per trovarne altre."
           },
           "search": {
             "title": "Cerca qualsiasi cosa",
@@ -2931,57 +3010,41 @@
         "errors": {
           "fetchFailed": "Impossibile recuperare la dashboard del partner"
         },
-        "fallbackCustomer": "Cliente {{index}}",
-        "fallbackDevice": "Dispositivo {{index}}",
-        "loading": "Caricamento dati partner...",
+        "fallbackOrganization": "Organizzazione {{index}}",
+        "loading": "Caricamento delle organizzazioni…",
         "tryAgain": "Riprova",
-        "title": "Portale dei partner",
-        "description": "Monitora lo stato dei clienti, la copertura dei dispositivi e la fatturazione in un'unica visualizzazione.",
-        "addCustomer": "Aggiungi cliente",
-        "viewAllAlerts": "Visualizza tutti gli avvisi",
-        "runReport": "Esegui report",
-        "customerHealth": "Stato del cliente",
-        "customerCount": "{{filtered}} di {{total}} clienti",
-        "searchCustomers": "Cerca clienti",
-        "allHealth": "Tutti gli stati",
-        "health": {
-          "healthy": "Operativo",
-          "warning": "Richiede attenzione",
-          "critical": "A rischio"
-        },
+        "title": "Panoramica del partner",
+        "description": "Dispositivi, avvisi aperti, punteggio di sicurezza e fatturazione delle organizzazioni che gestisci.",
+        "manageOrganizations": "Gestisci organizzazioni",
+        "viewOpenAlerts": "Visualizza avvisi aperti",
+        "leavesOrganization": "Lascia l’organizzazione dell’intestazione e mostra tutte le organizzazioni.",
+        "openReports": "Apri i report",
+        "organizations": "Organizzazioni",
+        "organizationCount": "{{filtered}} di {{total}} organizzazioni",
+        "searchOrganizations": "Cerca organizzazioni",
         "sort": {
-          "health": "Ordina per punteggio di stato",
+          "name": "Ordina per nome",
           "devices": "Ordina per numero di dispositivi",
-          "name": "Ordina per nome"
+          "securityScore": "Prima il punteggio di sicurezza più basso"
         },
-        "healthScore": "Punteggio di stato: {{score}}",
-        "healthScoreUnavailable": "Punteggio di stato non disponibile",
+        "sortFilterLabel": "Ordina per",
         "devices": "Dispositivi",
-        "alerts": "Avvisi",
-        "compliance": "Conformità",
-        "noCustomerMatches": "Nessun cliente corrisponde ancora a questo filtro.",
+        "securityScore": "Punteggio di sicurezza",
+        "notAvailable": "Non disponibile",
+        "alertsNotReadable": "Il tuo ruolo non può leggere gli avvisi.",
+        "showDevices": "Mostra i dispositivi di {{name}} ({{shown}})",
+        "showAlerts": "Mostra gli avvisi aperti di {{name}}",
+        "noOrganizationMatches": "Nessuna organizzazione corrisponde a questa ricerca.",
+        "noOrganizations": "Ancora nessuna organizzazione.",
         "billingSummary": "Riepilogo fatturazione",
         "monthlyRecurringRevenue": "Entrate ricorrenti mensili",
-        "customer": "Cliente",
         "mrr": "MRR",
         "totalMrr": "Totale MRR",
         "portfolioSnapshot": "Istantanea del portafoglio",
-        "healthAndDeviceCoverage": "Stato e copertura dispositivi",
-        "customers": "Clienti",
+        "portfolioScope": "Su tutte le organizzazioni",
         "totalDevices": "Dispositivi totali",
         "openAlerts": "Avvisi aperti",
-        "devicesAcrossCustomers": "Dispositivi su tutti i clienti",
-        "devicesTracked": "{{formattedCount}} dispositivi monitorati su tutti i clienti",
-        "status": {
-          "online": "Online",
-          "offline": "Offline",
-          "warning": "Avviso",
-          "unknown": "Sconosciuto"
-        },
-        "lastSeen": "Visto l'ultima volta",
-        "noDeviceInventory": "Nessun inventario di dispositivi ancora disponibile da parte dei clienti.",
-        "healthFilterLabel": "Salute",
-        "sortFilterLabel": "Ordina per"
+        "devicesAcrossOrganizations": "Dispositivi di tutte le organizzazioni"
       }
     },
     "remediation": {
@@ -3228,7 +3291,10 @@
     },
     "onedrive": {
       "presetLabel": "Con stato OneDrive segnalato",
-      "empty": "Nessun dispositivo segnala ancora lo stato di OneDrive. Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi: lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "description": "OneDrive sui tuoi dispositivi: accesso, protezione con lo spostamento delle cartelle note e scostamenti nel montaggio delle raccolte.",
+      "emptyTitle": "Nessun dispositivo segnala ancora lo stato di OneDrive",
+      "empty": "Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi. Lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "openPolicies": "Apri i criteri di configurazione",
       "deviceLoading": "Caricamento dello stato di OneDrive…",
       "deviceLoadFailed": "Impossibile caricare lo stato di OneDrive",
       "deviceEmpty": "Nessuno stato di OneDrive segnalato finora: l’agente lo segnala al prossimo heartbeat dopo l’applicazione di un criterio.",
@@ -3256,11 +3322,11 @@
         "redirected": "{{redirected}}/{{total}} reindirizzate"
       },
       "filters": {
-        "kfmProtected": "Protetto da KFM",
-        "kfmGap": "Lacuna KFM",
+        "kfmProtected": "Spostamento cartelle note: protetto",
+        "kfmGap": "Spostamento cartelle note: non protetto",
         "hasDrift": "Con scostamento",
-        "kfmFolders": "Cartelle KFM segnalate",
-        "kfmRedirected": "Cartelle KFM reindirizzate"
+        "kfmFolders": "Spostamento cartelle note: cartelle segnalate",
+        "kfmRedirected": "Spostamento cartelle note: cartelle reindirizzate"
       },
       "driftReasons": {
         "not_mounted": "Non montata",
@@ -3355,14 +3421,18 @@
       "retire": "Ritira passaggi",
       "success": "Passaggi ritirati.",
       "failed": "Impossibile ritirare i passaggi.",
-      "empty": "Nessun passaggio verificato. Salva i passaggi da un suggerimento per vederli qui."
+      "empty": "Nessun passaggio verificato. Salva i passaggi da un suggerimento per vederli qui.",
+      "newestOnly": "Sono mostrati solo i {{count}} passaggi verificati più recenti.",
+      "confirmTitle": "Ritirare questi passaggi?",
+      "confirmBody": "I passaggi ritirati non vengono più suggeriti e scompaiono da questo elenco."
     },
     "empty": "Nessuna correzione memorizzata. Le correzioni compaiono qui dopo essere state eseguite e dopo l’osservazione del risultato.",
     "loadMore": "Carica altro",
     "never": "Mai",
     "retry": "Riprova",
     "errors": {
-      "loadFailed": "Impossibile caricare la memoria delle correzioni."
+      "loadFailed": "Impossibile caricare la memoria delle correzioni.",
+      "loadMoreFailed": "Impossibile caricare altre correzioni. Quelle sopra restano visibili."
     }
   },
   "islandError": {
@@ -3508,7 +3578,6 @@
       "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati."
     },
     "noMatch": {
-      "title": "Nessun risultato corrisponde",
       "titleFor": "Nessuna corrispondenza: {{object}}",
       "description": "Prova a rimuovere un filtro o a modificare la ricerca.",
       "clearFilters": "Cancella filtri"
@@ -3523,6 +3592,39 @@
       "notApplicable": "Non applicabile",
       "unknown": "Sconosciuto",
       "none": "Nessuno"
+    },
+    "objects": {
+      "sites": "siti",
+      "catalogItems": "articoli del catalogo",
+      "configurationPolicies": "criteri di configurazione",
+      "peripheralPolicies": "criteri per le periferiche",
+      "events": "eventi",
+      "checks": "risultati dei controlli",
+      "sessions": "sessioni",
+      "tickets": "ticket",
+      "tasks": "attività",
+      "deployments": "distribuzioni",
+      "packages": "pacchetti",
+      "threats": "minacce",
+      "incidents": "incidenti",
+      "devices": "dispositivi",
+      "networkAssets": "risorse di rete",
+      "networkChecks": "controlli di rete",
+      "recommendations": "raccomandazioni",
+      "updateRings": "anelli di aggiornamento",
+      "installs": "installazioni",
+      "baselines": "baseline",
+      "remediations": "correzioni",
+      "elevationRequests": "richieste di elevazione",
+      "findings": "rilevazioni",
+      "scripts": "script",
+      "backupJobs": "processi di backup",
+      "monitors": "monitor",
+      "flows": "flussi",
+      "fixes": "correzioni",
+      "applications": "applicazioni",
+      "alerts": "avvisi",
+      "deviceGroups": "gruppi di dispositivi"
     }
   },
   "filterBar": {
@@ -3560,7 +3662,8 @@
       "missing": "Impossibile leggere:",
       "condition": "Una condizione",
       "group": "Un gruppo di condizioni"
-    }
+    },
+    "heldBack": "Non ancora applicato:"
   },
   "fleetFindingFilters": {
     "kind": "Tipo di rilevazione",
@@ -3609,5 +3712,11 @@
   },
   "stepUp": {
     "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi."
+  },
+  "deviceConditionPicker": {
+    "search": "Cerca dispositivi",
+    "none": "Nessun dispositivo corrisponde",
+    "failed": "Impossibile caricare i dispositivi",
+    "label": "Dispositivo"
   }
 }

@@ -42,6 +42,13 @@
     "entry_mismatch": "Le nombre de fichiers ne correspond pas à celui du point de restauration précédent. Relancez la sauvegarde pour créer un point de restauration.",
     "newer_backup": "Une sauvegarde plus récente s’est terminée en premier. Breeze a conservé le résultat le plus récent. Aucune action n’est nécessaire."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Recommencée depuis le début",
+    "startedOver": "La sauvegarde précédente, inachevée, datait de plus de 4,5 jours et n’a pas pu être poursuivie. Cette sauvegarde est repartie du début.",
+    "startedOverHelp": "Ce qui aide : lancer plus tôt l’exécution suivante (planification plus fréquente ou « {{button}} »), sauvegarder moins de données, utiliser une connexion plus rapide, redémarrer moins souvent l’appareil.",
+    "willNotFinishLabel": "Pas assez de temps pour terminer",
+    "willNotFinish": "À la vitesse actuelle, cette sauvegarde a encore besoin d’environ {{need}}, mais la dernière exécution qui peut la poursuivre doit démarrer d’ici {{left}} et peut durer 24 heures au maximum."
+  },
   "seedJobs": {
     "checkpointed": "Point de contrôle téléversé",
     "uploading": "Envoi en cours",
@@ -129,10 +136,6 @@
     "tryAgain": "Réessayer",
     "backupJobs": "Tâches de sauvegarde",
     "trackJobExecutionStatusAndTroubleshootErrors": "Suivez l’état d’exécution des travaux et dépannez les erreurs.",
-    "searchDevice": "Rechercher un appareil",
-    "searchDevice2": "Rechercher un appareil...",
-    "filterByStatus": "Filtrer par statut",
-    "allStatus": "Tout statut",
     "running": "En cours",
     "failed": "Échec",
     "completed": "Terminée",
@@ -140,8 +143,6 @@
     "partial": "Partielle",
     "queued": "En file d’attente",
     "cancelled": "Annulé",
-    "filterByConfig": "Filtrer par configuration",
-    "allConfigs": "Toutes les configurations",
     "device": "Appareil",
     "config": "Configuration",
     "type": "Type",
@@ -151,7 +152,6 @@
     "size": "Taille",
     "errors": "Erreurs",
     "actions": "Actions",
-    "noBackupJobsMatchYourFilters": "Aucun job de sauvegarde ne correspond à vos filtres.",
     "cancel": "Annuler",
     "stop": "Arrêter",
     "failedToCancelJob": "Échec de l'annulation de la tâche",
@@ -210,12 +210,16 @@
     "alreadyStopped": "Déjà arrêtées",
     "linkedJobNotFound": "La tâche de sauvegarde de ce lien est introuvable. Elle a peut-être été supprimée ou appartient à une autre organisation."
   },
+  "backupJobFilters": {
+    "category": "Tâche de sauvegarde",
+    "search": "Rechercher par appareil ou configuration",
+    "notHere": "La liste des tâches de sauvegarde ne peut pas être filtrée par ceci"
+  },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aucun délai de fournisseur n’est encore disponible.",
     "storageUsageTrendByProviderOverTime": "Tendance de l’utilisation du stockage par fournisseur au fil du temps",
     "providerUsageHistoryChart": "Graphique historique d’utilisation des fournisseurs",
     "total": "Total",
-    "backupOverview": "Aperçu de la sauvegarde",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Surveillez la couverture de protection, les tendances de stockage et l’activité récente.",
     "runAllBackups": "Faites fonctionner toutes les sauvegardes",
     "noBackupMetricsYetConfigureABackupPolicy": "Pas encore de métriques de sauvegarde. Configurez une politique de sauvegarde pour commencer à suivre la couverture de protection.",

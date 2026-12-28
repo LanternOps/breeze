@@ -45,6 +45,7 @@ import {
 import { authMiddleware, isInteractiveUserSession, isPartnerServicePrincipal, requireInteractiveSession, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import { policyDecideEnabled, wispEvidenceEnabled } from '../config/env';
 import { runSiteScopeCondition } from '../services/aiAgentRunSiteScope';
+import { loadRunTriggerRecords, loadSuggestedCategoryName } from './aiAgentsRecordNames';
 import {
   canManagePartnerWidePolicies,
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
@@ -1297,6 +1298,7 @@ function mapRunListItem(row: {
   deviceId: string | null;
   status: AiAgentRunListItemDto['status'];
   triggerKind: AiAgentRunListItemDto['triggerKind'];
+  triggerRecord?: AiAgentRunListItemDto['triggerRecord'];
   profile: AiAgentRunListItemDto['profile'];
   runVerdict: string | null;
   // Counted BY POSTGRES (`findingsToReviewSql`), not derived from an outcome
@@ -1318,6 +1320,7 @@ function mapRunListItem(row: {
     deviceId: row.deviceId,
     status: row.status,
     triggerKind: row.triggerKind,
+    triggerRecord: row.triggerRecord ?? null,
     // Phase 2 wave P2-2, Task A7 — the web list badges sweep/verdict rows off
     // this; `triggerKind: 'schedule'` alone cannot identify a sweep.
     profile: row.profile,
@@ -1409,6 +1412,9 @@ aiAgentsRoutes.get(
         deviceId: aiAgentRuns.deviceId,
         status: aiAgentRuns.status,
         triggerKind: aiAgentRuns.triggerKind,
+        // Not on the DTO: they only look up `triggerRecord` below.
+        alertId: aiAgentRuns.alertId,
+        ticketId: aiAgentRuns.ticketId,
         profile: aiAgentRuns.profile,
         // Pulled straight out of the outcome jsonb by key rather than
         // selecting the whole column — this is a list endpoint, and the
@@ -1465,7 +1471,13 @@ aiAgentsRoutes.get(
       if (last) nextCursor = encodeRunsCursor(runsCursorFromRow(last));
     }
 
-    return c.json({ data: pageRows.map(mapRunListItem), nextCursor });
+    const records = await loadRunTriggerRecords(
+      auth, c.get('permissions') as UserPermissions | undefined, pageRows,
+    );
+    return c.json({
+      data: pageRows.map((row) => mapRunListItem({ ...row, triggerRecord: records.get(row.id) ?? null })),
+      nextCursor,
+    });
   },
 );
 
@@ -1514,6 +1526,7 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
       orgId: aiAgentRuns.orgId,
       deviceId: aiAgentRuns.deviceId,
       alertId: aiAgentRuns.alertId,
+      ticketId: aiAgentRuns.ticketId,
       anomalyIncidentId: aiAgentRuns.anomalyIncidentId,
       sessionId: aiAgentRuns.sessionId,
       triggerKind: aiAgentRuns.triggerKind,
@@ -1930,9 +1943,18 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
     isAnalysisRun ? { chainRows, siteName: siteRow?.name ?? null } : null,
     deviceDisplayNames,
   );
+  const permissions = c.get('permissions') as UserPermissions | undefined;
+  const triggerRecord = (await loadRunTriggerRecords(auth, permissions, [run])).get(run.id) ?? null;
+  const categoryName = await loadSuggestedCategoryName(
+    auth, permissions, run, detail.ticketProposal?.fields?.categoryId?.value,
+  );
   return c.json({
     data: {
       ...detail,
+      ...(categoryName && detail.ticketProposal
+        ? { ticketProposal: { ...detail.ticketProposal, categoryName } }
+        : {}),
+      triggerRecord,
       progress,
     },
   });

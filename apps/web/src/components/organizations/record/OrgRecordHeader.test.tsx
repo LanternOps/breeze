@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 
@@ -93,6 +93,30 @@ describe('OrgRecordHeader', () => {
     expect(screen.getByRole('link', { name: /dana@acme.test/ }).getAttribute('href')).toBe('mailto:dana@acme.test');
   });
 
+  it('the name of the primary contact and the number of sites open their tabs', () => {
+    renderHeader();
+    expect(screen.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', '#contacts');
+    expect(screen.getByRole('link', { name: '3 sites' })).toHaveAttribute('href', '#sites');
+  });
+
+  it('the name of a site contact opens the contacts, and a contact without a name leaves no empty link', () => {
+    const at = (name: string) => ({
+      ...SUMMARY,
+      contacts: { count: 1, primary: null, sitePrimaries: [{ id: 'a', name, email: null, phone: null, siteId: 's-a', siteName: 'HQ' }] },
+    });
+    const { unmount } = renderHeader({ summary: at('Sam Site') });
+    expect(screen.getByRole('link', { name: 'Sam Site' })).toHaveAttribute('href', '#contacts');
+    unmount();
+    renderHeader({ summary: { ...SUMMARY, contacts: { count: 1, primary: { id: 'c1', name: '', email: 'ops@acme.test', phone: null } } } });
+    expect(within(screen.getByTestId('org-record-primary-contact')).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it.each(['customer', 'internal'] as const)('names the day the record was added for a %s organization, not since when it is a customer', (type) => {
+    renderHeader({ org: { ...ORG, type } });
+    expect(screen.getByText(/^Added on /)).toBeInTheDocument();
+    expect(screen.queryByText(/Customer since/)).toBeNull();
+  });
+
   it('says so explicitly when a loaded summary has no primary contact, with a way to add one', () => {
     renderHeader({ summary: { ...SUMMARY, contacts: { count: 0, primary: null } } });
     expect(screen.queryByTestId('org-record-primary-contact')).toBeNull();
@@ -113,7 +137,7 @@ describe('OrgRecordHeader', () => {
     expect(el.textContent).toContain('Sam Site');
     expect(el.textContent).toContain('HQ');
     expect(el.textContent).toContain('+1 more');
-    expect(el.textContent).toContain('No org-level primary contact');
+    expect(el.textContent).toContain('No primary contact for the organization');
     expect(screen.queryByText('No primary contact')).toBeNull();
     expect(screen.queryByTestId('org-record-no-primary-contact')).toBeNull();
     expect(screen.getByTestId('org-record-primary-contact-link').getAttribute('href')).toBe('#contacts');
@@ -242,7 +266,7 @@ describe('OrgRecordHeader', () => {
     expect(screen.queryByTestId('org-record-scope-chip')).toBeNull();
   });
 
-  it('offers "Work in this org" when the working org differs', async () => {
+  it('offers "Work in this organization" when the working org differs', async () => {
     const user = userEvent.setup();
     const onWorkHere = vi.fn();
     renderHeader({ workingHere: false, onWorkHere });
@@ -379,7 +403,7 @@ describe('OrgRecordHeader - Send message is gated on endpoint_messages:send', ()
 });
 
 describe('OrgRecordHeader - on the shared record layout', () => {
-  it('Work in this org is the one filled button, and the last one before More', () => {
+  it('Work in this organization is the one filled button, and the last one before More', () => {
     granted.clear();
     granted.add('endpoint_messages:send');
     renderHeader({ onSendMessage: vi.fn() });

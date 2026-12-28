@@ -5,6 +5,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 const h = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
   mfa: true,
+  permissions: { permissions: [] } as { permissions: Array<{ resource: string; action: string }> },
   rows: [] as unknown[][],
   retire: vi.fn(),
   save: vi.fn(),
@@ -12,7 +13,7 @@ const h = vi.hoisted(() => ({
   retireSteps: vi.fn(async (_i: unknown) => true),
 }));
 vi.mock('../middleware/auth', () => ({
-  authMiddleware: async (c: { set: (k: string, v: unknown) => void }, next: () => Promise<void>) => { c.set('auth', h.auth); c.set('permissions', {}); await next(); },
+  authMiddleware: async (c: { set: (k: string, v: unknown) => void }, next: () => Promise<void>) => { c.set('auth', h.auth); c.set('permissions', h.permissions); await next(); },
   requireScope: () => async (_c: unknown, next: () => Promise<void>) => next(),
   requirePermission: () => async (_c: unknown, next: () => Promise<void>) => next(),
   requireMfa: () => async (c: { json: (b: unknown, s: number) => Response }, next: () => Promise<void>) => (h.mfa ? next() : c.json({ error: 'MFA required' }, 403)),
@@ -36,7 +37,7 @@ const orgTech = { scope: 'organization', partnerId: 'p-1', partnerOrgAccess: nul
 const MEM = '11111111-1111-4111-8111-111111111111';
 
 describe('fix memory routes', () => {
-  beforeEach(() => { h.rows.length = 0; h.mfa = true; vi.clearAllMocks(); });
+  beforeEach(() => { h.rows.length = 0; h.mfa = true; h.permissions = { permissions: [] }; vi.clearAllMocks(); });
 
   it('the condition subquery keeps (partner OR org) grouped before the key/identity ANDs', () => {
     const { sql: text } = new PgDialect().sqlToQuery(conditionSql);
@@ -51,6 +52,28 @@ describe('fix memory routes', () => {
     const body = await (await app.request('/fix-memory')).json();
     expect(body.data[0]).toMatchObject({ id: MEM, scope: 'all_clients', label: 'Restart service', successRate: 0.875, condition: 'rule:service_stopped', stale: false });
     expect(body.total).toBe(1);
+  });
+
+  it('sends the script id only to a caller who may read scripts', async () => {
+    h.auth = partnerAll;
+    const row = { id: MEM, orgId: null, fixKind: 'script', builtinAction: null, scriptId: 's-1', scriptName: 'Restart spooler', instructionsTitle: null, playbookName: null,
+      osType: 'windows', attempts: 1, verifiedCount: 1, failedCount: 0, recurredCount: 0, rollingSuccessRate: 1, status: 'active', staleSince: null, lastVerifiedAt: null, signatureKey: 'abcdef0123', condition: null };
+    h.rows.push([row], [{ total: 1 }]);
+    expect((await (await app.request('/fix-memory')).json()).data[0].scriptId).toBeNull();
+    h.permissions = { permissions: [{ resource: 'scripts', action: 'read' }] };
+    h.rows.push([row], [{ total: 1 }]);
+    expect((await (await app.request('/fix-memory')).json()).data[0].scriptId).toBe('s-1');
+  });
+
+  it('says when there are more reviewed steps than the list holds', async () => {
+    h.auth = partnerAll;
+    const step = (n: number) => ({ id: `fi-${n}`, title: 't', steps: ['a'], osType: null, reviewedAt: new Date('2026-11-01T00:00:00Z') });
+    h.list.mockResolvedValueOnce(Array.from({ length: 101 }, (_, n) => step(n)) as never);
+    const cut = await (await app.request('/fix-memory/instructions')).json();
+    expect(cut.data).toHaveLength(100);
+    expect(cut.truncated).toBe(true);
+    h.list.mockResolvedValueOnce([step(1)] as never);
+    expect((await (await app.request('/fix-memory/instructions')).json()).truncated).toBe(false);
   });
 
   it('retiring a partner-wide row needs the partner-wide capability', async () => {
@@ -113,6 +136,6 @@ describe('fix memory routes', () => {
   it('an org tech can read their partner\'s reviewed steps for the Done picker', async () => {
     h.auth = orgTech;
     await app.request('/fix-memory/instructions?osType=windows');
-    expect(h.list).toHaveBeenCalledWith({ partnerId: 'p-1', osType: 'windows' });
+    expect(h.list).toHaveBeenCalledWith({ partnerId: 'p-1', limit: 101, osType: 'windows' });
   });
 });

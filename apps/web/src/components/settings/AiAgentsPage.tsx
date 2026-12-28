@@ -14,6 +14,7 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { badgeClass, modeTone, runStatusTone } from '../aiAgents/statusBadge';
 import { Drawer } from '../shared/Drawer';
+import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
@@ -292,6 +293,15 @@ export default function AiAgentsPage() {
     if (live.length === 0 && disabled.length > 0) setDisabledOpen(true);
   }, [live.length, disabled.length]);
 
+  // A link to an agent that cannot be opened says why, instead of just
+  // showing the list. A disabled one is in the section below, so open it.
+  const linkedDisabled = disabled.find((row) => row.id === hashAgentId) ?? null;
+  const linkedGone = loaded && !error && !!hashAgentId && !agents.some((row) => row.id === hashAgentId);
+  const linkedDisabledId = linkedDisabled?.id ?? null;
+  useEffect(() => {
+    if (linkedDisabledId) setDisabledOpen(true);
+  }, [linkedDisabledId]);
+
   // Single-fire latch, the same one ConfirmDialog carries (#3705). `enablingId`
   // and `disabled={enablingId !== null}` are both read from the render that
   // produced the handler, so neither holds on the second half of a real
@@ -489,13 +499,12 @@ export default function AiAgentsPage() {
     runningRef.current = true;
     setRunningNowId(agent.id);
     try {
-      await runAction({
+      const queued = await runAction<{ runId?: string }>({
         request: () => fetchWithAuth('/ai/patch-plan/runs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orgId }),
         }),
-        successMessage: t('aiAgentsPage.toasts.runNowQueued'),
         errorFallback: t('aiAgentsPage.toasts.runNowFailed'),
         friendly: (code) => {
           if (code === 'no_patch_agent') return t('aiAgentsPage.errors.noPatchAgent');
@@ -505,6 +514,16 @@ export default function AiAgentsPage() {
           return undefined;
         },
         onUnauthorized: UNAUTHORIZED,
+      });
+      // Not runAction's own success toast: that one cannot carry the way to the run.
+      const runId = queued?.runId;
+      showToast({
+        type: 'success',
+        message: t('aiAgentsPage.toasts.runNowQueued'),
+        ...(runId ? {
+          duration: 10_000,
+          action: { label: t('aiAgentsPage.actions.openRun'), onClick: () => void navigateTo(`/ai-agents/runs/${runId}`) },
+        } : {}),
       });
     } catch (err) {
       handleActionError(err, t('aiAgentsPage.toasts.runNowFailed'));
@@ -579,6 +598,14 @@ export default function AiAgentsPage() {
           </p>
         ) : null}
       </StateRegion>
+
+      {(linkedDisabled || linkedGone) && (
+        <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="ai-agents-linked-agent">
+          {linkedDisabled
+            ? t('aiAgentsPage.linkedAgent.disabled', { name: linkedDisabled.name })
+            : t('aiAgentsPage.linkedAgent.gone')}
+        </p>
+      )}
 
       {/* Above everything the page says about individual agents: no per-row
           detail matters while nothing can run at all. */}

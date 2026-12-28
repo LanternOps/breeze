@@ -142,7 +142,7 @@
         "alsoNotified": "También se notifica a:",
         "removeChannel": "Dejar de notificar a {{name}}"
       },
-      "meaning": "Solo cuenta como fallida una acción que no se puede iniciar o enviar; una acción que se omite por una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que una acción haga después en el dispositivo no detiene nada ni notifica a nadie."
+      "meaning": "Solo cuenta como fallida una acción que no se puede iniciar o enviar; una acción que se omite por un dispositivo sin conexión (con la opción Omitir), una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que una acción haga después en el dispositivo no detiene nada ni notifica a nadie. Tras omitir un dispositivo sin conexión con la opción Omitir, las acciones restantes solo se ejecutan en ese dispositivo con Continuar."
     },
     "actions": {
       "saveAutomation": "Guardar trabajo",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "El trabajo en cola espera al dispositivo y se ejecuta en su próxima conexión, o vence a los 7 días. Omitir hace que el paso falle de inmediato."
+      "whenOffline": "El trabajo en cola espera al dispositivo y se ejecuta en su próxima conexión, o vence a los 7 días. Omitir deja fuera el dispositivo: el paso se registra como omitido, no como fallido. Con Detener la ejecución o Detener y notificar, las acciones posteriores también se omiten en ese dispositivo; con Continuar se ejecutan igualmente."
     },
     "placeholders": {
       "name": "Control de mantenimiento diario",
@@ -596,16 +596,19 @@
       "exitCode": "Código de salida"
     },
     "empty": "No se encontraron ejecuciones. Intente ajustar sus filtros.",
+    "requested": "Solicitada {{time}}",
     "pageOnly": {
       "note": "La búsqueda, el período, el orden y «Deteniendo» solo miran en las {{count}} ejecuciones de esta página: se muestran {{shown}}. Los demás estados se buscan en todas las ejecuciones.",
       "empty": "Ninguna ejecución de esta página coincide. Puede haber alguna en las otras páginas."
     },
     "actions": {
       "viewDetails": "Ver detalles",
+      "runAgainOn": "Ejecutar de nuevo en {{device}}",
       "stop": "Detener",
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
-      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
+      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato.",
+      "confirmStopOnDevice": "Breeze le pedirá al dispositivo que detenga {{script}} en {{device}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
     },
     "errors": {
       "noLongerCancellable": "Esta ejecución ya terminó y ya no se puede detener.",
@@ -696,7 +699,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "No se pudo recuperar el script",
-      "generic": "Se produjo un error",
       "save": "No se pudo guardar el script",
       "duplicate": "No se pudo duplicar el script"
     },
@@ -709,9 +711,11 @@
       "backToScripts": "Volver a scripts",
       "executionHistory": "Historial de ejecución",
       "duplicate": "Duplicar",
+      "run": "Ejecutar en dispositivos",
       "create": "Crear script",
       "saveChanges": "Guardar cambios"
     },
+    "runUnsaved": "Guarde los cambios para ejecutar el script: la ejecución usa la versión guardada.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "Nuevo script",
@@ -725,7 +729,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Por favor seleccione al menos un dispositivo",
-      "executionFailed": "La ejecución falló"
+      "executionFailed": "La ejecución falló",
+      "sitesUnread": "No se pudieron cargar los sitios, por lo que no se pueden filtrar los dispositivos por sitio.",
+      "sitesForbidden": "No tiene acceso a los sitios, por lo que no se pueden filtrar los dispositivos por sitio."
     },
     "title": "Ejecutar script",
     "fields": {
@@ -780,6 +786,11 @@
       "offlineFiltered_one": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivo compatible está oculto por el filtro de estado — mostrar todos los dispositivos para incluirlo.",
       "offlineFiltered_other": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivos compatibles están ocultos por el filtro de estado — mostrar todos los dispositivos para incluirlos.",
       "showAllDevices": "Mostrar todos los dispositivos"
+    },
+    "leftOut": {
+      "some": "Solo se muestran los dispositivos con el estado “{{status}}”.",
+      "counted_one": "Solo se muestran los dispositivos con el estado “{{status}}”. {{formatted}} dispositivo más puede ejecutar este script.",
+      "counted_other": "Solo se muestran los dispositivos con el estado “{{status}}”. {{formatted}} dispositivos más pueden ejecutar este script."
     },
     "orSeparator": "o",
     "progress": {
@@ -888,12 +899,12 @@
     "errors": {
       "fetchScript": "No se pudo recuperar el script",
       "fetchExecutions": "No se pudieron recuperar las ejecuciones",
+      "openRun": "No se pudo abrir la ejecución de este enlace.",
       "execute": "No se pudo ejecutar el script"
     },
     "loading": "Cargando ejecuciones...",
     "actions": {
       "backToScripts": "Volver a scripts",
-      "backToScript": "Volver al script",
       "runScript": "Ejecutar secuencia de comandos"
     },
     "breadcrumb": {
@@ -961,6 +972,7 @@
       "source": "Origen",
       "fallbackValue": "Valor de reserva"
     },
+    "categoriesUnread": "No se pudieron cargar las categorías de los demás scripts, por lo que solo se ofrecen las estándar.",
     "placeholders": {
       "name": "Borrar archivos temporales",
       "description": "Describa lo que hace este script...",
@@ -1040,7 +1052,9 @@
       "insertTitle": "Insertar una variable",
       "empty": "Aún no hay variables.",
       "secretUnavailable": "Secreto: vincúlalo con un parámetro cuyo origen sea \"Desde una variable secreta\".",
-      "unknown": "No existe ninguna variable para {{keys}}: los dispositivos seleccionados fallarán hasta que la crees."
+      "unknown": "No existe ninguna variable para {{keys}}: los dispositivos seleccionados fallarán hasta que la crees.",
+      "unread": "No se pudieron cargar las variables, por lo que no se señalan las desconocidas en el script.",
+      "forbidden": "No tiene acceso a las variables, por lo que no se señalan las desconocidas en el script."
     },
     "parameterSources": {
       "runtime": "Se pregunta al ejecutar",
@@ -1086,6 +1100,16 @@
       "docsLink": "Documentación de campos personalizados"
     }
   },
+  "scriptFilters": {
+    "category": "Detalles del script",
+    "search": "Buscar scripts",
+    "builtIn": "Scripts integrados",
+    "unknownOrganization": "Organización desconocida",
+    "includesNeverRun": "Incluye los scripts que nunca se ejecutaron",
+    "orNever": "{{condition}}, o nunca",
+    "wholeMonths": "Los meses solo admiten números enteros",
+    "notHere": "La lista de scripts no se puede filtrar por esto"
+  },
   "scriptList": {
     "never": "Nunca",
     "relativeTime": {
@@ -1094,11 +1118,9 @@
       "hoursAgo": "hace {{count}}h",
       "daysAgo": "hace {{count}}d"
     },
-    "searchPlaceholder": "Buscar scripts...",
     "filters": {
       "allCategories": "Todas las categorías",
-      "allLanguages": "Todos los idiomas",
-      "allOs": "Todo OS"
+      "allLanguages": "Todos los idiomas"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1117,7 +1139,6 @@
       "os": "OS",
       "lastRun": "Última ejecución"
     },
-    "empty": "No se encontraron scripts. Intente ajustar su búsqueda o filtros.",
     "actions": {
       "duplicateTitle": "Duplicar script"
     },
@@ -1250,11 +1271,14 @@
       "deleteTryAgain": "No se pudo eliminar el script. Inténtelo de nuevo.",
       "alreadyInLibrary": "\"{{name}}\" ya está en su biblioteca",
       "import": "No se pudo importar el script",
-      "duplicate": "No se pudo duplicar el script"
+      "duplicate": "No se pudo duplicar el script",
+      "runLink": "El script de este enlace no está en la lista, por lo que no se puede ejecutar desde aquí.",
+      "linkForbidden": "No tiene el permiso que este enlace requiere."
     },
     "toast": {
       "deleting": "Eliminando \"{{name}}\"...",
       "deleteCancelled": "Eliminación del script cancelada",
+      "deleteTooLate": "Demasiado tarde para deshacer: “{{name}}” ya se está eliminando",
       "deleted": "\"{{name}}\" eliminado"
     },
     "loading": "Cargando scripts...",
@@ -1333,6 +1357,9 @@
     "exportLimit": "Puedes exportar hasta {{max}} scripts por paquete.",
     "importDoneTitle": "Importación completada",
     "importDoneNothing": "No se importó nada",
+    "importDonePartly": "Solo se importó una parte de los scripts. Los motivos están abajo.",
+    "importDoneFailed": "No se importó ningún script. Los motivos están abajo.",
+    "importDoneSkipped": "No se importó nada: se omitieron todos los scripts.",
     "importDoneOpen": "Abrir script",
     "resultActionImported": "Importado",
     "resultActionRenamed": "Renombrado desde {{name}}",
@@ -1353,6 +1380,7 @@
     "saveFirst": "Guarda el script una vez para habilitar las ejecuciones de prueba.",
     "requiredParams": "Parámetros obligatorios sin valores predeterminados ({{params}}) — usa el diálogo Ejecutar script.",
     "offlineWarning": "El dispositivo seleccionado está desconectado — la ejecución esperará hasta que se reconecte.",
+    "sessionsUnread": "No se pudieron cargar las sesiones de este dispositivo, por lo que no se puede elegir ninguna.",
     "exitCode": "salida {{code}}",
     "viewHistory": "Ver historial",
     "runAgain": "Ejecutar de nuevo",
@@ -1369,7 +1397,7 @@
     },
     "errors": {
       "execute": "No se pudo iniciar la ejecución de prueba",
-      "save": "Error al guardar — corrige los errores anteriores e inténtalo de nuevo.",
+      "save": "No se pudo guardar: corrija lo que indica el formulario e inténtelo de nuevo.",
       "notStarted": "La ejecución no se inició (el dispositivo puede estar en mantenimiento).",
       "pollDeadline": "Aún sin resultado — revisa el historial de ejecuciones.",
       "pollFailed": "No se pudo leer el resultado — la ejecución pudo haber sido eliminada o tu acceso cambió."
@@ -1389,8 +1417,7 @@
     "provenanceTitle": "Procedencia",
     "reviewSummary": "Resumen de la revisión",
     "approvedBy": "Aprobado por",
-    "evidenceErased": "Evidencia de revisión eliminada",
-    "allOrigins": "Todos los orígenes"
+    "evidenceErased": "Evidencia de revisión eliminada"
   },
   "scriptProposalDetail": {
     "loading": "Cargando…",
@@ -1400,6 +1427,8 @@
     "statusLabel": "Estado",
     "riskTierLabel": "Nivel de riesgo",
     "reviewSummaryLabel": "Resumen del revisor",
+    "savedScript": "Guardado en la biblioteca",
+    "openSavedScript": "Abrir el script",
     "noReview": "No hay ninguna revisión de IA registrada para este script.",
     "dangerousPatterns": "Patrones peligrosos encontrados en el script",
     "scanHits": "Por qué el análisis de seguridad rechazó el script",

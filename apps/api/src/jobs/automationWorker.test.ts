@@ -527,7 +527,7 @@ describe('rehomed policy workflow events', () => {
     vi.clearAllMocks(); selectMock.mockReset();
     vi.mocked(policyWorkflowApplies).mockResolvedValue(true);
     vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValue(null);
-    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'policy', automations: [{ id: 'source', enabled: true, retiredAt: new Date(), triggerType: 'event', eventType: event.type } as never] });
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'policy', deviceOrgId: 'org', automations: [{ id: 'source', enabled: true, retiredAt: new Date(), triggerType: 'event', eventType: event.type } as never] });
     createRunMock.mockResolvedValue({ run: { id: 'run' }, targetDeviceIds: ['device'] });
   });
   it('queues unrelated-rule alerts once, excludes retired policy jobs, and rechecks reassignment', async () => {

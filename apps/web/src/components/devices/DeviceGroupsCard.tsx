@@ -150,12 +150,13 @@ function CardBody({ device, workingOrgId }: DeviceGroupsCardProps) {
   }, [showAll]);
 
   if (load.kind === 'loading' || load.kind === 'forbidden') {
-    return <ListStates state={load} columnCount={3} testId="device-groups" />;
+    return <ListStates state={load} object={t('common:stateParts.objects.deviceGroups')} columnCount={3} testId="device-groups" />;
   }
   if (load.kind === 'error') {
     return (
       <ListStates
         state={{ kind: 'error', message: t('deviceGroupsCard.loadError') }}
+        object={t('common:stateParts.objects.deviceGroups')}
         columnCount={3}
         onRetry={reload}
         testId="device-groups"

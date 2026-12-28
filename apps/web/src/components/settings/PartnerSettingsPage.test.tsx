@@ -183,8 +183,7 @@ describe('PartnerSettingsPage language control', () => {
 
   it('uses the full content width, not a centred max-width column', async () => {
     await renderPartner();
-    const heading = screen.getByRole('heading', { name: /Partner Settings/i });
-    const root = heading.closest('header')!.parentElement!;
+    const root = screen.getByTestId('partner-settings-header').parentElement!;
     expect(root.className).not.toMatch(/\bmax-w-/);
     expect(root.className).not.toMatch(/\bmx-auto\b/);
   });

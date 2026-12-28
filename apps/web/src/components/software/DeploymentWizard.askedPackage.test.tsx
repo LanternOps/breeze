@@ -8,7 +8,8 @@ import { DEVICE_A, DEVICE_B, ORG, next, reply, sentDeployment, serveWizard } fro
 // another one in its place. Each case ends with the request that is sent.
 
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
-vi.mock('../../hooks/useOrgScope', () => ({
+vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useOrgScope')>()),
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: ORG, org: { id: ORG, name: 'Acme' }, error: null }),
 }));
 vi.mock('../shared/ScopeBadge', () => ({ ScopeBadge: () => null }));

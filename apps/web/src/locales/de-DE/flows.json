@@ -16,6 +16,12 @@
     "trigger": "Auslöser",
     "updated": "Aktualisiert"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "Die Flow-Liste akzeptiert nur einen Status auf einmal",
+      "notHere": "Die Flow-Liste kann hiernach nicht gefiltert werden"
+    }
+  },
   "bulk": {
     "tableLabel": "Flow-Liste",
     "open": "Öffnen",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Flow deaktivieren",
     "title_other": "{{count}} Flows deaktivieren",
+    "titleNamed": "„{{name}}“ deaktivieren",
     "message_one": "Beim Deaktivieren starten keine neuen Läufe mehr und laufende Läufe werden abgebrochen. Sie können den Flow später wieder aktivieren.",
     "message_other": "Beim Deaktivieren starten keine neuen Läufe dieser Flows mehr und ihre laufenden Läufe werden abgebrochen. Sie können die Flows später wieder aktivieren.",
     "leftOut_one": "{{count}} der ausgewählten Flows wird ausgelassen, weil er nicht aktiviert ist.",
@@ -1056,6 +1063,8 @@
       "quietPeriod": "Geben Sie eine Ruhezeit von 0 bis 1440 Minuten ein.",
       "triggers": "Ein Ablauf kann bis zu 5 Auslöser haben: höchstens 3 Zeitpläne, einen Webhook und einen Auslöser pro Ereignis."
     },
-    "enableOpenFailed": "Der Entwurf wurde gespeichert, aber der Aktivierungsdialog konnte nicht geöffnet werden. Öffnen Sie den Ablauf, um ihn zu aktivieren."
+    "enableOpenFailed": "Der Entwurf wurde gespeichert, aber der Aktivierungsdialog konnte nicht geöffnet werden. Öffnen Sie den Ablauf, um ihn zu aktivieren.",
+    "nothingChanged": "Es wurde nichts geändert, daher gab es nichts zu speichern.",
+    "enableNotOpened": "Der Dialog zum Aktivieren konnte nicht geöffnet werden. Versuchen Sie es erneut."
   }
 }

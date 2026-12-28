@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError, ActionError } from '../../lib/runAction';
+import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
 import { startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction } from '../../lib/timerActions';
@@ -131,6 +132,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   readOnly?: boolean;
 }) {
   const { t } = useTranslation('tickets');
+  const messageText = useTicketMessageText();
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
   // Billing summary and time entries are partner-only on the API; skip them for
@@ -271,6 +273,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         ...(opts.nonBillable ? { isBillable: false } : {}),
       },
       approvalFriendly(t),
+      messageText(),
     )
       .catch((err) => {
         if (err instanceof ActionError && err.code === 'APPROVAL_REQUIRED') setApprovalBlocked(true);
@@ -293,7 +296,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       }, (code) => {
         const key = DELETE_REFUSALS[code];
         return key ? t(/* i18n-dynamic */ `ticketTimeBilling.deleteRefusal.${key}`) : undefined;
-      });
+      }, messageText());
     } catch (err) {
       handleActionError(err, t('ticketTimeBilling.toast.deleteFailed'));
       // A refusal may mean it was approved or invoiced since the list loaded.
@@ -385,6 +388,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         </dl>
       )}
 
+      {canWriteTime && <>
       <label className="mt-2 block text-[11px] text-muted-foreground">
         {t('workType.label')}
         <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
@@ -409,6 +413,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           {t('ticketTimeBilling.logTime')}
         </button>
       </div>
+      </>}
 
       {approvalBlocked && !readOnly && (
         <div className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-foreground" role="alert" data-testid="ticket-billing-approval-required">

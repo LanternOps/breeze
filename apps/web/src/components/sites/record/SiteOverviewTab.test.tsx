@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SiteOverviewTab from './SiteOverviewTab';
 import { useOrgStore } from '@/stores/orgStore';
@@ -38,6 +38,14 @@ describe('SiteOverviewTab', () => {
     expect(screen.getByTestId('site-overview-contact')).toHaveTextContent('Alex Morgan');
     expect(screen.getByTestId('site-overview-contact')).toHaveTextContent('alex@company.com');
     expect(screen.getByTestId('site-overview-facts').querySelector('input, textarea')).toBeNull();
+  });
+
+  it('the e-mail and the phone of the contact are links; the name is not', () => {
+    render(<SiteOverviewTab site={site} />);
+    const contact = within(screen.getByTestId('site-overview-contact'));
+    expect(contact.getByRole('link', { name: 'alex@company.com' })).toHaveAttribute('href', 'mailto:alex@company.com');
+    expect(contact.getByRole('link', { name: '+1 555 0100' })).toHaveAttribute('href', 'tel:+1 555 0100');
+    expect(contact.getAllByRole('link')).toHaveLength(2);
   });
 
   it('says "Not set" for an empty address and contact', () => {

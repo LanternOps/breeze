@@ -372,7 +372,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
           {({ entries }) => entries.length > 0
             ? drawEntries(entries)
             : filtered
-              ? <NoMatchState onClearFilters={clearFilters} variant="plain" testId="patch-history-no-match" />
+              ? <NoMatchState object={t('common:stateParts.objects.installs')} onClearFilters={clearFilters} variant="plain" testId="patch-history-no-match" />
               : <EmptyState title={t('patchInstallHistory.empty')} variant="plain" testId="patch-history-empty" />}
         </ReadRegion>
       </div>

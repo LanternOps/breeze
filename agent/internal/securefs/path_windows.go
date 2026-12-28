@@ -599,7 +599,7 @@ var (
 	publishTemporary = renameRelative
 )
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader, at *Placement) ([]error, error) {
 	parent := base
 	if dir := filepath.Dir(relative); dir != "." {
 		parent = filepath.Join(base, dir)
@@ -612,6 +612,9 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	}
 	defer chain.close()
 	parentHandle := chain.leaf()
+	if err := at.check(itemAt(parentHandle, filepath.Base(relative))); err != nil {
+		return nil, err
+	}
 
 	var random [12]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -774,6 +777,8 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		}
 	}
 	committed = true
+	// Only now: a rename can change the identity on FAT volumes.
+	at.placed(itemOf(tempHandle))
 	if removeSource {
 		if err := os.Remove(source); err != nil && !os.IsNotExist(err) {
 			warnings = append(warnings, fmt.Errorf("remove staging file: %w", err))
@@ -999,7 +1004,7 @@ type symlinkReparsePayload struct {
 // is created as a directory when the target resolves to one — matching what
 // os.Symlink does, and defaulting to a file link when the target does not exist
 // yet (a dangling link, or one whose target a later pass writes).
-func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, error) {
+func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placement) ([]error, error) {
 	if owner != nil {
 		return nil, errors.New("unix ownership is not applied on Windows")
 	}
@@ -1014,6 +1019,9 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 	defer chain.close()
 	parentHandle := chain.leaf()
 	name := filepath.Base(relative)
+	if err := at.check(itemAt(parentHandle, name)); err != nil {
+		return nil, err
+	}
 
 	// Resume semantics, matching the unix path: an identical link is left
 	// alone, a stale link is replaced, and anything that is NOT a symlink is
@@ -1058,6 +1066,7 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 		_ = deleteRelativeAny(parentHandle, name)
 		return nil, fmt.Errorf("set link target: %w", err)
 	}
+	at.placed(itemAt(parentHandle, name)) // handle has no right to read attributes
 	return warnings, nil
 }
 
@@ -1332,7 +1341,7 @@ func deleteRelativeAny(parent windows.Handle, name string) error {
 	return fmt.Errorf("could not remove %q", name)
 }
 
-func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time) error {
+func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time, at *Placement) error {
 	// openVerifiedDir creates each missing component relative to the previous
 	// component's pinned handle and rejects a reparse point at every one, so a
 	// directory entry can never be created through an ancestor an earlier pass
@@ -1345,6 +1354,9 @@ func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 
 	if owner != nil {
 		return errors.New("unix ownership is not applied on Windows")
+	}
+	if err := at.check(itemOf(chain.leaf())); err != nil {
+		return err
 	}
 	// Windows has no Unix directory mode; the DACL is the equivalent and a
 	// restored tree inherits the destination's, which is what an operator
@@ -1360,6 +1372,7 @@ func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 			return fmt.Errorf("apply directory modification time: %w", err)
 		}
 	}
+	at.placed(itemOf(chain.leaf()))
 	return nil
 }
 

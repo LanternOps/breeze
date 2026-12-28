@@ -149,7 +149,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   workbenchProps.length = 0;
   workbenchMounts.count = 0;
-  authState.permissions = [];
+  authState.permissions = [{ resource: 'tickets', action: 'write' }];
   // A new entry, so no forward entries a previous test left behind (Back /
   // Forward below) can be reached from this one.
   history.pushState(null, '', '/tickets');
@@ -711,6 +711,7 @@ describe('TicketsPage keeps the open ticket when a refetch drops it from the vie
   };
 
   it('on Unassigned, `a` assigns the open ticket; the refetch without it does not unmount the focus view', async () => {
+    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     let assigned = false;
     mockApi(
       (url) => (url.includes('assignee=unassigned') && assigned ? [two, three] : LIST),

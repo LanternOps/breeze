@@ -156,11 +156,11 @@ describe('InlineEntityPicker with the search of the server', () => {
     mount();
     fireEvent.click(trigger());
     await screen.findByText('Alpha 1');
-    expect(screen.getByRole('textbox')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
     type('Zulu');
     await waitFor(() => expect(screen.queryByText('Alpha 1')).toBeNull());
     await screen.findByText('Zulu');
-    expect(screen.getByRole('textbox')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
   });
 
   it('never lets an older answer replace a newer one', async () => {

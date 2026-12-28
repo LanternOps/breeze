@@ -6,15 +6,18 @@ import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { type Alert } from './AlertList';
 import { AlertFilterBar } from './AlertFilterBar';
 import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, toggleCounted } from './alertFilterQuery';
-import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
+import AlertDetails, { type LinkedAlertTicket } from './AlertDetails';
+import { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
+import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
+import { rememberAlertsList } from '@/lib/alertsListAddress';
 import BulkActionDialog from './BulkActionDialog';
-import { PageHeader } from '../shared/PageHeader';
+import { TabIntro } from '../shared/TabIntro';
 import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
-import { CONFIRM_BULK_FROM, severityOrder, type AlertSeverity } from './alertConfig';
-import { ALERTS_LEGACY_KEYS, FIRST_PLACE, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, parseAlertsPlace, withPlace, withoutAlertId, withoutSite, type AlertsPlace } from './alertsHash';
+import { CONFIRM_BULK_FROM, isOpenTicketStatus, severityOrder, type AlertSeverity } from './alertConfig';
+import { ALERTS_LEGACY_KEYS, FIRST_PLACE, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, parseAlertsPlace, withAlertId, withPlace, withoutAlertId, withoutSite, type AlertsPlace } from './alertsHash';
 import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgIdParamSwitch } from '@/hooks/useOrgIdParamSwitch';
@@ -95,8 +98,6 @@ function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: stri
   });
 }
 
-const NOTIFICATION_STATUSES = ['sent', 'failed', 'pending'] as const;
-
 // #12324 — the list is filtered and paged by GET /alerts. It used to fetch the
 // newest 50 alerts once and filter them in the browser, so any alert outside
 // that window (in the All-organizations view, a device's current alert behind
@@ -130,30 +131,15 @@ function readOpenSeverityCounts(body: unknown): { severity: AlertSeverity; count
   });
 }
 
-// Maps the `notifications` rows of GET /alerts/:id onto the drawer's shape.
-// sentAt is null until a delivery lands, so fall back to createdAt; the
-// channel columns are null once the channel is deleted.
-function normalizeNotifications(raw: unknown): NotificationHistory[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map((n: Record<string, unknown>) => ({
-    id: String(n.id),
-    channelType: (n.channelType ?? 'webhook') as NotificationHistory['channelType'],
-    channelName: (n.channelName as string | null) ?? null,
-    sentAt: String(n.sentAt ?? n.createdAt ?? ''),
-    status: (NOTIFICATION_STATUSES as readonly string[]).includes(n.status as string)
-      ? (n.status as NotificationHistory['status'])
-      : 'pending',
-    errorMessage: (n.errorMessage as string | null) ?? null,
-  }));
-}
-
-/** The fields an action changes, from a GET /alerts/:id body: what the drawer re-reads after one. */
-const LIFECYCLE_FIELDS = [
+/** What the drawer takes from a GET /alerts/:id body: the fields an action changes, and the site. */
+const DETAIL_FIELDS = [
   'status', 'suppressedUntil', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName',
   'resolvedAt', 'resolvedBy', 'resolvedByName', 'resolutionNote', 'resolutionReason',
+  // The rows of the list do not name the site.
+  'siteId', 'siteName',
 ] as const;
-function pickLifecycle(data: Record<string, unknown>): Partial<Alert> {
-  return Object.fromEntries(LIFECYCLE_FIELDS.filter((f) => f in data).map((f) => [f, data[f]])) as Partial<Alert>;
+function pickDetails(data: Record<string, unknown>): Partial<Alert> {
+  return Object.fromEntries(DETAIL_FIELDS.filter((f) => f in data).map((f) => [f, data[f]])) as Partial<Alert>;
 }
 
 export default function AlertsPage() {
@@ -504,7 +490,7 @@ export default function AlertsPage() {
         // has no Status History section.
         setSelectedAlertNotifications(normalizeNotifications(data.notifications));
         setNotificationsState('ready');
-        setSelectedAlert(prev => (prev?.id === alertId ? { ...prev, ...pickLifecycle(data) } : prev));
+        setSelectedAlert(prev => (prev?.id === alertId ? { ...prev, ...pickDetails(data) } : prev));
       }
     } catch (err) {
       console.error('Failed to fetch alert details:', err);
@@ -556,6 +542,12 @@ export default function AlertsPage() {
   const showEmptyState = rowsCurrent && !filtersActive && alerts.length === 0 && !(scopeAlertTotal !== null && scopeAlertTotal > 0);
   const handleSelect = (alert: Alert) => {
     activeDetailIdRef.current = alert.id;
+    // The open alert is in the address beside the filter, so a reload or a copied address opens it.
+    if (alertIdFromHash(window.location.hash) !== alert.id) {
+      openedHashAlertRef.current = alert.id;
+      setHashAlertId(alert.id);
+      replaceUrl(window.location.pathname + window.location.search + withAlertId(window.location.hash, alert.id));
+    }
     setNotificationsState('loading');
     setSelectedAlertNotifications([]);
     setSelectedAlertTickets([]);
@@ -646,6 +638,7 @@ export default function AlertsPage() {
     refresh: refreshInBackground,
     patchAlert,
     onSettled: (action, alert) => {
+      if (action === 'resolve') setBulkDone([alert.id]);
       // The drawer may show another alert by now; only that alert's own drawer reacts.
       if (activeDetailIdRef.current !== alert.id) return;
       if (action === 'acknowledge' || action === 'unsuppress') void fetchAlertDetails(alert.id);
@@ -660,6 +653,35 @@ export default function AlertsPage() {
   // An open question named an alert of the previous view.
   const { cancelQuestions } = actions;
   useLayoutEffect(() => cancelQuestions(), [cancelQuestions, view]);
+
+  // A ticket from the row. The dialog opens with the answer, so it can say that
+  // one is already open, or that this could not be checked.
+  const [rowTicket, setRowTicket] = useState<{ alert: Alert; open: LinkedAlertTicket | null; checkFailed: boolean } | null>(null);
+  const newestRowTicket = useRef(0);
+  const requestRowTicket = async (alert: Alert) => {
+    const request = ++newestRowTicket.current;
+    let linked: LinkedAlertTicket[] = [];
+    let checkFailed = false;
+    try {
+      const response = await fetchWithAuth(`/alerts/${alert.id}/tickets`);
+      if (!response.ok) throw new Error(`linked tickets: ${response.status}`);
+      linked = asList(await response.json(), 'data') as LinkedAlertTicket[];
+    } catch (err) {
+      console.error('Failed to fetch linked tickets:', err);
+      checkFailed = true;
+    }
+    if (request !== newestRowTicket.current) return;
+    setRowTicket({ alert, open: linked.find((ticket) => isOpenTicketStatus(ticket.status)) ?? null, checkFailed });
+  };
+  // A form that waits for its answer named an alert of the previous scope.
+  useLayoutEffect(() => {
+    newestRowTicket.current += 1;
+    setRowTicket(null);
+  }, [scopeKey]);
+
+  useEffect(() => {
+    if (hashReady && scopeSettled) rememberAlertsList(currentOrgId, withoutAlertId(window.location.hash));
+  });
 
   const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
@@ -723,10 +745,15 @@ export default function AlertsPage() {
 
   const handleBulkAction = async (action: string, selectedAlerts: Alert[]) => {
     if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
-    if (action === 'suppress' || action === 'dismiss' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
+    // One alert: the question of its row, which also takes a note. One that is already
+    // finished goes the way of several, whose answer says that it was skipped.
+    if (action === 'resolve' && selectedAlerts.length === 1 && !['resolved', 'dismissed'].includes(selectedAlerts[0]!.status)) {
+      actions.requestResolve(selectedAlerts[0]!);
+    } else if (action !== 'acknowledge' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
       // Suppress always asks for how long.
       // Dismiss is permanent (there is no un-dismiss), so it ALWAYS confirms —
-      // even for a single alert. Ack/resolve only confirm for larger batches.
+      // even for a single alert. A resolved alert stays resolved, so Resolve
+      // asks as well; acknowledging only confirms for larger batches.
       setPendingBulk({ action, alerts: selectedAlerts });
     } else {
       await executeBulkAction(action, selectedAlerts);
@@ -738,21 +765,16 @@ export default function AlertsPage() {
   const pageHeading = (
     <>
       <AlertsTabStrip currentPath="/alerts" />
-      <PageHeader
-        title={t('alertsPage.alerts')}
-        description={(
-          <span data-testid="alerts-subtitle">
-            <Trans
-              i18nKey="alertsPage.subtitle"
-              t={t}
-              components={{
-                monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
-                policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
-              }}
-            />
-          </span>
-        )}
-      />
+      <TabIntro testId="alerts-subtitle">
+        <Trans
+          i18nKey="alertsPage.subtitle"
+          t={t}
+          components={{
+            monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
+            policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
+          }}
+        />
+      </TabIntro>
     </>
   );
   const siteChip = (
@@ -773,7 +795,7 @@ export default function AlertsPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {pageHeading}
       {siteChip}
 
@@ -907,6 +929,7 @@ export default function AlertsPage() {
             onSuppress={actions.requestSuppress}
             onUnsuppress={alert => void actions.unsuppress(alert)}
             onDismiss={actions.requestDismiss}
+            onCreateTicket={serviceManagementMode === 'native' && can('tickets', 'write') ? (alert) => void requestRowTicket(alert) : undefined}
             onBulkAction={handleBulkAction}
             bulkSubmitting={bulkSubmitting}
             bulkDone={bulkDone}
@@ -951,6 +974,19 @@ export default function AlertsPage() {
       )}
 
       {!siteHeld && <AlertActionDialogs actions={actions} />}
+
+      {!siteHeld && rowTicket && (
+        <CreateTicketFromAlertDialog
+          alertId={rowTicket.alert.id}
+          alertTitle={rowTicket.alert.title}
+          alertSeverity={rowTicket.alert.severity}
+          hasOpenTicket={rowTicket.open !== null}
+          openTicketNumber={rowTicket.open?.internalNumber ?? null}
+          duplicateCheckFailed={rowTicket.checkFailed}
+          onClose={() => setRowTicket(null)}
+          onCreated={() => setRowTicket(null)}
+        />
+      )}
 
       {!siteHeld && pendingBulk && (
         <BulkActionDialog

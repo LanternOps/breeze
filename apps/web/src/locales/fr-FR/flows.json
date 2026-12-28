@@ -16,6 +16,12 @@
     "trigger": "Déclencheur",
     "updated": "Mis à jour"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "La liste des flux accepte un seul statut à la fois",
+      "notHere": "La liste des flux ne peut pas être filtrée ainsi"
+    }
+  },
   "bulk": {
     "tableLabel": "Flux",
     "open": "Ouvrir",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Désactiver le flux",
     "title_other": "Désactiver {{count}} flux",
+    "titleNamed": "Désactiver « {{name}} »",
     "message_one": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard.",
     "message_other": "La désactivation arrête les nouvelles exécutions de ces flux et annule celles en cours. Vous pourrez réactiver les flux plus tard.",
     "leftOut_one": "{{count}} des flux sélectionnés est laissé de côté, car il n’est pas activé.",
@@ -1056,6 +1063,8 @@
       "quietPeriod": "Saisissez une période de silence de 0 à 1440 minutes.",
       "triggers": "Un flux peut avoir jusqu'à 5 déclencheurs : au plus 3 calendriers, un webhook et un déclencheur par événement."
     },
-    "enableOpenFailed": "Le brouillon a été enregistré, mais la boîte de dialogue d'activation n'a pas pu s'ouvrir. Ouvrez le flux pour l'activer."
+    "enableOpenFailed": "Le brouillon a été enregistré, mais la boîte de dialogue d'activation n'a pas pu s'ouvrir. Ouvrez le flux pour l'activer.",
+    "nothingChanged": "Rien n’a changé, il n’y avait donc rien à enregistrer.",
+    "enableNotOpened": "Impossible d’ouvrir la fenêtre d’activation. Réessayez."
   }
 }

@@ -182,4 +182,54 @@ describe('company name', () => {
     const base = { ...fixtureState(), companyName: '' };
     expect(partnersMeValidity(base, {}, base).company?.isValid).toBe(true);
   });
+
+  // F8: the server refuses the whole save for one of these, so they are caught on their field first.
+  describe('a value the server would refuse', () => {
+    const base = () => ({ ...fixtureState(), remoteAccess: {} });
+    const firstField = (patch: object, tab: 'defaults' | 'aiBudgets' | 'remoteAccess') => partnersMeValidity({ ...base(), ...patch }, {}, base())[tab];
+
+    it.each([
+      [{ monthlyBudgetCents: -1 }, 'partner-ai-budget-monthly-budget'],
+      [{ dailyBudgetCents: -100 }, 'partner-ai-budget-daily-budget'],
+      [{ maxTurnsPerSession: 201 }, 'partner-ai-budget-max-turns'],
+      [{ messagesPerMinutePerUser: 1.5 }, 'partner-ai-budget-messages-per-minute'],
+      [{ messagesPerHourPerOrg: 0 }, 'partner-ai-budget-messages-per-hour'],
+      [{ toolRateLimitMultiplier: 1000 }, 'partner-ai-budget-tool-rate-limit-multiplier'],
+    ])('AI limit %o stops Save on its field', (aiBudgets, field) => {
+      expect(firstField({ aiBudgets }, 'aiBudgets')).toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: field });
+    });
+
+    it('takes the limits the server takes', () => {
+      const aiBudgets = { monthlyBudgetCents: 0, maxTurnsPerSession: 200, messagesPerMinutePerUser: 100, messagesPerHourPerOrg: 10000 };
+      expect(firstField({ aiBudgets }, 'aiBudgets')?.isValid).toBe(true);
+    });
+
+    it.each([0, 1001, 2.5])('%s devices for each link stops Save on its field', (defaultEnrollmentDeviceCount) => {
+      expect(firstField({ defaults: { defaultEnrollmentDeviceCount } }, 'defaults'))
+        .toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: 'partner-enrollment-device-count' });
+    });
+
+    it('an unfinished remote tool stops Save at its first wrong field', () => {
+      const tool = { id: 'p1', name: 'RustDesk', urlTemplate: 'rustdesk://{id}', customFieldKey: 'rustdesk_id', enabled: true };
+      expect(firstField({ remoteAccess: { providers: [tool] } }, 'remoteAccess')?.isValid).toBe(true);
+      expect(firstField({ remoteAccess: { providers: [tool, { ...tool, id: 'p2', name: ' ', urlTemplate: 'javascript:{id}', customFieldKey: '' }] } }, 'remoteAccess'))
+        .toEqual({ isValid: false, invalidCount: 3, firstInvalidFieldId: 'partner-remote-provider-p2-name' });
+    });
+
+    it('a stored name or field key of only spaces, which the server takes, stops nothing until it is changed', () => {
+      const tool = { id: 'p1', name: ' ', urlTemplate: 'rustdesk://{id}', customFieldKey: '  ', enabled: true };
+      const stored = { ...base(), remoteAccess: { providers: [tool] } };
+      const check = (providers: object[]) => partnersMeValidity({ ...stored, remoteAccess: { providers } } as typeof stored, {}, stored).remoteAccess;
+      expect(check([{ ...tool, enabled: false }])?.isValid).toBe(true);
+      expect(check([{ ...tool, name: '   ' }])).toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: 'partner-remote-provider-p1-name' });
+      expect(check([{ ...tool, customFieldKey: ' ' }])).toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: 'partner-remote-provider-p1-field' });
+      expect(check([tool, { ...tool, id: 'p2' }])?.invalidCount).toBe(2);
+    });
+
+    it('a wrong value that was already stored does not stop the save of another tab', () => {
+      const stored = { ...base(), aiBudgets: { maxTurnsPerSession: 500 }, defaults: { defaultEnrollmentDeviceCount: 5000 }, remoteAccess: { providers: [{ id: 'p', name: '', urlTemplate: '', customFieldKey: '', enabled: true }] } };
+      const validity = partnersMeValidity({ ...stored, companyName: 'New' }, {}, stored);
+      expect(Object.values(validity).every((v) => v?.isValid)).toBe(true);
+    });
+  });
 });

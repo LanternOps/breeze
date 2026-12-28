@@ -13,6 +13,7 @@
     "empty": "Für diese Organisation gibt es noch keine Flottendesigns.",
     "loadError": "Flottendesigns konnten nicht geladen werden.",
     "detailLoadError": "Dieses Flottendesign konnte nicht geladen werden.",
+    "detailStale": "Dieses Design konnte nicht erneut gelesen werden, daher ist die Anzeige möglicherweise veraltet.",
     "loadingDesign": "Design wird geladen …",
     "downloadPdf": "PDF herunterladen",
     "downloadFailed": "Das PDF konnte nicht heruntergeladen werden.",
@@ -62,7 +63,12 @@
         "invalidRecipients": "Ihr Konto konnte nicht als Empfänger des Designers gesetzt werden. Fügen Sie einen unter Einstellungen → KI-Agenten hinzu."
       }
     },
-    "evidenceTruncated": "Die Nachweise wurden gekürzt — dieses Design hat nicht die gesamte Flotte gesehen."
+    "evidenceTruncated": "Die Nachweise wurden gekürzt — dieses Design hat nicht die gesamte Flotte gesehen.",
+    "sitesLoadError": "Die Standorte konnten nicht geladen werden.",
+    "runFailed": "Der Flottendesign-Lauf endete ohne Design.",
+    "openRun": "Lauf öffnen",
+    "openDesign": "Dieses Design öffnen",
+    "newestOnly": "Nur die neuesten {{count}} Designs werden angezeigt."
   },
   "sections": {
     "found": "Was gefunden wurde",
@@ -77,6 +83,9 @@
   "items": {
     "none": "Hier gibt es nichts.",
     "applied": "Angewendet",
+    "unnamedDevice": "Ein Gerät",
+    "functionGroup": "Gerätegruppe „{{name}}“",
+    "functionPolicy": "Richtlinie „{{name}}“",
     "findingCount": "{{title}} — {{count}} Geräte",
     "functionMeta": "{{count}} Geräte · {{pct}}% Konfidenz",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -129,11 +138,20 @@
   "result": {
     "applied": "{{count}} Element(e) angewendet.",
     "skipped": "{{count}} bereits angewendete Element(e) übersprungen.",
-    "partial": "Teilweise angewendet — Fehler bei Schritt {{step}}: {{reason}}",
+    "partial": "Nur ein Teil des Designs wurde angewendet.",
+    "stoppedAt": {
+      "groups": "Der Vorgang brach bei den Gerätegruppen ab: Keine davon wurde erstellt oder geändert, auch nichts, was danach kommt.",
+      "policies": "Der Vorgang brach bei den Überwachungsrichtlinien ab: Keine davon wurde erstellt oder geändert, auch nichts, was danach kommt.",
+      "scripts": "Der Vorgang brach bei den Skripten ab: Keines davon wurde erstellt, auch nichts, was danach kommt.",
+      "roles": "Der Vorgang brach bei den Rollenkorrekturen ab: Keine davon wurde vorgenommen.",
+      "other": "Der Rest konnte nicht angewendet werden."
+    },
     "rollback": "Angewendete Änderungen zurücksetzen",
     "rollbackDone": "{{count}} Element(e) zurückgesetzt.",
     "rollbackRefused": "Einige Elemente konnten nicht zurückgesetzt werden:",
-    "close": "Schließen"
+    "close": "Schließen",
+    "rollbackConfirmTitle": "Dieses Design zurücksetzen?",
+    "rollbackConfirmBody": "Die von diesem Design gesetzten Gerätegruppen, Richtlinien und Rollen werden zurückgenommen. Seither Geändertes bleibt unverändert, und erstellte Skripte bleiben in der Bibliothek."
   },
   "errors": {
     "genericPreview": "Die Vorschau dieses Flottendesigns ist fehlgeschlagen.",
@@ -144,6 +162,24 @@
     "no_designer_agent": "Für diese Organisation ist kein Design-Agent konfiguriert.",
     "not_found": "Dieses Flottendesign wurde nicht gefunden.",
     "scripts_write_required": "Zum Erstellen von Skripten wird die Schreibberechtigung für Skripte benötigt. Heben Sie die Auswahl der vorgeschlagenen Skripte auf oder wenden Sie sich an einen Administrator."
+  },
+  "reasons": {
+    "notInDesign": "gehört nicht zu diesem Design",
+    "olderFormat": "ist in einem älteren Format geschrieben; erstellen Sie ein neues Design, um es anzuwenden",
+    "functionNotSelected": "die zugehörige Funktion ist nicht ausgewählt",
+    "retiredGone": "ist in der Richtlinie nicht mehr vorhanden",
+    "partnerWide": "steht in einer Richtlinie für alle Organisationen, die Ihr Konto nicht ändern darf",
+    "sourceRetired": "verwendet eine ältere Art der Überwachung, die hier nicht mehr geändert werden kann",
+    "scriptNotAllowed": "Ihr Konto darf für diese Organisation keine Skripte erstellen",
+    "scriptInvalid": "das Skript ist ungültig",
+    "scriptSecret": "das Skript verwendet eine geheime Variable, was in einem Design nicht erlaubt ist",
+    "deviceGone": "das Gerät ist nicht mehr vorhanden",
+    "unknownRole": "die vorgeschlagene Rolle ist Breeze nicht bekannt",
+    "roleByHand": "die Rolle wurde von Hand festgelegt",
+    "changedSince": "wurde nach dem Anwenden des Designs geändert, oder das lässt sich nicht ausschließen",
+    "groupInUse": "die Gerätegruppe enthält jetzt auch andere Geräte",
+    "policyGone": "die Richtlinie ist nicht mehr vorhanden",
+    "needsScriptsWrite": "dafür ist die Schreibberechtigung für Skripte nötig"
   },
   "drift": {
     "banner": "Abweichung seit dem am {{date}} angewendeten Design: {{missing}} fehlend, {{extra}} zusätzlich, {{changed}} geändert.",
@@ -160,6 +196,21 @@
       "item": "Element",
       "scope": "Funktion / Richtlinie",
       "detail": "Einzelheit"
+    },
+    "kinds": {
+      "watch": "Überwachung",
+      "rule": "Regel",
+      "assignment": "Zuweisung",
+      "group_member": "Gruppenmitglied"
+    },
+    "fields": {
+      "enabled": "Aktiviert",
+      "severity": "Schweregrad",
+      "cooldownMinutes": "Abklingzeit (Minuten)"
+    },
+    "values": {
+      "on": "Ein",
+      "off": "Aus"
     }
   },
   "evidence": {

@@ -6,7 +6,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 import { ALL_CAPS, ALPHA, BETA, GAMMA, NEW_ORG_ID, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
@@ -120,7 +120,7 @@ describe('OrganizationsBoardPage — cold load', () => {
     // The big number counts organizations, the line below tickets: both are named.
     expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('With open tickets');
     expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('Tickets: 2 open, 1 SLA breached');
-    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts · 8 devices · 2 open tickets');
+    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active organizations · 8 devices · 2 open tickets');
   });
 
   it('shows the empty state with Add organization when there are no organizations', async () => {
@@ -153,7 +153,7 @@ describe('OrganizationsBoardPage — lens, filters, sort', () => {
     expect(screen.getByTestId('org-board-lens-setup')).toHaveAttribute('aria-pressed', 'true');
     expect(desktop().queryByRole('columnheader', { name: 'Account data' })).not.toBeInTheDocument();
     expect(desktop().getByRole('columnheader', { name: 'Setup' })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#lens=setup&filter=all');
+    expect(window.location.hash).toBe('#lens=setup&filter=all&sort=manual');
     expect(window.localStorage.getItem(ORG_BOARD_LENS_STORAGE_KEY)).toBe('setup');
   });
 
@@ -168,7 +168,7 @@ describe('OrganizationsBoardPage — lens, filters, sort', () => {
     expect(screen.getByTestId('org-board-lens-both')).toHaveAttribute('aria-pressed', 'true');
     expect(desktop().getByRole('columnheader', { name: 'Setup' })).toBeInTheDocument();
     expect(renderedRowIds()).toEqual([ALPHA.id, GAMMA.id]);
-    expect(window.location.hash).toBe('#lens=both&filter=setupIncomplete');
+    expect(window.location.hash).toBe('#lens=both&filter=setupIncomplete&sort=manual');
     expect(window.localStorage.getItem(ORG_BOARD_LENS_STORAGE_KEY)).toBe('account');
   });
 
@@ -200,6 +200,49 @@ describe('OrganizationsBoardPage — lens, filters, sort', () => {
     expect(screen.getByTestId('org-board-lens-account')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('org-board-filter-accountMissing')).toHaveAttribute('aria-pressed', 'true');
     expect(renderedRowIds()).toEqual([BETA.id]);
+  });
+
+  it('the search and the sorting are in the address, and an address opens with both', async () => {
+    mockBoardApi(fetchMock, { readiness: standardReadiness() });
+    const first = render(<OrganizationsBoardPage />);
+    await flush();
+    const entries = window.history.length;
+    fireEvent.change(screen.getByTestId('org-board-search'), { target: { value: 'a & b=c' } });
+    expect(window.location.hash).toBe('#lens=both&filter=all&sort=manual&q=a%20%26%20b%3Dc');
+    expect(window.history.length).toBe(entries); // typing adds nothing to Back
+    fireEvent.change(screen.getByTestId('org-board-search'), { target: { value: 'ltd' } });
+    fireEvent.change(screen.getByTestId('org-board-sort'), { target: { value: 'tickets' } });
+    fireEvent.click(screen.getByTestId('org-board-lens-setup'));
+    const link = window.location.hash;
+    expect(link).toBe('#lens=setup&filter=all&sort=tickets&q=ltd');
+    first.unmount();
+
+    // Another browser, which remembers another sorting.
+    window.localStorage.setItem(ORG_LIST_SORT_STORAGE_KEY, 'name');
+    render(<OrganizationsBoardPage />);
+    await flush();
+    expect(screen.getByTestId('org-board-search')).toHaveValue('ltd');
+    expect(screen.getByTestId('org-board-sort')).toHaveValue('tickets');
+    expect(renderedRowIds()).toEqual([BETA.id, ALPHA.id]);
+  });
+
+  it('Clear filters takes the search out of the address and keeps the sorting', async () => {
+    window.location.hash = 'filter=trial&sort=name&q=zzz';
+    mockBoardApi(fetchMock, { readiness: standardReadiness() });
+    render(<OrganizationsBoardPage />);
+    await flush();
+    fireEvent.click(screen.getByTestId('org-board-clear-filters'));
+    expect(window.location.hash).toBe('#lens=both&filter=all&sort=name');
+    expect(screen.getByTestId('org-board-search')).toHaveValue('');
+  });
+
+  it('speaks of organizations, not of accounts', async () => {
+    mockBoardApi(fetchMock, { readiness: standardReadiness() });
+    render(<OrganizationsBoardPage />);
+    await flush();
+    expect(screen.getByRole('region', { name: 'Organization readiness' })).toBeInTheDocument();
+    expect(screen.getByTestId('org-board-band-all')).toHaveTextContent('Organizations');
+    expect(screen.getByTestId('org-board')).not.toHaveTextContent(/\baccounts\b/i);
   });
 
   it('search matches name, contact name and email; Clear filters resets search and filter', async () => {
@@ -271,7 +314,7 @@ describe('OrganizationsBoardPage — readiness states', () => {
     expect(screen.queryByTestId('org-board-filter-openTickets')).not.toBeInTheDocument();
     const options = Array.from(screen.getByTestId('org-board-sort').querySelectorAll('option')).map((o) => o.value);
     expect(options).toEqual(['manual', 'name']);
-    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts · 8 devices');
+    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active organizations · 8 devices');
     expect(screen.getByTestId('org-board-footer')).not.toHaveTextContent('open tickets');
   });
 

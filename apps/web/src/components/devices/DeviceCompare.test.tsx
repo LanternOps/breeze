@@ -7,7 +7,11 @@ import { isFeatureVisibleForPage } from '../../lib/featureMaturity.server';
 import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '../../lib/partnerPreviewsCache';
 import { PREVIEW_HINT_COOKIE, clearPreviewHintCookie } from '../../lib/previewHintCookie';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+}));
 
 // The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
 vi.mock('@breeze/shared', async (importOriginal) => {

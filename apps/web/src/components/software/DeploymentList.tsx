@@ -16,7 +16,9 @@ import { fetchWithAuth } from "../../stores/auth";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, OrgRequiredState, StateRegion, readBody, useRead } from "../shared/states";
 import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
+import { PageHeader } from "../shared/PageHeader";
 import ReadFailed from "../shared/ReadFailed";
+import { useOrgStore } from "../../stores/orgStore";
 import {
   listFleetRequests,
   type FleetRequestRow,
@@ -26,6 +28,7 @@ import { useKnownTotal } from "../shared/list/useKnownTotal";
 import { cancelDeployment } from "./cancelDeployment";
 import { useDeploymentsScope } from "./useDeploymentsScope";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
+import DeploymentOrganization from "./DeploymentOrganization";
 import {
   FIRST_DEPLOYMENT_LIST_VIEW,
   deploymentHash,
@@ -222,6 +225,8 @@ export default function DeploymentList({
   // the organizations are known, it is not asked for.
   const scope = useDeploymentsScope();
   const withoutOrg = !fleetView && scope.status !== "ready";
+  // The organization of the list: the one in the header, or the only one there is.
+  const listOrgId = useOrgStore((s) => s.currentOrgId ?? (s.organizations.length === 1 ? s.organizations[0]!.id : null));
 
   // The server filters, so a filter covers every deployment. Another filter is
   // another list: it starts at its first page.
@@ -295,15 +300,14 @@ export default function DeploymentList({
 
   return (
     <div className="space-y-6" data-testid="deployment-list">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">
-          {i18n.t("policies:software.deploymentList.deployments")}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {i18n.t(
+      <div className="space-y-1">
+        <PageHeader
+          title={i18n.t("policies:software.deploymentList.deployments")}
+          description={i18n.t(
             "policies:software.deploymentList.monitorProgressAndManageDeploymentWorkflows",
           )}
-        </p>
+        />
+        {!fleetView && <DeploymentOrganization orgId={listOrgId} />}
       </div>
 
       {withoutOrg && scope.status === "failed" ? (
@@ -446,6 +450,7 @@ export default function DeploymentList({
         ) : rowCount === 0 ? (
           filtered ? (
             <NoMatchState
+              object={t('common:stateParts.objects.deployments')}
               onClearFilters={() => changeView(FIRST_DEPLOYMENT_LIST_VIEW)}
               testId="deployment-list-no-match"
             />

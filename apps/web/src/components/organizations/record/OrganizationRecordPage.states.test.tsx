@@ -7,6 +7,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { showToast } from '@/components/shared/Toast';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import OrganizationRecordPage from './OrganizationRecordPage';
@@ -78,6 +79,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   dialogs.message.mockClear();
   dialogs.merge.mockClear();
+  vi.mocked(showToast).mockClear();
   vi.mocked(fetchWithAuth).mockReset();
   serve();
   window.history.replaceState({ index: 1 }, '', `/organizations/${ORG}`);
@@ -118,7 +120,7 @@ describe('focus after an archive or a restore', () => {
     archiveThen(() => json(ARCHIVED));
     const user = await archive();
     expect(await screen.findByTestId('org-record-archived-banner')).toBeInTheDocument();
-    expect(screen.getByText('Organization archived', { exact: false, selector: '#org-archive-done-title' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Organization archived', { exact: false, selector: '#org-archive-done-title' })).toHaveFocus());
     await user.click(screen.getByTestId('org-archive-close'));
     await waitFor(() => expect(oneHeading()).toHaveFocus());
     expect(oneHeading()).toHaveTextContent('Acme Dental');
@@ -188,7 +190,7 @@ describe('focus after an archive or a restore', () => {
     expect(readsOf(`${recordPath}/restore`)).toHaveLength(1);
     await act(async () => answer(json({ error: 'No' }, 500)));
     await waitFor(() => expect(restore).not.toHaveAttribute('aria-disabled'));
-    expect(restore).toHaveFocus();
+    await waitFor(() => expect(restore).toHaveFocus());
   });
 });
 
@@ -317,6 +319,44 @@ describe('Send message and Merge', () => {
     expect(dialogs.merge).toHaveBeenLastCalledWith(
       expect.objectContaining({ loserOrg: expect.objectContaining({ id: ORG, name: 'Acme Dental' }), orgs: [BETA] }),
     );
+  });
+
+  describe('after a merge of the organization that the header shows', () => {
+    type MergeProps = {
+      onMerged: (loserId: string, survivorId: string) => void;
+      onProgressUnknown: (merge: { loser: object; survivor?: object; jobId: string }) => void;
+    };
+    const mergeProps = async () => {
+      useOrgStore.setState({ currentOrgId: ORG, organizations: [{ ...BETA, id: ORG, name: 'Acme Dental' }, BETA] } as never);
+      open();
+      await userEvent.click(await screen.findByTestId('org-record-more'));
+      await userEvent.click(screen.getByTestId('org-record-merge'));
+      await screen.findByTestId('merge-dialog');
+      return dialogs.merge.mock.lastCall![0] as MergeProps;
+    };
+
+    it('the surviving organization is selected, and the page says so', async () => {
+      const { onMerged } = await mergeProps();
+      act(() => onMerged(ORG, OTHER));
+      expect(useOrgStore.getState()).toMatchObject({ currentOrgId: OTHER, allOrgs: false });
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Switched to Beta Legal' });
+    });
+
+    it('also when the dialog closed without the result', async () => {
+      const { onProgressUnknown } = await mergeProps();
+      act(() => onProgressUnknown({ loser: RECORD, survivor: BETA, jobId: 'j1' }));
+      expect(useOrgStore.getState()).toMatchObject({ currentOrgId: OTHER, allOrgs: false });
+    });
+
+    it('all organizations when the survivor is not known', async () => {
+      const { onMerged, onProgressUnknown } = await mergeProps();
+      act(() => onMerged(ORG, 'not-in-the-list'));
+      expect(useOrgStore.getState()).toMatchObject({ currentOrgId: null, allOrgs: true });
+      act(() => useOrgStore.setState({ currentOrgId: ORG, allOrgs: false }));
+      act(() => onProgressUnknown({ loser: RECORD, jobId: 'j1' }));
+      expect(useOrgStore.getState()).toMatchObject({ currentOrgId: null, allOrgs: true });
+      expect(showToast).not.toHaveBeenCalled();
+    });
   });
 
   it('in system scope there is Archive and no Merge', async () => {

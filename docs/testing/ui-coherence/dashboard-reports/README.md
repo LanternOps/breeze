@@ -78,19 +78,19 @@ Each is one fault on several pages. The page files name them in one line, with t
 - Rule: 9. Cost: A. Size: M. Belongs to: this area.
 - The form saves data source, columns, filter rules, grouping, aggregation and chart (`components/reports/ReportBuilder.tsx:1659-1678`). The generators read only the date range and a few fixed filters: devices, sites, operating systems and groups (`apps/api/src/services/reportGenerationService.ts:459-480`), devices and groups (`:578-584`), severity (`:607-610`), sites and groups (`:666-672`), and none for performance (`:732-775`). A search for `filterConditions` and `dataSource` in the generators finds nothing. The preview does apply the filter rules, the columns and the grouping, in the browser (`components/reports/ReportBuilder.tsx:1203-1262`). So a technician sees the filtered table, saves, and the customer receives every row. Some choices do nothing even in the preview, such as the device scope and the region (`:322-333`, `:509-519`, against `:1106-1122`).
 - Pages: [`/reports/[id]/edit`](reports-id-edit.md), [`/reports/adhoc`](reports-adhoc.md), [`/reports/builder`](reports-builder.md), [`/reports/series/[id]`](reports-series-id.md), [`/reports/templates`](reports-templates.md).
-- Fix: remove each choice the generator does not read, or send the ones it does read under the key it reads. Making the generators read all of them needs a spec. Filed: . Fixed: .
+- Fix: remove each choice the generator does not read, or send the ones it does read under the key it reads. Making the generators read all of them needs a spec. Filed: . Fixed: #15013 (the choices are gone; a filter and columns that work come later).
 
 ### SF8. The report types "Patches" and "Activity" make a software list and a performance report, and the preview fills their columns with invented values.
 - Rule: 4. Cost: A. Size: M. Belongs to: this area.
 - "Patches" is saved as `software_inventory` and "Activity" as `performance` (`components/reports/ReportBuilder.tsx:210-216`), while the tiles promise "Patch readiness, deployment status, and exposure" and "User, admin, and system activity trails" (`locales/en/reports.json:955-985`). In the preview "Approved at" is the install date, "Devices" is always 1 and "Missing" always 0 (`components/reports/ReportBuilder.tsx:680-687`); the user is the hostname, the result is always "Collected" and the duration is the average CPU (`:703-710`). For compliance, "Policy" is the hostname, "Control family" the operating system, and the score only 100 or 0 (`:696-702`). For devices, "Memory usage" is the installed memory, "Disk usage" the size of the disk and "Patch level" the agent version (`:664-666`).
 - Pages: [`/reports/[id]/edit`](reports-id-edit.md), [`/reports/adhoc`](reports-adhoc.md), [`/reports/builder`](reports-builder.md), [`/reports/series/[id]`](reports-series-id.md), [`/reports/templates`](reports-templates.md).
-- Fix: name the tiles after the report they make, and show only fields the report has. Filed: . Fixed: .
+- Fix: name the tiles after the report they make, and show only fields the report has. Filed: . Fixed: #15013.
 
 ### SF9. Leaving a report form with unsaved edits loses them without a warning.
 - Rule: 9. Cost: A. Size: S. Belongs to: this area.
 - A search for `beforeunload`, `unsaved` and `isDirty` in `components/reports/` finds nothing in the forms.
 - Pages: [`/reports/[id]/edit`](reports-id-edit.md), [`/reports/builder`](reports-builder.md), [`/reports/series/[id]`](reports-series-id.md), [`/reports/templates`](reports-templates.md).
-- Fix: the warning the script editor has, asked in `ConfirmDialog`. Filed: . Fixed: .
+- Fix: the warning the script editor has, asked in `ConfirmDialog`. Filed: . Fixed: #15013.
 
 ## Findings by order of work
 

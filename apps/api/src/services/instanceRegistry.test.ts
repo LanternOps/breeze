@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const redisMock = {
@@ -13,6 +14,10 @@ const redisMock = {
   set: vi.fn(async (..._args: unknown[]): Promise<unknown> => 'OK'),
 };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redisMock) }));
+const features = vi.hoisted(() => [] as string[]);
+vi.mock('./serverFeatureNames', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./serverFeatureNames')>(), SERVER_FEATURES: features,
+}));
 
 import { getRedis } from './redis';
 import { INSTANCE_ID } from './instanceIdentity';
@@ -78,8 +83,36 @@ describe('instanceRegistry', () => {
     expect(typeof parsed.version).toBe('string');
     expect(Number.isNaN(Date.parse(parsed.startedAt))).toBe(false);
     expect(parseInstanceRecord(INSTANCE_ID, raw)).toEqual({
-      instanceId: INSTANCE_ID, role: 'all', version: parsed.version, startedAt: parsed.startedAt, slot: null,
+      instanceId: INSTANCE_ID, role: 'all', version: parsed.version, startedAt: parsed.startedAt, slot: null, features: [],
     });
+  });
+
+  it('a record names the features of this version', () => {
+    features.push('alpha', 'beta');
+    const raw = encodeInstanceRecord('tok-1');
+    features.length = 0;
+    expect(JSON.parse(raw).features).toEqual(['alpha', 'beta']);
+    expect(parseInstanceRecord(INSTANCE_ID, raw).features).toEqual(['alpha', 'beta']);
+  });
+
+  it('an older record and a bare token have no features', () => {
+    for (const raw of [record('api'), 'bare-token', '17', 'null']) expect(parseInstanceRecord('old', raw).features).toEqual([]);
+  });
+
+  it.each([['a text', 'alpha'], ['an object', { alpha: true }], ['a list with a number', ['alpha', 1]], ['null', null]])(
+    'a features value that is no list of texts reads as none: %s', (_label, value) => {
+      const raw = JSON.stringify({ ...JSON.parse(record('api')), features: value });
+      expect(parseInstanceRecord('x', raw)).toMatchObject({ role: 'api', features: [] });
+    });
+
+  it('imports no feature check and no queue library', () => {
+    const source = readFileSync(new URL('./instanceRegistry.ts', import.meta.url), 'utf8');
+    const imports = [...source.matchAll(/^import .* from '([^']+)';/gm)].map((match) => match[1]);
+    expect(imports.sort()).toEqual([
+      '../config/env', '../version', './apiProcessDrainPacing', './instanceIdentity', './metricsRegistry', './redis',
+      './serverFeatureNames', 'prom-client',
+    ]);
+    expect(readFileSync(new URL('./serverFeatureNames.ts', import.meta.url), 'utf8')).not.toMatch(/^import /m);
   });
 
   it('registers the slot of this process, and reads another one back by instance id', async () => {
@@ -101,7 +134,7 @@ describe('instanceRegistry', () => {
 
   it('reads a bare token (an older process) as a live instance of unknown role', () => {
     expect(parseInstanceRecord('old', '0f8fad5b-d9cb-469f-a165-70867728950e'))
-      .toEqual({ instanceId: 'old', role: null, version: null, startedAt: null, slot: null });
+      .toEqual({ instanceId: 'old', role: null, version: null, startedAt: null, slot: null, features: [] });
   });
 
   it('registerInstance adds the id to the discovery set', async () => {
@@ -124,7 +157,7 @@ describe('instanceRegistry', () => {
     redisMock.mget.mockResolvedValueOnce([record('api'), null]);
     const live = await listLiveInstances();
     expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:a', 'agent-relay-shard:b');
-    expect(live).toEqual([{ instanceId: 'a', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null }]);
+    expect(live).toEqual([{ instanceId: 'a', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null, features: [] }]);
     expect(redisMock.srem).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'b');
     // Its published serving state goes with it.
     expect(redisMock.hdel).toHaveBeenCalledWith(INSTANCE_SERVING_KEY, 'b');
@@ -141,8 +174,8 @@ describe('instanceRegistry', () => {
     const live = await listLiveInstances();
     expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:new', 'agent-relay-shard:old');
     expect(live).toEqual([
-      { instanceId: 'new', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null },
-      { instanceId: 'old', role: null, version: null, startedAt: null, slot: null },
+      { instanceId: 'new', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null, features: [] },
+      { instanceId: 'old', role: null, version: null, startedAt: null, slot: null, features: [] },
     ]);
   });
 

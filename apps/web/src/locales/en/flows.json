@@ -16,6 +16,12 @@
     "trigger": "Trigger",
     "updated": "Updated"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "The flow list takes one status at a time",
+      "notHere": "The flow list cannot be filtered by this"
+    }
+  },
   "bulk": {
     "tableLabel": "Flows",
     "open": "Open",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Disable flow",
     "title_other": "Disable {{count}} flows",
+    "titleNamed": "Disable \"{{name}}\"",
     "message_one": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later.",
     "message_other": "Disabling stops new runs of these flows and cancels their runs that are in progress. You can enable the flows again later.",
     "leftOut_one": "{{count}} of the selected flows is left out, because it is not enabled.",
@@ -1056,6 +1063,8 @@
       "quietPeriod": "Enter a quiet period from 0 to 1440 minutes.",
       "triggers": "A flow can have up to 5 triggers: at most 3 schedules, one webhook, and one trigger per event."
     },
-    "enableOpenFailed": "The draft was saved, but the enable dialog could not open. Open the flow to enable it."
+    "enableOpenFailed": "The draft was saved, but the enable dialog could not open. Open the flow to enable it.",
+    "nothingChanged": "Nothing changed, so there was nothing to save.",
+    "enableNotOpened": "The enable dialog could not open. Try again."
   }
 }

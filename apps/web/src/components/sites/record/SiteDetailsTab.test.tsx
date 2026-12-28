@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import SiteDetailsTab from './SiteDetailsTab';
 import { useSiteDraft } from './useSiteDraft';
 import { fetchWithAuth } from '@/stores/auth';
@@ -115,8 +116,11 @@ describe('SiteDetailsTab', () => {
     const { unmount } = renderTab({ canWrite: false });
     expect(screen.queryByTestId('site-details-save')).toBeNull();
     expect(screen.getByPlaceholderText('San Francisco')).toBeDisabled();
+    // The form says why it takes no input.
+    expect(screen.getByRole('note')).toHaveTextContent('You can view this site but not change it.');
     unmount();
     renderTab();
+    expect(screen.queryByRole('note')).toBeNull();
     expect(screen.getByTestId('site-details-save')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('San Francisco')).toBeEnabled();
   });
@@ -166,6 +170,22 @@ describe('SiteDetailsTab', () => {
     expect(screen.getByTestId('host-status')).toHaveTextContent('Unsaved changes');
     fireEvent.click(screen.getByTestId('site-details-save'));
     await waitFor(() => expect(screen.getByTestId('host-status')).toHaveTextContent(/Saved at/));
+  });
+
+  it('writes the time of the save in the language of the user', async () => {
+    mockPatchEcho();
+    const onSaved = vi.fn();
+    const time = vi.spyOn(Date.prototype, 'toLocaleTimeString');
+    await act(async () => { await loadLocale('de-DE'); await i18n.changeLanguage('de-DE'); });
+    try {
+      renderTab({ onSaved });
+      fireEvent.click(screen.getByTestId('site-details-save'));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(time.mock.calls.map(([locale]) => locale)).toEqual(['de-DE']);
+    } finally {
+      time.mockRestore();
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
   });
 
   it('renders a stored zone the old hardcoded list lacked, and round-trips it untouched', async () => {

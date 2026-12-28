@@ -7,7 +7,7 @@ import { showToast } from '@/components/shared/Toast';
 import { ARCHIVED_ORG, DRAINING_ORG, ALPHA, BETA, GAMMA, flush, mockBoardApi, renderedRowIds } from './boardTestKit';
 import { ARCHIVED_SEARCH_DEBOUNCE_MS } from './useArchivedOrganizations';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
@@ -82,7 +82,7 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     expect(archivedFetches()).toHaveLength(1);
     expect(renderedRowIds()).toEqual([ARCHIVED_ORG.id]);
     expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('1');
-    expect(window.location.hash).toBe('#lens=both&filter=archived');
+    expect(window.location.hash).toBe('#lens=both&filter=archived&sort=manual');
   });
 
   it('renders the badge and purge countdown; a draining org reads Archiving…', async () => {
@@ -122,6 +122,26 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     expect(screen.getByTestId('org-board-archived-empty')).toHaveTextContent('No archived organizations match your search.');
   });
 
+  it('the number on the chip stays the number of archived organizations while a search narrows the list', async () => {
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG, { ...DRAINING_ORG, name: 'Zeta Archived', status: 'archived' }] });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    await openArchived();
+    fireEvent.change(screen.getByTestId('org-board-search'), { target: { value: 'zeta' } });
+    await settle();
+    expect(renderedRowIds()).toEqual([DRAINING_ORG.id]);
+    expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('2');
+  });
+
+  it('says no number when only a search was read', async () => {
+    window.location.hash = 'filter=archived&q=zeta';
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG, { ...DRAINING_ORG, name: 'Zeta Archived', status: 'archived' }] });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    expect(renderedRowIds()).toEqual([DRAINING_ORG.id]);
+    expect(screen.queryByTestId('org-board-filter-archived-count')).not.toBeInTheDocument();
+  });
+
   it('shows the empty copy when there are truly no archived organizations', async () => {
     mockBoardApi(fetchMock, { archivedOrgs: [] });
     render(<OrganizationsBoardPage />);
@@ -136,6 +156,8 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     await settle();
     await openArchived();
     expect(screen.getByTestId('org-board-archived-truncated-note')).toHaveTextContent('Showing the first 1 archived organizations.');
+    // More than it has read: the chip does not say 1 as if that were all.
+    expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('1+');
   });
 });
 
@@ -157,6 +179,7 @@ describe('OrganizationsBoardPage — restore', () => {
     await restore(ARCHIVED_ORG.id);
     expect(fetchMock).toHaveBeenCalledWith(`/orgs/organizations/${ARCHIVED_ORG.id}/restore`, { method: 'POST' });
     expect(desktop().queryByTestId(`org-board-row-${ARCHIVED_ORG.id}`)).not.toBeInTheDocument(); // gone from Archived
+    expect(screen.getByTestId('org-board-filter-archived-count')).toHaveTextContent('0');
     fireEvent.click(screen.getByTestId('org-board-filter-all'));
     await settle();
     expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id, ARCHIVED_ORG.id]);

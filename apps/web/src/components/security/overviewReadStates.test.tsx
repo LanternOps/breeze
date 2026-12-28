@@ -14,7 +14,11 @@ import ScoreDetailPage from './ScoreDetailPage';
 import TrendsPage from './TrendsPage';
 import { answer, deferred, FAULTS, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
 
-beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  // Filters and the period are kept in the address.
+  window.history.replaceState(null, '', '/');
+});
 
 describe('EDR summary: each provider answers for itself', () => {
   const s1 = () => answer({ integration: { id: 'i1' }, summary: { totalAgents: 10, mappedDevices: 8, infectedAgents: 2, activeThreats: 3, highOrCriticalThreats: 1 } });

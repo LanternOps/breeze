@@ -38,6 +38,8 @@ import { ListShownFooter } from '../shared/ListShownFooter';
 import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../shared/usePagedBillingList';
 import { ROW_LINK_CLASS, writeHashFilters } from '../shared/listChrome';
 import AccessDenied from '../../shared/AccessDenied';
+import { EntityLink } from '../../shared/EntityLink';
+import { PageHeader } from '../../shared/PageHeader';
 import { useCreateIntent } from '../../../lib/keyboard/createIntent';
 import { BULK_ID_LIMIT } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -252,6 +254,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setNewSiteId('');
     setNewSites([]);
     setNewSource(null);
+    setNewTitle('');
     setCreateOpen(true);
     if (contextOrgId) void loadNewSites(contextOrgId);
   }, [loadNewSites, lockedOrgId]);
@@ -277,7 +280,6 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         onUnauthorized: UNAUTHORIZED,
       });
       setCreateOpen(false);
-      setNewTitle('');
       const newId = result?.data?.quote?.id ?? result?.data?.id;
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
       else refresh();
@@ -343,7 +345,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         const { succeeded, skipped, failed } = result.data;
         showToast(
           skipped + failed > 0
-            ? { type: 'warning', message: t('quotes.page.bulk.partial', { succeeded, verb, skipped, failedText: failed ? `, ${failed} failed` : '' }) }
+            ? { type: 'warning', message: t('quotes.page.bulk.partial', { succeeded, verb, skipped, failedText: failed ? t('quotes.page.bulk.failedSuffix', { failed }) : '' }) }
             : { type: 'success', message: t('quotes.page.bulk.success', { succeeded, verb }) }
         );
         bulk.clear();
@@ -365,30 +367,34 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     );
   }
 
+  const headerActions = (
+    <>
+      {canWrite && (
+        <button
+          type="button"
+          onClick={openCreate}
+          data-testid="quotes-create-open"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+        >
+          {t('quotes.page.newQuote')}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-5" data-testid="quotes-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          {lockedOrgId ? (
+      {lockedOrgId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
             <h2 className="text-lg font-semibold">{t('quotes.page.title')}</h2>
-          ) : (
-            <h1 className="text-xl font-semibold">{t('quotes.page.title')}</h1>
-          )}
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('quotes.page.subtitle')}
-          </p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('quotes.page.subtitle')}</p>
+          </div>
+          <div className="flex items-center gap-2">{headerActions}</div>
         </div>
-        {canWrite && (
-          <button
-            type="button"
-            onClick={openCreate}
-            data-testid="quotes-create-open"
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
-          >
-            {t('quotes.page.newQuote')}
-          </button>
-        )}
-      </div>
+      ) : (
+        <PageHeader title={t('quotes.page.title')} description={t('quotes.page.subtitle')} actions={headerActions} headingTestId="quotes-heading" />
+      )}
 
       {/* Out-for-signature + drafts summary */}
       <StateRegion label={t('quotes.page.stats.outForSignature')} className="empty:hidden">
@@ -562,7 +568,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
                           </div>
                         )}
                       </td>
-                      {!lockedOrgId && <td className="px-3 py-3">{orgName(qt.orgId)}</td>}
+                      {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={qt.orgId} name={orgName(qt.orgId)} tone="muted" /></td>}
                       <td className="px-3 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusPill
@@ -595,7 +601,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
                         )}
                       </td>
                       <td className="px-3 py-3 text-muted-foreground">{formatDate(qt.createdAt)}</td>
-                      <td className="px-1.5 py-3 text-right">
+                      {/* Stays in view while a narrow window scrolls the other columns. */}
+                      <td className="sticky right-0 bg-card px-1.5 py-3 text-right transition group-hover/row:bg-muted">
                         {canWrite && (
                           <button
                             type="button"
@@ -604,7 +611,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
                             aria-label={t('quotes.page.duplicateAria', { quote: qt.quoteNumber ?? '' })}
                             title={t('quotes.page.duplicate')}
                             data-testid={`quotes-duplicate-${qt.id}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 group-hover/row:opacity-100 disabled:opacity-40"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:w-11"
                           >
                             {duplicatingId === qt.id
                               ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

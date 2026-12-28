@@ -42,6 +42,13 @@
     "entry_mismatch": "La cantidad de archivos no coincide con la del punto de restauración anterior. Vuelva a ejecutar la copia de seguridad para crear un punto de restauración.",
     "newer_backup": "Una copia de seguridad más reciente terminó primero. Breeze conservó el resultado más reciente. No se requiere ninguna acción."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Empezó de nuevo desde el principio",
+    "startedOver": "La copia de seguridad anterior, sin terminar, tenía más de 4.5 días y no se pudo continuar. Esta copia de seguridad empezó de nuevo desde el principio.",
+    "startedOverHelp": "Qué ayuda: iniciar antes la siguiente ejecución (una programación más frecuente o “{{button}}”), copiar menos datos, usar una conexión más rápida, reiniciar menos el dispositivo.",
+    "willNotFinishLabel": "El tiempo no alcanza para terminar",
+    "willNotFinish": "A la velocidad actual, esta copia de seguridad necesita cerca de {{need}} más, pero la última ejecución que puede continuarla debe empezar en un plazo de {{left}} y puede durar 24 horas como máximo."
+  },
   "seedJobs": {
     "checkpointed": "Punto de control subido",
     "uploading": "Subiendo archivos",
@@ -129,10 +136,6 @@
     "tryAgain": "Intentar otra vez",
     "backupJobs": "Trabajos de copia de seguridad",
     "trackJobExecutionStatusAndTroubleshootErrors": "Realice un seguimiento del estado de ejecución del trabajo y solucione errores.",
-    "searchDevice": "Buscar dispositivo",
-    "searchDevice2": "Buscar dispositivo...",
-    "filterByStatus": "Filtrar por estado",
-    "allStatus": "Todo el estado",
     "running": "En ejecución",
     "failed": "Fallido",
     "completed": "Terminado",
@@ -140,8 +143,6 @@
     "partial": "Parcial",
     "queued": "En cola",
     "cancelled": "Cancelado",
-    "filterByConfig": "Filtrar por configuración",
-    "allConfigs": "Todas las configuraciones",
     "device": "Dispositivo",
     "config": "configuración",
     "type": "Tipo",
@@ -151,7 +152,6 @@
     "size": "Tamaño",
     "errors": "Errores",
     "actions": "Acciones",
-    "noBackupJobsMatchYourFilters": "Ningún trabajo de respaldo coincide con sus filtros.",
     "cancel": "Cancelar",
     "stop": "Detener",
     "failedToCancelJob": "No se pudo cancelar el trabajo",
@@ -210,12 +210,16 @@
     "alreadyStopped": "Ya se habían detenido",
     "linkedJobNotFound": "No se encontró el trabajo de copia de seguridad de este enlace. Es posible que se haya eliminado o que pertenezca a otra organización."
   },
+  "backupJobFilters": {
+    "category": "Trabajo de copia de seguridad",
+    "search": "Buscar por dispositivo o configuración",
+    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto"
+  },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",
     "storageUsageTrendByProviderOverTime": "Tendencia de uso de almacenamiento por proveedor a lo largo del tiempo",
     "providerUsageHistoryChart": "Gráfico del historial de uso del proveedor",
     "total": "Total",
-    "backupOverview": "Descripción general de la copia de seguridad",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Supervise la cobertura de protección, las tendencias de almacenamiento y la actividad reciente.",
     "runAllBackups": "Ejecute todas las copias de seguridad",
     "noBackupMetricsYetConfigureABackupPolicy": "Aún no hay métricas de respaldo. Configure una política de respaldo para comenzar a rastrear la cobertura de protección.",

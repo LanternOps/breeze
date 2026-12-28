@@ -56,7 +56,7 @@ describe('undecryptable token ciphertext is reported, never silent, never logged
     const out = await deletePendingTenantRow(dbc as never, { partnerId: 'p1', provider: 'xero', reason: 'cancel' });
     expect(out).toEqual({
       kind: 'deleted', id: 'row-2', accessToken: null, refreshToken: null, accessTokenExpiresAt: null,
-      owedPaymentDeletes: { count: 0, remoteEntityIds: [] },
+      owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] },
     });
     const fields = warn.mock.calls.map((call) => (call[1] as { field?: string }).field);
     expect(fields.sort()).toEqual(['access_token', 'refresh_token']);
@@ -81,16 +81,19 @@ describe('owed payment deletes on a re-parked pending row (#7289)', () => {
     { id: 'map-2', remoteEntityId: 'P-182/INV-146' },
   ];
 
-  function fakeDb(opts: { locked: Array<{ id: string }>; owed: Array<{ id: string; remoteEntityId: string | null }> }) {
+  function fakeDb(opts: {
+    locked: Array<{ id: string }>; owed: Array<{ id: string; remoteEntityId: string | null }>; voids?: Array<{ invoiceId: string; remoteEntityId: string | null }>;
+  }) {
     const order: string[] = [];
     const dbc = {
-      select: () => ({
+      select: (fields: Record<string, unknown>) => ({
         from: (table: unknown) => ({
           where: () => {
             if (table === accountingConnections) {
               return { limit: () => ({ for: async (mode: string) => { order.push(`lock:${mode}`); return opts.locked; } }) };
             }
             if (table === accountingEntityMappings) {
+              if ('invoiceId' in fields) { order.push('read-owed-voids'); return Promise.resolve(opts.voids ?? []); }
               order.push('read-owed');
               return Promise.resolve(opts.owed);
             }
@@ -114,9 +117,9 @@ describe('owed payment deletes on a re-parked pending row (#7289)', () => {
     const out = await deletePendingTenantRow(dbc as never, { partnerId: 'p1', provider: 'xero', reason: 'cancel' });
     expect(out).toEqual({
       kind: 'deleted', id: 'row-3', accessToken: null, refreshToken: null, accessTokenExpiresAt: null,
-      owedPaymentDeletes: { count: 2, remoteEntityIds: ['P-181/INV-145', 'P-182/INV-146'] },
+      owedPaymentDeletes: { count: 2, remoteEntityIds: ['P-181/INV-145', 'P-182/INV-146'] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] },
     });
-    expect(order).toEqual(['lock:update', 'read-owed', 'delete']);
+    expect(order).toEqual(['lock:update', 'read-owed', 'read-owed-voids', 'delete']);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('owed Xero payment delete'),
       expect.objectContaining({ connectionId: 'row-3', partnerId: 'p1', provider: 'xero', reason: 'pending_tenant_cancel', count: 2 }),
@@ -128,8 +131,8 @@ describe('owed payment deletes on a re-parked pending row (#7289)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { dbc, order } = fakeDb({ locked: [{ id: 'row-3' }], owed: [] });
     const out = await deletePendingTenantRow(dbc as never, { partnerId: 'p1', provider: 'xero', reason: 'cancel' });
-    expect(out).toMatchObject({ kind: 'deleted', id: 'row-3', owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
-    expect(order).toEqual(['lock:update', 'read-owed', 'delete']);
+    expect(out).toMatchObject({ kind: 'deleted', id: 'row-3', owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
+    expect(order).toEqual(['lock:update', 'read-owed', 'read-owed-voids', 'delete']);
     expect(warn).not.toHaveBeenCalled();
     expect(captureException).not.toHaveBeenCalled();
   });
@@ -142,12 +145,21 @@ describe('owed payment deletes on a re-parked pending row (#7289)', () => {
     });
     expect(out).toEqual({
       kind: 'kept_owed_payment_deletes', id: 'row-3',
-      owedPaymentDeletes: { count: 2, remoteEntityIds: ['P-181/INV-145', 'P-182/INV-146'] },
+      owedPaymentDeletes: { count: 2, remoteEntityIds: ['P-181/INV-145', 'P-182/INV-146'] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] },
     });
     expect(dbc.delete).not.toHaveBeenCalled();
-    expect(order).toEqual(['lock:update', 'read-owed']);
+    expect(order).toEqual(['lock:update', 'read-owed', 'read-owed-voids']);
     expect(warn).not.toHaveBeenCalled();
     expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('reaper: a row that owes an invoice void is KEPT too (#15344)', async () => {
+    const { dbc } = fakeDb({ locked: [{ id: 'row-3' }], owed: [], voids: [{ invoiceId: 'inv-1', remoteEntityId: 'INV-145' }] });
+    const out = await deletePendingTenantRow(dbc as never, {
+      partnerId: 'p1', provider: 'xero', connectionId: 'row-3', olderThan: new Date(), reason: 'reaped', keepIfOwedPaymentDeletes: true,
+    });
+    expect(out).toMatchObject({ kind: 'kept_owed_payment_deletes', owedInvoiceVoids: { count: 1, remoteEntityIds: ['INV-145'], invoiceIds: ['inv-1'] } });
+    expect(dbc.delete).not.toHaveBeenCalled();
   });
 
   it('reaper: a row that owes nothing is still reaped', async () => {
@@ -156,7 +168,7 @@ describe('owed payment deletes on a re-parked pending row (#7289)', () => {
       partnerId: 'p1', provider: 'xero', connectionId: 'row-3', olderThan: new Date(), reason: 'reaped', keepIfOwedPaymentDeletes: true,
     });
     expect(out).toMatchObject({ kind: 'deleted', id: 'row-3' });
-    expect(order).toEqual(['lock:update', 'read-owed', 'delete']);
+    expect(order).toEqual(['lock:update', 'read-owed', 'read-owed-voids', 'delete']);
   });
 
   it('no matching pending row → null, nothing counted or deleted', async () => {

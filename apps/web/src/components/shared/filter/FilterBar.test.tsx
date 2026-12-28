@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
+import { FilterBar } from './FilterBar';
 import { CLOSED, FIELDS, Host, IMPORTED, OPEN, PRINTER, and, newSeen, or } from './testHost';
 import type { FilterBarProps, FilterBarState, FilterSupports, QuickFilter } from './types';
 
@@ -399,6 +400,57 @@ describe('FilterBar: Advanced', () => {
   });
 });
 
+describe('FilterBar: a row in Advanced the page refuses', () => {
+  const short: FilterSupports = (group) => {
+    const unsupported = group.conditions.flatMap((c, i) => ('field' in c && String(c.value).length > 8 ? [{ path: [i], reason: 'Eight letters at most' }] : []));
+    return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
+  };
+
+  it('stays with the person, who reads why, until its value is valid', async () => {
+    const seen = show({ supports: short, quickFilters: undefined }, { filter: and(PRINTER) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    const input = panel.getByRole('textbox');
+    expect(query('advanced-panel-held')).toBeNull();
+    await userEvent.type(input, 's 2');
+    // The list keeps the last filter that could be sent.
+    expect(input).toHaveValue('printers 2');
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers' }));
+    expect(get('advanced-panel-held')).toHaveTextContent('Not applied yet: Eight letters at most');
+    await userEvent.type(input, '{Backspace}{Backspace}');
+    expect(query('advanced-panel-held')).toBeNull();
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers' }));
+  });
+
+  it('waits also when another refused row is put right', async () => {
+    const seen = show({ supports: short, quickFilters: undefined }, { filter: and({ ...PRINTER, value: 'from a link' }, { ...PRINTER, value: 'scanner' }) });
+    await userEvent.click(get('advanced'));
+    const [first, second] = within(get('advanced-panel')).getAllByRole('textbox');
+    await userEvent.type(second!, 's at all');
+    expect(get('advanced-panel-held')).toBeInTheDocument();
+    await userEvent.type(first!, '{Backspace}{Backspace}{Backspace}{Backspace}');
+    expect(first).toHaveValue('from a ');
+    expect(get('advanced-panel-held')).toBeInTheDocument();
+    expect(JSON.stringify(seen.filter)).not.toContain('scanners at');
+  });
+
+  it('that came with a link can still be edited beside it', async () => {
+    const seen = show({ supports: short, quickFilters: undefined }, { filter: and({ ...PRINTER, value: 'a value from a link' }, IMPORTED) });
+    await userEvent.click(get('advanced'));
+    expect(query('advanced-panel-held')).toBeNull();
+    await userEvent.click(within(get('advanced-panel')).getAllByTitle('Remove condition')[1]!);
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'a value from a link' }));
+  });
+});
+
+describe('FilterBar: the search box', () => {
+  it.each([undefined, []])('grows with the bar up to a limit, before the quick filters give way', (quickFilters) => {
+    show({ quickFilters });
+    // jsdom has no layout: the base width is kept, and the free space goes to the box first.
+    expect(get('search').parentElement).toHaveClass('sm:w-44', 'xl:w-56', 'sm:grow', 'sm:max-w-96', 'shrink-0');
+  });
+});
+
 describe('FilterBar: keyboard and announcements', () => {
   it('Escape closes the popover and returns focus', async () => {
     const outer = vi.fn();
@@ -488,5 +540,52 @@ describe('FilterBar: keyboard and announcements', () => {
     await userEvent.keyboard('{Escape}');
     expect(get('filters')).toHaveFocus();
     expect(seen.filter).toEqual(and(PRINTER));
+  });
+});
+
+describe('FilterBar: the keyboard after Add filter', () => {
+  const add = async (user: ReturnType<typeof userEvent.setup>, field: string) => {
+    get('add').focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(field);
+    get(`field-${field.toLowerCase()}`).focus();
+    await user.keyboard('{Enter}');
+  };
+
+  it('a filter that applies at once hands the focus to its chip', async () => {
+    const user = userEvent.setup();
+    const seen = show();
+    await add(user, 'Imported');
+    expect(seen.filter).toEqual(and(IMPORTED));
+    expect(get('chip-imported')).toHaveFocus();
+    await add(user, 'Stage');
+    expect(get('chip-stage')).toHaveFocus();
+  });
+
+  it('goes to the new filter, not to an older one on the same field', async () => {
+    const user = userEvent.setup();
+    const seen = show({}, { filter: and({ field: 'stage', operator: 'notEquals', value: 'closed' }) });
+    await add(user, 'Stage');
+    expect(seen.filter?.conditions).toHaveLength(2);
+    expect(screen.getAllByTestId('bar-chip-stage')[1]).toHaveFocus();
+  });
+
+  it('and so it does from the drawer of a narrow window', async () => {
+    narrowWindow();
+    const user = userEvent.setup();
+    show();
+    await user.click(get('filters'));
+    await add(user, 'Imported');
+    expect(get('chip-imported')).toHaveFocus();
+  });
+
+  it('goes back to Add filter when the page keeps the filter as it was', async () => {
+    const user = userEvent.setup();
+    const state: FilterBarState = {
+      filter: null, setFilter: () => {}, search: '', setSearch: () => {}, clearFilters: () => {}, unreadable: false,
+    };
+    render(<FilterBar fields={FIELDS} testId="bar" state={state} />);
+    await add(user, 'Imported');
+    expect(get('add')).toHaveFocus();
   });
 });

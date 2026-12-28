@@ -73,13 +73,14 @@ describe('a command sender across two real API processes (#13656 W2b)', () => {
     expect(agent.connected).toBe(true);
   }, 120_000);
 
-  it('a relay the owner never answers is "No online agent available" (200), and the command is never delivered late', async () => {
+  it('a relay the owner never answers was not sent (200, failed), and the command is never delivered late', async () => {
     const before = probes().length;
     docker('pause', API_2_CONTAINER);
     try {
       const started = Date.now();
       const { data } = await testMonitor(API_1);
-      expect(data).toMatchObject({ status: 'failed', error: 'No online agent available' });
+      // The relay was withdrawn (#15336), so the route knows that nothing went out.
+      expect(data).toMatchObject({ status: 'failed', error: 'Failed to send test command to agent' });
       // The relay waited for its transport deadline; the route did not fail.
       expect(Date.now() - started).toBeGreaterThan(5_000);
     } finally {

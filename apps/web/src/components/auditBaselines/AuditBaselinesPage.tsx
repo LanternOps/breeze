@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { BarChart3, ListChecks, ShieldCheck } from 'lucide-react';
 import { useHashTab } from '@/lib/useHashState';
 import { OverflowTabs, type OverflowTab } from '@/components/shared/OverflowTabs';
+import { PageHeader } from '@/components/shared/PageHeader';
 import ComplianceDashboard from './ComplianceDashboard';
 import BaselineList from './BaselineList';
 import BaselineApplyTab from './BaselineApplyTab';
@@ -31,12 +32,10 @@ export default function AuditBaselinesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('auditBaselinesAuditBaselinesPage.title')}</h1>
-        <p className="text-muted-foreground">
-          {t('auditBaselinesAuditBaselinesPage.description')}
-        </p>
-      </div>
+      <PageHeader
+        title={t('auditBaselinesAuditBaselinesPage.title')}
+        description={t('auditBaselinesAuditBaselinesPage.description')}
+      />
 
       <OverflowTabs
         tabs={tabs.map((tab): OverflowTab => ({

@@ -434,9 +434,10 @@ describe('AI routes', () => {
   // ============================================
   describe('GET /ai/sessions/search', () => {
     it('searches sessions with valid query', async () => {
-      vi.mocked(searchSessions).mockResolvedValueOnce([
-        { id: SESSION_ID, title: 'Disk cleanup chat' },
-      ] as any);
+      vi.mocked(searchSessions).mockResolvedValueOnce({
+        results: [{ id: SESSION_ID, title: 'Disk cleanup chat' }],
+        truncated: false,
+      } as any);
 
       const res = await app.request('/ai/sessions/search?q=disk', {
         method: 'GET',

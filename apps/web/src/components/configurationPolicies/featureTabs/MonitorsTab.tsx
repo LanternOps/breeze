@@ -62,6 +62,10 @@ function seedItems(link: InlineSettingsLike): MonitorAttachmentItem[] {
     .filter((it) => it.monitorId.length > 0);
 }
 
+/** The kinds whose check has a `value` to override; every other kind ignores one. */
+const KINDS_WITH_OVERRIDE_VALUE = new Set([
+  "bandwidth", "cpu", "disk", "disk_io", "memory", "network_errors", "patch_compliance", "process_resource",
+]);
 const CHECK_INTERVAL_MIN = 10;
 const CHECK_INTERVAL_MAX = 3600;
 const CHECK_INTERVAL_DEFAULT = 60;
@@ -509,6 +513,8 @@ export default function MonitorsTab({
                 typeof it.overrides?.value === "string"
                   ? String(it.overrides.value)
                   : "";
+              const usesOverrideValue = !!monitor && KINDS_WITH_OVERRIDE_VALUE.has(monitor.kind);
+              const hasOverrides = !!it.overrides && Object.keys(it.overrides).length > 0;
               return (
                 <li
                   key={it.monitorId}
@@ -577,24 +583,29 @@ export default function MonitorsTab({
                       </button>
                     </div>
                   </div>
+                  {(usesOverrideValue || hasOverrides) && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <label
-                      className="text-xs text-muted-foreground"
-                      htmlFor={`monitors-tab-item-override-${it.monitorId}`}
-                    >
-                      {i18n.t(
-                        "policies:configurationPolicies.featureTabs.monitorsTab.overrideValue",
-                      )}
-                    </label>
-                    <input
-                      id={`monitors-tab-item-override-${it.monitorId}`}
-                      type="number"
-                      data-testid={`monitors-tab-item-override-${it.monitorId}`}
-                      value={overrideValue}
-                      onChange={(e) => handleOverrideValueChange(it.monitorId, e.target.value)}
-                      className="h-8 w-24 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    />
-                    {it.overrides && Object.keys(it.overrides).length > 0 && (
+                    {(usesOverrideValue || overrideValue !== "") && (
+                      <>
+                      <label
+                        className="text-xs text-muted-foreground"
+                        htmlFor={`monitors-tab-item-override-${it.monitorId}`}
+                      >
+                        {i18n.t(
+                          "policies:configurationPolicies.featureTabs.monitorsTab.overrideValue",
+                        )}
+                      </label>
+                      <input
+                        id={`monitors-tab-item-override-${it.monitorId}`}
+                        type="number"
+                        data-testid={`monitors-tab-item-override-${it.monitorId}`}
+                        value={overrideValue}
+                        onChange={(e) => handleOverrideValueChange(it.monitorId, e.target.value)}
+                        className="h-8 w-24 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      />
+                      </>
+                    )}
+                    {hasOverrides && (
                       <span className="text-xs text-muted-foreground">
                         {i18n.t(
                           "policies:configurationPolicies.featureTabs.monitorsTab.overridesLabel",
@@ -602,7 +613,13 @@ export default function MonitorsTab({
                         {JSON.stringify(it.overrides)}
                       </span>
                     )}
+                    {monitor && !usesOverrideValue && overrideValue !== "" && (
+                      <p data-testid={`monitors-tab-item-override-ignored-${it.monitorId}`} className="basis-full text-xs text-warning-ink">
+                        {t("configurationPolicies.featureTabs.monitorsTab.overrideIgnored")}
+                      </p>
+                    )}
                   </div>
+                  )}
                 </li>
               );
             })}

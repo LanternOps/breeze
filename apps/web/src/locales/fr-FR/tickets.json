@@ -37,7 +37,7 @@
     "assist": "Depuis Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Type de travail"
+    "workTypeOf": "Type de travail : {{name}}"
   },
   "workType": {
     "label": "Type de travail",
@@ -81,6 +81,7 @@
     "loading": "Chargement des tickets...",
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "empty": "Pas de contraventions pour cet appareil.",
+    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
     "status": {
       "new": "Nouveau",
       "open": "Ouvrir",
@@ -105,16 +106,14 @@
     "clearFilters": "Effacer les filtres",
     "ariaLabel": "File d’attente pour les tickets",
     "selectTicket": "Sélectionner {{ticket}}",
-    "timeAgo": {
-      "minutes": "{{count}}m",
-      "minutes_one": "{{count}}m",
-      "minutes_other": "{{count}}m",
-      "hours": "Il y a {{count}} h",
-      "hours_one": "{{count}}h",
-      "hours_other": "{{count}}h",
-      "days": "{{count}}d",
-      "days_one": "{{count}}d",
-      "days_other": "{{count}}d"
+    "menu": {
+      "open": "Ouvrir le ticket",
+      "reply": "Répondre",
+      "assignToMe": "M’attribuer",
+      "resolve": "Résoudre",
+      "openOrg": "Ouvrir l’organisation {{name}}",
+      "openDevice": "Ouvrir l’appareil {{name}}",
+      "delete": "Supprimer le ticket"
     },
     "status": {
       "new": "Nouveau",
@@ -143,32 +142,7 @@
     "ariaLabel": "Tickets archivés",
     "deleted": "supprimé {{relative}}",
     "restore": "Restaurer",
-    "restoring": "Restauration...",
-    "timeAgo": {
-      "minutes": "{{count}}m",
-      "minutes_one": "{{count}}m",
-      "minutes_other": "{{count}}m",
-      "hours": "{{count}}h",
-      "hours_one": "{{count}}h",
-      "hours_other": "{{count}}h",
-      "days": "{{count}}d",
-      "days_one": "{{count}}d",
-      "days_other": "{{count}}d"
-    },
-    "status": {
-      "new": "Nouveau",
-      "open": "Ouvrir",
-      "pending": "En attente",
-      "on_hold": "En attente",
-      "resolved": "Résolu",
-      "closed": "Fermé"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "Élevée",
-      "normal": "Normal",
-      "low": "Faible"
-    }
+    "restoring": "Restauration..."
   },
   "ticketComposer": {
     "replyVia": {
@@ -415,6 +389,16 @@
     "title": "Créer un ticket",
     "orgsLoadFailed": "Les organisations n’ont pas réussi à charger.",
     "selectOrganization": "Organisation sélectionnée",
+    "orgChange": {
+      "title": "Changer l’organisation pour {{org}} ?",
+      "titleNone": "Retirer l’organisation ?",
+      "message": "Cela efface ce qui appartient à l’organisation actuelle : {{items}}. Le reste du ticket est conservé.",
+      "device": "appareil {{name}}",
+      "requester": "demandeur {{name}}",
+      "form": "formulaire {{name}} avec ses réponses",
+      "confirm": "Changer d’organisation",
+      "keep": "Garder l’organisation"
+    },
     "subject": "Sujet",
     "requesterOptional": "Demandeur (optionnel)",
     "defaultYou": "Par défaut (vous)",
@@ -423,6 +407,10 @@
     "emailOptional": "Email (optionnel)",
     "requesterEmail": "Email du demandeur",
     "deviceOptional": "Appareil (optionnel)",
+    "deviceChecking": "L’appareil est encore en cours de vérification.",
+    "deviceUnread": "Impossible de vérifier l’appareil choisi. Réessayez ou retirez l’appareil.",
+    "linkedDeviceLost": "L’appareil lié n’a pas pu être chargé pour cette organisation. Le ticket n’a aucun appareil tant que vous n’en liez pas un.",
+    "removeDevice": "Retirer l’appareil",
     "category": "Catégorie",
     "categoriesFailed": "Impossible de charger les catégories.",
     "priority": "Priorité",
@@ -433,6 +421,14 @@
     "startFromForm": "Commencez par un formulaire (optionnel)",
     "formsFailed": "Impossible de charger les formulaires d’admission.",
     "blankTicketOption": "Ticket vierge",
+    "answerErrors": {
+      "required": "Ce champ est obligatoire.",
+      "tooLong": "{{max}} caractères au maximum.",
+      "number": "Saisissez un nombre.",
+      "date": "Saisissez une date.",
+      "choice": "Choisissez une des options.",
+      "form": "Certaines réponses ne sont pas valides. Vérifiez le formulaire et réessayez."
+    },
     "priorityOptions": {
       "low": "Faible",
       "normal": "Normal",
@@ -451,10 +447,18 @@
       "description": "Votre filtre indique aussi un assigné, donc rien n’a été chargé. Retirez cette condition pour charger la liste. Vos autres filtres et la recherche sont conservés.",
       "remove": "Retirer le filtre d’assigné"
     },
+    "statusHeld": {
+      "title": "Cet onglet ne contient aucun ticket avec ce statut",
+      "description": "Votre filtre indique un statut que cet onglet n’affiche pas : rien n’a donc été chargé. Retirez cette condition pour charger la liste, ou choisissez un autre onglet. Vos autres filtres et la recherche sont conservés.",
+      "remove": "Retirer le filtre de statut"
+    },
+    "status": "Statut",
+    "device": "Appareil",
     "nameNotKnown": "{{field}} : nom inconnu",
     "refused": {
       "nested": "Les conditions sur les tickets ne peuvent être reliées que par ET, en dehors d’un groupe",
       "twice": "La liste accepte une seule condition sur ce champ",
+      "statusNotInTab": "Cet onglet n’affiche pas les tickets avec ce statut",
       "notHere": "La liste des tickets ne peut pas être filtrée ainsi"
     }
   },
@@ -572,6 +576,10 @@
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
       "confirm": "Supprimer les tickets"
     },
+    "rowDeleteDialog": {
+      "title": "Supprimer le ticket {{number}} ?",
+      "message": "« {{subject}} » est masqué dans toutes les files d’attente. Un administrateur peut le restaurer depuis la file d’attente Archivée."
+    },
     "showMerged": "Afficher les fusionnés",
     "shortcutsButton": "Raccourcis",
     "announce": {
@@ -588,9 +596,6 @@
     "importedOnly": "Importés uniquement"
   },
   "ticketWorkbench": {
-    "notFound": "Ticket non trouvé. Il se peut qu’il ait été supprimé, ou que vous n’y ayez peut-être pas accès.",
-    "loadFailed": "Le ticket n’a pas fonctionné.",
-    "backToQueue": "Retour à la file d’attente",
     "ticketSubject": "Sujet du ticket",
     "subjectEditButton": "Modifier le sujet",
     "openFullPage": "Ouvrir la page entière",
@@ -831,6 +836,7 @@
     },
     "requester": {
       "label": "Demandeur",
+      "contactsOf": "Contacts de {{org}}",
       "someoneElse": "Quelqu’un d’autre...",
       "nameAria": "Nom du demandeur",
       "emailPlaceholder": "Email (optionnel)",
@@ -864,6 +870,7 @@
     },
     "delete": {
       "failed": "Échec de la suppression. Réessayez.",
+      "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si le ticket a été supprimé. La liste est rechargée.",
       "deleted": "Ticket supprimé"
     },
     "deleteDialog": {
@@ -1107,6 +1114,16 @@
       "LINK_GONE": "Ce lien a déjà été supprimé."
     }
   },
+  "ticketRecord": {
+    "object": "ticket",
+    "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}} : {{message}}",
+    "errorTitle": "Impossible de lire le ticket",
+    "notFoundDetail": "Il a peut-être été supprimé, ou vous n’y avez pas accès.",
+    "backToQueue": "Retour à la file d’attente",
+    "number": "Numéro",
+    "requester": "Demandeur"
+  },
   "ticketFocus": {
     "navLabel": "Navigation entre tickets",
     "backTo": "Retour à {{tab}}",
@@ -1115,7 +1132,6 @@
     "next": "Ticket suivant",
     "firstOnPage": "C’est le premier ticket de cette page",
     "lastOnPage": "C’est le dernier ticket de cette page",
-    "more": "Plus d'actions",
     "sections": "Sections du ticket",
     "tabs": {
       "conversation": "Échanges",

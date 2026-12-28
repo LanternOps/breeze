@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "El equipo puente está sin conexión, por lo que no se puede abrir la página. Inténtelo de nuevo cuando el equipo vuelva a estar en línea.",
       "closeFailed": "No se pudo cerrar el túnel",
       "invalidProxyUrl": "El servidor devolvió una dirección de proxy no válida.",
       "invalidTicket": "Este enlace no es válido o ha vencido.",
@@ -426,6 +427,41 @@
     "closedByUser": {
       "title": "Usted cerró esta sesión",
       "body": "La conexión con la página del dispositivo ha finalizado. Reconectar abre una nueva sesión."
+    },
+    "targetErrors": {
+      "tryHttp": "Probar el puerto 80 (HTTP)",
+      "tryHttps": "Probar el puerto 443 (HTTPS)",
+      "portNotAllowed": "El puerto {{port}} de este dispositivo aún no está permitido.",
+      "allowPort": "Abra el dispositivo de red y conéctese desde allí para permitirlo",
+      "timeout": {
+        "title": "El dispositivo no respondió en el puerto {{port}}",
+        "body": "El equipo puente intentó conectarse. Es posible que el dispositivo esté apagado o que no tenga una página web en este puerto.",
+        "bodyBridgeOnline": "El equipo puente {{name}} está en línea e intentó conectarse. Es posible que el dispositivo esté apagado o que no tenga una página web en este puerto."
+      },
+      "refused": {
+        "title": "El dispositivo rechazó la conexión en el puerto {{port}}",
+        "body": "El dispositivo está en la red, pero ningún servicio escucha en este puerto."
+      },
+      "unreachable": {
+        "title": "El equipo puente no puede llegar al dispositivo",
+        "body": "Es posible que el dispositivo esté apagado o que el equipo puente no tenga una ruta hacia él. Verifique también que la dirección sea correcta."
+      },
+      "tlsFailed": {
+        "title": "Falló la conexión segura en el puerto {{port}}",
+        "body": "El puerto responde, pero no se pudo establecer una conexión segura. Es posible que el dispositivo use HTTP sin cifrar en este puerto o solo una versión antigua de cifrado."
+      },
+      "notHttp": {
+        "title": "El puerto {{port}} no ofrece una página web",
+        "body": "El puerto responde, pero no con una página web. Es posible que lo use otro servicio."
+      },
+      "responseTimeout": {
+        "title": "El dispositivo no terminó su respuesta en el puerto {{port}}",
+        "body": "El equipo puente se conectó, pero no llegó una respuesta completa a tiempo. Es posible que el dispositivo esté ocupado o que todavía se esté iniciando."
+      },
+      "connectionClosed": {
+        "title": "El dispositivo cerró la conexión en el puerto {{port}}",
+        "body": "La conexión terminó antes de que el dispositivo enviara una página completa. Es posible que se esté reiniciando o que no acepte este tipo de conexión."
+      }
     }
   },
   "registryEditor": {

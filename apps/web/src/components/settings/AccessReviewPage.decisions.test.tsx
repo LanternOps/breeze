@@ -7,7 +7,7 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me' } })
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } })
 }));
 vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }),
@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 const row = (name: string) => screen.getByText(`${name}@example.test`).closest('tr') as HTMLElement;
-const reviewWindow = () => screen.getByLabelText('Filter').closest<HTMLElement>('.fixed')!;
+const reviewWindow = () => screen.getByLabelText('Filter').closest<HTMLElement>('[role="dialog"]')!;
 const reason = (name: string) => within(row(name)).getByPlaceholderText('Reason (optional)');
 const listReads = () => mocks.fetchWithAuth.mock.calls.filter(([url]) => url === '/access-reviews').length;
 
@@ -260,9 +260,9 @@ describe('a window that is closed while an answer is awaited', () => {
   it('leaves the review opened after it alone when the first one is completed', async () => {
     items = [person('ada', { decision: 'approved' })];
     const release = hold('POST /access-reviews/rev-1/complete');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Complete Review' }));
+    fireEvent.click(await screen.findByTestId('access-review-complete-confirm'));
     close();
     view('Q5 Review');
     await screen.findByText('dee@example.test');
@@ -371,6 +371,18 @@ describe('the due date of an access review', () => {
     await open();
     // Once in the list, once in the window.
     expect(screen.getAllByText(label)).toHaveLength(2);
+  });
+
+  it.each([
+    ['America/Los_Angeles', 'Dec 19, 2019'],
+    ['Pacific/Auckland', 'Dec 20, 2019'],
+  ])('the day a review was completed is the day in %s; its due date stays a calendar day', async (tz, day) => {
+    process.env.TZ = tz;
+    review = { ...review, status: 'completed', dueDate: '2020-01-01T00:00:00.000Z', completedAt: '2019-12-20T04:00:00Z' };
+    render(<AccessReviewPage />);
+    const history = (await screen.findByRole('columnheader', { name: 'Completed' })).closest('table')!;
+    expect(await within(history).findByText(day)).toBeInTheDocument();
+    expect(within(history).getByText('Jan 1, 2020')).toBeInTheDocument();
   });
 
   it('says nothing about being late once the review is finished', async () => {

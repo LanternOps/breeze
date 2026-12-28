@@ -247,6 +247,14 @@ const generateReportFields = {
   type: reportTypeSchema.refine(notInternalReportType, INTERNAL_REPORT_TYPE_MESSAGE),
   config: unparsedConfigSchema,
   format: z.enum(['csv', 'pdf', 'excel']).default('csv'),
+  /** #15373: answer with this many first rows and the counts of the whole
+   *  report. The report is still made in full: never pass it on as `rowLimit`,
+   *  which skips the row ceiling that a run has. */
+  previewRows: z.number().int().min(1).max(50).optional(),
+  /** The saved report that is previewed: its stored site scope applies,
+   *  narrowed by the caller's own. For a preview only; a full run of a saved
+   *  report is `POST /reports/:id/generate`. */
+  reportId: z.string().guid().optional(),
 };
 
 /**
@@ -261,10 +269,15 @@ export const generateReportSchema = z
     withDefaultOwnerScope,
     z.discriminatedUnion('ownerScope', [
       z.object({ ...organizationOwnerFields, ...generateReportFields }),
-      z.object({ ...partnerOwnerFields, ...generateReportFields }),
+      // The builder makes no partner-owned report, so it previews none.
+      z.object({ ...partnerOwnerFields, ...generateReportFields, reportId: z.never().optional() }),
     ]),
   )
   .transform((body, ctx) => {
+    if (body.reportId !== undefined && body.previewRows === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['reportId'], message: 'reportId is only for a preview (previewRows)' });
+      return z.NEVER;
+    }
     const parsed = reportTypeDef(body.type).configSchema.safeParse(body.config);
     if (!parsed.success) {
       forwardIssues(ctx, parsed.error, ['config']);

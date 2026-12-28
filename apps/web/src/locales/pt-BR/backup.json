@@ -42,6 +42,13 @@
     "entry_mismatch": "A contagem de arquivos não corresponde à do ponto de restauração anterior. Execute o backup novamente para criar um ponto de restauração.",
     "newer_backup": "Um backup mais recente terminou primeiro. O Breeze manteve o resultado mais recente. Nenhuma ação é necessária."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Recomeçou do início",
+    "startedOver": "O backup anterior, não concluído, tinha mais de 4,5 dias e não pôde ser continuado. Este backup recomeçou do início.",
+    "startedOverHelp": "O que ajuda: iniciar antes a próxima execução (um agendamento mais frequente ou “{{button}}”), fazer backup de menos dados, usar uma conexão mais rápida, reiniciar o dispositivo com menos frequência.",
+    "willNotFinishLabel": "Tempo insuficiente para terminar",
+    "willNotFinish": "Na velocidade atual, este backup ainda precisa de cerca de {{need}}, mas a última execução que pode continuá-lo deve começar em até {{left}} e pode durar no máximo 24 horas."
+  },
   "seedJobs": {
     "checkpointed": "Ponto de controle enviado",
     "uploading": "Enviando arquivos",
@@ -129,10 +136,6 @@
     "tryAgain": "Tentar novamente",
     "backupJobs": "Jobs de backup",
     "trackJobExecutionStatusAndTroubleshootErrors": "Acompanhe o status de execução dos jobs e solucione erros.",
-    "searchDevice": "Pesquisar dispositivo",
-    "searchDevice2": "Pesquisar dispositivo...",
-    "filterByStatus": "Filtrar por status",
-    "allStatus": "Todos os status",
     "running": "Em execução",
     "failed": "Falhou",
     "completed": "Concluído",
@@ -140,8 +143,6 @@
     "partial": "Parcial",
     "queued": "Na fila",
     "cancelled": "Cancelado",
-    "filterByConfig": "Filtrar por configuração",
-    "allConfigs": "Todas as configurações",
     "device": "Dispositivo",
     "config": "Configuração",
     "type": "Tipo",
@@ -151,7 +152,6 @@
     "size": "Tamanho",
     "errors": "Erros",
     "actions": "Ações",
-    "noBackupJobsMatchYourFilters": "Nenhum job de backup corresponde aos seus filtros.",
     "cancel": "Cancelar",
     "stop": "Parar",
     "failedToCancelJob": "Falha ao cancelar o trabalho",
@@ -210,12 +210,16 @@
     "alreadyStopped": "Já interrompidos",
     "linkedJobNotFound": "O trabalho de backup deste link não foi encontrado. Ele pode ter sido excluído ou pertencer a outra organização."
   },
+  "backupJobFilters": {
+    "category": "Job de backup",
+    "search": "Pesquisar por dispositivo ou configuração",
+    "notHere": "A lista de jobs de backup não pode ser filtrada por isto"
+  },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nenhuma linha do tempo de provedor disponível ainda.",
     "storageUsageTrendByProviderOverTime": "Tendência de uso de armazenamento por provedor ao longo do tempo",
     "providerUsageHistoryChart": "Gráfico de histórico de uso do provedor",
     "total": "Total",
-    "backupOverview": "Visão geral de backup",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Monitore cobertura de proteção, tendências de armazenamento e atividade recente.",
     "runAllBackups": "Executar todos os backups",
     "noBackupMetricsYetConfigureABackupPolicy": "Ainda não há métricas de backup. Configure uma política de backup para começar a acompanhar a cobertura de proteção.",

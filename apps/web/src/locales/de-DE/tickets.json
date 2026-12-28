@@ -37,7 +37,7 @@
     "assist": "Aus Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Arbeitsart"
+    "workTypeOf": "Arbeitsart: {{name}}"
   },
   "workType": {
     "label": "Arbeitsart",
@@ -81,6 +81,7 @@
     "loading": "Tickets werden geladen...",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
     "empty": "Keine Tickets für dieses Gerät.",
+    "newestShown": "Die neuesten {{shown}} von {{count}} Tickets werden angezeigt.",
     "status": {
       "new": "Neu",
       "open": "Offen",
@@ -105,16 +106,14 @@
     "clearFilters": "Filter zurücksetzen",
     "ariaLabel": "Ticketwarteschlange",
     "selectTicket": "Wählen Sie {{ticket}}",
-    "timeAgo": {
-      "minutes": "Vor {{count}}m",
-      "minutes_one": "Vor {{count}}m",
-      "minutes_other": "Vor {{count}}m",
-      "hours": "Vor {{count}}h",
-      "hours_one": "Vor {{count}}h",
-      "hours_other": "Vor {{count}}h",
-      "days": "Vor {{count}}d",
-      "days_one": "Vor {{count}}d",
-      "days_other": "Vor {{count}}d"
+    "menu": {
+      "open": "Ticket öffnen",
+      "reply": "Antworten",
+      "assignToMe": "Mir zuweisen",
+      "resolve": "Lösen",
+      "openOrg": "Organisation {{name}} öffnen",
+      "openDevice": "Gerät {{name}} öffnen",
+      "delete": "Ticket löschen"
     },
     "status": {
       "new": "Neu",
@@ -143,32 +142,7 @@
     "ariaLabel": "Archivierte Tickets",
     "deleted": "gelöscht {{relative}}",
     "restore": "Wiederherstellen",
-    "restoring": "Wiederherstellung…",
-    "timeAgo": {
-      "minutes": "Vor {{count}}m",
-      "minutes_one": "Vor {{count}}m",
-      "minutes_other": "Vor {{count}}m",
-      "hours": "Vor {{count}}h",
-      "hours_one": "Vor {{count}}h",
-      "hours_other": "Vor {{count}}h",
-      "days": "Vor {{count}}d",
-      "days_one": "Vor {{count}}d",
-      "days_other": "Vor {{count}}d"
-    },
-    "status": {
-      "new": "Neu",
-      "open": "Offen",
-      "pending": "Ausstehend",
-      "on_hold": "In der Warteschleife",
-      "resolved": "Gelöst",
-      "closed": "Geschlossen"
-    },
-    "priority": {
-      "urgent": "Dringend",
-      "high": "Hoch",
-      "normal": "Normal",
-      "low": "Niedrig"
-    }
+    "restoring": "Wiederherstellung…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -415,6 +389,16 @@
     "title": "Ticket erstellen",
     "orgsLoadFailed": "Die Organisationen konnten nicht geladen werden.",
     "selectOrganization": "Organisation auswählen",
+    "orgChange": {
+      "title": "Organisation zu {{org}} ändern?",
+      "titleNone": "Organisation entfernen?",
+      "message": "Dabei wird geleert, was zur jetzigen Organisation gehört: {{items}}. Der Rest des Tickets bleibt erhalten.",
+      "device": "Gerät {{name}}",
+      "requester": "Anforderer {{name}}",
+      "form": "Formular {{name}} mit seinen Antworten",
+      "confirm": "Organisation ändern",
+      "keep": "Organisation behalten"
+    },
     "subject": "Betreff",
     "requesterOptional": "Anforderer (optional)",
     "defaultYou": "Standard (Sie)",
@@ -423,6 +407,10 @@
     "emailOptional": "E-Mail (optional)",
     "requesterEmail": "E-Mail des Antragstellers",
     "deviceOptional": "Gerät (optional)",
+    "deviceChecking": "Das Gerät wird noch geprüft.",
+    "deviceUnread": "Das gewählte Gerät konnte nicht geprüft werden. Versuchen Sie es erneut oder entfernen Sie das Gerät.",
+    "linkedDeviceLost": "Das verknüpfte Gerät konnte für diese Organisation nicht geladen werden. Das Ticket hat kein Gerät, bis Sie eines verknüpfen.",
+    "removeDevice": "Gerät entfernen",
     "category": "Kategorie",
     "categoriesFailed": "Die Kategorien konnten nicht geladen werden.",
     "priority": "Priorität",
@@ -433,6 +421,14 @@
     "startFromForm": "Beginnen Sie mit einem Formular (optional)",
     "formsFailed": "Die Aufnahmeformulare konnten nicht geladen werden.",
     "blankTicketOption": "Leeres Ticket",
+    "answerErrors": {
+      "required": "Dieses Feld ist erforderlich.",
+      "tooLong": "Höchstens {{max}} Zeichen.",
+      "number": "Geben Sie eine Zahl ein.",
+      "date": "Geben Sie ein Datum ein.",
+      "choice": "Wählen Sie eine der Optionen.",
+      "form": "Einige Antworten sind ungültig. Prüfen Sie das Formular und versuchen Sie es erneut."
+    },
     "priorityOptions": {
       "low": "Niedrig",
       "normal": "Normal",
@@ -451,10 +447,18 @@
       "description": "Ihr Filter nennt ebenfalls einen Beauftragten, deshalb wurde nichts geladen. Entfernen Sie diese Bedingung, um die Liste zu laden. Ihre anderen Filter und die Suche bleiben erhalten.",
       "remove": "Beauftragtenfilter entfernen"
     },
+    "statusHeld": {
+      "title": "Diese Registerkarte enthält keine Tickets mit diesem Status",
+      "description": "Ihr Filter nennt einen Status, den diese Registerkarte nicht auflistet, daher wurde nichts geladen. Entfernen Sie diese Bedingung, um die Liste zu laden, oder wählen Sie eine andere Registerkarte. Ihre anderen Filter und die Suche bleiben erhalten.",
+      "remove": "Statusfilter entfernen"
+    },
+    "status": "Status",
+    "device": "Gerät",
     "nameNotKnown": "{{field}}: Name nicht bekannt",
     "refused": {
       "nested": "Bedingungen für Tickets können nur mit UND und außerhalb einer Gruppe verknüpft werden",
       "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
+      "statusNotInTab": "Diese Registerkarte listet keine Tickets mit diesem Status auf",
       "notHere": "Die Ticketliste kann hiernach nicht gefiltert werden"
     }
   },
@@ -572,6 +576,10 @@
       "message": "Dadurch werden sie aus allen Warteschlangen ausgeblendet. Ein Administrator kann sie aus dem Archiv wiederherstellen.",
       "confirm": "Tickets löschen"
     },
+    "rowDeleteDialog": {
+      "title": "Ticket {{number}} löschen?",
+      "message": "„{{subject}}“ wird aus allen Warteschlangen ausgeblendet. Ein Administrator kann es aus der Warteschlange „Archiviert“ wiederherstellen."
+    },
     "showMerged": "Zusammengeführte anzeigen",
     "shortcutsButton": "Kürzel",
     "announce": {
@@ -588,9 +596,6 @@
     "importedOnly": "Nur importierte"
   },
   "ticketWorkbench": {
-    "notFound": "Ticket nicht gefunden. Möglicherweise wurde es gelöscht oder Sie haben keinen Zugriff darauf.",
-    "loadFailed": "Das Laden des Tickets ist fehlgeschlagen.",
-    "backToQueue": "Zurück zur Warteschlange",
     "ticketSubject": "Betreff des Tickets",
     "subjectEditButton": "Betreff bearbeiten",
     "openFullPage": "Ganze Seite öffnen",
@@ -831,6 +836,7 @@
     },
     "requester": {
       "label": "Anforderer",
+      "contactsOf": "Kontakte von {{org}}",
       "someoneElse": "Jemand anderes…",
       "nameAria": "Name des Antragstellers",
       "emailPlaceholder": "E-Mail (optional)",
@@ -864,6 +870,7 @@
     },
     "delete": {
       "failed": "Das Löschen ist fehlgeschlagen. Wiederholen.",
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket gelöscht wurde. Die Liste wird neu geladen.",
       "deleted": "Ticket gelöscht"
     },
     "deleteDialog": {
@@ -1107,6 +1114,16 @@
       "LINK_GONE": "Diese Verknüpfung wurde bereits entfernt."
     }
   },
+  "ticketRecord": {
+    "object": "Ticket",
+    "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}}: {{message}}",
+    "errorTitle": "Das Ticket konnte nicht gelesen werden",
+    "notFoundDetail": "Möglicherweise wurde es gelöscht oder Sie haben keinen Zugriff darauf.",
+    "backToQueue": "Zurück zur Warteschlange",
+    "number": "Nummer",
+    "requester": "Anforderer"
+  },
   "ticketFocus": {
     "navLabel": "Ticket-Navigation",
     "backTo": "Zurück zu {{tab}}",
@@ -1115,7 +1132,6 @@
     "next": "Nächstes Ticket",
     "firstOnPage": "Dies ist das erste Ticket auf dieser Seite",
     "lastOnPage": "Dies ist das letzte Ticket auf dieser Seite",
-    "more": "Weitere Aktionen",
     "sections": "Ticketbereiche",
     "tabs": {
       "conversation": "Unterhaltung",

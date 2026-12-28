@@ -114,5 +114,11 @@
   "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Cette personne possède des principaux de service actifs. Désactivez-les avant de la déplacer.",
   "USER_MOVE_NOT_ACTIVE": "Seul un compte actif peut être déplacé.",
   "USER_MOVE_NO_SIGN_IN": "Cette personne n’a pas de mot de passe et l’organisation n’a aucun fournisseur SSO actif : elle ne pourrait pas se connecter après le déplacement.",
-  "USER_MOVE_OUTRANKED": "Vous ne pouvez pas déplacer une personne dont le rôle est supérieur au vôtre."
+  "USER_MOVE_OUTRANKED": "Vous ne pouvez pas déplacer une personne dont le rôle est supérieur au vôtre.",
+  "ALREADY_EMAILED": "Cette facture a déjà été envoyée par courriel. Utilisez le renvoi pour l'envoyer de nouveau.",
+  "EMAIL_IN_PROGRESS": "Breeze envoie cette facture par courriel en ce moment. Rien n'a été envoyé de nouveau. Regardez de nouveau dans une minute.",
+  "EMAIL_REFUSED": "Le serveur de messagerie a refusé le courriel. Rien n'a été envoyé.",
+  "EMAIL_REFUSED_RETRYING": "Le serveur de messagerie a refusé le courriel. Rien n'a été envoyé. Breeze continue d'essayer de l'envoyer au contact de facturation.",
+  "EMAIL_UNCONFIRMED": "Le serveur de messagerie n'a pas confirmé le courriel. Le client l'a peut-être reçu. Vérifiez avant de l'envoyer de nouveau.",
+  "EMAIL_NOT_RECORDED": "Le courriel a été envoyé, mais Breeze n'a pas pu l'enregistrer. Ne l'envoyez pas de nouveau."
 }

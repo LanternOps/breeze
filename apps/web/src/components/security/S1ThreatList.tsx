@@ -365,6 +365,7 @@ export default function S1ThreatList() {
             provider="SentinelOne"
             statusUrl="/s1/status"
             integrationHref="/integrations#sentinelone"
+            object={t("common:stateParts.objects.threats")}
             noneText={t("securityS1ThreatList.noSentinelOneThreatsFound")}
             filtered={filtered}
             onClearFilters={clearFilters}
