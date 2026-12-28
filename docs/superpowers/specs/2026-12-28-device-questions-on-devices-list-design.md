@@ -324,7 +324,8 @@ A statement has a 500 ms limit and a request a 1,500 ms deadline. "Answered" mea
 | 3 plain facts, plain sort; 3 JSON facts, 1 plain, sort by a JSON fact | answered |
 | all 5 JSON facts and a sort by a JSON fact, with AND; the same 5 or 3 plain facts with OR | **over the limit**: the list says to narrow the filter |
 
-So **no security field needs a stored value** for the list. OneDrive uses plain columns; it was not measured.
+So **no security field needs a stored value** for the list. Requests that combine JSON facts with a JSON sort came close to
+the limit, so the next measurement can change this. OneDrive uses plain columns; it was not measured.
 
 **The measurement that decides.** P3 (security) and P5 (OneDrive) repeat this for rows, tile counts, export, targets and the
 evaluation of a group, with reports of realistic size. A JSON fact gets a stored value only if it is not answered (a) alone,
