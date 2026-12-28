@@ -96,6 +96,21 @@ describe('older versions of an agreement template', () => {
     expect(await screen.findByText('Text of two')).toBeInTheDocument();
   });
 
+  it('keeps the preview in the address, beside the open version', async () => {
+    window.location.hash = '#preview=1';
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    expect(await screen.findByTestId('template-preview')).toBeInTheDocument();
+    open(2);
+    expect(window.location.hash).toBe('#preview=1&version=v2');
+    fireEvent.click(await screen.findByTestId('template-version-close'));
+    fireEvent.click(screen.getByTestId('template-preview-toggle'));
+    expect(screen.queryByTestId('template-preview')).toBeNull();
+    expect(window.location.hash).toBe('');
+    fireEvent.click(screen.getByTestId('template-preview-toggle'));
+    expect(screen.getByTestId('template-preview')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#preview=1');
+  });
+
   it('takes only its own part of the address away when it is closed', async () => {
     window.location.hash = '#other=1&version=v1';
     await editor();

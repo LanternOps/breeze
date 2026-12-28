@@ -239,9 +239,10 @@ export function pax8Status(): Promise<Response> {
   return fetchWithAuth(`${PAX8_BASE}/status`);
 }
 
-export function pax8Search(q: string, vendor?: string): Promise<Response> {
+export function pax8Search(q: string, vendor?: string, limit?: number): Promise<Response> {
   const params = new URLSearchParams({ q });
   if (vendor) params.set('vendor', vendor);
+  if (limit) params.set('limit', String(limit));
   return fetchWithAuth(`${PAX8_BASE}/search?${params.toString()}`);
 }
 
