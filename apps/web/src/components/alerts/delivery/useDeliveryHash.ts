@@ -5,7 +5,7 @@ import { useHashState } from '@/lib/useHashState';
 
 /** The preview's own choice comes first (`#preview/high/cpu/all`); every other part of the page adds a `key=value`. */
 export const DELIVERY_HASH_TABS = ['preview'] as const;
-type DeliveryHashKey = 'channel' | 'rule' | 'escalation' | 'q' | 'type';
+type DeliveryHashKey = 'channel' | 'rule' | 'escalation' | 'q' | 'type' | 'ruleq' | 'policyq';
 
 /** One value of the page's address, '' when it is not there. Writing replaces the entry, so Back leaves the page. */
 export function useDeliveryHashKey(key: DeliveryHashKey): [string, (value: string) => void] {

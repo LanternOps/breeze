@@ -248,7 +248,9 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-medium">{m.ruleName}</span>
-                    <span className="rounded-full border px-2 py-0.5 text-xs">{m.severity}</span>
+                    <span className="rounded-full border px-2 py-0.5 text-xs">
+                      {t(/* i18n-dynamic */ `detectionRules.severity.${m.severity}`, { defaultValue: m.severity })}
+                    </span>
                     {m.tags.map((tag) => (
                       <span key={tag} className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                         {tag}

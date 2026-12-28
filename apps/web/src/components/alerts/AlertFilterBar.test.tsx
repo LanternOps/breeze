@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
   useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle' });
-  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme' }], error: null } as never);
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizationsFailure: null, organizations: [{ id: 'org-1', name: 'Acme' }], error: null } as never);
   fetchMock.mockImplementation(async (url) => {
     const path = String(url);
     if (path.startsWith('/devices/options')) {
@@ -100,6 +100,19 @@ describe('AlertFilterBar', () => {
     fireEvent.click(acme);
     fireEvent.click(editor.getByRole('button', { name: 'Apply' }));
     expect(setFilter.mock.calls.at(-1)![0]).toEqual({ operator: 'AND', conditions: [{ field: 'device.orgId', operator: 'in', value: ['org-9', 'org-1'] }] });
+  });
+
+  it.each([
+    ['loading while the organizations are read, also when another read failed', { organizations: [], organizationsLoaded: false, organizationsFailure: null, error: 'sites' }, 'Loading…'],
+    ['a failed read', { organizations: [], organizationsLoaded: false, organizationsFailure: 'unavailable', error: null }, 'Organizations could not be loaded'],
+    ['the id when the list does not hold it', {}, OTHER],
+    ['its name', { organizations: [{ id: OTHER, name: 'Globex' }] }, 'Globex'],
+  ])('the chip of the organization shows %s', (_name, store, text) => {
+    useOrgStore.setState(store as never);
+    render(<Host conditions={[{ field: 'orgId', operator: 'equals', value: OTHER }]} />);
+    const chip = screen.getByTestId('alert-filter-chip-orgId');
+    expect(chip).toHaveTextContent(text);
+    expect(chip).not.toHaveTextContent('Unknown organization');
   });
 
   it('offers only the devices of the organization and the site in view', async () => {

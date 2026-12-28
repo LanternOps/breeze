@@ -8,6 +8,7 @@
  */
 import { act } from '@testing-library/react';
 import { vi, type Mock } from 'vitest';
+import { useAuthStore } from '@/stores/auth';
 import type { Organization } from '@/components/settings/organizationTypes';
 import type { AccountReadinessResponse, ReadinessCapabilities, ReadinessOrg } from '@/lib/orgReadiness';
 
@@ -142,6 +143,11 @@ export function mockBoardApi(fetchMock: Mock, opts: BoardApiOptions = {}): Board
   return { state, readinessCalls };
 }
 
+/** Signs a person in to the real auth store, which the list reads for its saved columns and sorting. */
+export function signInForBoard(permissions: Array<{ resource: string; action: string }> = [{ resource: '*', action: '*' }]): void {
+  useAuthStore.setState({ user: { id: 'u-1', permissions, canManagePartnerWide: true } as never });
+}
+
 /** Advance fake timers inside act; default 0 settles a resolved mock fetch's microtask chain. */
 export async function flush(ms = 0): Promise<void> {
   await act(async () => {
@@ -151,6 +157,6 @@ export async function flush(ms = 0): Promise<void> {
 
 /** Rendered order of the DESKTOP table's rows, top to bottom (the phone cards also render in jsdom). */
 export const renderedRowIds = (): string[] =>
-  Array.from(document.querySelectorAll('[data-testid="responsive-table-desktop"] [data-testid^="org-board-row-"]')).map((el) =>
-    (el.getAttribute('data-testid') ?? '').replace('org-board-row-', ''),
+  Array.from(document.querySelectorAll('[data-testid="responsive-table-desktop"] [data-testid^="org-board-table-row-"]')).map((el) =>
+    (el.getAttribute('data-testid') ?? '').replace('org-board-table-row-', ''),
   );

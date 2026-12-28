@@ -5,6 +5,7 @@ import "@/lib/i18n";
 import { YARA_BUILTIN_RULE_SET_ID, YARA_MAX_RULE_SETS_PER_POLICY } from "@breeze/shared";
 import { listRuleSets, type YaraRuleSetSummary } from "../../security/detectionRules/ruleSetsApi";
 import RuleSetBadges from "../../security/detectionRules/RuleSetBadges";
+import { ENTITY_LINK_CLASS } from "../../shared/EntityLink";
 import type { FeatureLinkErrorDetail } from "./useFeatureLink";
 import { useFeatureDirty } from "./featureEditing";
 
@@ -241,7 +242,8 @@ export default function RuleSetPicker({
                 data-highlighted={isHighlighted ? "true" : "false"}
                 className={`rounded-md px-2 py-1.5 ${isHighlighted ? "bg-destructive/10 ring-1 ring-destructive" : ""}`}
               >
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                <label className="flex min-w-0 cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     data-testid={`rule-set-option-${s.id}`}
@@ -252,6 +254,15 @@ export default function RuleSetPicker({
                   <span className="font-medium">{s.name}</span>
                   <RuleSetBadges set={s} testIdPrefix="rule-set-option-badge" />
                 </label>
+                <a
+                  href={`/security/detection-rules#${encodeURIComponent(s.id)}`}
+                  aria-label={t("configurationPolicies.featureTabs.storedChoice.open", { name: s.name })}
+                  data-testid={`rule-set-open-${s.id}`}
+                  className={`${ENTITY_LINK_CLASS} shrink-0 text-xs text-muted-foreground`}
+                >
+                  {t("configurationPolicies.featureTabs.featureTabShell.openParent")}
+                </a>
+                </div>
               </li>
             );
           })}

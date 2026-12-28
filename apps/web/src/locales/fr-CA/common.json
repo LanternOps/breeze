@@ -925,6 +925,12 @@
       "numberHint": "{{mod}}1–9 pour ouvrir",
       "thisCustomerOnly": "Ce client seulement",
       "partnerWide": "Tout le partenaire",
+      "openThen": {
+        "device": "Ouvrez un appareil, puis {{tab}}",
+        "policy": "Ouvrez une politique, puis {{tab}}",
+        "baseline": "Ouvrez une référence de conformité, puis {{tab}}",
+        "organization": "Ouvrez les paramètres d’une organisation, puis {{tab}}"
+      },
       "siteTabs": {
         "policies": "Politiques de configuration",
         "details": "Détails"
@@ -3426,6 +3432,13 @@
       "confirmBody": "Les étapes retirées ne sont plus suggérées et quittent cette liste."
     },
     "empty": "Aucun correctif mémorisé pour l’instant. Les correctifs apparaissent ici après leur exécution et l’observation de leur résultat.",
+    "sort": {
+      "reading": "Lecture de tous les correctifs pour les trier…",
+      "off": "Afficher sans tri",
+      "partial": "Seuls {{shown}} correctifs sur {{total}} ont été lus et triés. Filtrez la liste pour trier les autres.",
+      "failed": "Les correctifs n'ont pas tous pu être lus, ils ne sont donc pas triés.",
+      "changed": "La liste a changé pendant la lecture, un correctif peut donc manquer."
+    },
     "loadMore": "Charger plus",
     "never": "Jamais",
     "retry": "Réessayer",
@@ -3594,6 +3607,7 @@
     },
     "objects": {
       "sites": "sites",
+      "organizations": "organisations",
       "catalogItems": "articles du catalogue",
       "configurationPolicies": "politiques de configuration",
       "peripheralPolicies": "politiques de périphériques",
@@ -3616,6 +3630,7 @@
       "remediations": "corrections",
       "elevationRequests": "demandes d’élévation",
       "findings": "constats",
+      "documents": "documents",
       "scripts": "scripts",
       "backupJobs": "tâches de sauvegarde",
       "monitors": "moniteurs",

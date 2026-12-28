@@ -3,10 +3,18 @@
     "live": {
       "label": "Updating live"
     },
+    "organization": {
+      "refused": "This organization cannot be shown.",
+      "showAll": "Show all organizations",
+      "otherInLink": "This link is for {{linked}}, but {{current}} is selected in the header. You see {{current}}.",
+      "unknownInLink": "This link is for an organization that you cannot see. You see {{current}}, which is selected in the header.",
+      "switchTo": "Switch to {{name}}",
+      "stay": "Stay with {{name}}"
+    },
     "list": {
       "clearFilters": "Clear filters",
       "emptyDescription": "Runs triggered by alerts, schedules, tickets, and manual actions will appear here once an agent executes.",
-      "emptyFilteredDescription": "No runs match these filters. Try a different agent or status.",
+      "emptyFilteredDescription": "No runs match these filters. Change or clear the filters.",
       "emptyConfigureLink": "Configure AI agents",
       "columns": {
         "started": "Started",
@@ -2939,6 +2947,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Tier 2 tools auto-execute with audit logging. Tier 3 tools still require approval.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Like Action Plan, plus live screenshots between steps and a persistent Stop button.",
     "untitled": "Untitled",
+    "titleWithheld": "Title not shown",
+    "personUnknown": "Name not available",
+    "peopleLoadFailed": "The names of the users could not be loaded.",
     "billedToPartnerKey": "Billed to your key — AI usage goes to your own Anthropic account, not Breeze AI credits",
     "billedToPartnerKeyViaEndpoint": "Billed to your key via {{name}}: AI usage goes to your own Anthropic account, not Breeze AI credits",
     "creditsRemaining": "Breeze AI credits remaining",
@@ -2963,6 +2974,8 @@
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
     "noFlaggedSessions": "No flagged AI sessions",
     "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
+    "loadOlder": "Load older",
+    "olderLoadFailed": "The older conversations could not be loaded.",
     "sessionStatus": {
       "active": "Active",
       "closed": "Closed",
@@ -7820,6 +7833,14 @@
       "notSet": "Not set",
       "ticketsFor": "Tickets for {{orgName}}",
       "ticketsForOrg": "Organization tickets",
+      "openDeviceTickets": "Open tickets on this site's devices",
+      "noOpenTickets": "No open tickets",
+      "noMonitoredAssets": "No monitored assets",
+      "noPrinters": "No printers",
+      "noBaselines": "No baselines",
+      "unacknowledgedChanges": "Unacknowledged network changes",
+      "noUnacknowledgedChanges": "No unacknowledged changes",
+      "noSoftware": "No software found",
       "couldNotLoad": "Could not load",
       "noOpenAlerts": "No open alerts",
       "noNetworkAssets": "No network assets",
@@ -9347,9 +9368,8 @@
       "users": "Technicians"
     },
     "empty": "No memory blocks here yet.",
-    "loading": "Loading memory…",
     "loadFailed": "Failed to load memory.",
-    "retry": "Try again",
+    "truncated": "Only the {{count}} most recently updated memories are listed.",
     "columns": {
       "subject": "Subject",
       "type": "Type",
@@ -9379,6 +9399,10 @@
     },
     "confirm": "Confirm",
     "retract": "Retract",
+    "retractConfirm": {
+      "title": "Retract this memory?",
+      "message": "Wisp stops using “{{subject}}” at once. You can’t undo this here: a retracted memory can’t be confirmed again."
+    },
     "confirmed": "Memory confirmed.",
     "retracted": "Memory retracted.",
     "confirmFailed": "Failed to confirm memory.",
@@ -9386,10 +9410,48 @@
     "fromConversation": "From conversation",
     "pickOrg": "Select a client",
     "pickUser": "Select a technician",
+    "pickedUnavailable": "Not available",
+    "technician": "Technician:",
     "pickPrompt": "Choose one above to see its memory.",
+    "ownerOnly": "Only the person can confirm or retract their own memories.",
     "showContent": "Show content",
-    "subjectFallback": "Standing instruction",
     "hideContent": "Hide content",
+    "noDetails": "There is nothing more to show.",
+    "deviceGone": "The device is no longer available.",
+    "field": {
+      "text": "Wording",
+      "said": "What was said",
+      "summary": "Summary",
+      "outcome": "Outcome",
+      "severity": "Severity",
+      "resolvedBy": "Resolved by",
+      "condition": "Applies when",
+      "until": "Valid until",
+      "effect": "Rule",
+      "verb": "Action",
+      "targetLabels": "Devices",
+      "evidence": "Related records",
+      "useful": "Useful",
+      "note": "Note"
+    },
+    "effectValue": {
+      "deny": "Must not happen",
+      "prefer": "Preferred",
+      "require": "Required"
+    },
+    "verbValue": {
+      "reboot": "Restart",
+      "shutdown": "Shutdown",
+      "run_script": "Run a script",
+      "patch_install": "Patch installation",
+      "any_change": "Any change"
+    },
+    "severityValue": {
+      "info": "For information",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
     "conversationUnavailable": "This conversation is no longer available.",
     "usersLoadFailed": "Couldn't load technicians."
   },

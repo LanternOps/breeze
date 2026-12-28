@@ -7,9 +7,17 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
+import { useHashParams } from '@/lib/useHashParams';
+import { writeHashKeys } from '@/lib/hashParams';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import HashLink from '../shared/HashLink';
 import { ReadRegion, useRead } from '../shared/states';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { readListBody, rowsIn } from '../security/readListBody';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
+import { DNS_TABS, domainsProblem, parseDomains } from './dnsView';
 
 type PolicyType = 'blocklist' | 'allowlist';
 
@@ -90,8 +98,17 @@ function PolicySyncState({ policy }: { policy: Policy }) {
 export default function DnsSecurityPoliciesTab() {
   const { t } = useTranslation('security');
   const [showAddModal, setShowAddModal] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [domainDraft, setDomainDraft] = useState('');
+  const mayChange = usePermissions().can('organizations', 'write');
+  const showOrg = useShowRowOrganization();
+  // The open policy is in the address: `#policies&policy=<id>`.
+  const [params, setParams] = useHashParams(DNS_TABS);
+  const expandedId = params?.policy?.[0] ?? null;
+  // What was typed stays with its policy, also while another one is open.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  useUnsavedForm(Object.values(drafts).some((text) => text.trim() !== ''));
+  const setDraft = (policyId: string, text: string) => setDrafts((prev) => ({ ...prev, [policyId]: text }));
+  const [problem, setProblem] = useState<{ policyId: string; text: string } | null>(null);
+  const [removing, setRemoving] = useState<{ policy: Policy; domain: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const read = useRead(
@@ -103,11 +120,12 @@ export default function DnsSecurityPoliciesTab() {
   /**
    * Apply add/remove changes to a policy's domain list. Both inputs are
    * arrays so a single PATCH can do bulk paste + bulk delete atomically.
+   * Answers whether the server took them.
    */
   const patchDomains = async (
     policyId: string,
     delta: { add?: PolicyDomain[]; remove?: string[] }
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     setBusy(true);
     try {
       const result = await runAction({
@@ -121,9 +139,11 @@ export default function DnsSecurityPoliciesTab() {
       });
       surfaceSyncWarning(result);
       read.reload();
+      return true;
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      // runAction already surfaced a toast; nothing else inline.
+      // runAction already surfaced a toast, or the login page takes over.
+      if (!(err instanceof ActionError)) throw err;
+      return false;
     } finally {
       setBusy(false);
     }
@@ -131,43 +151,39 @@ export default function DnsSecurityPoliciesTab() {
 
   /**
    * Add domains from the editor. Accepts a single domain OR a bulk paste
-   * (newline / comma / whitespace separated). Trims + filters empties +
-   * de-dupes against the existing list before sending.
+   * (newline / comma / whitespace separated), less what the list already
+   * holds. What cannot be sent is said, and the text stays until it is saved.
    */
   const handleAddDomains = async (policy: Policy) => {
-    const raw = domainDraft.trim();
-    if (!raw) return;
+    const typed = drafts[policy.id] ?? '';
     const existing = new Set(policy.domains.map((d) => d.domain.toLowerCase()));
-    const incoming = raw
-      .split(/[\s,]+/)
-      .map((s) => s.trim().toLowerCase())
-      .filter((s) => s.length > 0 && s.length <= 500 && !existing.has(s));
-    if (incoming.length === 0) {
-      setDomainDraft('');
-      return;
-    }
-    await patchDomains(policy.id, {
-      add: incoming.map((domain) => ({ domain })),
-    });
-    setDomainDraft('');
+    const incoming = parseDomains(typed).filter((domain) => !existing.has(domain));
+    const text = incoming.length === 0 ? t('dnsSecurityDnsSecurityPoliciesTab.problems.allListed') : domainsProblem(incoming, t);
+    setProblem(text ? { policyId: policy.id, text } : null);
+    if (text) return;
+    if (!(await patchDomains(policy.id, { add: incoming.map((domain) => ({ domain })) }))) return;
+    // Text typed while the request ran was not part of it.
+    setDrafts((prev) => (prev[policy.id] === typed ? { ...prev, [policy.id]: '' } : prev));
   };
 
-  const handleRemoveDomain = async (policy: Policy, domain: string) => {
-    await patchDomains(policy.id, { remove: [domain] });
+  const removeDomain = async () => {
+    if (removing && (await patchDomains(removing.policy.id, { remove: [removing.domain] }))) setRemoving(null);
   };
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-medium">{t('dnsSecurityDnsSecurityPoliciesTab.title')}</h2>
-        <button
-          type="button"
-          onClick={() => setShowAddModal(true)}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('dnsSecurityDnsSecurityPoliciesTab.actions.newPolicy')}
-        </button>
+        {mayChange && (
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            {t('dnsSecurityDnsSecurityPoliciesTab.actions.newPolicy')}
+          </button>
+        )}
       </div>
 
       <ReadRegion
@@ -191,41 +207,46 @@ export default function DnsSecurityPoliciesTab() {
             const isExpanded = expandedId === policy.id;
             return (
               <div key={policy.id} className="rounded-md border bg-card">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDomainDraft('');
-                    setExpandedId(isExpanded ? null : policy.id);
-                  }}
-                  className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-muted/30"
-                >
-                  <div>
-                    <div className="text-sm font-medium">
+                <div className="px-4 pb-3 hover:bg-muted/30">
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() => setParams({ policy: isExpanded ? null : policy.id })}
+                    className="flex w-full items-center justify-between gap-3 pt-3 text-left"
+                  >
+                    <span className="min-w-0 break-words text-sm font-medium">
                       {policy.name}{' '}
                       <span
                         className={`ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
                           policy.type === 'blocklist'
-                            ? 'bg-destructive/15 text-destructive'
-                            : 'bg-success/15 text-success'
+                            ? 'bg-destructive/15 text-destructive-ink'
+                            : 'bg-success/15 text-success-ink'
                         }`}
                       >
                         {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPoliciesTab.policyTypes.${policy.type}`)}
                       </span>
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {t('dnsSecurityDnsSecurityPoliciesTab.domainCount', {
-                        integrationName: policy.integrationName,
-                        count: policy.domains.length,
-                      })}
-                    </div>
-                    <PolicySyncState policy={policy} />
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {isExpanded
+                        ? t('dnsSecurityDnsSecurityPoliciesTab.actions.hide')
+                        : mayChange
+                          ? t('dnsSecurityDnsSecurityPoliciesTab.actions.editDomains')
+                          : t('dnsSecurityDnsSecurityPoliciesTab.actions.showDomains')}
+                    </span>
+                  </button>
+                  <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                    {showOrg && <><RowOrganization orgId={policy.orgId} /><span aria-hidden="true">·</span></>}
+                    <HashLink
+                      hash={writeHashKeys('#integrations', { integration: [policy.integrationId] }, DNS_TABS)}
+                      className="hover:text-foreground hover:underline"
+                    >
+                      {policy.integrationName}
+                    </HashLink>
+                    <span aria-hidden="true">·</span>
+                    <span>{t('dnsSecurityDnsSecurityPoliciesTab.domainCount', { count: policy.domains.length })}</span>
                   </div>
-                  <span className="text-xs text-muted-foreground">
-                    {isExpanded
-                      ? t('dnsSecurityDnsSecurityPoliciesTab.actions.hide')
-                      : t('dnsSecurityDnsSecurityPoliciesTab.actions.editDomains')}
-                  </span>
-                </button>
+                  <PolicySyncState policy={policy} />
+                </div>
 
                 {isExpanded && (
                   <div className="border-t px-4 py-3 space-y-3">
@@ -235,22 +256,22 @@ export default function DnsSecurityPoliciesTab() {
                       <ul className="space-y-1 max-h-64 overflow-y-auto rounded border bg-muted/20 p-2 text-sm">
                         {policy.domains.map((d) => (
                           <li key={d.domain} className="flex items-center justify-between gap-2 px-2 py-1">
-                            <span className="font-mono text-xs">{d.domain}</span>
-                            <button
+                            <span className="min-w-0 break-all font-mono text-xs">{d.domain}</span>
+                            {mayChange && <button
                               type="button"
-                              onClick={() => handleRemoveDomain(policy, d.domain)}
+                              onClick={() => setRemoving({ policy, domain: d.domain })}
                               disabled={busy}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-destructive hover:bg-destructive/10 disabled:opacity-50"
                               aria-label={t('dnsSecurityDnsSecurityPoliciesTab.actions.removeDomain', { domain: d.domain })}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            </button>}
                           </li>
                         ))}
                       </ul>
                     )}
 
-                    <div className="space-y-1">
+                    {mayChange && <div className="space-y-1">
                       <label className="block text-xs font-medium" htmlFor={`add-domains-${policy.id}`}>
                         {t('dnsSecurityDnsSecurityPoliciesTab.fields.addDomains')}
                         <span className="ml-1 font-normal text-muted-foreground">
@@ -260,23 +281,26 @@ export default function DnsSecurityPoliciesTab() {
                       <textarea
                         id={`add-domains-${policy.id}`}
                         rows={3}
-                        value={domainDraft}
-                        onChange={(e) => setDomainDraft(e.target.value)}
+                        value={drafts[policy.id] ?? ''}
+                        onChange={(e) => setDraft(policy.id, e.target.value)}
                         placeholder={t('dnsSecurityDnsSecurityPoliciesTab.placeholders.domains')}
                         className="w-full rounded-md border bg-background px-2 py-1.5 font-mono text-xs"
                       />
+                      {problem?.policyId === policy.id && (
+                        <p role="alert" className="break-words text-xs text-destructive-ink">{problem.text}</p>
+                      )}
                       <div className="flex justify-end">
                         <button
                           type="button"
                           onClick={() => handleAddDomains(policy)}
-                          disabled={busy || !domainDraft.trim()}
+                          disabled={busy || !drafts[policy.id]?.trim()}
                           className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           {t('dnsSecurityDnsSecurityPoliciesTab.actions.add')}
                         </button>
                       </div>
-                    </div>
+                    </div>}
                   </div>
                 )}
               </div>
@@ -285,6 +309,24 @@ export default function DnsSecurityPoliciesTab() {
         </div>
         )}
       </ReadRegion>
+
+      <ConfirmDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => void removeDomain()}
+        isLoading={busy}
+        title={t('dnsSecurityDnsSecurityPoliciesTab.removeQuestion.title')}
+        message={removing && (
+          // A domain is one long word: it breaks where the dialog ends.
+          <span className="[overflow-wrap:anywhere]">
+            {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPoliciesTab.removeQuestion.${removing.policy.type}`, {
+              domain: removing.domain, policy: removing.policy.name, integration: removing.policy.integrationName,
+            })}
+          </span>
+        )}
+        confirmLabel={t('dnsSecurityDnsSecurityPoliciesTab.removeQuestion.title')}
+        confirmTestId="dns-policy-remove-domain-confirm"
+      />
 
       {showAddModal && (
         <AddDnsPolicyModal

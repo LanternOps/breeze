@@ -302,7 +302,7 @@ describe('CorrelatedAlertGroups', () => {
 
     await screen.findAllByText('High CPU on SRV-01');
     expect(screen.queryByText(/correlatedAlertGroups\.status\./)).not.toBeInTheDocument();
-    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(within(screen.getAllByText('High CPU on SRV-01')[0]!.closest('section')!).getByText('Open')).toBeInTheDocument();
   });
 
   it('acknowledges the group through runAction feedback', async () => {

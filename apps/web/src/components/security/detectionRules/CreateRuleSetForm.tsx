@@ -5,6 +5,7 @@ import "@/lib/i18n";
 import { ActionError } from "@/lib/runAction";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { useOrgStore } from "@/stores/orgStore";
+import { useUnsavedForm } from "../../settings/unsavedForms";
 import { showToast } from "../../shared/Toast";
 import { createRuleSet, type CreateRuleSetInput, type YaraRuleSetSummary } from "./ruleSetsApi";
 
@@ -32,6 +33,8 @@ export default function CreateRuleSetForm({
   );
   const [orgId, setOrgId] = useState<string>(currentOrgId ?? "");
   const [saving, setSaving] = useState(false);
+
+  useUnsavedForm(name.trim() !== "" || description.trim() !== "");
 
   const needsOrg = isPartnerScope && ownerScope === "organization";
   const canSubmit = name.trim().length > 0 && (!needsOrg || orgId !== "") && !saving;

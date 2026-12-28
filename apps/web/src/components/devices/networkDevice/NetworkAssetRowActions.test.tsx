@@ -87,6 +87,15 @@ describe('NetworkAssetRowActions', () => {
     expect(fetchMock.mock.calls.length).toBeGreaterThan(reads);
   });
 
+  it('says in the panel of the row that the site has more agents', async () => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve(res(url === '/discovery/assets/a1'
+      ? { data: RECORD }
+      : { data: [{ id: 'dev-1', hostname: 'pc-1', status: 'online' }], pagination: { nextCursor: 'c', limit: 1, total: 612 } })));
+    render(<NetworkAssetRowActions asset={ASSET} />);
+    await userEvent.click(screen.getByTestId('network-row-open-web-ui-a1'));
+    expect(await screen.findByText('1 of 612 online agents are listed. Type a name to find another.')).toBeInTheDocument();
+  });
+
   it('offers the web page only when the list knows of one', async () => {
     const { rerender } = render(<NetworkAssetRowActions asset={ASSET} webPages={[{ port: 80, scheme: 'http', confirmed: false }]} />);
     expect(screen.getByTestId('network-row-open-web-ui-a1')).toBeInTheDocument();
@@ -97,8 +106,8 @@ describe('NetworkAssetRowActions', () => {
   });
 
   it.each([
-    ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this device'],
-    ['none was looked for', null, 'This device was not checked for web pages yet'],
+    ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this asset'],
+    ['none was looked for', null, 'This asset was not checked for web pages yet'],
   ])('says after the press that %s, with a way to the device page, and opens no panel', async (_what, openPorts, message) => {
     fetchMock.mockImplementation((url: string) => Promise.resolve(res({ data: url === '/discovery/assets/a1' ? { ...RECORD, openPorts } : [] })));
     render(<NetworkAssetRowActions asset={ASSET} />);
@@ -137,7 +146,7 @@ describe('NetworkAssetRowActions', () => {
     answerPorts([{ port: 80, service: 'http', web: null }]);
     await pressButton();
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(showToast).mock.calls[0]![0]).toMatchObject({ type: 'info', message: 'No web page was found on this device' });
+    expect(vi.mocked(showToast).mock.calls[0]![0]).toMatchObject({ type: 'info', message: 'No web page was found on this asset' });
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
   });
 

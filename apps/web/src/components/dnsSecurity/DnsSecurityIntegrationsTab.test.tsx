@@ -12,6 +12,7 @@ vi.mock('@/lib/navigation', () => ({
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (pick: (state: unknown) => unknown) => pick({ user: { permissions: [{ resource: '*', action: '*' }] } }),
   // orgStore (pulled in transitively via the Add modal) registers an orgId
   // provider at module load, so this export must exist under the mock.
   registerOrgIdProvider: vi.fn(),
@@ -31,6 +32,13 @@ function makeJsonResponse(payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload),
   } as unknown as Response;
+}
+
+/** Presses Delete on a row and answers the question, which says what happens. */
+function confirmDelete(row = 0) {
+  fireEvent.click(screen.getAllByTitle('Delete integration')[row]!);
+  expect(screen.getByRole('dialog')).toHaveTextContent(/removed in the background/);
+  fireEvent.click(screen.getByTestId('dns-integration-delete-confirm'));
 }
 
 describe('DnsSecurityIntegrationsTab', () => {
@@ -123,7 +131,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     });
   });
 
-  it('marks a sync cut short by the request budget as catching up, with the unfetched range on hover (#10018)', async () => {
+  it('marks a sync cut short by the request budget as catching up, with the unfetched range under it (#10018)', async () => {
     const budgetMessage =
       'Reached the per-run request budget; 2026-10-22T04:25:27.166Z..2026-10-24T16:00:00.187Z not yet fetched, resumes next run';
     fetchWithAuthMock.mockResolvedValueOnce(
@@ -147,7 +155,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
     const cell = screen.getByText(/catching up/);
-    expect(cell).toHaveAttribute('title', budgetMessage);
+    expect(screen.getByText(budgetMessage)).toBeInTheDocument();
     expect(cell).not.toHaveTextContent(/failed/);
   });
 
@@ -175,11 +183,10 @@ describe('DnsSecurityIntegrationsTab', () => {
       await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
 
       const cell = screen.getByTestId('dns-integration-last-sync-int-1');
-      expect(cell).toHaveClass('text-destructive');
+      expect(cell).toHaveClass('text-destructive-ink');
       expect(cell).toHaveTextContent(/failed/);
       const err = screen.getByTestId('dns-integration-last-sync-error-int-1');
       expect(err).toHaveTextContent(keyMessage);
-      expect(err).toHaveAttribute('title', keyMessage);
     });
 
     it('never synced + error with no message: still marked failed, no error line', async () => {
@@ -199,7 +206,7 @@ describe('DnsSecurityIntegrationsTab', () => {
       const cell = screen.getByTestId('dns-integration-last-sync-int-1');
       expect(cell).toHaveTextContent('Never');
       expect(cell).not.toHaveTextContent(/failed/);
-      expect(cell).not.toHaveClass('text-destructive');
+      expect(cell).not.toHaveClass('text-destructive-ink');
       expect(screen.queryByTestId('dns-integration-last-sync-error-int-1')).toBeNull();
     });
 
@@ -213,7 +220,7 @@ describe('DnsSecurityIntegrationsTab', () => {
       await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
       const cell = screen.getByTestId('dns-integration-last-sync-int-1');
       expect(cell).not.toHaveTextContent(/failed/);
-      expect(cell).not.toHaveClass('text-destructive');
+      expect(cell).not.toHaveClass('text-destructive-ink');
       expect(screen.queryByTestId('dns-integration-last-sync-error-int-1')).toBeNull();
     });
 
@@ -226,16 +233,15 @@ describe('DnsSecurityIntegrationsTab', () => {
       render(<DnsSecurityIntegrationsTab />);
       await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
       const cell = screen.getByTestId('dns-integration-last-sync-int-1');
-      expect(cell).toHaveClass('text-destructive');
+      expect(cell).toHaveClass('text-destructive-ink');
       expect(cell).toHaveTextContent(/failed/);
       expect(cell).not.toHaveTextContent('Never');
       const err = screen.getByTestId('dns-integration-last-sync-error-int-1');
       expect(err).toHaveTextContent(keyMessage);
-      expect(err).toHaveAttribute('title', keyMessage);
     });
   });
 
-  it('marks a sync that could not fetch every record as incomplete, with the lost windows on hover (#10047)', async () => {
+  it('marks a sync that could not fetch every record as incomplete, with the lost windows under it (#10047)', async () => {
     const truncationMessage =
       '1 window held more records than the provider lets a sync page through; records past that limit ' +
       'were not fetched and will not be retried: 2026-10-22T04:00:00.000Z..2026-10-22T04:00:01.000Z (11000 fetched)';
@@ -260,8 +266,8 @@ describe('DnsSecurityIntegrationsTab', () => {
     await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
     const cell = screen.getByText(/some events not fetched/);
-    expect(cell).toHaveAttribute('title', truncationMessage);
-    expect(cell).toHaveClass('text-warning');
+    expect(screen.getByText(truncationMessage)).toBeInTheDocument();
+    expect(cell).toHaveClass('text-warning-ink');
     expect(cell).not.toHaveTextContent(/failed|catching up/);
   });
 
@@ -290,14 +296,13 @@ describe('DnsSecurityIntegrationsTab', () => {
 
   it('Delete queues a background delete (202) and says so instead of claiming it is done', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [umbrellaRow()] }));
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<DnsSecurityIntegrationsTab />);
     await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ success: true, id: 'int-1', status: 'deleting' }, true, 202));
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [umbrellaRow({ isActive: false, lastSyncStatus: 'deleting' })] }));
 
-    fireEvent.click(screen.getByTitle('Delete integration'));
+    confirmDelete();
 
     await waitFor(() => {
       expect(showToastMock).toHaveBeenCalledWith(
@@ -305,9 +310,7 @@ describe('DnsSecurityIntegrationsTab', () => {
       );
     });
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/dns-security/integrations/int-1', expect.objectContaining({ method: 'DELETE' }));
-    expect(confirmSpy.mock.calls[0]![0]).toMatch(/removed in the background/);
     await waitFor(() => expect(screen.getByText('Deleting…')).toBeInTheDocument());
-    confirmSpy.mockRestore();
   });
 
   // #12699 — a DNSFilter row opens Stored data with its ids; a first-version
@@ -502,13 +505,12 @@ describe('DnsSecurityIntegrationsTab', () => {
 
     it('treats a 200 without a list as a failure, not as every row gone', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [umbrellaRow()] }));
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
       render(<DnsSecurityIntegrationsTab />);
       await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ success: true, id: 'int-1', status: 'deleting' }, true, 202));
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [deletingRow()] }));
-      fireEvent.click(screen.getByTitle('Delete integration'));
+      confirmDelete();
       await waitFor(() => expect(screen.getByText('Deleting…')).toBeInTheDocument());
 
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ unexpected: true }));
@@ -516,13 +518,11 @@ describe('DnsSecurityIntegrationsTab', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Failed to load integrations');
       expect(screen.getByText('Deleting…')).toBeInTheDocument();
       expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Umbrella Prod deleted' }));
-      confirmSpy.mockRestore();
     });
 
     it('drops an older list answer that lands after a newer one', async () => {
       const otherRow = umbrellaRow({ id: 'int-2', name: 'Cloudflare Lab', provider: 'cloudflare' });
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [umbrellaRow(), otherRow] }));
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
       render(<DnsSecurityIntegrationsTab />);
       await waitFor(() => expect(screen.getByText('Cloudflare Lab')).toBeInTheDocument());
 
@@ -535,14 +535,13 @@ describe('DnsSecurityIntegrationsTab', () => {
         data: [umbrellaRow(), { ...otherRow, isActive: false, lastSyncStatus: 'deleting' }],
       }));
       fireEvent.click(screen.getAllByTitle('Sync now')[0]!);
-      fireEvent.click(screen.getAllByTitle('Delete integration')[1]!);
+      confirmDelete(1);
       await waitFor(() => expect(listCalls()).toBe(3));
       await waitFor(() => expect(screen.getByText('Deleting…')).toBeInTheDocument());
 
       // The sync's older answer (row 2 still active) must not overwrite it.
       await act(async () => { resolveSyncRefetch(makeJsonResponse({ data: [umbrellaRow(), otherRow] })); });
       expect(screen.getByText('Deleting…')).toBeInTheDocument();
-      confirmSpy.mockRestore();
     });
 
     it('resumes a paused poll after a successful manual refresh', async () => {
@@ -670,13 +669,12 @@ describe('DnsSecurityIntegrationsTab', () => {
 
     it('toasts when an integration this tab deleted is gone', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [umbrellaRow()] }));
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
       render(<DnsSecurityIntegrationsTab />);
       await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ success: true, id: 'int-1', status: 'deleting' }, true, 202));
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [deletingRow()] }));
-      fireEvent.click(screen.getByTitle('Delete integration'));
+      confirmDelete();
       await waitFor(() => expect(screen.getByText('Deleting…')).toBeInTheDocument());
       expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Umbrella Prod deleted' }));
 
@@ -687,7 +685,6 @@ describe('DnsSecurityIntegrationsTab', () => {
           expect.objectContaining({ type: 'success', message: 'Umbrella Prod deleted' }),
         );
       });
-      confirmSpy.mockRestore();
     });
   });
 });

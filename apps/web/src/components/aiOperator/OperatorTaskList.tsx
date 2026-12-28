@@ -12,6 +12,8 @@ import { AI_OPERATOR_TASK_STATES, type AiOperatorTaskListItemDto, type AiOperato
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useHashParam } from '@/lib/useHashParam';
+import { LinkOrganizationNotice, OrganizationRefused, useOrganizationRefused } from '../aiAgents/LinkOrganization';
+import { OrganizationFilter, useOrganizationFilter } from '../aiAgents/OrganizationFilter';
 import { OrgNameLink } from '../aiAgents/OrgNameLink';
 import { EntityLink } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
@@ -24,10 +26,11 @@ const PAGE_SIZE = 25;
 
 type Page = { data: AiOperatorTaskListItemDto[]; nextCursor: string | null };
 
-async function fetchPage(cursor: string | null, state: AiOperatorTaskState | ''): Promise<Page> {
+async function fetchPage(cursor: string | null, state: AiOperatorTaskState | '', orgId: string): Promise<Page> {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (cursor) params.set('cursor', cursor);
   if (state) params.set('state', state);
+  if (orgId) params.set('orgId', orgId);
   const res = await fetchWithAuth(`/ai/operator/tasks?${params.toString()}`);
   if (!res.ok) {
     throw new WorkflowsLoadError(res.status, res.status >= 400 && res.status < 500 ? await readServerError(res) : null);
@@ -43,11 +46,15 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
   const { t } = useTranslation('aiOperator');
   const [stateParam, setStateFilter] = useHashParam('state');
   const stateFilter: AiOperatorTaskState | '' = AI_OPERATOR_TASK_STATES.find((state) => state === stateParam) ?? '';
+  const [orgParam, setOrgFilter] = useHashParam('org');
+  const orgFilter = useOrganizationFilter(orgParam ?? '');
   const [tasks, setTasks] = useState<AiOperatorTaskListItemDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading');
   /** A 4xx refusal's own text, shown without a Retry that cannot change it. */
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusalStatus, setRefusalStatus] = useState<number | null>(null);
+  const orgRefused = useOrganizationRefused(orgFilter, refusalStatus);
   const [moreStatus, setMoreStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   // When the shown rows were read, and whether an update failed since.
   const [readAt, setReadAt] = useState<string | null>(null);
@@ -64,7 +71,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     loadingMore.current = false;
     setMoreStatus('idle');
     try {
-      const page = await fetchPage(null, stateFilter);
+      const page = await fetchPage(null, stateFilter, orgFilter);
       if (mine !== seq.current) return;
       setTasks(page.data);
       setCursor(page.nextCursor);
@@ -76,9 +83,10 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
       if (mine !== seq.current) return;
       console.error('[operator-task-list] load failed', err);
       setRefusal(err instanceof WorkflowsLoadError && !err.retryable ? err.serverMessage ?? t('taskList.loadFailed') : null);
+      setRefusalStatus(err instanceof WorkflowsLoadError ? err.status : null);
       setStatus('error');
     }
-  }, [stateFilter]);
+  }, [stateFilter, orgFilter]);
 
   const loadMore = useCallback(async () => {
     if (!cursor) return;
@@ -87,7 +95,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     loadingMore.current = true;
     setMoreStatus('loading');
     try {
-      const page = await fetchPage(cursor, stateFilter);
+      const page = await fetchPage(cursor, stateFilter, orgFilter);
       if (mine !== seq.current) return;
       setTasks((prev) => [...prev, ...page.data.filter((p) => !prev.some((x) => x.id === p.id))]);
       setCursor(page.nextCursor);
@@ -100,7 +108,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     } finally {
       if (mine === seq.current) loadingMore.current = false;
     }
-  }, [cursor, stateFilter]);
+  }, [cursor, stateFilter, orgFilter]);
 
   /** The pages shown, read again. The rows stay as they are when a read fails. */
   const refresh = useCallback(async () => {
@@ -112,7 +120,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
       const rows = new Map<string, AiOperatorTaskListItemDto>();
       let next: string | null = null;
       for (let n = 0; n < pages.current && (n === 0 || next); n += 1) {
-        const page = await fetchPage(next, stateFilter);
+        const page = await fetchPage(next, stateFilter, orgFilter);
         if (mine !== seq.current) return;
         for (const row of page.data) rows.set(row.id, row);
         next = page.nextCursor;
@@ -128,7 +136,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     } finally {
       refreshing.current = false;
     }
-  }, [stateFilter]);
+  }, [stateFilter, orgFilter]);
 
   useEffect(() => {
     void loadFirst();
@@ -148,6 +156,9 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     if (status === 'loading') {
       return <p data-testid="operator-task-list-loading" className="text-sm text-muted-foreground">{t('taskList.loading')}</p>;
     }
+    if (status === 'error' && orgRefused) {
+      return <OrganizationRefused onClear={() => setOrgFilter('')} testId="operator-task-list-org-refused" />;
+    }
     if (status === 'error') {
       return (
         <div data-testid="operator-task-list-error" className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
@@ -165,11 +176,11 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
         </div>
       );
     }
-    if (tasks.length === 0 && stateFilter) {
+    if (tasks.length === 0 && (stateFilter || orgFilter)) {
       return (
         <NoMatchState
           object={t('common:stateParts.objects.tasks')}
-          onClearFilters={() => setStateFilter('')}
+          onClearFilters={() => { setStateFilter(''); setOrgFilter(''); }}
           testId="operator-task-list-no-match"
         />
       );
@@ -242,16 +253,20 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
   // The filter stays in place while the list below it loads, fails or is empty.
   return (
     <div className="space-y-3">
-      <FilterSelect
-        label={t('operatorTaskDetail.state.label')}
-        value={stateFilter}
-        onChange={(e) => setStateFilter(e.target.value)}
-        className="w-full sm:w-48"
-        data-testid="operator-task-list-state"
-      >
-        <option value="">{t('taskList.allStates')}</option>
-        {AI_OPERATOR_TASK_STATES.map((state) => <option key={state} value={state}>{taskStateLabel(t, state)}</option>)}
-      </FilterSelect>
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterSelect
+          label={t('operatorTaskDetail.state.label')}
+          value={stateFilter}
+          onChange={(e) => setStateFilter(e.target.value)}
+          className="w-full sm:w-48"
+          data-testid="operator-task-list-state"
+        >
+          <option value="">{t('taskList.allStates')}</option>
+          {AI_OPERATOR_TASK_STATES.map((state) => <option key={state} value={state}>{taskStateLabel(t, state)}</option>)}
+        </FilterSelect>
+        <OrganizationFilter value={orgFilter} onChange={setOrgFilter} className="w-full sm:w-56" testId="operator-task-list-org" />
+      </div>
+      <LinkOrganizationNotice orgId={orgParam ?? ''} onStay={() => setOrgFilter('')} testId="operator-task-list-link-org" />
       {status === 'ready' && refreshFailed && readAt && (
         <ReadFailed
           variant="warning"

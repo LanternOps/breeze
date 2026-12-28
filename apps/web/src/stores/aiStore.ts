@@ -310,7 +310,7 @@ interface AiState {
    * one (#11672). Resolves false when a newer create/load/switch took the
    * store over meanwhile (the caller must not act on the store as its own).
    */
-  enterWispMode: (w: NonNullable<WispState>) => Promise<boolean>;
+  enterWispMode: (w: NonNullable<WispState>, alsoResume?: string) => Promise<boolean>;
   /** Change the thread's customer focus (PATCH /wisp/thread/:id/focus); the next turn runs in a new session anchored to it. */
   setWispFocus: (orgId: string | null, orgName: string | null, opts?: { throwOnError: boolean }) => Promise<'focused' | 'superseded' | 'failed'>;
   /** Merge server-confirmed grant fields (refresh / settings) into the Wisp state. */
@@ -2158,7 +2158,7 @@ export const useAiStore = create<AiState>()(
     return 'opened';
   },
 
-  enterWispMode: async (w) => {
+  enterWispMode: async (w, alsoResume) => {
     // The plain chat that was open stays in history (not closed — it is not
     // the thread's). Claimed synchronously, so a pick or create started after
     // this call supersedes it even while the resume check is in flight.
@@ -2171,9 +2171,10 @@ export const useAiStore = create<AiState>()(
     // turn, so the page the pane sits on is not baked into the session.
     // The thread's last session as the caller read it wins: another window may
     // have moved the thread on. The session this pane left without closing is
-    // the fallback for a read from before that session existed.
+    // the fallback for a read from before that session existed. `alsoResume` is
+    // a second one the caller knows of, tried when the first is not live.
     const left = get().wispTabResume;
-    const candidates = [w.lastSessionId, left?.grantId === w.grantId ? left.sessionId : null]
+    const candidates = [w.lastSessionId, alsoResume, left?.grantId === w.grantId ? left.sessionId : null]
       .filter((id, i, all): id is string => !!id && all.indexOf(id) === i);
     for (const resumeId of candidates) {
       const resumable = await isResumableWispSession(resumeId, w.grantId);
