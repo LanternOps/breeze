@@ -439,6 +439,36 @@ describe('the list of devices', () => {
     expect(await screen.findByTestId('time-sync-select-Member')).not.toBeChecked();
   });
 
+  it('sends nothing to a device that a refresh took off the list, and keeps what became of the commands', async () => {
+    let listed = [row('Recovered'), row('Critical')];
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return response({ command: { id: 'c', delivery: 'delivered' } });
+      if (/^\/devices\/.*time-status$/.test(String(url))) return response({ timezone: { expected: { windowsId: 'UTC' } } });
+      return page(listed);
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Recovered');
+    tick('Recovered');
+    tick('Critical');
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-Critical');
+
+    listed = [row('Critical')];
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('time-row-Recovered')).toBeNull());
+    await screen.findByTestId('time-row-Critical');
+    expect(screen.queryByTestId('time-selected-count')).toBeNull();
+    expect(screen.getByTestId('time-sync-set-timezone')).toBeDisabled();
+    expect(screen.getByTestId('time-sync-outcome-Recovered')).toBeInTheDocument();
+
+    tick('Critical');
+    m.fetch.mockClear();
+    fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
+    fireEvent.click(await screen.findByTestId('time-sync-confirm-timezone'));
+    await screen.findByTestId('time-sync-outcome-Critical');
+    await waitFor(() => expect(posts()).toEqual(['/devices/Critical/commands']));
+  });
+
   it('says why a device cannot be ticked and why a command cannot be used', async () => {
     const silent = row('Silent');
     silent.view.state = 'not_reported';

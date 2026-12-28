@@ -50,6 +50,8 @@ type ScriptPickerModalProps = {
   /** `false`: the choice was not taken and the caller has said why; the picker then stays open. */
   onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => unknown;
   deviceHostname?: string;
+  /** How many devices the script runs on, named when there is no single `deviceHostname`. */
+  deviceCount?: number;
   deviceOs?: OSType | OSType[];
   // Single-device context only: enables the RDS session-target dropdown for
   // runs as the logged-in user when the device reports on-demand helper lifecycle.
@@ -91,6 +93,7 @@ export default function ScriptPickerModal({
   onClose,
   onSelect,
   deviceHostname,
+  deviceCount,
   deviceOs,
   deviceId,
   helperLifecycleMode,
@@ -339,9 +342,11 @@ export default function ScriptPickerModal({
           <div className="flex items-center justify-between border-b px-6 py-4">
             <div>
               <h2 className="text-lg font-semibold">{t('scriptPickerModal.title')}</h2>
-              {deviceHostname && (
+              {(deviceHostname || deviceCount) && (
                 <p className="text-sm text-muted-foreground">
-                  {t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })}
+                  {deviceHostname
+                    ? t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })
+                    : t('scriptPickerModal.runOnDevices', { count: deviceCount })}
                 </p>
               )}
             </div>

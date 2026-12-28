@@ -171,9 +171,8 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
         orgId={orgId}
         onClose={() => setPicking(null)}
         onSelect={handleSelect}
-        deviceHostname={
-          picking?.length === 1 ? picking[0].hostname : picking ? `${picking.length} devices` : 'selected devices'
-        }
+        deviceHostname={picking?.length === 1 ? picking[0].hostname : undefined}
+        deviceCount={picking?.length}
         deviceOs={os}
       />
       {question && (

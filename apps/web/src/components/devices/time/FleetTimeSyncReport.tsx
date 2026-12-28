@@ -65,8 +65,12 @@ export default function FleetTimeSyncReport() {
   const selection = useListSelection<FleetTimeRow>({
     getRowId: rowId,
     isSelectable,
-    // Ticks survive paging; other filters or another organization show other devices.
-    resetKey: useMemo(() => fleetQuery({ ...state, page: 1 }, currentOrgId).toString(), [state, currentOrgId]),
+    // Ticks survive paging; other filters or another organization show other devices,
+    // and a refresh can take a ticked device off the list.
+    resetKey: useMemo(
+      () => `${refresh}|${fleetQuery({ ...state, page: 1 }, currentOrgId).toString()}`,
+      [state, currentOrgId, refresh],
+    ),
   });
   const targets = [...selection.tickedRows().values()].map(({ row }) => ({ deviceId: row.deviceId, name: row.hostname }));
   // The organization of the header; undefined until the store knows it.

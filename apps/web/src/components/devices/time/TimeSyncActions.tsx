@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isKnownWindowsZone } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, isKnownWindowsZone } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { extractApiError } from '@/lib/apiError';
+import { formatNumber } from '@/lib/i18n/format';
 import {
   requestDeviceCommand,
   type CommandResult,
 } from '../../../services/deviceActions';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import '@/lib/i18n';
 export interface TimeSyncTarget {
@@ -16,6 +18,8 @@ export interface TimeSyncTarget {
   name: string;
 }
 type TimeCommand = 'time_resync' | 'time_set_timezone' | 'time_apply_policy';
+/** The limit that the device list has for a command on its ticked devices. */
+const MAX_TARGETS = DEVICE_BULK_ACTIONS['run-script'].maxTargets;
 type Outcome = {
   deviceId: string;
   name: string;
@@ -33,6 +37,8 @@ export default function TimeSyncActions({
   const { t } = useTranslation('devices');
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
+  // The devices that the question about their timezone was opened for.
+  const [asked, setAsked] = useState<TimeSyncTarget[] | null>(null);
   // Why the commands of a list cannot be used now.
   const blocked = !bulk
     ? undefined
@@ -40,10 +46,12 @@ export default function TimeSyncActions({
       ? t('timeSync.actions.sending')
       : targets.length === 0
         ? t('timeSync.actions.tickFirst')
-        : undefined;
-  const queue = async (type: TimeCommand) => {
-    if (busy || targets.length === 0) return;
-    const work = [...targets];
+        : targets.length > MAX_TARGETS
+          ? t('timeSync.actions.tooMany', { max: formatNumber(MAX_TARGETS), ticked: formatNumber(targets.length) })
+          : undefined;
+  const disabled = busy || targets.length === 0 || blocked !== undefined;
+  const queue = async (type: TimeCommand, work: TimeSyncTarget[] = [...targets]) => {
+    if (busy || work.length === 0) return;
     setBusy(true);
     setOutcomes([]);
     try {
@@ -130,7 +138,7 @@ export default function TimeSyncActions({
         <button
           type="button"
           data-testid="time-sync-resync"
-          disabled={busy || targets.length === 0}
+          disabled={disabled}
           title={blocked}
           onClick={() => void queue('time_resync')}
           className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
@@ -140,9 +148,12 @@ export default function TimeSyncActions({
         <button
           type="button"
           data-testid="time-sync-set-timezone"
-          disabled={busy || targets.length === 0}
+          disabled={disabled}
           title={blocked}
-          onClick={() => void queue('time_set_timezone')}
+          onClick={() => {
+            if (bulk) setAsked([...targets]);
+            else void queue('time_set_timezone');
+          }}
           className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
         >
           {bulk
@@ -153,7 +164,7 @@ export default function TimeSyncActions({
           <button
             type="button"
             data-testid="time-sync-apply-policy"
-            disabled={busy || targets.length === 0}
+            disabled={disabled}
             onClick={() => void queue('time_apply_policy')}
             className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
           >
@@ -177,6 +188,21 @@ export default function TimeSyncActions({
           </li>
         ))}
       </ul>
+      {asked && (
+        <ConfirmDialog
+          open
+          variant="warning"
+          title={t('timeSync.actions.confirmTimezoneTitle', { count: asked.length })}
+          message={t('timeSync.actions.confirmTimezoneMessage')}
+          confirmLabel={t('timeSync.actions.confirmTimezone')}
+          confirmTestId="time-sync-confirm-timezone"
+          onClose={() => setAsked(null)}
+          onConfirm={() => {
+            setAsked(null);
+            void queue('time_set_timezone', asked);
+          }}
+        />
+      )}
     </div>
   );
 }
