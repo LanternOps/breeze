@@ -92,7 +92,7 @@ unenrolled, outside your access or removed. The PDC is looked up without the sea
 finding, role and site filters.
 
 **Export current CSV** includes all matching devices, not just the visible page,
-in the order of the list. It names devices by hostname.
+in the order of the list.
 Current expected timezone is recalculated from the site's current setting.
 **Export daily CSV** accepts an inclusive range of at most 400 UTC dates within the
 retained window, ending no later than today. The search and the filters select the current device population;
@@ -101,6 +101,9 @@ row have `evidence_state=gap`, an empty health value and `snapshot_count=0`.
 
 Removed devices are in the files only while **Show removed devices** is on. For evidence of a
 period in which a device was removed, turn it on before you export.
+
+Both files name a device by `hostname` and, in the last two columns, by `display_name` (empty when it has
+none) and `removed` (`true` or `false`: whether the device is removed now).
 
 Both exports begin with:
 

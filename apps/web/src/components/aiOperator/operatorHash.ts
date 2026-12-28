@@ -15,6 +15,11 @@ export function readHashParam(hash: string, key: string): string | null {
   return readHashParams(hash).get(key);
 }
 
+/** The fragment of `params`. A space is `%20`: `lib/hashParams`, which reads the same address, takes a `+` for a plus sign. */
+export function writeHashParams(params: URLSearchParams): string {
+  return params.toString().replace(/\+/g, '%20');
+}
+
 /**
  * Set (or, with `null`, remove) one key and keep every other one. Assigns
  * `location.hash` like every other tab in the app, so `useHashState`
@@ -24,7 +29,7 @@ export function writeHashParam(key: string, value: string | null): void {
   const params = readHashParams(window.location.hash);
   if (value === null) params.delete(key);
   else params.set(key, value);
-  const next = params.toString();
+  const next = writeHashParams(params);
   if (next === window.location.hash.replace(/^#/, '')) return;
   window.location.hash = next;
 }

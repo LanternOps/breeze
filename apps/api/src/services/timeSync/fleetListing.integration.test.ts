@@ -12,7 +12,7 @@ import {
   createSite,
 } from '../../__tests__/integration/db-utils';
 import { getTestDb } from '../../__tests__/integration/setup';
-import { exportCurrentTimeCsv } from './exports';
+import { exportCurrentTimeCsv, exportHistoryTimeCsv } from './exports';
 import {
   FLEET_TIME_SORT_KEYS,
   listFleetTimeStatus,
@@ -293,6 +293,29 @@ it('exports the devices of the list in its order', async () => {
       const exported = csv.trim().split('\r\n').slice(2).map((line) => JSON.parse(`[${line}]`)[1]);
       expect(exported).toEqual((await hosts(filters, f.siteAuth)).hosts);
     }
+  });
+});
+
+it('exports the display name and marks a removed device, in both files and only inside the site limit', async () => {
+  const f = await fixture();
+  const day = new Date().toISOString().slice(0, 10);
+  await withDbAccessContext(f.orgContext, async () => {
+    const read = async (file: AsyncGenerator<string>) => {
+      let csv = '';
+      for await (const chunk of file) csv += chunk;
+      const lines = csv.trim().split('\r\n').slice(2).map((line) => JSON.parse(`[${line}]`) as string[]);
+      return lines.map((line) => [line[1], ...line.slice(-2)]);
+    };
+    const filters = { search: 'pc-', sort: 'device' } as const;
+    const expected = [
+      ['pc-2', 'Front desk 100%', 'false'],
+      ['pc-3', '', 'false'],
+      ['pc-10', '', 'false'],
+      ['pc-old', '', 'true'],
+      ['pc-silent', '', 'false'],
+    ];
+    expect(await read(exportCurrentTimeCsv(filters, f.siteAuth))).toEqual(expected);
+    expect(await read(exportHistoryTimeCsv(filters, { from: day, to: day }, f.siteAuth))).toEqual(expected);
   });
 });
 

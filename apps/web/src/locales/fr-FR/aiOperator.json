@@ -173,6 +173,9 @@
     "empty": "Aucune tâche IA pour l'instant.",
     "emptyHint": "Les tâches que vous lancez depuis la Bibliothèque, un ticket, un contact ou une alerte apparaissent ici.",
     "allStates": "Tous les états",
+    "waitingAny": "En attente ou non",
+    "waitingPerson": "En attente d’une personne",
+    "search": "Rechercher des tâches par objectif ou cible",
     "loadMore": "Charger plus",
     "loadMoreFailed": "Échec du chargement de tâches supplémentaires.",
     "refreshFailed": "Les tâches n’ont pas pu être mises à jour. La liste les montre telles qu’elles étaient le {{time}}."

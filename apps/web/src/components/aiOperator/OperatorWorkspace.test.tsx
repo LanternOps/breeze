@@ -84,6 +84,26 @@ describe('OperatorWorkspace (MOUNT)', () => {
     expect(taskCalls()).toBe(1);
   });
 
+  it('a search keeps its words when the tab changes', async () => {
+    window.location.hash = 'q=print%20spooler%20%2B1';
+    render(<OperatorWorkspace />);
+    await screen.findByTestId('operator-task-list-no-match');
+    fireEvent.click(screen.getByTestId('operator-tab-library'));
+    await waitFor(() => expect(window.location.hash).toContain('tab=library'));
+    fireEvent.click(screen.getByTestId('operator-tab-tasks'));
+    await waitFor(() => expect(window.location.hash).toContain('tab=tasks'));
+    expect(screen.getByTestId('operator-task-list-search')).toHaveValue('print spooler +1');
+    expect(taskCalls()).toBe(1);
+  });
+
+  it('gives the entry of a tab the state that Back needs to stay on the page', async () => {
+    render(<OperatorWorkspace />);
+    await screen.findByTestId('operator-task-list-empty');
+    window.history.pushState(null, '', '#tab=library');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(window.history.state).not.toBeNull();
+  });
+
   it('starting a recipe from the Library opens the start form in place, deep-linked by #recipe=', async () => {
     window.location.hash = 'tab=library';
     render(<OperatorWorkspace />);
@@ -96,6 +116,7 @@ describe('OperatorWorkspace (MOUNT)', () => {
   it.each([
     ['tab=tasks&state=failed', 'tab=tasks&state=failed'],
     ['state=failed', 'state=failed'],
+    ['tab=tasks&waiting=person&q=print%20spooler', 'tab=tasks&waiting=person&q=print%20spooler'],
     // A recipe is what one organization can start, and its form is half filled in for it.
     ['tab=library&recipe=identity_offboarding&state=waiting', 'tab=library&state=waiting'],
     ['recipe=identity_offboarding', null],
