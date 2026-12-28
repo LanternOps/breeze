@@ -45,7 +45,9 @@ import type {
 } from '@breeze/shared';
 import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
+import { cn } from '@/lib/utils';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
+import { TICKED_CARD_CLASS, type BodyRowSelection } from '../../shared/list/parts';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
@@ -1071,13 +1073,13 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   if (!ready) return null;
 
-  const renderGrid = (rows: DeviceRow[], select?: (row: DeviceRow) => ReactNode) => {
+  const renderGrid = (rows: DeviceRow[], selection?: BodyRowSelection<DeviceRow>) => {
     if (!gridCard) return null;
     // Beside the card, not in it: a press anywhere on the card opens the device.
-    const card = (row: DeviceRow) => (select ? (
+    const card = (row: DeviceRow) => (selection ? (
       <div className="flex gap-2">
-        <div className="pt-4">{select(row)}</div>
-        <div className="min-w-0 flex-1">{gridCard(row)}</div>
+        <div className="pt-4">{selection.box(row)}</div>
+        <div className={cn('min-w-0 flex-1 rounded-lg', selection.isTicked(row) && TICKED_CARD_CLASS)}>{gridCard(row)}</div>
       </div>
     ) : gridCard(row));
     // Columns wide enough for a name beside the card's Connect button and menu, never wider than the page.

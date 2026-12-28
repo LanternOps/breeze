@@ -240,6 +240,15 @@ describe('DeviceOptionPicker', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.failed'));
   });
 
+  it('says nothing about a chosen device the list lacks when the page answers for it, and still says that nothing was found', () => {
+    const props = { selectedIds: ['gone'], onSelectedIdsChange: vi.fn(), search: '', onSearchChange: vi.fn(), result: result({ state: 'truncated' }) };
+    const { rerender } = render(<DeviceOptionPicker {...props} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.unresolved', { count: 1 }));
+    rerender(<DeviceOptionPicker {...props} showUnresolved={false} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(i18n.t('devices:deviceOptionPicker.empty'))).toBeInTheDocument();
+  });
+
   it('takes no more devices than the maximum, and says why the others cannot be ticked', () => {
     const onChange = vi.fn();
     const props = { onSelectedIdsChange: onChange, search: '', onSearchChange: vi.fn(), maxSelected: 2, limitText: 'Limit reached' };

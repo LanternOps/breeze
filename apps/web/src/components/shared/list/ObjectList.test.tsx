@@ -9,6 +9,7 @@ import { loadErrorFromStatus, loadErrorFromThrown } from '../states/loadError';
 import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import { encodeListFilter, parseListHash } from './useListHashState';
+import type { BodyRowSelection } from './parts';
 import type { FilterSupport } from '../filter/types';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
@@ -1362,8 +1363,8 @@ describe('ObjectList: arranged rows (#14460)', () => {
   });
 
   describe('the grid body and the selection', () => {
-    const grid = (rows: Fruit[], select?: (row: Fruit) => React.ReactNode) => (
-      <ol data-testid="grid">{rows.map((r) => <li key={r.id}>{select?.(r)}{r.id}</li>)}</ol>
+    const grid = (rows: Fruit[], selection?: BodyRowSelection<Fruit>) => (
+      <ol data-testid="grid">{rows.map((r) => <li key={r.id}>{selection?.box(r)}{r.id}</li>)}</ol>
     );
     const box = (id: string) => screen.getByTestId(`fruit-list-body-select-${id}`) as HTMLInputElement;
     const count = () => screen.queryByTestId('fruit-list-bulk-count');

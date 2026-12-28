@@ -32,7 +32,7 @@ export interface DeviceEffectiveMonitorRow {
 
 type DeviceMonitoringTabProps = {
   deviceId: string;
-  /** Displayed in the reset-escalation confirmation; falls back to the device id when omitted. */
+  /** Named beside the monitor in the reset-escalation confirmation; falls back to the device id when omitted. */
   deviceName?: string;
   timezone?: string;
 };
@@ -219,7 +219,7 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
         onClose={() => setAsked(null)}
         onConfirm={() => asked && void reset(asked)}
         title={t('monitoring:activity.reset.button')}
-        message={t('monitoring:activity.reset.confirm', { device: deviceName ?? deviceId })}
+        message={t('monitoring:device.resetConfirm', { monitor: asked?.name ?? '', device: deviceName ?? deviceId })}
         confirmLabel={t('monitoring:activity.reset.button')}
         isLoading={resetting}
         variant="warning"

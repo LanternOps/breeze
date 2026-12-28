@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchAndApplyPreferences, fetchWithAuth } from "../../stores/auth";
 import { useRecordFetch } from "@/hooks/useRecordOrg";
 import HashLink from "../shared/HashLink";
 import { useTranslation } from "react-i18next";
@@ -111,7 +111,17 @@ export default function DeviceAlertHistory({
   const severityWanted = SEVERITIES.find((s) => s === filters.alertSeverity) ?? "";
   const severity = canRead ? severityWanted : "";
   // The link names a severity, and whether it may be asked for is not known yet.
-  const undecided = severityWanted !== "" && permissions === undefined;
+  const [permissionsFailed, setPermissionsFailed] = useState(false);
+  const undecided = severityWanted !== "" && permissions === undefined && !permissionsFailed;
+  // The shell reads them once for a session; a filter that waits for them asks itself.
+  useEffect(() => {
+    if (!undecided) return;
+    let left = false;
+    void fetchAndApplyPreferences().then(() => {
+      if (!left) setPermissionsFailed(true);
+    });
+    return () => { left = true; };
+  }, [undecided]);
   const size = rowsWanted(filters.alertRows);
   // A day is asked for once it is whole and applied; until then it is only typed.
   const [startDateInput, setStartDateInput] = useState("");
@@ -335,7 +345,7 @@ export default function DeviceAlertHistory({
           </div>
         )}
       </div>
-      {showFilters && severityWanted && !canRead && permissions && (
+      {showFilters && severityWanted && !canRead && !undecided && (
         <p className="mt-3 text-sm text-muted-foreground">{t("deviceAlertHistory.severityNotAllowed")}</p>
       )}
       {/* #9030: one border — rows are a divided list inside the tab card, not

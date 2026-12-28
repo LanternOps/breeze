@@ -282,8 +282,13 @@ describe('DeviceListView: grid view', () => {
     renderView({ gridCard: (row) => <div key={row.rowId} onClick={open} data-testid={`card-${row.hostname}`}>{row.hostname}</div> });
     await screen.findByTestId('card-host-1');
     const box = within(screen.getByTestId(`${LIST}-grid`)).getByRole('checkbox', { name: 'Select host-1' });
+    const marked = (host: string) => screen.getByTestId(`card-${host}`).closest('.ring-2');
+    expect(marked('host-1')).toBeNull();
     fireEvent.click(box);
     expect(box).toBeChecked();
+    // The mark of a ticked phone card, on this card alone.
+    expect(marked('host-1')).toHaveClass('ring-primary/40');
+    expect(marked('host-2')).toBeNull();
     expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('1 selected');
     expect(open).not.toHaveBeenCalled();
   });

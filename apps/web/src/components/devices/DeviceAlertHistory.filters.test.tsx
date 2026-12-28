@@ -2,11 +2,14 @@ import { i18n, loadLocale } from '../../lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceAlertHistory from './DeviceAlertHistory';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { RecordOrgProvider } from '@/hooks/useRecordOrg';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
+  // Reads the permissions into the store; the default ends without a list.
+  fetchAndApplyPreferences: vi.fn(async () => {}),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -185,6 +188,7 @@ describe('the severity filter of the Alerts tab', () => {
 
   it('shows nothing until it is known whether the severity of the link may be asked for', async () => {
     window.location.hash = '#alerts&alertSeverity=critical';
+    vi.mocked(fetchAndApplyPreferences).mockReturnValueOnce(new Promise(() => {}));
     fetchMock.mockImplementation(listOf(many));
     render(<DeviceAlertHistory deviceId="d1" />);
     await act(async () => {});
@@ -193,6 +197,49 @@ describe('the severity filter of the Alerts tab', () => {
     act(() => signIn({ resource: 'alerts', action: 'read' }));
     expect(await screen.findByText('Disk 0')).toBeInTheDocument();
     expect(lastQuery().get('severity')).toBe('critical');
+  });
+
+  it('shows all alerts with the note when the read of the permissions ended without a list', async () => {
+    window.location.hash = '#alerts&alertSeverity=critical';
+    render(<DeviceAlertHistory deviceId="d1" />);
+    expect(await screen.findByText('Alert 1')).toBeInTheDocument();
+    expect(fetchAndApplyPreferences).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Your role cannot filter by severity/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Severity')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/alerts?'))).toBe(false);
+  });
+
+  it('filters after all when the permissions arrive later', async () => {
+    window.location.hash = '#alerts&alertSeverity=critical';
+    fetchMock.mockImplementation(listOf(many));
+    render(<DeviceAlertHistory deviceId="d1" />);
+    await screen.findByText('Alert 1');
+    act(() => signIn({ resource: 'alerts', action: 'read' }));
+    expect(await screen.findByText('Disk 0')).toBeInTheDocument();
+    expect(screen.queryByText(/Your role cannot filter by severity/)).toBeNull();
+  });
+
+  it('asks the organization of the device, not the one of the header', async () => {
+    signIn({ resource: 'alerts', action: 'read' });
+    window.location.hash = '#alerts&alertSeverity=critical';
+    fetchMock.mockImplementation(listOf(many));
+    render(<RecordOrgProvider value="org-of-device"><DeviceAlertHistory deviceId="d1" /></RecordOrgProvider>);
+    await screen.findByText('Disk 0');
+    const reads = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/alerts?'));
+    expect(reads.length).toBeGreaterThan(0);
+    for (const [, init] of reads) expect(init).toMatchObject({ orgIdOverride: 'org-of-device' });
+  });
+
+  it('starts with the newest alerts again for another severity', async () => {
+    signIn({ resource: 'alerts', action: 'read' });
+    window.location.hash = '#alerts&alertRows=100';
+    fetchMock.mockImplementation(listOf(many));
+    render(<DeviceAlertHistory deviceId="d1" />);
+    await screen.findByText('Alert 1');
+    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'critical' } });
+    await screen.findByText('Disk 0');
+    expect(window.location.hash).toBe('#alerts&alertSeverity=critical');
+    expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(50);
   });
 
   it('says in the language of the page that the alerts could not be read', async () => {

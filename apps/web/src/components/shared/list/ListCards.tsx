@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { CardActions, CardField, DataCard } from '../ResponsiveTable';
 import { ListSortSelect } from './ListSortSelect';
-import type { ListRowSelection, ListSort } from './parts';
+import { TICKED_CARD_CLASS, type ListRowSelection, type ListSort } from './parts';
 import type { ListColumn, RowLayout } from './types';
 
 export interface ListCardsProps<Row> {
@@ -74,7 +74,7 @@ export function ListCards<Row>({
           return (
             <Fragment key={id}>
             <li data-testid={`${testId}-card-${id}`} data-focus-row={id}>
-              <DataCard className={cn(ticked && 'ring-2 ring-primary/40', layout?.grouped && GROUP_EDGE_CARD)}>
+              <DataCard className={cn(ticked && TICKED_CARD_CLASS, layout?.grouped && GROUP_EDGE_CARD)}>
                 <div className="flex items-start gap-3">
                   {selection && (
                     <input

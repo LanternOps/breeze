@@ -17,7 +17,7 @@ import { StateRegion } from '../states/StateRegion';
 import type { LegacyFilterKeys } from '../filter/legacyFilterKeys';
 import type { SetListFilter } from '../filter/types';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
-import type { ListSort } from './parts';
+import type { BodyRowSelection, ListSort } from './parts';
 import type {
   ArrangedRow,
   ListColumn,
@@ -138,10 +138,11 @@ export interface ObjectListProps<Row, Q = unknown> {
   selectionKey?: string;
   /**
    * Draws the page's rows instead of the table (a grid of cards): the same
-   * source, page, states, pager and selection. `select` gives a row's checkbox,
-   * to be drawn beside its card; absent when the list takes no selection.
+   * source, page, states, pager and selection. `selection` gives a row's
+   * checkbox, to be drawn beside its card, and whether it is ticked; absent
+   * when the list takes no selection.
    */
-  renderBody?(rows: Row[], select?: (row: Row) => ReactNode): ReactNode;
+  renderBody?(rows: Row[], selection?: BodyRowSelection<Row>): ReactNode;
   /**
    * Enter from a row (its checkbox, or anything focusable with no Enter of its
    * own) opens the row, as clicking its name does (`useRovingRows`). For lists
@@ -715,10 +716,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             {drawnSelection && <SelectPageBox selection={drawnSelection} testId={`${testId}-body-select-page`} />}
             {renderBody(
               drawnRows,
-              drawnSelection && ((row) => {
-                const id = getRowId(row);
-                return <SelectRowBox row={row} id={id} selection={drawnSelection} testId={`${testId}-body-select-${id}`} />;
-              }),
+              drawnSelection && {
+                isTicked: (row) => drawnSelection.isSelected(getRowId(row)),
+                box: (row) => {
+                  const id = getRowId(row);
+                  return <SelectRowBox row={row} id={id} selection={drawnSelection} testId={`${testId}-body-select-${id}`} />;
+                },
+              },
             )}
           </div>
         ) : (

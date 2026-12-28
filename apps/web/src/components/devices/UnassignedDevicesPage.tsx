@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -71,6 +71,11 @@ function parseHashTab(hash: string): UnassignedTab | undefined {
   return leadingToken(hash) === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : undefined;
 }
 
+/** The deploy key whose waiting devices the address asks for. */
+function parseParkedKey(hash: string): string | null {
+  return parseHashGrammar(hash, [DEPLOY_KEYS_TAB]).params[PARKED_KEY_NAME_HASH]?.join(',') ?? null;
+}
+
 /**
  * Sets the hash's leading segment (a device id or the key tab), keeping the
  * `key=value` pairs after it. Opening something pushes a history entry, as
@@ -128,8 +133,7 @@ function UnassignedDevicesContent() {
     if (hash !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + hash);
   }, [setBatchIds]);
   // The name of the deploy key whose devices the list shows; null shows all.
-  const [parkedKey, setParkedKey] = useHashState<string | null>(null, (hash) =>
-    parseHashGrammar(hash, [DEPLOY_KEYS_TAB]).params[PARKED_KEY_NAME_HASH]?.join(',') ?? null);
+  const [parkedKey, setParkedKey] = useHashState<string | null>(null, parseParkedKey);
   const showAllParked = () => {
     setParkedKey(null);
     replaceUrl(window.location.pathname + window.location.search + writeHashKeys(window.location.hash, { [PARKED_KEY_NAME_HASH]: null }, [DEPLOY_KEYS_TAB]));
@@ -199,6 +203,22 @@ function UnassignedDevicesContent() {
   }, [partner, t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // The key tab counts anew each time it opens, so its number may be of devices that enrolled
+  // after this page's read. Its link reads again, and the earlier rows do not stand in for the answer.
+  const keyReadFor = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (keyReadFor.current === undefined) {
+      // The key the page opened with: the first read is for it.
+      keyReadFor.current = parseParkedKey(window.location.hash.replace(/^#/, ''));
+      return;
+    }
+    if (parkedKey === keyReadFor.current) return;
+    keyReadFor.current = parkedKey;
+    if (parkedKey === null) return;
+    setLoaded(null);
+    void load();
+  }, [parkedKey, load]);
 
   const activeDevice = useMemo(() => devices.find((d) => d.id === activeId) ?? null, [devices, activeId]);
   const selectedDevices = useMemo(() => devices.filter((d) => selected.has(d.id)), [devices, selected]);

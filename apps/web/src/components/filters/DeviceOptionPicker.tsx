@@ -24,6 +24,8 @@ export type DeviceOptionPickerProps = {
   limitText?: string;
   /** Names the site beside the system, where devices of several sites are told apart. */
   showSite?: boolean;
+  /** Off where the page reads each chosen device itself and names those it cannot read. Default: on. */
+  showUnresolved?: boolean;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   disabled?: boolean;
   className?: string;
@@ -46,6 +48,7 @@ export function DeviceOptionPicker({
   maxSelected = Infinity,
   limitText,
   showSite = false,
+  showUnresolved = true,
   onCanSubmitChange,
   disabled = false,
   className = '',
@@ -73,6 +76,9 @@ export function DeviceOptionPicker({
     onSelectedIdsChange([...next]);
   };
 
+  // `truncated` also covers a chosen device the answer lacks: unmentioned, an empty list is just empty.
+  const nothingFound = result.state === 'empty'
+    || (!showUnresolved && result.state === 'truncated' && result.options.length === 0);
   const choicesDisabled = disabled
     || result.state === 'loading'
     || result.state === 'stale'
@@ -114,7 +120,7 @@ export function DeviceOptionPicker({
           </button>
         </div>
       )}
-      {unresolvedIds.length > 0 && result.state !== 'loading' && result.state !== 'error' && (
+      {showUnresolved && unresolvedIds.length > 0 && result.state !== 'loading' && result.state !== 'error' && (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {t('deviceOptionPicker.unresolved', { count: unresolvedIds.length })}
         </p>
@@ -125,7 +131,7 @@ export function DeviceOptionPicker({
         </p>
       )}
 
-      {result.state === 'empty' && (
+      {nothingFound && (
         <p className="py-4 text-center text-sm text-muted-foreground">{t('deviceOptionPicker.empty')}</p>
       )}
 

@@ -599,6 +599,21 @@ describe('the device picker', () => {
     expect(await screen.findByRole('checkbox', { name: /last-one/ })).toBeInTheDocument();
   });
 
+  it('compares a chosen device that the list does not offer, without an error', async () => {
+    optionsAnswer(() => page([choice('a')]));
+    open('a,b');
+    await settled();
+    expect(within(screen.getAllByRole('table')[0]!).getAllByRole('columnheader').map((cell) => cell.textContent).join()).toContain('bravo');
+    expect(await screen.findByRole('checkbox', { name: /^a/ })).toBeChecked();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('counts a chosen device that the list does not offer toward the four', async () => {
+    optionsAnswer(() => page([choice('one')]));
+    open('a,b,c,d');
+    expect(await screen.findByRole('checkbox', { name: /^one.*Limit reached/ })).toBeDisabled();
+  });
+
   it('takes four devices and says why there is no fifth', async () => {
     optionsAnswer(() => page(['one', 'two', 'three', 'four', 'five'].map(choice)));
     open('');

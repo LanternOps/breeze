@@ -669,6 +669,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               maxSelected={MAX_DEVICES}
               limitText={t("deviceCompare.limitReached")}
               showSite
+              showUnresolved={false}
             />
           </div>
 

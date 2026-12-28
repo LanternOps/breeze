@@ -519,6 +519,50 @@ describe('UnassignedDevicesPage: the devices of one deploy key', () => {
     expect(screen.queryByText('No devices are waiting for assignment.')).toBeNull();
   });
 
+  it('reads the list again for the link of the key tab, and shows a device that enrolled meanwhile', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockImplementation(async () => list([]));
+    render(<UnassignedDevicesPage />);
+    await screen.findByTestId('deploy-keys-panel-stub');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    act(() => { window.location.hash = 'parkedKey=Spring%20rollout'; });
+    await screen.findByTestId('parked-devices-of-key');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // Being read, not "none".
+    expect(screen.queryByText(/is waiting for assignment/)).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-state-loading]')).not.toBeNull());
+    await act(async () => answer(list([row('d9', 'LAPTOP-9')])));
+    await waitFor(() => expect(tableRow('d9')).not.toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no earlier, shorter list while it reads for the link', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockImplementation(async () => two());
+    render(<UnassignedDevicesPage />);
+    await screen.findByTestId('deploy-keys-panel-stub');
+    await act(async () => {});
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    act(() => { window.location.hash = 'parkedKey=Spring%20rollout'; });
+    await screen.findByTestId('parked-devices-of-key');
+    expect(tableRow('d2')).toBeNull();
+    await act(async () => answer(list([row('d2', 'LAPTOP-2'), row('d9', 'LAPTOP-9')])));
+    await waitFor(() => expect(tableRow('d9')).not.toBeNull());
+    expect(tableRow('d2')).not.toBeNull();
+  });
+
+  it('reads once when the page opens with a key in the address', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#parkedKey=Spring%20rollout');
+    fetchMock.mockImplementation(async () => two());
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d2')).not.toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('opens from the key tab, and leaves the address with a change of the tab', async () => {
     window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
     fetchMock.mockImplementation(async () => two());

@@ -785,6 +785,7 @@
     "title": "Monitores efectivos",
     "empty": "No hay monitores aplicados a este dispositivo.",
     "error": "No se pudieron cargar los monitores efectivos.",
+    "resetConfirm": "¿Restablecer el escalamiento del monitor “{{monitor}}” en {{device}}? Esto reinicia el contador de recurrencia y reanuda las respuestas automáticas. No cierra el episodio abierto ni resuelve la alerta.",
     "monitor": "Nombre del monitor",
     "kind": "Tipo",
     "policy": "Política de origen",
