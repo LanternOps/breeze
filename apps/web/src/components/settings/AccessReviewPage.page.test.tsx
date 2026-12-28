@@ -170,4 +170,52 @@ describe('AccessReviewPage', () => {
     const dialog = await open();
     expect(within(dialog).getByRole('link', { name: 'ada' })).toHaveAttribute('href', '/settings/users#u-ada');
   });
+
+  it('shows a status and a decision without a label as they are, in the window and in the report', async () => {
+    let csv: Blob | undefined;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { csv = blob; return 'blob:x'; }, revokeObjectURL: vi.fn() }));
+    items = [person('ada', 'deferred')];
+    const odd = { ...REVIEW, status: 'paused' };
+    mocks.fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/access-reviews') return json({ data: [odd] });
+      if (url === '/access-reviews/rev-1') return json({ ...odd, items });
+      return json({ users: [] });
+    });
+    const dialog = await open();
+    expect(within(dialog).getByText('paused')).toBeInTheDocument();
+    expect(within(dialog).getByText('deferred')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Generate Report' }));
+    await waitFor(() => expect(csv).toBeDefined());
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(csv!);
+    });
+    expect(text).toContain('"Status","paused"');
+    expect(text).toContain('"deferred"');
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the mail program through a mail link, so that a typed reason raises no question about leaving', async () => {
+    mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ success: false, reason: 'email_not_configured' });
+      if (url === '/access-reviews') return json({ data: [REVIEW] });
+      if (url === '/users') return json({ users: [{ id: 'u-me', name: 'Me', email: 'me@example.test' }] });
+      return json({ ...REVIEW, items });
+    });
+    const links: string[] = [];
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as Element).closest('a');
+      if (link) { links.push(link.href); event.preventDefault(); }
+    };
+    document.addEventListener('click', onClick);
+    try {
+      const dialog = await open();
+      fireEvent.change(within(dialog).getAllByPlaceholderText('Reason (optional)')[0]!, { target: { value: 'left the team' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Notify Reviewers' }));
+      await waitFor(() => expect(links).toEqual([expect.stringMatching(/^mailto:me@example\.test\?subject=/)]));
+    } finally {
+      document.removeEventListener('click', onClick);
+    }
+  });
 });

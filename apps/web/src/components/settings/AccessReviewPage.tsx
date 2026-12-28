@@ -111,6 +111,12 @@ const reviewStatusLabelKeys: Record<AccessReview['status'], string> = {
   completed: 'accessReviewPage.completed'
 };
 
+// A code without a label is shown as it is.
+const reviewStatusLabel = (status: AccessReview['status'], t: TFunction): string =>
+  reviewStatusLabelKeys[status] ? t(/* i18n-dynamic */ reviewStatusLabelKeys[status]) : status;
+const decisionLabel = (decision: AccessReviewDecision, t: TFunction): string =>
+  decisionLabelKeys[decision] ? t(/* i18n-dynamic */ decisionLabelKeys[decision]) : decision;
+
 const dayMs = 1000 * 60 * 60 * 24;
 
 function formatDate(dateString?: string | null): string {
@@ -160,7 +166,7 @@ function getDeadlineStatus(dueDate?: string | null): DeadlineStatus {
 function buildReviewCsv(review: AccessReviewDetail, t: TFunction): string {
   const rows: string[][] = [
     [t('accessReviewPage.reportReviewName'), review.name],
-    [t('accessReviewList.status'), t(/* i18n-dynamic */ reviewStatusLabelKeys[review.status], { defaultValue: review.status })],
+    [t('accessReviewList.status'), reviewStatusLabel(review.status, t)],
     [t('accessReviewPage.dueDate'), review.dueDate ? formatDate(review.dueDate) : ''],
     ['']
   ];
@@ -184,7 +190,7 @@ function buildReviewCsv(review: AccessReviewDetail, t: TFunction): string {
       item.roleName,
       (item.permissions ?? []).map(permissionText).join(' | '),
       item.lastActiveAt ? formatDate(item.lastActiveAt) : t('accessReviewPage.never'),
-      t(/* i18n-dynamic */ decisionLabelKeys[item.decision], { defaultValue: item.decision }),
+      decisionLabel(item.decision, t),
       item.notes ?? '',
       item.reviewedAt ? formatDate(item.reviewedAt) : '',
       item.selfDecided ? t('accessReviewPage.reportSelfDecidedYes') : t('common:labels.no')
@@ -435,7 +441,12 @@ export default function AccessReviewPage() {
             type: 'warning',
             message: t('accessReviewPage.fallbackToMailClient', { reason: t(/* i18n-dynamic */ fallbackReasonKeys[outcome.reason]) })
           });
-          window.location.href = `mailto:${reviewerEmail}?subject=${subject}&body=${body}`;
+          // A click on a mail link: the page stays, so nobody is asked about unsaved reasons.
+          const mail = document.createElement('a');
+          mail.href = `mailto:${reviewerEmail}?subject=${subject}&body=${body}`;
+          document.body.appendChild(mail);
+          mail.click();
+          mail.remove();
           return true;
         }
 
@@ -817,7 +828,7 @@ export default function AccessReviewPage() {
                       selectedReview.status === 'completed' && 'bg-success/15 text-success-ink'
                     )}
                   >
-                    {t(/* i18n-dynamic */ reviewStatusLabelKeys[selectedReview.status])}
+                    {reviewStatusLabel(selectedReview.status, t)}
                   </span>
                   <span>{selectedReview.items.length} {t('accessReviewPage.usersToReview')}</span>
                   {selectedReview.dueDate && (
@@ -1076,7 +1087,7 @@ export default function AccessReviewPage() {
                               decisionStyles[item.decision]
                             )}
                           >
-                            {t(/* i18n-dynamic */ decisionLabelKeys[item.decision])}
+                            {decisionLabel(item.decision, t)}
                           </span>
                           {item.selfDecided && (
                             <span

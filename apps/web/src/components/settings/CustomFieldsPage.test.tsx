@@ -307,6 +307,15 @@ describe('CustomFieldsPage reading and searching', () => {
     expect(rowIds()).toEqual(['f2']);
     expect(mockedFetchWithAuth).toHaveBeenCalledTimes(1);
   });
+
+  it('shows all fields for a type in the address that does not exist, as the filter says', async () => {
+    window.location.hash = '#class=foo';
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
+    render(<CustomFieldsPage />);
+    await screen.findAllByText('Building');
+    expect(screen.getByRole('combobox', { name: 'Field type' })).toHaveValue('');
+    expect(rowIds()).toHaveLength(rows.length);
+  });
 });
 
 describe('CustomFieldsPage rules of a field', () => {

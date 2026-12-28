@@ -6334,7 +6334,7 @@
   "roleManager": {
     "roles": "Rollen",
     "of": "von",
-    "roles2": "Rollen",
+    "object": "Rollen",
     "searchRoles": "Rollen suchen",
     "allTypes": "Alle Arten",
     "systemRoles": "Systemrollen",
@@ -6465,7 +6465,7 @@
       "cross_site_restore": "Standortübergreifend wiederherstellen",
       "record_approval": "Kundengenehmigung erfassen",
       "email_review": "Eingehende E-Mails prüfen",
-      "set_location": "Standort festlegen",
+      "set_location": "Position auf der Karte festlegen",
       "recover_agent": "Agent wiederherstellen (Neustart durch Watchdog)",
       "delete": "Löschen",
       "execute": "Ausführen",

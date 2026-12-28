@@ -41,6 +41,7 @@ const FIELD_TYPES: Array<{ value: CustomFieldType; labelKey: string; description
   { value: 'dropdown', labelKey: 'customFieldsPage.fieldTypes.dropdown.label', descriptionKey: 'customFieldsPage.fieldTypes.dropdown.description' },
   { value: 'date', labelKey: 'customFieldsPage.fieldTypes.date.label', descriptionKey: 'customFieldsPage.fieldTypes.date.description' }
 ];
+const isFieldType = (value: string | null | undefined): value is string => FIELD_TYPES.some((type) => type.value === value);
 
 const DEVICE_TYPE_OPTIONS = [
   { value: 'windows', labelKey: 'customFieldsPage.deviceTypes.windows' },
@@ -422,7 +423,7 @@ export default function CustomFieldsPage() {
   const matches = useCallback((field: CustomField, state: ListQueryState) => {
     const wanted = state.search.trim().toLowerCase();
     return (field.name.toLowerCase().includes(wanted) || field.fieldKey.toLowerCase().includes(wanted))
-      && (!state.cls || field.type === state.cls);
+      && (!isFieldType(state.cls) || field.type === state.cls);
   }, []);
   const source = useMemo<ListSource<CustomField, never>>(() => ({ kind: 'static', rows: fields, matches }), [fields, matches]);
 
@@ -546,7 +547,7 @@ export default function CustomFieldsPage() {
               </div>
               <FilterSelect
                 label={t('customFieldsPage.typeFilterLabel')}
-                value={FIELD_TYPES.some((type) => type.value === api.cls) ? api.cls! : ''}
+                value={isFieldType(api.cls) ? api.cls : ''}
                 onChange={(e) => api.setClass(e.target.value || null)}
                 className="w-full sm:w-44"
               >

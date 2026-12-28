@@ -76,7 +76,7 @@ function InstallerDownloadForm({
         <h2 id="installer-download-title" className="text-lg font-semibold">
           {t('enrollmentKeys.installerDialogTitle', { name: target.keyName })}
         </h2>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p id="installer-download-description" className="mt-2 text-sm text-muted-foreground">
           {t('enrollmentKeys.installerDialogDescription')}
         </p>
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -95,7 +95,7 @@ function InstallerDownloadForm({
               value={value}
               onChange={(e) => setValue(e.target.value)}
               aria-invalid={!valid}
-              aria-describedby="installer-device-count-help"
+              aria-describedby="installer-download-description installer-device-count-help"
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
             />
             <p id="installer-device-count-help" className="mt-1 text-xs text-muted-foreground">

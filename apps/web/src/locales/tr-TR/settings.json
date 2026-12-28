@@ -6334,7 +6334,7 @@
   "roleManager": {
     "roles": "Roller",
     "of": "arasında",
-    "roles2": "rolleri",
+    "object": "roller",
     "searchRoles": "Rolleri arayın",
     "allTypes": "Tüm türler",
     "systemRoles": "Sistem rolleri",

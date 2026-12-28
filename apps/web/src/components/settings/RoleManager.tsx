@@ -198,7 +198,7 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
       <ObjectList<Role, never>
         listId="settings.roles"
         label={t('roleManager.roles')}
-        object={t('roleManager.roles2')}
+        object={t('roleManager.object')}
         columns={columns}
         defaultColumns={DEFAULT_COLUMNS}
         source={source}

@@ -6334,7 +6334,7 @@
   "roleManager": {
     "roles": "Roles",
     "of": "de",
-    "roles2": "roles",
+    "object": "roles",
     "searchRoles": "Buscar roles",
     "allTypes": "Todos los tipos",
     "systemRoles": "Roles del sistema",
