@@ -20,7 +20,7 @@ import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
 import { formatNumber } from '@/lib/i18n/format';
@@ -84,6 +84,8 @@ const SECONDARY_BUTTON =
 
 export default function OrganizationsBoardPage() {
   usePageHistory();
+  // The list is of every organization, whichever is chosen: its page, filter and search still hold.
+  useEffect(() => keepHashAcrossOrgSwitch(() => window.location.hash), []);
   const { t } = useTranslation('organizations');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { t: tSettings } = useTranslation('settings');
@@ -116,6 +118,8 @@ export default function OrganizationsBoardPage() {
   const { query, ready, named, setNamed, showPageOf } = useBoardAddress();
   const [highlightedOrgId, setHighlightedOrgId] = useState<string | null>(null);
   const [focusHandleOf, setFocusHandleOf] = useState<string | null>(null);
+  /** A move over the end of a page that was not saved, and the address it had led to. */
+  const [refusedMove, setRefusedMove] = useState<{ orgId: string; hash: string } | null>(null);
   const [restoringOrgId, setRestoringOrgId] = useState<string | null>(null);
 
   const isSystem = jwt.status === 'resolved' && jwt.claims.scope === 'system';
@@ -172,7 +176,7 @@ export default function OrganizationsBoardPage() {
     },
     [stableT],
   );
-  const refetchSilently = useCallback(async () => { await fetchOrganizations({ silent: true }); }, [fetchOrganizations]);
+  const refetchSilently = useCallback(() => fetchOrganizations({ silent: true }), [fetchOrganizations]);
   const manualOrder = useManualOrder({ organizations, setOrganizations, refetch: refetchSilently });
 
   // Refresh both this list and the global org store (side nav / switcher).
@@ -219,6 +223,12 @@ export default function OrganizationsBoardPage() {
     // A system session finds them, without the mark, among the live ones too.
     return [...rows.filter(({ org }) => !gone.has(org.id) && org.status !== 'archived'), ...archivedRows];
   }, [rows, archivedRows, archivedAsked]);
+  // The list leaves equal rows as they come: by any column but the order they come by name.
+  const byColumn = query.sort !== null && query.sort.key !== PARTNER_ORDER.key;
+  const sortedRows = useMemo(
+    () => (byColumn ? [...listedRows].sort((a, b) => a.org.name.localeCompare(b.org.name)) : listedRows),
+    [listedRows, byColumn],
+  );
 
   /** By the partner's own order, all of it: only then does moving a row mean something, for a person who may. */
   const manualOrderActive =
@@ -314,13 +324,25 @@ export default function OrganizationsBoardPage() {
     const from = boardOrganizations.findIndex((o) => o.id === org.id);
     const to = from + delta;
     if (reorderPending || from === -1 || to < 0 || to >= boardOrganizations.length) return;
-    move(org, delta);
+    const saving = move(org, delta);
     // Over the end of a page the list goes with it. Rows that stay on their page keep the focus by themselves.
     const size = query.pageSize ?? boardOrganizations.length;
     if (Math.floor(from / size) === Math.floor(to / size)) return;
     setFocusHandleOf(org.id);
     showPageOf(to, boardOrganizations.length);
+    const { hash } = window.location;
+    void saving.then((saved) => { if (!saved) setRefusedMove({ orgId: org.id, hash }); });
   }, [boardOrganizations, move, reorderPending, query.pageSize, showPageOf]);
+  // Back to where the organization is, unless the person has gone on to something else meanwhile.
+  useEffect(() => {
+    if (!refusedMove) return;
+    setRefusedMove(null);
+    const index = boardOrganizations.findIndex((o) => o.id === refusedMove.orgId);
+    if (index === -1 || window.location.hash !== refusedMove.hash) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active.closest('tr[data-focus-row]')) setFocusHandleOf(refusedMove.orgId);
+    showPageOf(index, boardOrganizations.length);
+  }, [refusedMove, boardOrganizations, showPageOf]);
   // Once, by the handle drawn in the same commit.
   useEffect(() => setFocusHandleOf(null), [focusHandleOf]);
   const orgOf = (event: { target: EventTarget }) => {
@@ -508,17 +530,21 @@ export default function OrganizationsBoardPage() {
   const source = useMemo((): ListSource<BoardRow, never> => ({
     kind: 'static',
     // Not "nothing matches" while an answer that decides it is on its way.
-    rows: awaitsCheck || awaitsArchive ? NO_ROWS : listedRows,
+    rows: awaitsCheck || awaitsArchive ? NO_ROWS : sortedRows,
     loading: loading || awaitsCheck || awaitsArchive,
     error: archivedAsked && !shown.any && archived.error ? { kind: 'network', message: archived.error } : null,
     onRetry: archived.retry,
     supports,
     matches: (row, state) => boardVerdict(row, state) === true,
-  }), [awaitsCheck, awaitsArchive, listedRows, loading, archivedAsked, shown.any, archived.error, archived.retry, supports]);
+  }), [awaitsCheck, awaitsArchive, sortedRows, loading, archivedAsked, shown.any, archived.error, archived.retry, supports]);
   const sortAllowed = useCallback((key: string) => {
     if (key === 'tickets' || key === 'integrations') return capabilities === null || capabilities[key];
-    return key !== PARTNER_ORDER.key || !isSystem;
-  }, [capabilities, isSystem]);
+    if (key === PARTNER_ORDER.key) return !isSystem;
+    return columns.some((column) => column.sortKey === key);
+  }, [capabilities, isSystem, columns]);
+  // The partner is part of what the list holds. Coming only after the list, it would look like
+  // another set of rows, and the page the address names would go.
+  const awaitsPartner = loading && partnerId === undefined && (isSystem || jwt.status === 'unresolved');
 
   // ---- Render ----
   if (denied) return <AccessDenied testId="org-board-denied" />;
@@ -639,7 +665,7 @@ export default function OrganizationsBoardPage() {
       </div>
 
       <div className={ROW_STYLES} onClick={openRow} {...(dragHandlers || {})}>
-        {ready ? (
+        {ready && !awaitsPartner ? (
           <ObjectList<BoardRow, never>
             listId="organizations"
             label={t('orgBoard.title')}

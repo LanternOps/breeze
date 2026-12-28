@@ -19,15 +19,18 @@ export interface ManualOrderApi {
   onDragLeave: (event: DragEvent<HTMLElement>) => void;
   onDrop: (event: DragEvent<HTMLElement>, target: Organization) => void;
   onDragEnd: () => void;
-  /** Keyboard reorder: one step up or down. Ignored, not hidden, while a PATCH is in flight. */
-  move: (org: Organization, delta: -1 | 1) => void;
+  /**
+   * Keyboard reorder: one step up or down. Ignored, not hidden, while a PATCH is in flight.
+   * Resolves, once the rows are right again, to false when the server did not take the new order.
+   */
+  move: (org: Organization, delta: -1 | 1) => Promise<boolean>;
 }
 
 export interface UseManualOrderOptions {
   organizations: Organization[];
   setOrganizations: Dispatch<SetStateAction<Organization[]>>;
-  /** Authoritative silent re-read after a failed PATCH (must not blank the page). */
-  refetch: () => Promise<void>;
+  /** Authoritative silent re-read after a failed PATCH (must not blank the page): the list, or null when it cannot be read. */
+  refetch: () => Promise<Organization[] | null>;
 }
 
 function moveItem(list: Organization[], sourceIndex: number, targetIndex: number): Organization[] {
@@ -45,7 +48,7 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
   const [dragOverOrgId, setDragOverOrgId] = useState<string | null>(null);
 
   const persist = useCallback(
-    async (orderedIds: string[]) => {
+    async (orderedIds: string[]): Promise<boolean> => {
       setReorderPending(true);
       try {
         await runAction({
@@ -54,13 +57,15 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
           errorFallback: t('orgBoard.errors.saveOrder'),
           onUnauthorized: handleSessionExpired,
         });
+        return true;
       } catch {
         // Only the server knows what persisted: runAction collapses a lost
         // response and a rejected PATCH to the same throw, so re-read rather
         // than restore a local snapshot (which would lie in one direction or
         // the other). `reorderPending` keeps a second drag from overlapping
         // this GET. The error toast already fired inside runAction.
-        await refetch();
+        const list = await refetch();
+        return list !== null && list.map((org) => org.id).join() === orderedIds.join();
       } finally {
         setReorderPending(false);
       }
@@ -69,10 +74,10 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
   );
 
   const reorder = useCallback(
-    (sourceId: string, targetId: string, announce: boolean) => {
+    async (sourceId: string, targetId: string, announce: boolean): Promise<boolean> => {
       const sourceIndex = organizations.findIndex((o) => o.id === sourceId);
       const targetIndex = organizations.findIndex((o) => o.id === targetId);
-      if (sourceIndex === -1 || targetIndex === -1 || sourceIndex === targetIndex) return;
+      if (sourceIndex === -1 || targetIndex === -1 || sourceIndex === targetIndex) return true;
       const next = moveItem(organizations, sourceIndex, targetIndex);
       setOrganizations(next);
       if (announce) {
@@ -80,7 +85,9 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
           t('orgBoard.reorder.moved', { name: organizations[sourceIndex].name, position: targetIndex + 1, total: next.length }),
         );
       }
-      void persist(next.map((o) => o.id));
+      const saved = await persist(next.map((o) => o.id));
+      if (!saved && announce) setAnnouncement(t('orgBoard.reorder.notSaved', { name: organizations[sourceIndex].name }));
+      return saved;
     },
     [organizations, persist, setOrganizations, t],
   );
@@ -110,9 +117,10 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
   );
 
   const onDragLeave = useCallback((event: DragEvent<HTMLElement>) => {
-    // Only clear when leaving the row entirely, not when entering a child.
+    // Within the rows the next `dragover` moves the mark. Anywhere else nothing would clear it.
     const related = event.relatedTarget as Node | null;
-    if (!related || !(event.currentTarget as Node).contains(related)) setDragOverOrgId(null);
+    const element = related instanceof Element ? related : related?.parentElement;
+    if (!element?.closest('[data-focus-row]')) setDragOverOrgId(null);
   }, []);
 
   const onDrop = useCallback(
@@ -122,7 +130,7 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
       const sourceId = draggedOrgId;
       setDraggedOrgId(null);
       if (!sourceId || reorderPending) return;
-      reorder(sourceId, target.id, false);
+      void reorder(sourceId, target.id, false);
     },
     [draggedOrgId, reorder, reorderPending],
   );
@@ -133,13 +141,13 @@ export function useManualOrder({ organizations, setOrganizations, refetch }: Use
   }, []);
 
   const move = useCallback(
-    (org: Organization, delta: -1 | 1) => {
-      if (reorderPending) return;
+    async (org: Organization, delta: -1 | 1) => {
+      if (reorderPending) return true;
       const index = organizations.findIndex((o) => o.id === org.id);
-      if (index === -1) return;
+      if (index === -1) return true;
       const targetIndex = index + delta;
-      if (targetIndex < 0 || targetIndex >= organizations.length) return;
-      reorder(org.id, organizations[targetIndex].id, true);
+      if (targetIndex < 0 || targetIndex >= organizations.length) return true;
+      return reorder(org.id, organizations[targetIndex].id, true);
     },
     [organizations, reorder, reorderPending],
   );

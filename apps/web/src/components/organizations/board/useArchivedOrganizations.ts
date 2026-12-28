@@ -12,6 +12,7 @@ export const ARCHIVED_SEARCH_DEBOUNCE_MS = 300;
 
 export interface ArchivedOrganizationsApi {
   archivedOrgs: Organization[];
+  /** Also while a new search waits for its read. */
   loading: boolean;
   error?: string;
   /** Mirrors the list endpoint's `archivedTruncated` (archived rows are capped at the page limit, not paginated). */
@@ -45,10 +46,17 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
   const [loaded, setLoaded] = useState(false);
   const [readAll, setReadAll] = useState<ArchivedOrganizationsApi['all']>(null);
   const requestIdRef = useRef(0);
+  /** The search of the last read that ended, well or not; null before there is one. */
+  const [answeredTerm, setAnsweredTerm] = useState<string | null>(null);
+  const term = search.trim();
+  const now = useRef({ enabled, term, running: false });
+  now.current.enabled = enabled;
+  now.current.term = term;
 
   const fetchArchived = useCallback(
     async (term: string) => {
       const requestId = ++requestIdRef.current;
+      now.current.running = true;
       setLoading(true);
       setError(undefined);
       let wasTruncated = false;
@@ -79,7 +87,11 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
         if (requestId !== requestIdRef.current) return;
         setError(err instanceof Error ? err.message : stableT('orgBoard.errors.generic'));
       } finally {
-        if (requestId === requestIdRef.current) setLoading(false);
+        if (requestId === requestIdRef.current) {
+          now.current.running = false;
+          setAnsweredTerm(term);
+          setLoading(false);
+        }
       }
     },
     [stableT],
@@ -88,17 +100,28 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
   useEffect(() => {
     if (!enabled) return;
     const timer = setTimeout(() => {
-      void fetchArchived(search.trim());
+      void fetchArchived(term);
     }, ARCHIVED_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [enabled, search, fetchArchived]);
+  }, [enabled, term, fetchArchived]);
 
   const remove = useCallback((orgId: string) => {
     setArchivedOrgs((prev) => prev.filter((o) => o.id !== orgId));
     setReadAll((prev) => (prev ? { ...prev, count: Math.max(0, prev.count - 1) } : prev));
-  }, []);
+    // An answer on its way can still hold the organization: it is void, and asked for again.
+    if (!now.current.running) return;
+    if (now.current.enabled) {
+      void fetchArchived(now.current.term);
+      return;
+    }
+    requestIdRef.current += 1;
+    now.current.running = false;
+    setLoading(false);
+  }, [fetchArchived]);
 
-  const retry = useCallback(() => void fetchArchived(search.trim()), [fetchArchived, search]);
+  const retry = useCallback(() => void fetchArchived(now.current.term), [fetchArchived]);
+  /** The search is another one than the rows and the error are of; its read starts after the debounce. */
+  const outdated = enabled && answeredTerm !== null && answeredTerm !== term;
 
-  return { archivedOrgs, loading, error, truncated, loaded, all: readAll, remove, retry };
+  return { archivedOrgs, loading: loading || outdated, error: outdated ? undefined : error, truncated, loaded, all: readAll, remove, retry };
 }

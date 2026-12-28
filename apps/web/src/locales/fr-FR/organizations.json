@@ -835,14 +835,15 @@
     },
     "reorder": {
       "handle": "Réorganiser {{name}}",
-      "hint": "Utilisez les flèches haut et bas pour déplacer cette organisation.",
+      "hint": "Utilisez les flèches haut et bas pour déplacer cette organisation, y compris vers la page suivante ou précédente.",
       "dragToReorder": "Glisser pour réorganiser",
-      "moved": "{{name}} déplacée en position {{position}} sur {{total}}"
+      "moved": "{{name}} déplacée en position {{position}} sur {{total}}",
+      "notSaved": "{{name}} n’a pas été déplacée : le nouvel ordre n’a pas été enregistré."
     },
     "footer": {
       "summary": "{{organizations}} organisations actives · {{devices}} appareils",
       "summaryWithTickets": "{{organizations}} organisations actives · {{devices}} appareils · {{tickets}} tickets ouverts",
-      "manualHint": "Ordre manuel : faites glisser une ligne ou utilisez les flèches sur sa poignée."
+      "manualHint": "Ordre manuel : faites glisser une ligne dans sa page ou utilisez les flèches sur sa poignée, y compris pour passer à une autre page."
     },
     "empty": {
       "title": "Aucune organisation pour l'instant",

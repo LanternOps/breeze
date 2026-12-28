@@ -835,14 +835,15 @@
     },
     "reorder": {
       "handle": "{{name}} neu anordnen",
-      "hint": "Verschieben Sie diese Organisation mit den Pfeiltasten nach oben und unten.",
+      "hint": "Verschieben Sie diese Organisation mit den Pfeiltasten nach oben und unten, auch auf die nächste oder vorherige Seite.",
       "dragToReorder": "Zum Neuanordnen ziehen",
-      "moved": "{{name}} wurde an Position {{position}} von {{total}} verschoben"
+      "moved": "{{name}} wurde an Position {{position}} von {{total}} verschoben",
+      "notSaved": "{{name}} wurde nicht verschoben: Die neue Reihenfolge wurde nicht gespeichert."
     },
     "footer": {
       "summary": "{{organizations}} aktive Organisationen · {{devices}} Geräte",
       "summaryWithTickets": "{{organizations}} aktive Organisationen · {{devices}} Geräte · {{tickets}} offene Tickets",
-      "manualHint": "Manuelle Reihenfolge: Zeile ziehen oder die Pfeiltasten auf dem Griff verwenden."
+      "manualHint": "Manuelle Reihenfolge: Zeile innerhalb ihrer Seite ziehen oder die Pfeiltasten auf dem Griff verwenden, auch um auf eine andere Seite zu wechseln."
     },
     "empty": {
       "title": "Noch keine Organisationen",

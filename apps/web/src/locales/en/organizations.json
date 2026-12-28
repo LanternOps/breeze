@@ -841,14 +841,15 @@
     },
     "reorder": {
       "handle": "Reorder {{name}}",
-      "hint": "Use the up and down arrow keys to move this organization.",
+      "hint": "Use the up and down arrow keys to move this organization, also to the next or previous page.",
       "dragToReorder": "Drag to reorder",
-      "moved": "{{name}} moved to position {{position}} of {{total}}"
+      "moved": "{{name}} moved to position {{position}} of {{total}}",
+      "notSaved": "{{name}} was not moved: the new order was not saved."
     },
     "footer": {
       "summary": "{{organizations}} active organizations · {{devices}} devices",
       "summaryWithTickets": "{{organizations}} active organizations · {{devices}} devices · {{tickets}} open tickets",
-      "manualHint": "Manual order: drag a row or use the arrow keys on its handle."
+      "manualHint": "Manual order: drag a row within its page, or use the arrow keys on its handle, also to go to another page."
     },
     "empty": {
       "title": "No organizations yet",
