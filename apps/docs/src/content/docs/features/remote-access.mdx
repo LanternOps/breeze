@@ -383,6 +383,24 @@ If your administrator has set up a dedicated tunnel domain, a partner can turn o
 
 A proxy session stays alive as long as it's actively used: each request slides the session's expiry forward, so there's no fixed cutoff while you're working — up to an absolute cap of 12 hours from when the session started. If the session sits idle for 10 minutes with no requests, it stops sliding and the page shows a **Session expired — Reconnect** state instead of silently failing behind the scenes. Clicking **Reconnect** reloads the embedded page from scratch, so any in-progress form state on the target device's own web UI (for example, a partially filled-out printer configuration page) is lost — save your work on the target's UI before stepping away for a while.
 
+#### When a page does not open
+
+If the device does not serve its first page, the proxy page says what the device did. The session stays open, so you can fix the cause and select **Try again**. The message stays until you do. If a page fails later, or in its own tab, the same reason is shown in short where that page would be, and the rest keeps working.
+
+| Message | What it means | What to check |
+|---|---|---|
+| The device did not answer on port … | The bridge computer tried to connect and got no answer. | Is the device on, and does it have a web page on this port? A firewall that drops connections, or a very slow device, looks the same. |
+| The device refused the connection on port … | The device is on the network, but nothing is listening on this port. | The port number, and whether the web interface is switched on in the device. |
+| The bridge computer cannot reach the device | The device is switched off, or the bridge computer has no route to it. | Is the device on, and is the address right? If the device is on another network, choose a bridge computer on that network. |
+| The secure connection on port … failed | The port answers, but HTTPS could not be set up. | Whether the device uses plain HTTP on this port, or only an old TLS version. An untrusted certificate has its own message with a **Reconnect allowing self-signed certificate** button. |
+| Port … does not serve a web page | The port answers with something that is not HTTP. | Whether another service, such as SSH, uses the port. |
+| The device did not finish its answer on port … | The bridge computer connected, but no complete answer came in time. | Whether the device is busy or still starting. |
+| The device closed the connection on port … | The device ended the connection before it sent a complete page. | Whether the device is restarting. |
+
+When port 80 or 443 fails, the page can also offer the other one: **Try port 80 (HTTP)** or **Try port 443 (HTTPS)**. That opens a new session and closes the old one. The [allowlist](#network-proxy) must permit the other port as well. If it does not, the page says that the port is not allowed yet. When you came from a network device, it also links to that device, where connecting to the port allows it.
+
+If the agent on the bridge computer itself does not answer, or reports an error Breeze does not recognize, the message names the bridge agent and not the device. If the bridge computer is offline, the page says so. Try again when it is back online.
+
 **Security model:**
 
 - **Default-deny allowlists** control which destinations agents can proxy to. Configure allowlists per-site in **Organizations → (organization) → Settings → Remote Access**. Connecting through the popover automatically allowlists the single `ip:port` you connected to — it does not open the whole host.

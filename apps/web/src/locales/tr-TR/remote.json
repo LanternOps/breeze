@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "Köprü bilgisayar çevrimdışı olduğu için sayfa açılamıyor. Bilgisayar yeniden çevrimiçi olduğunda tekrar deneyin.",
       "closeFailed": "Tünel kapatılamadı",
       "invalidProxyUrl": "Sunucu geçersiz bir proxy adresi döndürdü.",
       "invalidTicket": "Bu bağlantı geçersiz veya süresi dolmuş.",
@@ -426,6 +427,41 @@
     "closedByUser": {
       "title": "Bu oturumu kapattınız",
       "body": "Cihaz sayfasıyla bağlantı sona erdi. “Yeniden bağlan” yeni bir oturum açar."
+    },
+    "targetErrors": {
+      "tryHttp": "80 numaralı bağlantı noktasını dene (HTTP)",
+      "tryHttps": "443 numaralı bağlantı noktasını dene (HTTPS)",
+      "portNotAllowed": "Bu cihazın {{port}} numaralı bağlantı noktasına henüz izin verilmiyor.",
+      "allowPort": "İzin vermek için ağ cihazını açın ve oradan bağlanın",
+      "timeout": {
+        "title": "Cihaz {{port}} numaralı bağlantı noktasında yanıt vermedi",
+        "body": "Köprü bilgisayar bağlanmayı denedi. Cihaz kapalı olabilir veya bu bağlantı noktasında bir web sayfası bulunmayabilir.",
+        "bodyBridgeOnline": "{{name}} adlı köprü bilgisayar çevrimiçi ve bağlanmayı denedi. Cihaz kapalı olabilir veya bu bağlantı noktasında bir web sayfası bulunmayabilir."
+      },
+      "refused": {
+        "title": "Cihaz {{port}} numaralı bağlantı noktasında bağlantıyı reddetti",
+        "body": "Cihaz ağda, ancak bu bağlantı noktasını dinleyen bir hizmet yok."
+      },
+      "unreachable": {
+        "title": "Köprü bilgisayar cihaza ulaşamıyor",
+        "body": "Cihaz kapalı olabilir veya köprü bilgisayarın cihaza giden bir yolu olmayabilir. Adresin doğru olduğunu da kontrol edin."
+      },
+      "tlsFailed": {
+        "title": "{{port}} numaralı bağlantı noktasında güvenli bağlantı kurulamadı",
+        "body": "Bağlantı noktası yanıt veriyor, ancak güvenli bağlantı kurulamadı. Cihaz bu bağlantı noktasında şifresiz HTTP veya yalnızca eski bir şifreleme sürümü kullanıyor olabilir."
+      },
+      "notHttp": {
+        "title": "{{port}} numaralı bağlantı noktası bir web sayfası sunmuyor",
+        "body": "Bağlantı noktası yanıt veriyor, ancak yanıt bir web sayfası değil. Burayı başka bir hizmet kullanıyor olabilir."
+      },
+      "responseTimeout": {
+        "title": "Cihaz {{port}} numaralı bağlantı noktasında yanıtını tamamlamadı",
+        "body": "Köprü bilgisayar bağlandı, ancak zamanında tam bir yanıt gelmedi. Cihaz meşgul olabilir veya hâlâ başlatılıyor olabilir."
+      },
+      "connectionClosed": {
+        "title": "Cihaz {{port}} numaralı bağlantı noktasında bağlantıyı kapattı",
+        "body": "Bağlantı, cihaz tam bir sayfa göndermeden sona erdi. Cihaz yeniden başlatılıyor olabilir veya bu tür bağlantıyı kabul etmiyor olabilir."
+      }
     }
   },
   "registryEditor": {
