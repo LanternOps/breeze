@@ -292,13 +292,26 @@ describe('the result', () => {
     expect(screen.queryByTestId('threat-action-report')).toBeNull();
   });
 
+  it('a long name is shortened in the toast, whose buttons it would push off a phone, and whole beside it', async () => {
+    const title = 'Trojan.Generic.With.A.Very.Long.Name.That.Does.Not.Break';
+    const row = breeze(1, { title });
+    send.mockResolvedValue({ sent: [], refused: [{ key: row.key, reason: 'Not yours' }], notSent: [] });
+    show([row]);
+    await ask('quarantine', [row.key]);
+    await confirm();
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast.detail).toBe('Not yours (“Trojan.Generic.With.A.V…” on pc-01)');
+    act(() => toast.action.onClick());
+    expect(screen.getByTestId('threat-action-report')).toHaveTextContent(`“${title}” on pc-01`);
+  });
+
   it('a warning of the server is told although everything was sent', async () => {
     const row = s1(1);
     send.mockResolvedValue({ sent: [row.key], refused: [], notSent: [], warnings: ['No activity id'] });
     show([row]);
     await ask('kill', [row.key]);
     await confirm();
-    expect(showToast.mock.calls).toEqual([[{ type: 'warning', duration: 0, message: 'Kill: request sent for 1 threat', detail: 'No activity id' }]]);
+    expect(showToast.mock.calls).toEqual([[{ type: 'warning', duration: 0, message: 'Kill: request sent for 1 threat', detail: 'No activity id', action: expect.anything() }]]);
   });
 
   it('names rows that left the list meanwhile, and tells the result also when the list is gone', async () => {
@@ -312,9 +325,10 @@ describe('the result', () => {
     act(() => readAgain([]));
     unmount();
     await act(async () => finish({ sent: [rows[0]!.key], refused: [{ key: rows[1]!.key, reason: 'Not yours' }], notSent: [] }));
-    expect(showToast.mock.calls).toEqual([[expect.objectContaining({
-      message: 'Quarantine: request accepted for 1 of 2 threats', detail: 'Not yours (“Threat 2” on pc-02)',
-    })]]);
+    // Without "Show all": the page that would open it is gone.
+    expect(showToast.mock.calls).toEqual([[{
+      type: 'warning', duration: 0, message: 'Quarantine: request accepted for 1 of 2 threats', detail: 'Not yours (“Threat 2” on pc-02)',
+    }]]);
     // Nobody is left to read a list for.
     expect(onChanged).not.toHaveBeenCalled();
   });

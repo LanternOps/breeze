@@ -38,6 +38,9 @@ type SentAction = (typeof ACTIONS)[number];
 const FINAL: readonly SentAction[] = ['remove', 'kill', 'rollback'];
 /** The names a result gives for one reason before it only counts. */
 const NAMES_SHOWN = 3;
+/** The longest name in a toast: a file name does not break, and would push the toast's buttons off a phone. */
+const NAME_LENGTH = 24;
+const shortened = (name: string): string => (name.length > NAME_LENGTH ? `${name.slice(0, NAME_LENGTH - 1)}…` : name);
 
 /** An action that went out, or may have, and that the source does not show yet. */
 interface SentEntry {
@@ -115,7 +118,7 @@ function ResultReport({ report, onClose }: { report: Report; onClose(): void }) 
             <section key={reason}>
               <p className="font-medium wrap-break-word">{reason}</p>
               <ul className="mt-1 space-y-1 text-muted-foreground">
-                {names.map((name, index) => <li key={index} className="wrap-break-word">{name}</li>)}
+                {names.map((name, index) => <li key={index} className="wrap-anywhere">{name}</li>)}
               </ul>
             </section>
           ))}
@@ -203,18 +206,18 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
 
   const tell = (action: SentAction, rows: FindingRow[], { sent, refused, notSent, warnings = [] }: SendResult) => {
     const label = threatActionLabel(tSecurity, action);
-    const nameOf = (key: FindingKey): string => {
+    const nameOf = (key: FindingKey, fit: (name: string) => string): string => {
       const row = rows.find((each) => each.key === key);
       if (!row) return key;
       const device = deviceDisplayLabel(row.device?.displayName, row.device?.hostname, t('security:threatActionDialog.unknownDevice'));
-      return t('security:threatActionDialog.target', { threat: row.title, device });
+      return t('security:threatActionDialog.target', { threat: fit(row.title), device: fit(device) });
     };
     // Those that somebody has to look after come first: a toast shows only three lines.
     const unclearFirst = [...refused.filter((each) => each.mayHaveHappened), ...refused.filter((each) => !each.mayHaveHappened), ...notSent];
-    const groups = new Map<string, string[]>();
-    for (const { key, reason } of unclearFirst) groups.set(reason, [...(groups.get(reason) ?? []), nameOf(key)]);
+    const groups = new Map<string, FindingKey[]>();
+    for (const { key, reason } of unclearFirst) groups.set(reason, [...(groups.get(reason) ?? []), key]);
     const lines = [...groups].map(([reason, all]) => {
-      const names = all.slice(0, NAMES_SHOWN).join(', ');
+      const names = all.slice(0, NAMES_SHOWN).map((key) => nameOf(key, shortened)).join(', ');
       const more = all.length - NAMES_SHOWN;
       return `${reason} (${more > 0 ? t('common:list.bulkResult.namesMore', { names, more: formatNumber(more) }) : names})`;
     });
@@ -228,15 +231,14 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
       showToast({ type: 'success', message });
       return;
     }
-    const whole: Report = { message, groups: [...groups], warnings };
-    const needsRoom = mounted.current && (unclearFirst.length > 1 || (lines.length > 0 && warnings.length > 0) || warnings.length > 1);
+    const whole: Report = { message, groups: [...groups].map(([reason, all]) => [reason, all.map((key) => nameOf(key, String))]), warnings };
     showToast({
       type: 'warning',
       message,
       detail,
       // What went wrong is not taken away before it is read.
       duration: 0,
-      ...(needsRoom ? { action: { label: t('threatActions:result.showAll'), onClick: () => setReport(whole) } } : {}),
+      ...(mounted.current ? { action: { label: t('threatActions:result.showAll'), onClick: () => setReport(whole) } } : {}),
     });
   };
 

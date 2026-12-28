@@ -134,7 +134,7 @@ export function ThreatActionDialog({
     >
       <ul className="space-y-1 text-sm">
         {targets.slice(0, NAMES_SHOWN).map((target) => (
-          <li key={target.id} className="wrap-break-word">
+          <li key={target.id} className="wrap-anywhere">
             {lineOf(target)}
           </li>
         ))}
