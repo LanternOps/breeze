@@ -13,6 +13,7 @@ import {
   organizations,
   users,
 } from '../db/schema';
+import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from '../services/cisRollback';
 import { scheduleCisRemediation, scheduleCisRemediationWithResult, scheduleCisScan } from '../jobs/cisJobs';
 import { captureException } from '../services/sentry';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
@@ -110,6 +111,7 @@ const remediateSchema = z.object({
   baselineId: z.string().guid().optional(),
   baselineResultId: z.string().guid().optional(),
   checkIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100),
+  // `rollback` stays a known value so the caller gets the 501 that explains it (#15501).
   action: z.enum(['apply', 'rollback']).default('apply'),
   reason: z.string().trim().max(1000).optional(),
 });
@@ -1051,6 +1053,11 @@ cisHardeningRoutes.post(
       }, 400);
     }
 
+    // #15501: after every check above, before anything is written.
+    if (body.action === 'rollback') {
+      return c.json({ error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE, code: CIS_ROLLBACK_NOT_AVAILABLE_CODE }, 501);
+    }
+
     const remediationRows: Array<typeof cisRemediationActions.$inferInsert> = requestedCheckIds.map((checkId) => ({
       orgId: device.orgId,
       deviceId: device.id,
@@ -1119,6 +1126,7 @@ cisHardeningRoutes.post(
         id: cisRemediationActions.id,
         orgId: cisRemediationActions.orgId,
         deviceId: cisRemediationActions.deviceId,
+        action: cisRemediationActions.action,
         status: cisRemediationActions.status,
         approvalStatus: cisRemediationActions.approvalStatus,
         requestedBy: cisRemediationActions.requestedBy,
@@ -1138,7 +1146,7 @@ cisHardeningRoutes.post(
     // Site-scope re-check: RLS only defends the org axis. A
     // site-restricted user could otherwise approve/queue pending actions another
     // tech created for devices outside their site allowlist, dispatching CIS
-    // hardening/rollback commands to endpoints beyond their authority. Mirror the
+    // hardening commands to endpoints beyond their authority. Mirror the
     // `assertDeviceAccess` / `POST /cis/remediate` site check on each action's
     // target device before any status flip. Empty/unset allowlist = full org access.
     const permissions = c.get('permissions') as UserPermissions | undefined;
@@ -1180,7 +1188,7 @@ cisHardeningRoutes.post(
     }
 
     // Maker/checker: the requester cannot approve their own pending actions.
-    // CIS remediation queues hardening/rollback commands to endpoints, so the
+    // CIS remediation queues hardening commands to endpoints, so the
     // pending_approval → approved transition is a separation-of-duties control.
     // Mirror the auditBaselines apply-approval guard. (Denials are skipped on
     // an approval; an explicit rejection by the requester is still allowed.)
@@ -1193,6 +1201,20 @@ cisHardeningRoutes.post(
           error: 'Requester cannot approve their own remediation actions',
           selfApprovedIds,
         }, 403);
+      }
+
+      // #15501: a rollback requested before it was refused at the request. The
+      // whole list is refused, so nobody has to work out which part went ahead;
+      // rejecting it is still possible.
+      const rollbackActionIds = actions
+        .filter((action) => action.action === 'rollback')
+        .map((action) => action.id);
+      if (rollbackActionIds.length > 0) {
+        return c.json({
+          error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE,
+          code: CIS_ROLLBACK_NOT_AVAILABLE_CODE,
+          rollbackActionIds,
+        }, 409);
       }
     }
 
