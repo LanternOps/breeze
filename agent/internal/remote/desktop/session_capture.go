@@ -981,8 +981,9 @@ func (s *Session) captureLoopDXGI() captureMode {
 
 		// A pending one-shot screenshot takes this iteration's capture (#12624).
 		// Here the loop holds no frame, and the capturer swap and desktop
-		// switch above have run. The stream resumes next iteration, after
-		// the top-of-loop checks have seen any recovery the capture did.
+		// switch above have run. The stream resumes next iteration, after the
+		// top-of-loop checks: a recovery that the capture signals as a desktop
+		// switch is seen there, like one of the stream's own captures.
 		if s.serveScreenshotRequest() {
 			consecutiveSkips = 0 // the stream missed a frame; poll at full rate
 			wasIdle = false

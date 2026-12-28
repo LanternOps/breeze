@@ -24,9 +24,10 @@ import (
 // Now the capture loop serves the request itself, between frames, on its own
 // thread: at that point it holds no frame, and any recovery Capture() needs
 // runs where the loop's own recovery would. The caller waits for the answer
-// with a bound. Before the loop has started (the peer is still connecting)
-// nothing else drives the capturer, so the caller captures directly, holding
-// the queue lock so the loop cannot start mid-capture.
+// with a bound. Before the loop has started (the peer is still connecting) no
+// frame is held between two calls, so the caller captures directly, holding the
+// queue lock so the loop cannot start mid-capture. StartSession may be probing
+// the capturer at that moment; the capturer's own lock orders the two.
 
 // screenshotRequestTimeout bounds how long CaptureScreenshot waits for the
 // capture loop. Generous next to a normal answer (one or two loop iterations),
@@ -200,8 +201,8 @@ func (s *Session) requestScreenshot() screenshotResult {
 }
 
 // captureScreenshotBeforeLoop captures on the caller's goroutine. It runs only
-// while the capture loop has not started, with the queue locked, so nothing
-// else is driving the capturer and no frame is held.
+// while the capture loop has not started, with the queue locked, so no frame is
+// held.
 func (s *Session) captureScreenshotBeforeLoop() screenshotResult {
 	s.mu.RLock()
 	cap := s.capturer
