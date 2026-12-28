@@ -558,6 +558,13 @@
       "escalation": "Politiques d'escalade",
       "inheritedChannels": "Partagés par votre partenaire"
     },
+    "search": {
+      "rules": "Rechercher des règles par nom, condition, canal ou politique",
+      "ruleObjects": "règles de routage",
+      "policies": "Rechercher des politiques par nom",
+      "policyObjects": "politiques d’escalade",
+      "shown": "{{shown}} sur {{total}} affichées"
+    },
     "routing": {
       "everythingElse": "Tout le reste",
       "everythingElseHint": "Capte toute alerte qu'aucune ligne au-dessus ne couvre. Videz ses canaux pour « boîte de réception seulement ».",

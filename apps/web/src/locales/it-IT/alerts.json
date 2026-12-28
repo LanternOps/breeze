@@ -558,6 +558,13 @@
       "escalation": "Criteri di escalation",
       "inheritedChannels": "Condivisi dal tuo partner"
     },
+    "search": {
+      "rules": "Cerca regole per nome, condizione, canale o criterio",
+      "ruleObjects": "regole di instradamento",
+      "policies": "Cerca criteri per nome",
+      "policyObjects": "criteri di escalation",
+      "shown": "Visualizzati {{shown}} di {{total}}"
+    },
     "routing": {
       "everythingElse": "Tutto il resto",
       "everythingElseHint": "Cattura ogni avviso che nessuna riga sopra intercetta. Svuota i canali per «solo posta in arrivo».",

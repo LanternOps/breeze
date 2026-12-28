@@ -558,6 +558,13 @@
       "escalation": "Escalation policies",
       "inheritedChannels": "Shared by your partner"
     },
+    "search": {
+      "rules": "Search rules by name, condition, channel or policy",
+      "ruleObjects": "routing rules",
+      "policies": "Search policies by name",
+      "policyObjects": "escalation policies",
+      "shown": "{{shown}} of {{total}} shown"
+    },
     "routing": {
       "everythingElse": "Everything else",
       "everythingElseHint": "Catches every alert no row above matches. Empty its channels for inbox only.",

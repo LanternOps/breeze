@@ -558,6 +558,13 @@
       "escalation": "Yükseltme ilkeleri",
       "inheritedChannels": "Ortağınız tarafından paylaşılanlar"
     },
+    "search": {
+      "rules": "Kuralları ada, koşula, kanala veya ilkeye göre ara",
+      "ruleObjects": "yönlendirme kuralları",
+      "policies": "İlkeleri ada göre ara",
+      "policyObjects": "yükseltme ilkeleri",
+      "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor"
+    },
     "routing": {
       "everythingElse": "Diğer her şey",
       "everythingElseHint": "Yukarıdaki hiçbir satırla eşleşmeyen her uyarıyı yakalar. Yalnızca gelen kutusu için kanalları boşaltın.",

@@ -558,6 +558,13 @@
       "escalation": "Políticas de escalonamento",
       "inheritedChannels": "Compartilhados pelo seu parceiro"
     },
+    "search": {
+      "rules": "Buscar regras por nome, condição, canal ou política",
+      "ruleObjects": "regras de roteamento",
+      "policies": "Buscar políticas por nome",
+      "policyObjects": "políticas de escalonamento",
+      "shown": "{{shown}} de {{total}} exibidas"
+    },
     "routing": {
       "everythingElse": "Todo o resto",
       "everythingElseHint": "Captura todo alerta que nenhuma linha acima cobre. Esvazie os canais para “somente caixa de entrada”.",

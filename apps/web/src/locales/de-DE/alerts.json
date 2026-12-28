@@ -558,6 +558,13 @@
       "escalation": "Eskalationsrichtlinien",
       "inheritedChannels": "Von Ihrem Partner bereitgestellt"
     },
+    "search": {
+      "rules": "Regeln nach Name, Bedingung, Kanal oder Richtlinie durchsuchen",
+      "ruleObjects": "Weiterleitungsregeln",
+      "policies": "Richtlinien nach Name durchsuchen",
+      "policyObjects": "Eskalationsrichtlinien",
+      "shown": "{{shown}} von {{total}} angezeigt"
+    },
     "routing": {
       "everythingElse": "Alles andere",
       "everythingElseHint": "Fängt jede Warnung ab, auf die keine Zeile darüber passt. Kanäle leeren für „nur Posteingang“.",

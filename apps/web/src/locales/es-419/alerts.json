@@ -558,6 +558,13 @@
       "escalation": "Políticas de escalamiento",
       "inheritedChannels": "Compartidos por su socio"
     },
+    "search": {
+      "rules": "Buscar reglas por nombre, condición, canal o política",
+      "ruleObjects": "reglas de enrutamiento",
+      "policies": "Buscar políticas por nombre",
+      "policyObjects": "políticas de escalamiento",
+      "shown": "Se muestran {{shown}} de {{total}}"
+    },
     "routing": {
       "everythingElse": "Todo lo demás",
       "everythingElseHint": "Captura toda alerta con la que ninguna fila superior coincida. Vacía sus canales para «solo bandeja de entrada».",
