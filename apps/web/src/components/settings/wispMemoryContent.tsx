@@ -11,7 +11,7 @@ const WORK_KEY = /^work:\d{4}-\d{2}-\d{2}:(.+)$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
 /** Ids for the program. The device is a link beside the subject. */
-const INTERNAL_FIELDS: ReadonlySet<string> = new Set(['instructionId', 'deviceId', 'sourceMessageId', 'captureId']);
+const INTERNAL_FIELDS: ReadonlySet<string> = new Set(['instructionId', 'deviceId', 'sourceMessageId', 'captureId', 'concernId']);
 const FIELDS: ReadonlySet<string> = new Set([
   'text', 'said', 'summary', 'outcome', 'severity', 'resolvedBy', 'condition', 'until', 'effect', 'verb', 'targetLabels', 'evidence',
 ]);
@@ -41,8 +41,11 @@ export function memoryDeviceId(block: MemoryBlockDto): string | null {
   return textOf(block.content?.deviceId) ?? DEVICE_KEY.exec(block.subjectKey)?.[1] ?? null;
 }
 
+const RECORD_ID = new RegExp(`^${UUID}$`, 'i');
+/** Nothing to read: no value, or only the id of a record. */
 const isEmpty = (value: unknown): boolean =>
   value === null || value === undefined || value === ''
+  || (typeof value === 'string' && RECORD_ID.test(value))
   || (typeof value === 'object' && Object.values(value).every(isEmpty));
 
 /**
@@ -55,7 +58,7 @@ export function MemoryContent({ content, testId }: { content: Record<string, unk
 
   const valueOf = (key: string, value: unknown): string => {
     if (key === 'effect' && EFFECTS.has(value)) return t(/* i18n-dynamic */ `wispMemory.effectValue.${String(value)}`);
-    if (key === 'verb' && VERBS.has(value)) return t(/* i18n-dynamic */ `ai:wisp.instruction.verb.${String(value)}`);
+    if (key === 'verb' && VERBS.has(value)) return t(/* i18n-dynamic */ `wispMemory.verbValue.${String(value)}`);
     if (key === 'severity' && SEVERITIES.has(value)) return t(/* i18n-dynamic */ `wispMemory.severityValue.${String(value)}`);
     if (key === 'resolvedBy' && value === 'wisp') return 'Wisp';
     if (typeof value === 'boolean') return t(/* i18n-dynamic */ value ? 'common:labels.yes' : 'common:labels.no');

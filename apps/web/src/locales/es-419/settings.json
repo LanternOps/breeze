@@ -9420,6 +9420,13 @@
       "prefer": "Preferido",
       "require": "Obligatorio"
     },
+    "verbValue": {
+      "reboot": "Reinicio",
+      "shutdown": "Apagado",
+      "run_script": "Ejecución de un script",
+      "patch_install": "Instalación de parches",
+      "any_change": "Cualquier cambio"
+    },
     "severityValue": {
       "info": "Informativa",
       "low": "Baja",

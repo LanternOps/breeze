@@ -140,6 +140,7 @@ export default function WispMemoryPage() {
 
   const mutate = async (block: MemoryBlockDto, action: 'confirm' | 'retract') => {
     const failed = t(/* i18n-dynamic */ action === 'confirm' ? 'wispMemory.confirmFailed' : 'wispMemory.retractFailed');
+    const closeQuestion = () => setRetracting((open) => (open?.id === block.id ? null : open));
     setBusyId(block.id);
     try {
       await runAction({
@@ -148,17 +149,17 @@ export default function WispMemoryPage() {
         successMessage: t(/* i18n-dynamic */ action === 'confirm' ? 'wispMemory.confirmed' : 'wispMemory.retracted'),
         onUnauthorized: UNAUTHORIZED,
       });
-      if (action === 'retract') setRetracting(null);
+      if (action === 'retract') closeQuestion();
       read.reload();
     } catch (error) {
       handleActionError(error, failed);
       // 404 (gone) / 409 (retracted or superseded meanwhile): the row is stale — reload so it stops offering actions.
       if (error instanceof ActionError && (error.status === 404 || error.status === 409)) {
-        if (action === 'retract') setRetracting(null);
+        if (action === 'retract') closeQuestion();
         read.reload();
       }
     } finally {
-      setBusyId(null);
+      setBusyId((id) => (id === block.id ? null : id));
     }
   };
 

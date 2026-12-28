@@ -9420,6 +9420,13 @@
       "prefer": "Tercih edilir",
       "require": "Zorunlu"
     },
+    "verbValue": {
+      "reboot": "Yeniden başlatma",
+      "shutdown": "Kapatma",
+      "run_script": "Betik çalıştırma",
+      "patch_install": "Yama yükleme",
+      "any_change": "Her türlü değişiklik"
+    },
     "severityValue": {
       "info": "Bilgi amaçlı",
       "low": "Düşük",

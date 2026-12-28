@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -241,6 +241,35 @@ describe('WispMemoryPage', () => {
     expect(screen.getByTestId('wisp-memory-row-si').textContent).not.toContain('0123456789abcdef');
   });
 
+  it('shows no record ids as the evidence of a memory', async () => {
+    mocks.fetchWithAuth.mockResolvedValue(response({ blocks: [block({ content: {
+      summary: 'Replaced the disk', evidence: ['22222222-2222-4222-8222-222222222222', 'Invoice 12'], concernId: 'c-9',
+    } })] }));
+    render(<WispMemoryPage />);
+    fireEvent.click(await screen.findByTestId(`wisp-memory-toggle-${BLOCK_ID}`));
+    const text = screen.getByTestId(`wisp-memory-content-${BLOCK_ID}`).textContent ?? '';
+    expect(text).toContain('Invoice 12');
+    expect(text).not.toContain('22222222');
+    expect(text).not.toContain('c-9');
+  });
+
+  it('a retraction that answers late leaves the question about another memory open', async () => {
+    let release = () => {};
+    mocks.fetchWithAuth.mockImplementation(async (url: string) => {
+      if (!url.endsWith('/retract')) return response({ blocks: [block(), block({ id: 'b2', subjectKey: 'two' })] });
+      await new Promise<void>((resolve) => { release = resolve; });
+      return response({ block: block({ status: 'retracted' }) });
+    });
+    render(<WispMemoryPage />);
+    fireEvent.click(await screen.findByTestId(`wisp-memory-retract-${BLOCK_ID}`));
+    fireEvent.click(await screen.findByTestId('wisp-memory-retract-confirm'));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('wisp-memory-retract-dialog')).toBeNull());
+    fireEvent.click(screen.getByTestId('wisp-memory-retract-b2'));
+    await act(async () => { release(); });
+    expect(screen.getByTestId('wisp-memory-retract-dialog').textContent).toContain('"subject":"two"');
+  });
+
   const DEVICE = '11111111-1111-4111-8111-111111111111';
   const withDevice = (rows: unknown[], devices: unknown[]) =>
     mocks.fetchWithAuth.mockImplementation(async (url: string) =>
@@ -255,7 +284,7 @@ describe('WispMemoryPage', () => {
     fireEvent.click(await screen.findByTestId('wisp-memory-toggle-si'));
     const text = screen.getByTestId('wisp-memory-content-si').textContent ?? '';
     expect(text).toContain('wispMemory.field.effectwispMemory.effectValue.deny');
-    expect(text).toContain('wispMemory.field.verbai:wisp.instruction.verb.reboot');
+    expect(text).toContain('wispMemory.field.verbwispMemory.verbValue.reboot');
     expect(text).toContain('PC-01, PC-02');
     expect(text).toContain('2026');
     expect(text).not.toContain('2026-03-01T');

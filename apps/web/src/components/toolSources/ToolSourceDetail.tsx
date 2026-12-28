@@ -21,17 +21,12 @@ import {
   type ToolSourceToolDto,
 } from './api';
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
+import { discoveryEnded } from './discoveryEnded';
 import { ToolSourceForm } from './ToolSourceForm';
 import { ToolTestDrawer } from './ToolTestDrawer';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
-
-/** A finished discovery moves `lastDiscoveredAt`; a failed one only leaves the source in error. */
-function discoveryEnded(before: ToolSourceDto, now: ToolSourceDto): boolean {
-  return now.lastDiscoveredAt !== before.lastDiscoveredAt
-    || (now.status === 'error' && now.updatedAt !== before.updatedAt);
-}
 
 /**
  * One tool source: its connection facts, its discovered tools, and the

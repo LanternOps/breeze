@@ -42,11 +42,14 @@ export default function ToolSourcesPage() {
   }, [load]);
 
   const rows = sources ?? [];
-  const { menu, dialogs } = useToolSourceActions({
+  const discoveredText = (source: ToolSourceDto) =>
+    isDiscovering(source.id) ? t('detail.discovering') : formatDiscoveredAt(source.lastDiscoveredAt) ?? t('list.never');
+  const { menu, dialogs, isDiscovering } = useToolSourceActions({
     // The answer to an edit does not count the source's tools.
     onSaved: (saved) => setSources((list) => list?.map((row) => (row.id === saved.id
       ? { ...saved, toolCount: row.toolCount, enabledToolCount: row.enabledToolCount }
       : row)) ?? null),
+    onRead: (now) => setSources((list) => list?.map((row) => (row.id === now.id ? now : row)) ?? null),
     onDeleted: (id) => setSources((list) => list?.filter((row) => row.id !== id) ?? null),
   });
 
@@ -105,7 +108,7 @@ export default function ToolSourcesPage() {
                     <td className="p-2">
                       {t('list.toolCount', { enabled: source.enabledToolCount, total: source.toolCount })}
                     </td>
-                    <td className="p-2">{formatDiscoveredAt(source.lastDiscoveredAt) ?? t('list.never')}</td>
+                    <td className="p-2">{discoveredText(source)}</td>
                     <td className="p-2 text-right">{menu(source)}</td>
                   </tr>
                 ))}
@@ -127,6 +130,7 @@ export default function ToolSourcesPage() {
                     <ScopeBadge orgId={source.orgId} partnerId={source.partnerId} isSystem={false} />
                     <StatusChip status={source.status} lastError={source.lastError} />
                     <span>{t('list.toolCount', { enabled: source.enabledToolCount, total: source.toolCount })}</span>
+                    {isDiscovering(source.id) && <span>{t('detail.discovering')}</span>}
                   </div>
                 </DataCard>
               ))}

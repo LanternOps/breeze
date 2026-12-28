@@ -38,15 +38,10 @@ import TranscriptPurgedNotice from "../ai/TranscriptPurgedNotice";
 
 const PAGE_SIZE = 50;
 
-const sessionHash = (sessionId: string): string => `sessions/${encodeURIComponent(sessionId)}`;
+const sessionHash = (sessionId: string): string => `sessions/${sessionId}`;
 function sessionFromHash(hash: string): string | undefined {
-  const id = /^sessions\/(.+)$/.exec(hash)?.[1];
-  if (!id) return undefined;
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return undefined;
-  }
+  // The id goes into request paths, so nothing that could be a path passes.
+  return /^sessions\/([\w-]+)$/.exec(hash)?.[1];
 }
 
 /** Row shape of GET /client-ai/admin/sessions (Plan-4 Task 3). */
@@ -249,7 +244,10 @@ export default function SessionsTab() {
     }
   }, [orgFilter, userFilter, fromDate, toDate, flaggedOnly, offset]);
 
+  // For answers that come late: reads the list with the filters in force then.
+  const reloadList = useRef<() => void>(() => {});
   useEffect(() => {
+    reloadList.current = () => void loadSessions();
     void loadSessions();
   }, [loadSessions]);
 
@@ -270,7 +268,10 @@ export default function SessionsTab() {
     }
   }, []);
 
+  // An answer about one session must not touch the session, or the question, opened meanwhile.
+  const openId = useRef(detailId);
   useEffect(() => {
+    openId.current = detailId;
     setDetail(null);
     setFlagOpen(false);
     setFlagReason("");
@@ -305,9 +306,12 @@ export default function SessionsTab() {
         successMessage: t("sessionsTab.messages.flagged"),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
-      setFlagOpen(false);
-      setFlagReason("");
-      await Promise.all([loadDetail(detailId), loadSessions()]);
+      if (openId.current === detailId) {
+        setFlagOpen(false);
+        setFlagReason("");
+        void loadDetail(detailId);
+      }
+      reloadList.current();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.flag"));
     } finally {
@@ -328,8 +332,11 @@ export default function SessionsTab() {
         successMessage: t("sessionsTab.messages.unflagged"),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
-      setUnflagOpen(false);
-      await Promise.all([loadDetail(detailId), loadSessions()]);
+      if (openId.current === detailId) {
+        setUnflagOpen(false);
+        void loadDetail(detailId);
+      }
+      reloadList.current();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.unflag"));
     } finally {
