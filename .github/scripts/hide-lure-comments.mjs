@@ -3,7 +3,7 @@
 // .github/workflows/hide-lure-comments.yml.
 //
 // The text of a comment is only ever read and pattern-matched here. It is never
-// executed, interpolated into a shell, or echoed back into the notice.
+// executed, interpolated into a shell, echoed back into the notice, or logged.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -90,23 +90,90 @@ export function subjectFromEvent(eventName, payload) {
   }
 }
 
-const MINIMIZE = 'mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:SPAM}){minimizedComment{isMinimized}}}';
-const ADD_COMMENT = 'mutation($id:ID!,$body:String!){addComment(input:{subjectId:$id,body:$body}){clientMutationId}}';
-const ADD_DISCUSSION_COMMENT = 'mutation($id:ID!,$body:String!){addDiscussionComment(input:{discussionId:$id,body:$body}){clientMutationId}}';
+// The event can be minutes old, so the comment is read again before acting.
+const READ_SUBJECT = `query ReadSubject($id:ID!){node(id:$id){__typename
+  ...on Comment{body authorAssociation author{__typename login}}
+  ...on Minimizable{isMinimized}
+}}`;
+const HIDE_COMMENT = 'mutation HideComment($id:ID!){minimizeComment(input:{subjectId:$id,classifier:SPAM}){minimizedComment{isMinimized}}}';
+const COMMENT_PAGE = 'comments(last:100,before:$before){nodes{body author{__typename login}} pageInfo{hasPreviousPage startCursor}}';
+const THREAD_COMMENTS = `query ThreadComments($id:ID!,$before:String){node(id:$id){
+  ...on Issue{${COMMENT_PAGE}} ...on PullRequest{${COMMENT_PAGE}} ...on Discussion{${COMMENT_PAGE}}
+}}`;
+const POST_ISSUE_NOTICE = 'mutation PostIssueNotice($id:ID!,$body:String!){addComment(input:{subjectId:$id,body:$body}){clientMutationId}}';
+const POST_DISCUSSION_NOTICE = 'mutation PostDiscussionNotice($id:ID!,$body:String!){addDiscussionComment(input:{discussionId:$id,body:$body}){clientMutationId}}';
 
-function noticeBody({ hidden, kind, notify }) {
-  const what = kind === 'comment' ? 'A comment here' : 'The text that opens this thread';
-  const state = hidden
-    ? `${what} was hidden automatically.`
-    : `${what} could not be hidden automatically and needs a maintainer.`;
+const EXPECTED_TYPES = {
+  comment: new Set(['IssueComment', 'DiscussionComment']),
+  body: new Set(['Issue', 'Discussion']),
+};
+
+// The current state of the comment or opening text, or null when it is gone.
+// Throws when the answer does not say, so an unclear state is never acted on.
+async function readSubject(graphql, item) {
+  let node;
+  try {
+    ({ node } = await graphql(READ_SUBJECT, { id: item.nodeId }));
+  } catch (err) {
+    if (err.types?.includes('NOT_FOUND')) return null;
+    throw err;
+  }
+  if (node === null) return null;
+  if (!EXPECTED_TYPES[item.kind].has(node?.__typename) || typeof node.body !== 'string'
+    || (item.kind === 'comment' && typeof node.isMinimized !== 'boolean')) {
+    throw new Error('GitHub returned an unexpected answer');
+  }
+  return node;
+}
+
+// Why the current state calls for nothing, or null when it is still a lure.
+function reasonToSkip(node) {
+  if (!node) return 'gone';
+  if (node.isMinimized) return 'already-hidden';
+  if (node.author?.__typename === 'Bot') return 'bot';
+  if (ASSOCIATED.has(node.authorAssociation)) return 'associated';
+  return findLure(node.body) ? null : 'no-match';
+}
+
+const noticeMarker = (nodeId) => `<!-- hide-lure-comments:notice ${nodeId} -->`;
+
+// Anyone can type the marker, and another workflow can repeat somebody's text
+// under the same bot account. So it counts only as the first thing in a comment
+// by the account that GITHUB_TOKEN posts as.
+async function hasNotice(graphql, item) {
+  const marker = noticeMarker(item.nodeId);
+  let before = null;
+  do {
+    const { node } = await graphql(THREAD_COMMENTS, { id: item.threadId, before });
+    if (!node?.comments) throw new Error('GitHub did not return the comments of the thread');
+    const { nodes, pageInfo } = node.comments;
+    if (nodes.some(({ author, body }) => author?.__typename === 'Bot' && author.login === 'github-actions'
+      && body.startsWith(marker))) return true;
+    before = pageInfo.hasPreviousPage ? pageInfo.startCursor : null;
+  } while (before !== null);
+  return false;
+}
+
+function noticeBody({ item, notify }) {
+  const state = item.kind === 'comment'
+    ? 'A comment here was hidden automatically.'
+    : 'The text that opens this thread cannot be hidden automatically and needs a maintainer.';
   const cc = notify.length > 0 ? `\n\ncc ${notify.map((login) => `@${login}`).join(' ')}` : '';
   return [
+    noticeMarker(item.nodeId),
     `**Do not run it.** ${state} It told readers to download and run something on their computer.`,
     '',
     'Breeze maintainers never ask you to paste a command that downloads and runs code from another site. If you already ran it, treat that computer as compromised.',
     '',
-    'If this was hidden by mistake, a maintainer will restore it.',
+    'If this is a mistake, a maintainer will correct it.',
   ].join('\n') + cc;
+}
+
+// Makes text from outside safe to log. The runner reads `::name::` at the start
+// of a line and `##[name]` anywhere in it as commands, so only plain characters
+// stay, on one line, and no two colons stand together.
+export function plain(value) {
+  return String(value).replace(/[^\w .,:;()/-]+/gu, ' ').replace(/:(?:\s*:)+/gu, ':').trim().slice(0, 300);
 }
 
 export async function handleEvent({ eventName, payload, graphql, notify = [], log = console }) {
@@ -118,28 +185,74 @@ export async function handleEvent({ eventName, payload, graphql, notify = [], lo
   const hit = findLure(item.body);
   if (!hit) return { action: 'skipped', reason: 'no-match' };
 
-  let errors = 0;
-  let hidden = false;
+  const where = `${item.kind === 'comment' ? 'Comment' : 'Opening text'} on #${Number(item.number)}`;
+  const failed = (action, message) => {
+    log.error(`${where}: ${message}`);
+    return { action, rule: hit.rule, errors: 1 };
+  };
+
+  let reason;
+  try {
+    reason = reasonToSkip(await readSubject(graphql, item));
+  } catch (err) {
+    return failed('failed', `matched ${hit.rule}, but its current state could not be read (${plain(err.message)}). Nothing was hidden or posted, so check it by hand.`);
+  }
+  if (reason) return { action: 'skipped', reason };
+
   if (item.kind === 'comment') {
+    let refused = 'GitHub accepted the request without effect';
+    let hidden = false;
     try {
-      await graphql(MINIMIZE, { id: item.nodeId });
-      hidden = true;
+      const data = await graphql(HIDE_COMMENT, { id: item.nodeId });
+      hidden = data.minimizeComment?.minimizedComment?.isMinimized === true;
     } catch (err) {
-      errors += 1;
-      log.warn(`could not hide ${item.nodeId} on #${item.number}: ${err.message}`);
+      refused = plain(err.message);
+    }
+    if (!hidden) {
+      return failed('failed', `matched ${hit.rule} and may still be visible, because the hide did not work (${refused}). No notice was posted, so hide it by hand.`);
     }
   }
+
+  const action = item.kind === 'comment' ? 'hidden' : 'flagged';
   try {
-    await graphql(item.threadKind === 'discussion' ? ADD_DISCUSSION_COMMENT : ADD_COMMENT, {
-      id: item.threadId,
-      body: noticeBody({ hidden, kind: item.kind, notify }),
-    });
+    if (!await hasNotice(graphql, item)) {
+      await graphql(item.threadKind === 'discussion' ? POST_DISCUSSION_NOTICE : POST_ISSUE_NOTICE, {
+        id: item.threadId,
+        body: noticeBody({ item, notify }),
+      });
+    }
   } catch (err) {
-    errors += 1;
-    log.warn(`could not post the notice on #${item.number}: ${err.message}`);
+    return failed(action, `matched ${hit.rule}, but the notice could not be posted (${plain(err.message)}). ${action === 'hidden' ? 'The comment is hidden.' : 'The text is still visible.'}`);
   }
-  log.info(`#${item.number} ${item.kind} by ${item.login}: rule=${hit.rule} hidden=${hidden}`);
-  return { action: hidden ? 'hidden' : 'flagged', rule: hit.rule, errors };
+  return { action, rule: hit.rule, errors: 0 };
+}
+
+export function createGraphql(token, fetchImpl = fetch) {
+  return async (query, variables) => {
+    const res = await fetchImpl('https://api.github.com/graphql', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.errors?.length || !body.data) {
+      const detail = body.errors?.map((e) => e.message).join('; ') || (res.ok ? 'no data' : '');
+      throw Object.assign(new Error(`HTTP ${res.status} ${detail}`.trim()), {
+        types: body.errors?.map((e) => e.type) ?? [],
+      });
+    }
+    return body.data;
+  };
+}
+
+function readEvent(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    // The parser's own message quotes the file, which holds the comment.
+    throw new Error('the event file could not be read');
+  }
 }
 
 async function main() {
@@ -147,32 +260,22 @@ async function main() {
   const eventName = process.env.GITHUB_EVENT_NAME;
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!token || !eventName || !eventPath) throw new Error('GH_TOKEN, GITHUB_EVENT_NAME and GITHUB_EVENT_PATH are required');
-  const payload = JSON.parse(readFileSync(eventPath, 'utf8'));
   const notify = (process.env.LURE_NOTIFY ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const graphql = async (query, variables) => {
-    const res = await fetch('https://api.github.com/graphql', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, variables }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.errors?.length) {
-      throw new Error(`HTTP ${res.status} ${body.errors?.map((e) => e.message).join('; ') ?? ''}`.trim());
-    }
-    return body.data;
-  };
   const result = await handleEvent({
     eventName,
-    payload,
-    graphql,
+    payload: readEvent(eventPath),
+    graphql: createGraphql(token),
     notify,
-    log: { info: (m) => console.log(m), warn: (m) => console.log(`::warning::${m}`) },
+    log: { error: (m) => console.log(`::error::${m}`) },
   });
   console.log(`action=${result.action}${result.rule ? ` rule=${result.rule}` : ''}${result.reason ? ` reason=${result.reason}` : ''}`);
   // A lure we matched but could not hide or flag must show as a red run.
-  if (result.errors > 0) process.exit(1);
+  if (result.errors > 0) process.exitCode = 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  main().catch((err) => { console.error(err); process.exit(1); });
+  main().catch((err) => {
+    console.log(`::error::${plain(err.message)}`);
+    process.exitCode = 1;
+  });
 }

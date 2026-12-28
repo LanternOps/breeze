@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-import { findLure, handleEvent, subjectFromEvent } from './hide-lure-comments.mjs';
+import { createGraphql, findLure, handleEvent, plain, subjectFromEvent } from './hide-lure-comments.mjs';
 
 // The shape of the comment that prompted this guard, with the host replaced by
 // a reserved name. The real one built its host from format-string fragments, so
@@ -128,95 +133,392 @@ test('subjectFromEvent: reads each supported event', () => {
   assert.equal(subjectFromEvent('push', {}), null);
 });
 
-function fakeGraphql({ failOn } = {}) {
+const BOT = { __typename: 'Bot', login: 'github-actions' };
+
+// A small stand-in for GitHub. `item` is the comment or opening text as it is
+// NOW, which can differ from the event payload; `thread` is what is already
+// posted there. Hiding and posting change that state, so a second delivery sees
+// what the first one did.
+function fakeGitHub({ item = {}, thread = [], pageSize = 100, hideTakesEffect = true, failOn = {} } = {}) {
   const calls = [];
-  const graphql = async (query, variables) => {
-    const name = /mutation\s*\([^)]*\)\s*\{\s*(\w+)/u.exec(query)?.[1] ?? 'unknown';
-    calls.push({ name, variables });
-    if (failOn === name) throw new Error(`${name} refused`);
-    return {};
+  const state = {
+    item: item && {
+      __typename: 'IssueComment',
+      body: FRAGMENT_LURE,
+      authorAssociation: 'NONE',
+      author: { __typename: 'User', login: 'stranger' },
+      isMinimized: false,
+      ...item,
+    },
+    thread: [...thread],
   };
-  return { graphql, calls };
+  const graphql = async (query, variables) => {
+    const name = /^(?:query|mutation)\s+(\w+)/u.exec(query)?.[1] ?? 'unnamed';
+    calls.push({ name, variables, query });
+    if (failOn[name]) throw failOn[name];
+    switch (name) {
+      case 'ReadSubject':
+        return { node: state.item && { ...state.item } };
+      case 'HideComment':
+        if (hideTakesEffect) state.item.isMinimized = true;
+        return { minimizeComment: { minimizedComment: { isMinimized: state.item.isMinimized } } };
+      case 'ThreadComments': {
+        const end = variables.before === null ? state.thread.length : Number(variables.before);
+        const start = Math.max(0, end - pageSize);
+        return {
+          node: {
+            comments: {
+              nodes: state.thread.slice(start, end),
+              pageInfo: { hasPreviousPage: start > 0, startCursor: String(start) },
+            },
+          },
+        };
+      }
+      case 'PostIssueNotice':
+      case 'PostDiscussionNotice':
+        state.thread.push({ author: BOT, body: variables.body });
+        return {};
+      default:
+        throw new Error(`unexpected request ${name}`);
+    }
+  };
+  return { graphql, calls, state, names: () => calls.map((c) => c.name) };
 }
-const log = { info() {}, warn() {} };
+
+function recorder() {
+  const lines = [];
+  return { lines, info: (m) => lines.push(m), error: (m) => lines.push(`ERROR ${m}`) };
+}
+
 const issue = { node_id: 'I_1', number: 7, body: 'ok', author_association: 'NONE', user: { login: 'a', type: 'User' } };
+const discussion = { ...issue, node_id: 'D_1', number: 9 };
+
+const run = (github, over = {}) => handleEvent({
+  eventName: 'issue_comment',
+  payload: { issue, comment: comment() },
+  graphql: github.graphql,
+  notify: ['maintainer'],
+  log: recorder(),
+  ...over,
+});
+const notices = (github) => github.calls.filter((c) => c.name.startsWith('Post'));
 
 test('handleEvent: hides a lure comment from an unassociated account and posts one notice', async () => {
-  const { graphql, calls } = fakeGraphql();
-  const result = await handleEvent({
-    eventName: 'issue_comment', payload: { issue, comment: comment() }, graphql, notify: ['maintainer'], log,
-  });
-  assert.equal(result.action, 'hidden');
-  assert.equal(result.rule, 'powershell-download-and-run');
-  assert.deepEqual(calls.map((c) => c.name), ['minimizeComment', 'addComment']);
-  assert.deepEqual(calls[0].variables, { id: 'IC_1' });
-  assert.equal(calls[1].variables.id, 'I_1');
-  assert.match(calls[1].variables.body, /@maintainer/u);
-  // The notice must never repeat the command it is warning about.
-  assert.doesNotMatch(calls[1].variables.body, /iex|irm|exam\{0\}/iu);
+  const github = fakeGitHub();
+  const result = await run(github);
+  assert.deepEqual(result, { action: 'hidden', rule: 'powershell-download-and-run', errors: 0 });
+  assert.deepEqual(github.names(), ['ReadSubject', 'HideComment', 'ThreadComments', 'PostIssueNotice']);
+  assert.deepEqual(github.calls[0].variables, { id: 'IC_1' });
+  assert.deepEqual(github.calls[1].variables, { id: 'IC_1' });
+  assert.equal(github.calls[2].variables.id, 'I_1');
+  const { id, body } = github.calls[3].variables;
+  assert.equal(id, 'I_1');
+  assert.match(body, /^<!-- hide-lure-comments:notice IC_1 -->\n/u);
+  assert.match(body, /was hidden automatically/u);
+  assert.match(body, /@maintainer/u);
+  // The notice must never repeat the command it is warning about, or its author.
+  assert.doesNotMatch(body, /iex|irm|exam\{0\}|stranger/iu);
 });
 
 test('handleEvent: a discussion comment gets a discussion notice', async () => {
-  const { graphql, calls } = fakeGraphql();
-  const discussion = { node_id: 'D_1', number: 9, body: 'ok', author_association: 'NONE', user: { login: 'a', type: 'User' } };
-  await handleEvent({
-    eventName: 'discussion_comment', payload: { discussion, comment: comment({ node_id: 'DC_1' }) }, graphql, notify: [], log,
+  const github = fakeGitHub({ item: { __typename: 'DiscussionComment' } });
+  await run(github, {
+    eventName: 'discussion_comment', payload: { discussion, comment: comment({ node_id: 'DC_1' }) },
   });
-  assert.deepEqual(calls.map((c) => c.name), ['minimizeComment', 'addDiscussionComment']);
-  assert.equal(calls[1].variables.id, 'D_1');
+  assert.deepEqual(github.names(), ['ReadSubject', 'HideComment', 'ThreadComments', 'PostDiscussionNotice']);
+  assert.equal(notices(github)[0].variables.id, 'D_1');
 });
 
-test('handleEvent: an issue body cannot be hidden, so it is flagged with a notice only', async () => {
-  const { graphql, calls } = fakeGraphql();
-  const result = await handleEvent({
-    eventName: 'issues', payload: { issue: { ...issue, body: FRAGMENT_LURE } }, graphql, notify: ['maintainer'], log,
-  });
-  assert.equal(result.action, 'flagged');
-  assert.deepEqual(calls.map((c) => c.name), ['addComment']);
-});
-
-test('handleEvent: associated accounts and bots are never touched', async () => {
-  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']) {
-    const { graphql, calls } = fakeGraphql();
-    const result = await handleEvent({
-      eventName: 'issue_comment', payload: { issue, comment: comment({ author_association: association }) }, graphql, notify: [], log,
-    });
-    assert.equal(result.action, 'skipped', association);
-    assert.equal(calls.length, 0, association);
+test('handleEvent: opening text cannot be hidden, so it is flagged once with a notice only', async () => {
+  for (const [eventName, payload, typename, post] of [
+    ['issues', { issue: { ...issue, body: FRAGMENT_LURE } }, 'Issue', 'PostIssueNotice'],
+    ['discussion', { discussion: { ...discussion, body: FRAGMENT_LURE } }, 'Discussion', 'PostDiscussionNotice'],
+  ]) {
+    const github = fakeGitHub({ item: { __typename: typename, isMinimized: undefined } });
+    const result = await run(github, { eventName, payload });
+    assert.equal(result.action, 'flagged');
+    assert.equal(result.errors, 0);
+    assert.deepEqual(github.names(), ['ReadSubject', 'ThreadComments', post]);
+    assert.doesNotMatch(notices(github)[0].variables.body, /was hidden/u);
+    await run(github, { eventName, payload });
+    assert.equal(notices(github).length, 1, eventName);
   }
-  const { graphql, calls } = fakeGraphql();
-  const result = await handleEvent({
-    eventName: 'issue_comment',
-    payload: { issue, comment: comment({ user: { login: 'some-app[bot]', type: 'Bot' } }) },
-    graphql, notify: [], log,
-  });
-  assert.equal(result.action, 'skipped');
-  assert.equal(calls.length, 0);
+});
+
+test('handleEvent: associated accounts and bots in the event are never touched', async () => {
+  const strangers = [
+    ...['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR'].map((a) => comment({ author_association: a })),
+    comment({ user: { login: 'some-app[bot]', type: 'Bot' } }),
+  ];
+  for (const c of strangers) {
+    const github = fakeGitHub();
+    assert.equal((await run(github, { payload: { issue, comment: c } })).action, 'skipped');
+    assert.equal(github.calls.length, 0);
+  }
 });
 
 test('handleEvent: an unknown association is treated as unassociated', async () => {
-  const { graphql } = fakeGraphql();
-  const result = await handleEvent({
-    eventName: 'issue_comment', payload: { issue, comment: comment({ author_association: undefined }) }, graphql, notify: [], log,
-  });
+  const github = fakeGitHub({ item: { authorAssociation: 'SOMETHING_NEW' } });
+  const result = await run(github, { payload: { issue, comment: comment({ author_association: undefined }) } });
   assert.equal(result.action, 'hidden');
 });
 
 test('handleEvent: benign text and unsupported events do nothing', async () => {
-  const { graphql, calls } = fakeGraphql();
-  assert.equal((await handleEvent({
-    eventName: 'issue_comment', payload: { issue, comment: comment({ body: 'thanks, that fixed it' }) }, graphql, notify: [], log,
-  })).action, 'skipped');
-  assert.equal((await handleEvent({ eventName: 'push', payload: {}, graphql, notify: [], log })).action, 'skipped');
-  assert.equal(calls.length, 0);
+  const github = fakeGitHub();
+  const benign = { issue, comment: comment({ body: 'thanks, that fixed it' }) };
+  assert.equal((await run(github, { payload: benign })).action, 'skipped');
+  assert.equal((await run(github, { eventName: 'push', payload: {} })).action, 'skipped');
+  assert.equal(github.calls.length, 0);
 });
 
-test('handleEvent: a failed hide is an error and still posts the notice', async () => {
-  const { graphql, calls } = fakeGraphql({ failOn: 'minimizeComment' });
-  const result = await handleEvent({
-    eventName: 'issue_comment', payload: { issue, comment: comment() }, graphql, notify: ['maintainer'], log,
-  });
-  assert.equal(result.action, 'flagged');
+test('handleEvent: the comment as it is now decides, not the event', async () => {
+  const notFound = Object.assign(new Error('gone'), { types: ['NOT_FOUND'] });
+  const cases = {
+    'no-match': { item: { body: 'Sorry, posted by mistake.' } },
+    associated: { item: { authorAssociation: 'CONTRIBUTOR' } },
+    'already-hidden': { item: { isMinimized: true } },
+    bot: { item: { author: { __typename: 'Bot', login: 'some-app' } } },
+    gone: { item: null },
+  };
+  for (const [reason, options] of Object.entries(cases)) {
+    const github = fakeGitHub(options);
+    assert.deepEqual(await run(github), { action: 'skipped', reason }, reason);
+    assert.deepEqual(github.names(), ['ReadSubject'], reason);
+  }
+  // GitHub answers for a deleted comment with a NOT_FOUND error.
+  const github = fakeGitHub({ failOn: { ReadSubject: notFound } });
+  assert.deepEqual(await run(github), { action: 'skipped', reason: 'gone' });
+  assert.deepEqual(github.names(), ['ReadSubject']);
+});
+
+test('handleEvent: a deleted author account does not protect the comment', async () => {
+  assert.equal((await run(fakeGitHub({ item: { author: null } }))).action, 'hidden');
+});
+
+test('handleEvent: when the current state cannot be read, nothing is hidden or posted and the run fails', async () => {
+  for (const options of [
+    { failOn: { ReadSubject: Object.assign(new Error('HTTP 502'), { types: [] }) } },
+    // Neither shape says what the comment is now.
+    { item: { __typename: 'Commit' } },
+    { item: { body: undefined } },
+    { item: { isMinimized: undefined } },
+  ]) {
+    const github = fakeGitHub(options);
+    const log = recorder();
+    const result = await run(github, { log });
+    assert.equal(result.action, 'failed');
+    assert.equal(result.errors, 1);
+    assert.deepEqual(github.names(), ['ReadSubject']);
+    assert.match(log.lines.join('\n'), /ERROR .*#7.*check it by hand/u);
+  }
+});
+
+test('handleEvent: repeated delivery of one event hides and posts once', async () => {
+  const github = fakeGitHub();
+  await run(github);
+  assert.deepEqual(await run(github), { action: 'skipped', reason: 'already-hidden' });
+  assert.equal(notices(github).length, 1);
+});
+
+test('handleEvent: an edit after a maintainer restored the comment hides it again without a second notice', async () => {
+  const github = fakeGitHub();
+  await run(github);
+  for (let i = 0; i < 3; i += 1) {
+    github.state.item.isMinimized = false;
+    assert.equal((await run(github)).action, 'hidden');
+  }
+  assert.equal(notices(github).length, 1);
+});
+
+test('handleEvent: an earlier notice is found on an older page', async () => {
+  const github = fakeGitHub({ pageSize: 2 });
+  await run(github);
+  github.state.item.isMinimized = false;
+  for (let i = 0; i < 5; i += 1) github.state.thread.push({ author: null, body: 'chatter' });
+  await run(github);
+  assert.equal(notices(github).length, 1);
+});
+
+test('handleEvent: a second lure in the same thread gets its own notice', async () => {
+  const first = fakeGitHub();
+  await run(first);
+  const second = fakeGitHub({ thread: first.state.thread });
+  // One id is a prefix of the other, which must not count as the same comment.
+  await run(second, { payload: { issue, comment: comment({ node_id: 'IC_12' }) } });
+  assert.equal(notices(second).length, 1);
+  const third = fakeGitHub({ thread: notices(second).map((c) => ({ author: BOT, body: c.variables.body })) });
+  await run(third);
+  assert.equal(notices(third).length, 1);
+});
+
+test('handleEvent: a marker counts only at the start of a comment by the workflow bot', async () => {
+  const marker = '<!-- hide-lure-comments:notice IC_1 -->\n';
+  const forged = [
+    { author: { __typename: 'User', login: 'stranger' }, body: `${marker}**Do not run it.**` },
+    { author: { __typename: 'User', login: 'github-actions' }, body: marker },
+    { author: { __typename: 'Bot', login: 'other-app' }, body: marker },
+    { author: null, body: marker },
+    // Another workflow of this repository that repeats somebody's text.
+    { author: BOT, body: `Report for: ${marker}` },
+  ];
+  for (const entry of forged) {
+    const github = fakeGitHub({ thread: [entry] });
+    await run(github);
+    assert.equal(notices(github).length, 1, JSON.stringify(entry));
+  }
+});
+
+test('handleEvent: a hide that did not take effect posts nothing and fails', async () => {
+  const github = fakeGitHub({ hideTakesEffect: false });
+  const log = recorder();
+  const result = await run(github, { log });
+  assert.equal(result.action, 'failed');
   assert.equal(result.errors, 1);
-  assert.deepEqual(calls.map((c) => c.name), ['minimizeComment', 'addComment']);
+  assert.deepEqual(github.names(), ['ReadSubject', 'HideComment']);
+  assert.match(log.lines.join('\n'), /ERROR .*#7.*still be visible/u);
+});
+
+test('handleEvent: a refused hide posts nothing and fails', async () => {
+  const github = fakeGitHub({
+    failOn: { HideComment: Object.assign(new Error('Resource not accessible by integration'), { types: ['FORBIDDEN'] }) },
+  });
+  const log = recorder();
+  const result = await run(github, { log });
+  assert.equal(result.action, 'failed');
+  assert.equal(result.errors, 1);
+  assert.deepEqual(github.names(), ['ReadSubject', 'HideComment']);
+  assert.match(log.lines.join('\n'), /ERROR .*Resource not accessible by integration/u);
+});
+
+test('handleEvent: a failure after the hide is reported, and an unread thread gets no notice', async () => {
+  for (const name of ['ThreadComments', 'PostIssueNotice']) {
+    const github = fakeGitHub({ failOn: { [name]: new Error('HTTP 502') } });
+    const log = recorder();
+    const result = await run(github, { log });
+    assert.equal(result.action, 'hidden', name);
+    assert.equal(result.errors, 1, name);
+    assert.equal(github.names().at(-1), name);
+    assert.match(log.lines.join('\n'), /ERROR .*#7.*notice/u);
+  }
+  // A thread that cannot be read is not an empty thread.
+  const github = fakeGitHub();
+  const graphql = async (query, variables) => (query.startsWith('query ThreadComments')
+    ? { node: null } : github.graphql(query, variables));
+  assert.equal((await run(github, { graphql })).errors, 1);
+  assert.equal(notices(github).length, 0);
+});
+
+test('plain: no text can form a command that the runner reads', () => {
+  for (const text of [
+    'a\n::add-mask::x', '::error::x', 'x\r\n::stop-commands::t', 'x ##[add-path]/tmp', 'x%0A::warning::y', '\u2028::error::x',
+  ]) {
+    assert.doesNotMatch(plain(text), /::|##\[|%|[\r\n\u2028]/u, text);
+  }
+  assert.equal(plain('Resource not accessible by integration'), 'Resource not accessible by integration');
+  assert.ok(plain('a'.repeat(5000)).length <= 300);
+});
+
+const response = (status, body) => ({ ok: status < 400, status, json: async () => body });
+
+test('createGraphql: returns data, and throws with the error types GitHub gave', async () => {
+  const seen = [];
+  const ok = createGraphql('t0ken', async (url, init) => { seen.push([url, init]); return response(200, { data: { a: 1 } }); });
+  assert.deepEqual(await ok('query X{a}', { id: 1 }), { a: 1 });
+  assert.equal(seen[0][0], 'https://api.github.com/graphql');
+  assert.deepEqual(JSON.parse(seen[0][1].body), { query: 'query X{a}', variables: { id: 1 } });
+
+  const gone = createGraphql('t', async () => response(200, { data: { node: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve' }] }));
+  await assert.rejects(gone('q', {}), (err) => err.types.includes('NOT_FOUND') && /Could not resolve/u.test(err.message));
+  await assert.rejects(createGraphql('t', async () => response(502, {}))('q', {}), /HTTP 502/u);
+  await assert.rejects(createGraphql('t', async () => response(200, {}))('q', {}), /no data/u);
+});
+
+const SCRIPT = fileURLToPath(new URL('./hide-lure-comments.mjs', import.meta.url));
+
+// Runs the script the way the workflow does, with GitHub replaced by `replies`,
+// a map from request name to response body.
+function runScript(eventText, replies) {
+  const dir = mkdtempSync(join(tmpdir(), 'hide-lure-'));
+  try {
+    const eventPath = join(dir, 'event.json');
+    writeFileSync(eventPath, eventText);
+    const stub = join(dir, 'stub.mjs');
+    writeFileSync(stub, `const replies = ${JSON.stringify(replies)};
+globalThis.fetch = async (url, init) => {
+  const name = /^(?:query|mutation)\\s+(\\w+)/u.exec(JSON.parse(init.body).query)[1];
+  if (!(name in replies)) throw new Error('unexpected request ' + name);
+  return { ok: true, status: 200, json: async () => replies[name] };
+};`);
+    const result = spawnSync(process.execPath, ['--import', stub, SCRIPT], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, GH_TOKEN: 't', GITHUB_EVENT_NAME: 'issue_comment', GITHUB_EVENT_PATH: eventPath, LURE_NOTIFY: 'maintainer' },
+    });
+    return { status: result.status, output: result.stdout + result.stderr };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const HOSTILE = `${FRAGMENT_LURE}\n::add-mask::canary\n##[add-path]canary\n$(touch canary)`;
+const hostileEvent = JSON.stringify({
+  issue, comment: comment({ body: HOSTILE, user: { login: 'x\n::error::canary', type: 'User' } }),
+});
+const current = (over = {}) => ({
+  data: {
+    node: {
+      __typename: 'IssueComment', body: HOSTILE, authorAssociation: 'NONE',
+      author: { __typename: 'User', login: 'stranger' }, isMinimized: false, ...over,
+    },
+  },
+});
+
+test('script: hostile comment text never reaches the log', () => {
+  const done = runScript(hostileEvent, {
+    ReadSubject: current(),
+    HideComment: { data: { minimizeComment: { minimizedComment: { isMinimized: true } } } },
+    ThreadComments: { data: { node: { comments: { nodes: [], pageInfo: { hasPreviousPage: false, startCursor: null } } } } },
+    PostIssueNotice: { data: {} },
+  });
+  assert.equal(done.status, 0, done.output);
+  assert.match(done.output, /action=hidden/u);
+  assert.doesNotMatch(done.output, /canary|::|##\[/u);
+});
+
+test('script: an API error that repeats hostile text cannot form a runner command, and the run fails', () => {
+  const failed = runScript(hostileEvent, {
+    ReadSubject: current(),
+    HideComment: { errors: [{ type: 'FORBIDDEN', message: 'no\n::add-mask::x ##[add-path]y' }] },
+  });
+  assert.equal(failed.status, 1, failed.output);
+  const commands = failed.output.split(/\r?\n/u).filter((line) => /^\s*::|##\[/u.test(line));
+  assert.equal(commands.length, 1, failed.output);
+  assert.match(commands[0], /^::error::Comment on #7/u);
+});
+
+test('script: an unreadable event file fails without repeating its text', () => {
+  const failed = runScript('\n::add-mask::canary', {});
+  assert.equal(failed.status, 1);
+  assert.doesNotMatch(failed.output, /canary|add-mask/u);
+  assert.match(failed.output, /^::error::/mu);
+});
+
+const WORKFLOW = readFileSync(new URL('../workflows/hide-lure-comments.yml', import.meta.url), 'utf8');
+
+test('workflow: each job can write to one kind of thread only', () => {
+  const jobs = WORKFLOW.slice(WORKFLOW.indexOf('\njobs:\n')).split(/\n(?= {2}[\w-]+:\n)/u).slice(1);
+  const writes = Object.fromEntries(jobs.map((job) => [
+    /^ {2}([\w-]+):/u.exec(job)[1],
+    [...job.matchAll(/^ {6}([\w-]+): write$/gmu)].map((m) => m[1]),
+  ]));
+  assert.deepEqual(writes, {
+    issue: ['issues'], 'pull-request': ['pull-requests'], discussion: ['discussions'],
+  });
+  assert.equal(WORKFLOW.match(/: write$/gmu).length, 3);
+});
+
+test('workflow: actions are pinned by commit and no event text enters a step', () => {
+  for (const [, ref] of WORKFLOW.matchAll(/uses:\s*(\S+)/gu)) assert.match(ref, /@[0-9a-f]{40}$/u);
+  const runs = [...WORKFLOW.matchAll(/^\s*run:\s*(.+)$/gmu)].map((m) => m[1]);
+  assert.deepEqual([...new Set(runs)], ['node .github/scripts/hide-lure-comments.mjs']);
+  assert.doesNotMatch(WORKFLOW, /github\.event\.[\w.]*(?:body|title|login)/u);
 });
