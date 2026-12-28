@@ -13,13 +13,17 @@ import { changedFactFields, readFactValues, type FactValues } from './changes';
 const DEVICE = '00000000-0000-4000-8000-000000000001';
 const SECURITY_KEYS = DEVICE_FACTS.security.fields.map((field) => field.key);
 
-/** What a read of the twelve security facts gives for a device without a report. */
+/** The entries that are facts today: a fact may leave the family for its page. */
+const pickFacts = (values: Record<string, unknown>): FactValues =>
+  Object.fromEntries(SECURITY_KEYS.filter((key) => key in values).map((key) => [key, values[key]]));
+
+/** What a read of the security facts gives for a device without a report. */
 const NOT_REPORTED: FactValues = {
   ...Object.fromEntries(SECURITY_KEYS.map((key) => [key, null])),
   'securityStatus.reported': false,
   'securityStatus.recoveryKeyEscrowed': false,
 };
-const REPORT: FactValues = {
+const REPORT: FactValues = pickFacts({
   'securityStatus.reported': true,
   'securityStatus.provider': { id: 'bitdefender', name: 'Bitdefender', vendor: 'Bitdefender' },
   'securityStatus.antivirusStatus': 'protected',
@@ -32,12 +36,12 @@ const REPORT: FactValues = {
   'securityStatus.recoveryKeyEscrowed': false,
   'securityStatus.localAccounts': 0,
   'securityStatus.adminAccounts': null,
-};
+});
 
 describe('changedFactFields', () => {
   it('names only the changed facts', () => {
-    expect(changedFactFields(REPORT, { ...REPORT, 'securityStatus.encryptionStatus': 'partial', 'securityStatus.threatsDetected': 2 }))
-      .toEqual(['securityStatus.threatsDetected', 'securityStatus.encryptionStatus']);
+    expect(changedFactFields(REPORT, { ...REPORT, 'securityStatus.firewallEnabled': true, 'securityStatus.threatsDetected': 2 }))
+      .toEqual(['securityStatus.firewallEnabled', 'securityStatus.threatsDetected']);
     // A value read as an object counts by its content.
     expect(changedFactFields(REPORT, { ...REPORT, 'securityStatus.provider': { id: 'eset', name: 'ESET', vendor: 'ESET' } }))
       .toEqual(['securityStatus.provider']);
@@ -45,8 +49,7 @@ describe('changedFactFields', () => {
 
   it('tells unknown, off and zero apart', () => {
     expect(changedFactFields(REPORT, { ...REPORT, 'securityStatus.firewallEnabled': false })).toEqual(['securityStatus.firewallEnabled']);
-    expect(changedFactFields(REPORT, { ...REPORT, 'securityStatus.localAccounts': null })).toEqual(['securityStatus.localAccounts']);
-    expect(changedFactFields(REPORT, { ...REPORT, 'securityStatus.adminAccounts': 0 })).toEqual(['securityStatus.adminAccounts']);
+    expect(changedFactFields(REPORT, { ...REPORT, 'securityStatus.threatsDetected': null })).toEqual(['securityStatus.threatsDetected']);
   });
 
   it('an unchanged report names none', () => {
@@ -56,10 +59,9 @@ describe('changedFactFields', () => {
 
   it('a first report names every fact it brings', () => {
     // An unread value included: the device now matches "is unknown", which it did not without a report.
-    const brought = SECURITY_KEYS.filter((key) => key !== 'securityStatus.recoveryKeyEscrowed');
-    expect(changedFactFields(NOT_REPORTED, REPORT)).toEqual(expect.arrayContaining(brought));
     // The recovery key does not come from the report, so it is named only when it changed.
-    expect(changedFactFields(NOT_REPORTED, REPORT)).toHaveLength(brought.length);
+    const brought = SECURITY_KEYS.filter((key) => key !== 'securityStatus.recoveryKeyEscrowed');
+    expect(changedFactFields(NOT_REPORTED, REPORT)).toEqual(brought);
     expect(changedFactFields(NOT_REPORTED, { ...REPORT, 'securityStatus.recoveryKeyEscrowed': true })).toHaveLength(SECURITY_KEYS.length);
   });
 

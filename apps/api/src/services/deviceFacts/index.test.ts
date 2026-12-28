@@ -7,7 +7,6 @@ vi.mock('../../db', () => ({ db: {} }));
 import { DEVICE_LIST_PROJECTIONS } from '../deviceListQuery/projections';
 import { providerCatalog } from '../../routes/security/schemas';
 import { deviceFactCompiler, deviceFactRead } from './index';
-import { DEVICE_FACTS_GROUP_USE, DEVICE_FACTS_WIDE_LIMITS } from './open';
 import { DEVICE_FACTS_READY, readyDeviceFactField } from './ready';
 import type { DeviceFactFamilyApi } from './types';
 
@@ -34,10 +33,6 @@ describe('device facts registry', () => {
       expect(deviceFactCompiler(key), key).toBeUndefined();
       expect(readyDeviceFactField(key), key).toBeUndefined();
     }
-  });
-
-  it('groups and the wide limits are closed in this release', () => {
-    expect([DEVICE_FACTS_GROUP_USE, DEVICE_FACTS_WIDE_LIMITS]).toEqual([false, false]);
   });
 });
 
@@ -68,11 +63,11 @@ describe('device facts registry, with a filled family', () => {
   it("a compiler comes with its family and keeps the family's own function", async () => {
     const compile = () => sql`true`;
     const registry = await withFamily({
-      compilers: { 'securityStatus.localAccounts': { compile, sharedRead: true }, 'securityStatus.reported': { compile } },
+      compilers: { 'securityStatus.firewallEnabled': { compile, sharedRead: true }, 'securityStatus.reported': { compile } },
     });
-    expect(registry.deviceFactCompiler('securityStatus.localAccounts')).toEqual({ compile, sharedRead: true, family: 'security' });
+    expect(registry.deviceFactCompiler('securityStatus.firewallEnabled')).toEqual({ compile, sharedRead: true, family: 'security' });
     expect(registry.deviceFactCompiler('securityStatus.reported')).toEqual({ compile, family: 'security' });
-    expect(registry.deviceFactCompiler('securityStatus.adminAccounts')).toBeUndefined();
+    expect(registry.deviceFactCompiler('securityStatus.provider')).toBeUndefined();
   });
 });
 

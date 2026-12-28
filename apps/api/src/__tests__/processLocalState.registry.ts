@@ -1161,6 +1161,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/desktopSessionOrphanRecovery.ts#recoveryInterval': TIMER_HANDLE,
   'apps/api/src/services/desktopSessionOrphanRecovery.ts#setInterval@initializeWithScan': { kind: 'per-process-ok', reason: 'runs only in the worker role under BREEZE_ROLE=api (global placement in workerRegistry); API processes do not run it' },
   'apps/api/src/services/desktopStartInFlight.ts#lastDegradedWarnAt': LOG_DEDUPE,
+  'apps/api/src/services/deviceFacts/index.ts#reads': { kind: 'per-process-ok', reason: 'memo of each device fact family\'s constant SQL read (at most one per family), kept so that a statement naming it twice joins it once; holds no tenant data and each process builds it once' },
   'apps/api/src/services/deviceMtlsCertificateLifecycle.ts#revocationQueue': BULLMQ_QUEUE,
   'apps/api/src/services/deviceVolumeHistory.ts#catalogFullWarnedOn': LOG_DEDUPE,
   'apps/api/src/services/edrProviders/alerts.ts#warnedNoRedis': LOG_DEDUPE,
