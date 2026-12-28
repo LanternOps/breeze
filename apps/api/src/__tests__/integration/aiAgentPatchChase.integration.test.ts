@@ -473,8 +473,9 @@ describe('the failedWork query plan', () => {
     await analyzeTable(patchJobResults);
     // Disabling the seq scan for this transaction asks the narrower question
     // that matters here — does an index exist whose shape serves this
-    // predicate? Without the W03 migration the answer is a seq scan regardless
-    // (recorded in the PR: 6,000 rows, 5,761 removed by filter).
+    // predicate? Only the index name below answers it: without the W03 index
+    // the plan reads the whole window through patch_job_results_created_idx,
+    // which also passes the other two assertions.
     const plan = await withSystemDbAccessContext(() => db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);
       const rows = await tx.execute<{ 'QUERY PLAN': string }>(sql`

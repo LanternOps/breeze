@@ -221,7 +221,8 @@ describe('runDeviceListQuery', () => {
     ] as Array<[string, DeviceListQueryInput, number]>)('%s, cancelled or never started', async (read, query, before) => {
       helper.unionRows.push({ cls: 'network', row: { id: netId, org_id: 'o', hostname: 'printer', is_online: true, source: 'scan', last_seen_at: null } });
       helper.behaviour.push(...Array.from({ length: before }, () => 'ok' as const), 'timeout');
-      expect(await runDeviceListQuery(auth, undefined, query).catch((e) => e)).toMatchObject({ errorCode: 'LIST_QUERY_TIMEOUT', read });
+      // The route logs `cancelled` from the cause.
+      expect(await runDeviceListQuery(auth, undefined, query).catch((e) => e)).toMatchObject({ errorCode: 'LIST_QUERY_TIMEOUT', read, cause: expect.any(Error) });
 
       // The deadline is spent once `before` reads have run.
       helper.behaviour.length = 0;
@@ -229,7 +230,9 @@ describe('runDeviceListQuery', () => {
       const clock = () => (helper.calls.length < before ? 0 : started ? DEVICE_LIST_REQUEST_DEADLINE_MS : 0);
       let started = false;
       const late = runDeviceListQuery(auth, undefined, query, { clock: () => { const now = clock(); started = true; return now; } });
-      expect(await late.catch((e) => e)).toMatchObject({ errorCode: 'LIST_QUERY_TIMEOUT', read });
+      const neverStarted = await late.catch((e) => e);
+      expect(neverStarted).toMatchObject({ errorCode: 'LIST_QUERY_TIMEOUT', read });
+      expect(neverStarted.cause).toBeUndefined();
       expect(helper.calls).toHaveLength(before);
     });
   });
