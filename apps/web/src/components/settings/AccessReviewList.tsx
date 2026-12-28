@@ -91,7 +91,7 @@ const LIST_COLUMNS = ['name', 'status', 'reviewer', 'dueDate', 'created'];
 const HISTORY_COLUMNS = ['name', 'completed', 'reviewer', 'dueDate'];
 const reviewId = (review: AccessReview) => review.id;
 const reviewName = (review: AccessReview) => review.name;
-const isStatus = (value: string | null | undefined): value is AccessReviewStatus => !!value && value in statusLabelKeys;
+const isStatus = (value: string | null | undefined): value is AccessReviewStatus => !!value && Object.hasOwn(statusLabelKeys, value);
 
 export default function AccessReviewList({ reviews, onViewReview, history }: AccessReviewListProps) {
   const { t } = useTranslation('settings');
@@ -216,7 +216,7 @@ export default function AccessReviewList({ reviews, onViewReview, history }: Acc
       rowSelection={false}
       actions={actions}
       toolbar={isHistory ? undefined : (api) => (
-        <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
             <SearchBox value={api.search} onChange={api.setSearch} scope={t('accessReviewList.searchByNameOrDescription')} testId="access-reviews-search" />
           </div>

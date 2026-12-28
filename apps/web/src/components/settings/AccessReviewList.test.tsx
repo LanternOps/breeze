@@ -69,4 +69,16 @@ describe('AccessReviewList', () => {
     await waitFor(() => expect(names()).toEqual(['Review a', 'Review b', 'Review c']));
     expect(names('access-review-history')).toEqual(['Review c', 'Review a']);
   });
+
+  it.each(['toString', 'constructor'])('shows all reviews for the status "%s" in the address, which does not exist', (cls) => {
+    window.location.hash = `#class=${cls}`;
+    render(<AccessReviewList reviews={REVIEWS} />);
+    expect(screen.getByLabelText('Status')).toHaveValue('all');
+    expect(names()).toHaveLength(REVIEWS.length);
+  });
+
+  it('shows a status that is the name of something else as it is', () => {
+    render(<AccessReviewList reviews={[review('x', { status: 'constructor' as AccessReview['status'] })]} />);
+    expect(table().getByText('constructor')).toBeInTheDocument();
+  });
 });

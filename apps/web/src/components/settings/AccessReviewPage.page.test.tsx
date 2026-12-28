@@ -218,4 +218,45 @@ describe('AccessReviewPage', () => {
       document.removeEventListener('click', onClick);
     }
   });
+
+  it('asks before a name leads away from a typed reason, and does not without one', async () => {
+    const native = vi.fn(() => false);
+    vi.stubGlobal('confirm', native);
+    try {
+      const dialog = await open();
+      const name = within(dialog).getByRole('link', { name: 'ada' });
+      fireEvent.click(name);
+      expect(native).not.toHaveBeenCalled();
+      fireEvent.change(within(dialog).getAllByPlaceholderText('Reason (optional)')[0]!, { target: { value: 'left the team' } });
+      // False: the page is not left.
+      expect(fireEvent.click(name)).toBe(false);
+      expect(native).toHaveBeenCalledTimes(1);
+      expect(within(dialog).getAllByPlaceholderText('Reason (optional)')[0]).toHaveValue('left the team');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('writes no cell into the report that a spreadsheet would run as a formula', async () => {
+    let csv: Blob | undefined;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { csv = blob; return 'blob:x'; }, revokeObjectURL: vi.fn() }));
+    const risky = ['=1+1', '+1+1', '-1+1', '@SUM(A1)'];
+    items = risky.map((text, index) => ({ ...person(`p${index}`, 'approved'), userName: text, notes: text }) as ReturnType<typeof person>);
+    try {
+      const dialog = await open();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Generate Report' }));
+      await waitFor(() => expect(csv).toBeDefined());
+      const text = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(csv!);
+      });
+      for (const cell of risky) {
+        expect(text.split(`"'${cell}"`), cell).toHaveLength(3); // the name and the reason
+        expect(text, cell).not.toContain(`"${cell}"`);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
