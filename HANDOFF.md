@@ -102,3 +102,54 @@ Refused calls: none.
 ## Release note
 
 Tickets: filter the queue by status and device, act on a ticket from its row, and be asked before a new ticket or unsaved import mappings are lost. The import's organization mapping can be searched.
+
+## Round 2
+
+Ten points of an independent review of `a38e4a6e57`. Same branch, same PR, not merged.
+
+| # | Point | Result |
+|---|---|---|
+| 1 | A second submit after the ticket was created | fixed: from the press on nothing sends again, except after a refusal; the button stays off |
+| 2 | A refused or unanswered delete from the row menu leaves the row | fixed: the list is read again; a lost answer is said as such, not as "failed" |
+| 3 | A device id in the address that is no UUID | fixed: it is not sent to the device list, so another device can be chosen |
+| 4 | Category and priority of a form stay after the organization changed | fixed: they go back to what the person chose, or to nothing |
+| 5 | Two preflights at once, and a new one at every opening after a failure | fixed: one per source at a time, a second caller takes the same answer; after a failure only a click starts one |
+| 6 | Saving over stored mappings that changed under unsaved choices | fixed for a change that the page has read: a notice above Save says so and can load the stored ones. See "Needs the API" below |
+| 7 | Technical English in the device picker | fixed |
+| 8 | "Unread replies" with status "Resolved" refused on open tabs | fixed; "Closed" is taken too, because the server then narrows by no status |
+| 9 | Menu buttons inside the listbox | fixed: they stand beside it, in the same rows of a grid |
+| 10 | The "deletes once" test proved nothing | fixed: both clicks land while the dialog is open |
+
+### Seen red first
+
+- 17 failed, 738 passed before the first change to the code: points 1 to 9. The test of point 3 first failed for a wrong reason (it waited for rows that a held filter does not load); corrected, it failed because no device could be chosen.
+- Point 10: the product already sent one request, so the new test was green at once. It was checked by taking the single-press guard out of `ConfirmDialog` for one run: it then failed with two requests. The guard is back, unchanged.
+- Point 7 broke four tests of the script dialog, which sends the reasons of its advanced filter through the same message ("at most 18 conditions here"). `DeviceOptionPicker` has a new optional `errorText` for that and the script dialog uses it, one line outside this task's folders. Seen red: 5 failed, 103 passed. One more test of that dialog expected the technical text and now expects the translated one.
+- A row menu test of round 1 failed once after the merge of `main`: it used the board before Back had arrived. The test now waits; the page was not changed for it.
+
+### Checks, on the final code after merging `main`
+
+| Check | Result |
+|---|---|
+| Vitest: tickets, ticketImport, time, filters, shared, organizations/record, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` | 326 files, 6,383 passed, 1 todo, 0 failed |
+| Vitest: the other folders that use the device picker | 121 files, 1,998 passed, 0 failed |
+| `npx eslint src` in `apps/web` | clean |
+| `pnpm pre-pr` (complete) | 59 passed, 0 failed, 0 skipped. After it, one more commit of `main` was merged (API tests and docs only) and the checks were not repeated |
+| Docs search for renamed controls | none renamed |
+| `/tickets` in a browser with a fake API at 390, 1024 and 1280 px, before and after point 9 | every row and menu button at the same place and size |
+
+### Needs the API
+
+- Point 6: a change that the page has not read yet is still replaced by a save without a word. Closing that needs a version check in the answer to the save.
+
+### Not verified
+
+- Nothing against a real API or a seeded stack; no screen reader was used for point 9; the import page was not looked at in a browser.
+- Playwright was not run. No spec uses a control that changed.
+- No second in-session reviewer: this round is the answer to an independent review.
+
+### Decisions for the owner
+
+1. "One preflight at a time" also holds for a click: a click while one is on its way takes its answer and starts no new one.
+2. That a preflight failed is remembered until the page is loaded again or one succeeds, also after new credentials.
+3. Moving the mouse over a row's menu button no longer shows the row's check box; moving over the row does.
