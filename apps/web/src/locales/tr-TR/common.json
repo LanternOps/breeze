@@ -3619,6 +3619,7 @@
       "deployments": "dağıtımlar",
       "packages": "paketler",
       "threats": "tehditler",
+      "ruleSets": "kural kümeleri",
       "incidents": "olaylar",
       "devices": "cihazlar",
       "networkAssets": "ağ varlıkları",

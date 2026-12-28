@@ -3619,6 +3619,7 @@
       "deployments": "Bereitstellungen",
       "packages": "Pakete",
       "threats": "Bedrohungen",
+      "ruleSets": "Regelsätze",
       "incidents": "Vorfälle",
       "devices": "Geräte",
       "networkAssets": "Netzwerk-Assets",

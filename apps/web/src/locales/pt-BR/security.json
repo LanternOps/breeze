@@ -2034,6 +2034,11 @@
       "title": "Nenhuma integração DNS configurada",
       "description": "Conecte um provedor compatível para começar a ingerir logs de consultas DNS."
     },
+    "coverage": {
+      "with": "Organizações com uma integração DNS ativa: {{covered}} de {{total}}",
+      "sites": "Uma integração é configurada para uma organização inteira. Ela não pode ser limitada a um site.",
+      "without": "Organizações sem uma integração DNS ativa: {{total}}"
+    },
     "table": {
       "name": "Nome",
       "provider": "Provedor",
@@ -3000,6 +3005,11 @@
       "allOrgs": "Todas as organizações",
       "organization": "Organização"
     },
+    "filters": {
+      "searchScope": "Pesquisar conjuntos de regras por nome ou descrição",
+      "notHere": "Os conjuntos de regras não podem ser filtrados por isso",
+      "ownerNotKnown": "Organização desconhecida"
+    },
     "badges": {
       "builtin": "Integrado",
       "allOrgs": "Todas as organizações",
@@ -3079,10 +3089,12 @@
         "import": "Importar IOCs",
         "test": "Testar um arquivo"
       },
-      "rename": "Renomear conjunto de regras",
+      "editDetails": "Editar nome e descrição",
       "enabled": "Ativado",
       "autoQuarantine": "Quarentena automática",
       "autoQuarantineHelp": "Mover para a quarentena os arquivos correspondentes em todo dispositivo que faz varredura com este conjunto.",
+      "autoQuarantineOn": "A quarentena automática está ativada.",
+      "autoQuarantineOff": "A quarentena automática está desativada.",
       "deleteSet": "Excluir",
       "deleteSetTitle": "Excluir este conjunto de regras?",
       "deleteSetMessage": "As regras dele também são excluídas. As políticas que ainda o listam vão registrá-lo como não encontrado na próxima varredura.",
@@ -3103,6 +3115,9 @@
       "errorLine": "Linha {{line}}:",
       "publishedVersion": "Versão publicada {{version}}",
       "readOnlyBuiltin": "O conjunto de regras integrado é somente leitura. As regras dele são atualizadas com as versões do Breeze.",
+      "readOnlyPermission": "Você não tem permissão para alterar conjuntos de regras.",
+      "readOnlyPartnerWide": "Este conjunto de regras é para todas as organizações. Você não tem acesso para alterá-lo.",
+      "rulesNeedExecute": "A quarentena automática está ativada para este conjunto de regras. Alterar as regras dele exige a permissão devices:execute.",
       "refreshFailed": "A alteração foi enviada, mas não foi possível recarregar o conjunto de regras. O que você vê pode estar desatualizado."
     },
     "dialog": {

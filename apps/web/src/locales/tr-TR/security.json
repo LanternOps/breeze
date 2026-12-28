@@ -2034,6 +2034,11 @@
       "title": "DNS entegrasyonu yapılandırılmadı",
       "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen bir sağlayıcıya bağlanın."
     },
+    "coverage": {
+      "with": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
+      "sites": "Bir entegrasyon kuruluşun tamamı için kurulur. Tek bir siteyle sınırlandırılamaz.",
+      "without": "Etkin DNS entegrasyonu olmayan kuruluşlar: {{total}}"
+    },
     "table": {
       "name": "İsim",
       "provider": "Sağlayıcı",
@@ -3000,6 +3005,11 @@
       "allOrgs": "Tüm kuruluşlar",
       "organization": "Kuruluş"
     },
+    "filters": {
+      "searchScope": "Kural kümelerini ada veya açıklamaya göre arayın",
+      "notHere": "Kural kümeleri buna göre filtrelenemez",
+      "ownerNotKnown": "Kuruluş bilinmiyor"
+    },
     "badges": {
       "builtin": "Yerleşik",
       "allOrgs": "Tüm kuruluşlar",
@@ -3079,10 +3089,12 @@
         "import": "IOC içe aktar",
         "test": "Dosya test et"
       },
-      "rename": "Kural kümesini yeniden adlandır",
+      "editDetails": "Adı ve açıklamayı düzenle",
       "enabled": "Etkin",
       "autoQuarantine": "Otomatik karantina",
       "autoQuarantineHelp": "Bu kümeyle tarama yapan her cihazda eşleşen dosyaları karantinaya taşı.",
+      "autoQuarantineOn": "Otomatik karantina açık.",
+      "autoQuarantineOff": "Otomatik karantina kapalı.",
       "deleteSet": "Sil",
       "deleteSetTitle": "Bu kural kümesi silinsin mi?",
       "deleteSetMessage": "Kuralları da silinir. Onu hâlâ listeleyen ilkeler bir sonraki taramada onu bulunamadı olarak kaydeder.",
@@ -3103,6 +3115,9 @@
       "errorLine": "Satır {{line}}:",
       "publishedVersion": "Yayımlanan sürüm {{version}}",
       "readOnlyBuiltin": "Yerleşik kural kümesi salt okunurdur. Kuralları Breeze sürümleriyle güncellenir.",
+      "readOnlyPermission": "Kural kümelerini değiştirme izniniz yok.",
+      "readOnlyPartnerWide": "Bu kural kümesi tüm kuruluşlar içindir. Onu değiştirme erişiminiz yok.",
+      "rulesNeedExecute": "Bu kural kümesinde otomatik karantina açık. Kurallarını değiştirmek devices:execute iznini gerektirir.",
       "refreshFailed": "Değişiklik gönderildi, ancak kural kümesi yeniden yüklenemedi. Gördükleriniz güncel olmayabilir."
     },
     "dialog": {

@@ -2034,6 +2034,11 @@
       "title": "Nessuna integrazione DNS configurata",
       "description": "Connetti un provider supportato per iniziare a importare i log delle query DNS."
     },
+    "coverage": {
+      "with": "Organizzazioni con un’integrazione DNS attiva: {{covered}} di {{total}}",
+      "sites": "Un’integrazione viene configurata per un’intera organizzazione. Non può essere limitata a una sede.",
+      "without": "Organizzazioni senza un’integrazione DNS attiva: {{total}}"
+    },
     "table": {
       "name": "Nome",
       "provider": "Provider",
@@ -3000,6 +3005,11 @@
       "allOrgs": "Tutte le organizzazioni",
       "organization": "Organizzazione"
     },
+    "filters": {
+      "searchScope": "Cerca set di regole per nome o descrizione",
+      "notHere": "I set di regole non possono essere filtrati in base a questo",
+      "ownerNotKnown": "Organizzazione sconosciuta"
+    },
     "badges": {
       "builtin": "Integrato",
       "allOrgs": "Tutte le organizzazioni",
@@ -3079,10 +3089,12 @@
         "import": "Importa IOC",
         "test": "Prova un file"
       },
-      "rename": "Rinomina set di regole",
+      "editDetails": "Modifica nome e descrizione",
       "enabled": "Attivo",
       "autoQuarantine": "Quarantena automatica",
       "autoQuarantineHelp": "Sposta in quarantena i file corrispondenti su ogni dispositivo che esegue la scansione con questo set.",
+      "autoQuarantineOn": "La quarantena automatica è attiva.",
+      "autoQuarantineOff": "La quarantena automatica non è attiva.",
       "deleteSet": "Elimina",
       "deleteSetTitle": "Eliminare questo set di regole?",
       "deleteSetMessage": "Vengono eliminate anche le sue regole. I criteri che lo includono ancora lo segnaleranno come non trovato alla prossima scansione.",
@@ -3103,6 +3115,9 @@
       "errorLine": "Riga {{line}}:",
       "publishedVersion": "Versione pubblicata {{version}}",
       "readOnlyBuiltin": "Il set di regole integrato è di sola lettura. Le sue regole si aggiornano con le versioni di Breeze.",
+      "readOnlyPermission": "Non disponi dell’autorizzazione per modificare i set di regole.",
+      "readOnlyPartnerWide": "Questo set di regole vale per tutte le organizzazioni. Non hai accesso per modificarlo.",
+      "rulesNeedExecute": "La quarantena automatica è attiva per questo set di regole. Per modificarne le regole serve l'autorizzazione devices:execute.",
       "refreshFailed": "La modifica è stata inviata, ma non è stato possibile ricaricare il set di regole. Ciò che vedi potrebbe non essere aggiornato."
     },
     "dialog": {

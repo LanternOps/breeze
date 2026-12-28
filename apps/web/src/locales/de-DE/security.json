@@ -2034,6 +2034,11 @@
       "title": "Keine DNS Integrationen konfiguriert",
       "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
     },
+    "coverage": {
+      "with": "Organisationen mit aktiver DNS-Integration: {{covered}} von {{total}}",
+      "sites": "Eine Integration wird für eine ganze Organisation eingerichtet. Sie kann nicht auf einen Standort begrenzt werden.",
+      "without": "Organisationen ohne aktive DNS-Integration: {{total}}"
+    },
     "table": {
       "name": "Name",
       "provider": "Anbieter",
@@ -3000,6 +3005,11 @@
       "allOrgs": "Alle Organisationen",
       "organization": "Organisation"
     },
+    "filters": {
+      "searchScope": "Regelsätze nach Bezeichnung oder Beschreibung durchsuchen",
+      "notHere": "Die Regelsätze können hiernach nicht gefiltert werden",
+      "ownerNotKnown": "Organisation nicht bekannt"
+    },
     "badges": {
       "builtin": "Integriert",
       "allOrgs": "Alle Organisationen",
@@ -3079,10 +3089,12 @@
         "import": "IOCs importieren",
         "test": "Datei testen"
       },
-      "rename": "Regelsatz umbenennen",
+      "editDetails": "Bezeichnung und Beschreibung bearbeiten",
       "enabled": "Aktiviert",
       "autoQuarantine": "Automatische Quarantäne",
       "autoQuarantineHelp": "Treffende Dateien auf jedem Gerät, das mit diesem Satz scannt, in die Quarantäne verschieben.",
+      "autoQuarantineOn": "Die automatische Quarantäne ist eingeschaltet.",
+      "autoQuarantineOff": "Die automatische Quarantäne ist ausgeschaltet.",
       "deleteSet": "Löschen",
       "deleteSetTitle": "Diesen Regelsatz löschen?",
       "deleteSetMessage": "Seine Regeln werden ebenfalls gelöscht. Richtlinien, die ihn noch enthalten, melden ihn beim nächsten Scan als nicht gefunden.",
@@ -3103,6 +3115,9 @@
       "errorLine": "Zeile {{line}}:",
       "publishedVersion": "Veröffentlichte Version {{version}}",
       "readOnlyBuiltin": "Der integrierte Regelsatz ist schreibgeschützt. Seine Regeln werden mit Breeze-Versionen aktualisiert.",
+      "readOnlyPermission": "Sie haben keine Berechtigung, Regelsätze zu ändern.",
+      "readOnlyPartnerWide": "Dieser Regelsatz gilt für alle Organisationen. Sie haben keinen Zugriff, um ihn zu ändern.",
+      "rulesNeedExecute": "Für diesen Regelsatz ist die automatische Quarantäne aktiv. Zum Ändern seiner Regeln ist die Berechtigung devices:execute erforderlich.",
       "refreshFailed": "Die Änderung wurde gesendet, aber der Regelsatz konnte nicht neu geladen werden. Die Anzeige ist möglicherweise veraltet."
     },
     "dialog": {
