@@ -321,7 +321,7 @@ describe('the search', () => {
     ['the name', 'volume', ['disk']],
     ['the kind as the row reads', 'offline', ['offline']],
     ['the severity', 'critical', ['offline']],
-    ['where it is deployed', '2 policies', ['disk']],
+    ['where it is deployed', '2 configuration policies', ['disk']],
     ['the organization', 'contoso', ['load']],
     ['partner-wide', 'partner-wide', ['offline']],
     ['the built-in badge', 'built-in', ['offline']],
@@ -514,11 +514,12 @@ describe('a switch that takes its row out of the filter', () => {
     expect(screen.getByTestId('monitors-filter-search')).toHaveFocus();
   });
 
-  it('says nothing when the row stays, or when the write is refused', async () => {
+  it('says that the row was switched when it stays, and not when the write is refused', async () => {
     await open(`#${filters(HIGH)}`);
     press('disk');
     await waitFor(() => expect(reads()).toBe(2));
-    expect(showToast).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({ type: 'success', message: expect.stringMatching(/^Monitor .+ disabled$/) });
+    vi.mocked(showToast).mockClear();
     openHash(`#${filters(where('enabled', 'equals', false))}`);
     fetchMock.mockImplementation(async (url, init) => (isRead(String(url), init) ? json({ data: rows }) : json({ error: 'no' }, 403)));
     press('load');
@@ -605,7 +606,8 @@ describe('a switch that takes its row out of the filter', () => {
     openHash(`#${filters(HIGH)}`);
     await writes[0]!.answer(json({ data: {} }));
     // The row stays under this filter.
-    expect(showToast).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({ type: 'success', message: expect.stringMatching(/^Monitor .+ disabled$/) });
+    vi.mocked(showToast).mockClear();
     openHash('');
     press('offline');
     openHash(`#${filters(ENABLED)}`);

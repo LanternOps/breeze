@@ -3,6 +3,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+  hasPermission: () => true,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -82,7 +86,7 @@ it('no groups: says when one appears and leads to the alerts', async () => {
   read = () => json({ groups: [] });
   render(<CorrelatedAlertGroups />);
   expect(await screen.findByText(EMPTY)).toBeInTheDocument();
-  expect(screen.getByText(/A group appears when several alerts look like one incident\./)).toBeInTheDocument();
+  expect(screen.getByText(/A group appears when several alerts seem to share one cause\./)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Go to alerts' })).toHaveAttribute('href', '/alerts');
 });
 

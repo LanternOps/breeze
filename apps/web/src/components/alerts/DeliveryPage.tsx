@@ -13,6 +13,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { navigateTo } from '@/lib/navigation';
 import AccessDenied from '../shared/AccessDenied';
+import ReadFailed from '../shared/ReadFailed';
+import { ScopeBadge } from '../shared/ScopeBadge';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { type LoadError } from '../shared/states/loadError';
@@ -29,7 +31,8 @@ export default function DeliveryPage() {
   // Bumped whenever a channel/routing rule/escalation policy is created or edited so the
   // "Test this rule set" preview below re-resolves instead of showing a stale answer (#6497 G1-3).
   const [rulesVersion, setRulesVersion] = useState(0);
-  const onChanged = async () => { channels.reload(); routing.reload(); policies.reload(); setRulesVersion(v => v + 1); };
+  const onChanged = async () => { setRulesVersion(v => v + 1); await Promise.all([channels.reload(), routing.reload(), policies.reload()]); };
+  const outdated = [channels, routing, policies].filter(resource => resource.refreshFailed);
   const choices = [...channels.data.map(({ id, name, type, enabled }) => ({ id, name, type, enabled })), ...channels.inherited];
   const props = { currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized };
   const sectionTitle = {
@@ -38,7 +41,7 @@ export default function DeliveryPage() {
     escalation: t('deliveryPage.sections.escalation'),
   };
   // A failed part keeps its heading, which says what is missing.
-  const state = (resource: { status: string; error: LoadError | null; reload: () => void }, key: keyof typeof sectionTitle) => {
+  const state = (resource: { status: string; error: LoadError | null; reload: () => unknown }, key: keyof typeof sectionTitle) => {
     if (resource.status === 'loading') return <p role="status" data-state-loading="">{t('deliveryPage.loading')}</p>;
     if (!resource.error) return null;
     return <section className="space-y-3">
@@ -54,6 +57,8 @@ export default function DeliveryPage() {
   return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
     <TabIntro>{t('deliveryPage.subtitle')}</TabIntro>
+    {outdated.length > 0 && <ReadFailed variant="warning" message={t('deliveryPage.refreshFailed')} testId="delivery-refresh-failed" retryTestId="delivery-refresh-retry"
+      onRetry={() => Promise.all(outdated.map(resource => resource.reload()))} />}
     <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-6">
     {state(channels, 'channels')}
     {channels.status === 'success' && <>
@@ -64,7 +69,7 @@ export default function DeliveryPage() {
           data-testid={`delivery-inherited-channel-${channel.id}`} className="rounded-lg border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium">{channel.name}</span>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{t('notificationChannelsPage.allOrgs')}</span>
+            <ScopeBadge orgId={null} partnerId="" isSystem={false} />
           </div>
           <p className="mt-1 text-sm text-muted-foreground">{t(/* i18n-dynamic */ `notificationChannelList.channelType.${channel.type}`, { defaultValue: channel.type })}</p>
           <p className="mt-2 text-xs text-muted-foreground">{t('deliveryPage.routing.partnerRowHint')}</p>
@@ -77,7 +82,7 @@ export default function DeliveryPage() {
     {channels.status === 'success' && routing.status === 'success' && policies.status === 'success' &&
       <RoutingSection {...props} channels={choices} rules={routing.data} policies={policies.data} />}
     </StateRegion>
-    <DeliveryRuleSetPreview orgId={currentOrgId} refreshToken={rulesVersion} />
+    <DeliveryRuleSetPreview orgId={currentOrgId} refreshToken={rulesVersion} channels={choices} />
     <StateRegion label={t('deliveryPage.sections.escalation')}>
     {state(policies, 'escalation')}
     {channels.status === 'success' && policies.status === 'success' &&

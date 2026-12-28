@@ -37,6 +37,7 @@ beforeEach(() => {
     if (url === '/alerts/a-1') return alertRead();
     if (url.endsWith('/external-tickets')) return externalRead();
     if (url === '/alerts/a-1/tickets') return linkedRead();
+    if (url === '/alerts/a-1/correlations') return json({ relatedAlerts: [] });
     return json({ data: [] });
   });
 });
