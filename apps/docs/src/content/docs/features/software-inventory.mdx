@@ -527,7 +527,7 @@ Results are sorted alphabetically by software name.
 
 **Fleet → Software Inventory** page (`/software-inventory`) lists every distinct application seen anywhere in the fleet, aggregated across devices -- the console's fleet-wide view of the same `software_inventory` data described above, not a per-device list.
 
-Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count, and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices.
+Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count (**+N more** shows the rest), and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices, and selecting a version opens it for the devices with that version.
 
 Search by software name, or press **No Policy**, **Allowed**, **Blocked** or **Audit** to see only the titles with that status. To see several statuses at once, choose them in the **Policy Status** filter. The address keeps the search, the filter, the sort order and the page, so you can share it as a link. They also stay while you look at another tab of the Software page. **Clear filters** removes the search and the filter, and keeps the site.
 
@@ -539,6 +539,8 @@ The **Actions** menu on each row is a shortcut into policy management without le
 | **Deny** | Same, but adds it to the organization's **Default Blocklist** policy. |
 | **Clear status** | Only shown once a row is Allowed or Blocked. Removes the entry from both default policies, returning it to **No policy**. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |
+
+When you tick several titles and choose **Approve** or **Deny**, a question first names the titles and the organization and says what the action does.
 
 <Aside type="tip">
   Approve, Deny, and Clear write to the same auto-managed **Default Allowlist** / **Default Blocklist** policies every organization gets on first use -- they are ordinary software policies, editable or deletable from the **Policies** tab like any other. See [Software Policies](/features/software-policies/) for how policy mode, enforcement, and configuration-policy linking work.
