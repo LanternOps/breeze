@@ -1497,6 +1497,7 @@
     "errorLoadTenants": "Die Anbieter-Mandanten konnten nicht geladen werden. Versuchen Sie es erneut.",
     "errorLoadEndpoints": "Die Endpoints konnten nicht geladen werden. Versuchen Sie es erneut.",
     "tenantRemapConfirm": "Wenn Sie die Zuordnung von {{tenant}} von {{from}} zu {{to}} ändern, werden die synchronisierten Endpoints dieses Mandanten aus {{from}} entfernt und seine Erkennungen getrennt. Sie werden unter der neuen Zuordnung erneut synchronisiert. Fortfahren?",
+    "tenantRemapChanged": "Die Organisation von {{tenant}} wurde inzwischen geändert. Es wurde nichts gesendet.",
     "tenantRemapTitle": "Organisation von {{tenant}} ändern?",
     "tenantRemapAction": "Organisation ändern",
     "createdToast": "Verbindung hinzugefügt",

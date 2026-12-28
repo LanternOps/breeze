@@ -1497,6 +1497,7 @@
     "errorLoadTenants": "Impossibile caricare i tenant del provider. Riprova.",
     "errorLoadEndpoints": "Impossibile caricare gli endpoint. Riprova.",
     "tenantRemapConfirm": "Modificare l'associazione di {{tenant}} da {{from}} a {{to}} rimuove gli endpoint sincronizzati di questo tenant da {{from}} e scollega i relativi rilevamenti. Verranno risincronizzati con la nuova associazione. Continuare?",
+    "tenantRemapChanged": "Nel frattempo l’organizzazione di {{tenant}} è stata modificata. Non è stato inviato nulla.",
     "tenantRemapTitle": "Cambiare l’organizzazione di {{tenant}}?",
     "tenantRemapAction": "Cambia organizzazione",
     "createdToast": "Connessione aggiunta",
