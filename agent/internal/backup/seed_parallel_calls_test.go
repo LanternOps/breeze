@@ -20,7 +20,7 @@ func newParallelWriter(t *testing.T, transport http.RoundTripper) *storagesessio
 	return newParallelWriterID(t, transport, "snapshot-00000000-0000-4000-8000-000000000002")
 }
 
-func newParallelWriterID(t *testing.T, transport http.RoundTripper, id string) *storagesession.WriteProvider {
+func newParallelWriterID(t *testing.T, transport http.RoundTripper, id string, capabilities ...string) *storagesession.WriteProvider {
 	t.Helper()
 	expiry := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 	d := &storagesession.Descriptor{
@@ -30,7 +30,7 @@ func newParallelWriterID(t *testing.T, transport http.RoundTripper, id string) *
 		BaseURL:           seedScaleOrigin,
 		ExpiresAt:         expiry,
 		Deadline:          expiry,
-		Capabilities:      []string{"resolve_batch", "renew", "put", "multipart", "list", "delete", "resume", "head", "digest_put"},
+		Capabilities:      append([]string{"resolve_batch", "renew", "put", "multipart", "list", "delete", "resume", "head", "digest_put"}, capabilities...),
 		MaxBatch:          100,
 		Scope:             storagesession.ScopeSnapshotWrite,
 		SnapshotID:        id,
