@@ -12,6 +12,10 @@ const DEVICE_ID_2 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
@@ -69,6 +73,7 @@ vi.mock('../db/schema', () => ({
   deviceGroupMemberships: {
     deviceId: 'deviceId',
     groupId: 'groupId',
+    orgId: 'membershipOrgId',
     isPinned: 'isPinned',
     addedAt: 'addedAt',
     addedBy: 'addedBy'
@@ -105,6 +110,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -122,6 +129,7 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 import { db } from '../db';
+import { summarizeGroupExecution } from '../services/groupExecutionSummary';
 import { authMiddleware } from '../middleware/auth';
 import { validateFilter } from '../services/filterEngine';
 
@@ -312,6 +320,19 @@ describe('groups routes', () => {
         for (const group of Object.values(byName) as any[]) {
           expect(group).not.toHaveProperty('createdBy');
         }
+      });
+
+      it('carries each group\'s execution summary, from one call over the unredacted page; a redacted group gets null', async () => {
+        const reviewed = { source: 'admissions', fields: ['hostname'], causeGroupId: GROUP_ID, memberCount: 9, admitted: 2, proposed: 6, removalProposed: 1 };
+        vi.mocked(summarizeGroupExecution).mockResolvedValueOnce(new Map<string, unknown>([[GROUP_ID, reviewed], [GROUP_ID_2, { source: "members" }]]) as never);
+        const byName = await listAs('user-123');
+        expect(summarizeGroupExecution).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(summarizeGroupExecution).mock.calls[0]![0]).toEqual([GROUP_ID, GROUP_ID_2, 'dddddddd-dddd-4ddd-8ddd-dddddddddd01']);
+        expect(byName['Test Group'].execution).toEqual(reviewed);
+        expect(byName['Second Group'].execution).toEqual({ source: 'members' });
+        // No answer for it (the summary could not be read): unavailable, never a guess.
+        expect(byName['No creator'].execution).toEqual({ source: 'unavailable' });
+        expect(byName['Partner'].execution).toBeNull();
       });
 
       it('is false for an API-key caller whose key was minted by the creator', async () => {
@@ -569,6 +590,87 @@ describe('groups routes', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(0);
       expect(body.total).toBe(0);
+    });
+
+    describe('partner-wide group match count (#14316)', () => {
+      const PARTNER_GROUP_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+      function signInPartner(accessibleOrgIds: string[]) {
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', {
+            user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+            scope: 'partner',
+            orgId: null,
+            partnerId: PARTNER_ID,
+            partnerOrgAccess: accessibleOrgIds.length > 1 ? 'all' : 'selected',
+            accessibleOrgIds,
+            canAccessOrg: (orgId: string) => accessibleOrgIds.includes(orgId)
+          });
+          return next();
+        });
+      }
+
+      /** Lists `groups` with `?orgId=ORG_ID`, returning the membership count's WHERE as text and the body. */
+      async function listCounting(groups: any[], counts: Array<{ groupId: string; count: number }>) {
+        let countWhere: unknown;
+        vi.mocked(db.select).mockReset();
+        vi.mocked(db.select)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(groups) })
+            })
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn((cond: unknown) => {
+                countWhere = cond;
+                return { groupBy: vi.fn().mockResolvedValue(counts) };
+              })
+            })
+          } as any)
+          .mockReturnValueOnce(mockPolicySelect([]) as any);
+        const res = await app.request(`/groups?orgId=${ORG_ID}&ownerScope=all`, {
+          method: 'GET',
+          headers: { Authorization: 'Bearer token' }
+        });
+        expect(res.status).toBe(200);
+        return { where: sqlText(countWhere).replace(/\s+/g, ' '), body: await res.json() };
+      }
+
+      const narrowedTo = (orgId: string) => new RegExp(`membershipOrgId = ${orgId}`);
+      const partnerGroup = () => makeGroup({ id: PARTNER_GROUP_ID, orgId: null, partnerId: PARTNER_ID, name: 'Partner wide' });
+
+      it('counts a partner-wide group over every accessible organization, whatever ?orgId the header sends', async () => {
+        signInPartner([ORG_ID, ORG_ID_2]);
+        const { where, body } = await listCounting([partnerGroup()], [{ groupId: PARTNER_GROUP_ID, count: 10 }]);
+        expect(where).toContain(PARTNER_GROUP_ID);
+        expect(where).toContain(ORG_ID);
+        expect(where).toContain(ORG_ID_2);
+        expect(where).not.toMatch(narrowedTo(ORG_ID));
+        expect(body.data[0]).toMatchObject({ id: PARTNER_GROUP_ID, deviceCount: 10 });
+      });
+
+      it('never counts an organization the caller cannot access', async () => {
+        signInPartner([ORG_ID]);
+        const { where } = await listCounting([partnerGroup()], []);
+        expect(where).toContain(ORG_ID);
+        expect(where).not.toContain(ORG_ID_2);
+      });
+
+      it('an organization-owned group on the same page still honours ?orgId', async () => {
+        signInPartner([ORG_ID, ORG_ID_2]);
+        const { where } = await listCounting([makeGroup(), partnerGroup()], []);
+        // One branch per owner kind, each starting at its group-id list; find each by its group id.
+        const branches = where.split('groupId in');
+        const branchOf = (groupId: string) => branches.filter((branch) => branch.includes(groupId));
+        expect(branchOf(GROUP_ID)).toHaveLength(1);
+        expect(branchOf(PARTNER_GROUP_ID)).toHaveLength(1);
+        // The organization's group is narrowed to the requested organization...
+        expect(branchOf(GROUP_ID)[0]).toMatch(narrowedTo(ORG_ID));
+        // ...and the partner-wide group is not.
+        expect(branchOf(PARTNER_GROUP_ID)[0]).not.toMatch(narrowedTo(ORG_ID));
+        expect(branchOf(PARTNER_GROUP_ID)[0]).toContain(ORG_ID_2);
+      });
     });
 
     it('paper cut #10: a partner-scoped ?orgId= narrows the WHERE to that org only, not every accessible org', async () => {

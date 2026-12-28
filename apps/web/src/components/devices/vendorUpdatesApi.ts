@@ -1,4 +1,4 @@
-import type { OemCategory, OemLane, OemOutcome, OemUpdateRunResult } from '@breeze/shared';
+import type { OemCategory, OemLane, OemNotRunReason, OemOutcome, OemUpdateRunResult } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 
 /** GET /devices/:id/oem-updates/status (apps/api/src/routes/devices/oemUpdates.ts). */
@@ -37,6 +37,10 @@ export type OemStatusView = {
   observe?: boolean;
   status: OemLastRun | null;
   gates: Record<OemCategory, 'open' | 'closed'>;
+  /** Why an assigned policy still runs nothing here. Null for no such reason; absent from an older API. */
+  notRunReason?: OemNotRunReason | null;
+  /** The policy that reason is about. Null without a reason; absent from an older API. */
+  policyName?: string | null;
 };
 
 export type OemRunItem = OemUpdateRunResult['items'][number];

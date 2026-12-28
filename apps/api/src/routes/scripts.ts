@@ -3,6 +3,7 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import {
   exitCodeSeverityMappingSchema,
+  SCRIPT_RUN_GROUP_TARGET_CHANGED,
   scriptParameterDefinitionsEqual,
   scriptParameterDefinitionsSchema,
   type ScriptAdmissionResult,
@@ -29,6 +30,7 @@ import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/pe
 import { writeRouteAudit } from '../services/auditEvents';
 import { executeScriptOnDevices } from '../services/scriptExecution';
 import type { TrustDenyCode } from '../services/partnerTrust';
+import type { RUN_AS_CHOICE_CODE } from '../services/scriptRunAsAuthority';
 import {
   resolveScriptRunTargets,
   scriptRunPartnerGroupAccess,
@@ -36,16 +38,24 @@ import {
   type ScriptRunOrgScope,
   type ScriptRunTargetFailureCode,
 } from '../services/scriptRunTargets';
+import { isCountedResolution, scriptRunConfirmationChange } from '../services/scriptRunGroupPreview';
+import { createExecutionTargetScan } from '../services/executionTargetGating';
 import {
   canManagePartnerWidePolicies,
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
 } from '../services/partnerWideAccess';
 import {
+  applyScriptUpdate,
+  authorizeScriptWrite,
+  deleteScript,
+  getScriptWithOrgCheck,
   insertScriptRow,
   isScriptScopeError,
   resolveScriptCreateScope,
   type ScriptCreateScope,
 } from '../services/scriptWrite';
+import { scriptsBulkRoutes } from './scriptsBulk';
+import { scriptsGroupTargetRoutes } from './scriptsGroupTarget';
 import {
   MAX_ACKNOWLEDGED_SECURITY_PATTERNS,
   resolveScriptSecurityAcknowledgement,
@@ -94,33 +104,6 @@ function getPagination(query: { page?: string; limit?: string }) {
 
 function ensureOrgAccess(orgId: string, auth: { canAccessOrg: (orgId: string) => boolean }) {
   return auth.canAccessOrg(orgId);
-}
-
-async function getScriptWithOrgCheck(scriptId: string, auth: { canAccessOrg: (orgId: string) => boolean }) {
-  const [script] = await db
-    .select()
-    .from(scripts)
-    .where(and(eq(scripts.id, scriptId), isNull(scripts.deletedAt)))
-    .limit(1);
-
-  if (!script) {
-    return null;
-  }
-
-  // System scripts are accessible to all
-  if (script.isSystem) {
-    return script;
-  }
-
-  // Check org access for non-system scripts
-  if (script.orgId) {
-    const hasAccess = ensureOrgAccess(script.orgId, auth);
-    if (!hasAccess) {
-      return null;
-    }
-  }
-
-  return script;
 }
 
 function resolveScriptAuditOrgId(
@@ -206,43 +189,6 @@ function resolveRescopeTarget(
     return { error: 'Access to this organization denied', status: 403 };
   }
   return { orgId: requestedOrgId, partnerId };
-}
-
-/**
- * Shared guard for writes (PUT/DELETE) against an EXISTING partner-wide script
- * (org_id NULL, partner_id set). Returns the error to send, or null when the
- * write may proceed. One helper for both handlers so the rules can never drift
- * between them (#3262 review):
- * - System scope administers every partner's rows.
- * - Cross-partner: RLS normally makes another partner's row invisible (the
- *   read 404s first), but the app layer must not depend on row invisibility
- *   alone — enforce same-partner ownership here too, as 404 (not 403, which
- *   would leak that the script id exists).
- * - Org-scope users of the owning partner see it read-only.
- * - Within the partner, only a full-partner admin
- *   (canManagePartnerWidePolicies) may write — same reasoning as the create
- *   path: the script body runs as SYSTEM on every org under the partner.
- */
-function partnerWideScriptWriteError(
-  script: { orgId: string | null; partnerId: string | null },
-  auth: Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess'>
-): { error: string; status: 403 | 404 } | null {
-  if (script.orgId !== null || script.partnerId === null) {
-    return null; // not partner-wide — org/system guards elsewhere apply
-  }
-  if (auth.scope === 'system') {
-    return null;
-  }
-  if (script.partnerId !== auth.partnerId) {
-    return { error: 'Script not found', status: 404 };
-  }
-  if (auth.scope === 'organization') {
-    return { error: 'This script is shared across your organization and is read-only here', status: 403 };
-  }
-  if (!canManagePartnerWidePolicies(auth)) {
-    return { error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, status: 403 };
-  }
-  return null;
 }
 
 function getAllowedSiteIds(c: { get: (key: string) => unknown }): string[] | undefined {
@@ -362,6 +308,14 @@ scriptRoutes.use('*', authMiddleware);
 // so /scripts/bundle/* never falls through to the guid param validator.
 // Inherits authMiddleware from the use('*') above.
 scriptRoutes.route('/bundle', scriptBundleRoutes);
+
+// POST /scripts/bulk (#7947): delete or re-categorize many scripts. No
+// `POST /:id` exists, so `/bulk` cannot be taken for an id.
+scriptRoutes.route('/bulk', scriptsBulkRoutes);
+
+// POST /scripts/group-target/preview: what a run on device groups takes now.
+// `/:id/<action>` has no action named `preview`.
+scriptRoutes.route('/group-target', scriptsGroupTargetRoutes);
 
 // GET /scripts - List scripts with filters
 scriptRoutes.get(
@@ -897,24 +851,15 @@ scriptRoutes.put(
       return c.json({ error: 'No updates provided' }, 400);
     }
 
-    const script = await getScriptWithOrgCheck(scriptId, auth);
-    if (!script) {
-      return c.json({ error: 'Script not found' }, 404);
-    }
-
-    // Partner-wide records belong to the MSP — ownership, read-only, and
-    // capability rules live in partnerWideScriptWriteError (#3262). Someone who
-    // cannot create a partner-wide script must not be able to edit one either —
+    // The write guard shared with DELETE and POST /scripts/bulk
+    // (services/scriptWrite.ts): org check, partner-wide capability (#3262 —
     // otherwise the body of a script already running as SYSTEM everywhere is
-    // rewritable by a 'selected'-access user.
-    const partnerWideErr = partnerWideScriptWriteError(script, auth);
-    if (partnerWideErr) {
-      return c.json({ error: partnerWideErr.error }, partnerWideErr.status);
+    // rewritable by a 'selected'-access user), system scripts read-only.
+    const guard = await authorizeScriptWrite(scriptId, auth);
+    if ('refusal' in guard) {
+      return c.json({ error: guard.refusal.error }, guard.refusal.status);
     }
-    // Cannot edit system scripts unless system scope
-    if (script.isSystem && auth.scope !== 'system') {
-      return c.json({ error: 'System scripts are read-only' }, 403);
-    }
+    const { script } = guard;
 
     // Build updates object
     const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -1110,29 +1055,11 @@ scriptRoutes.put(
       Object.assign(updates, acknowledgementColumns);
     }
 
-    const updated = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(scripts)
-        .set(updates)
-        .where(eq(scripts.id, scriptId))
-        .returning();
-
-      if (!row) return null;
-
-      // Cut AFTER the update so the version snapshots the after-image.
-      // cutScriptVersion owns scripts.version — `updates` must never carry it.
-      const cut = versionChanged
-        ? await cutScriptVersion(tx, {
-            scriptId,
-            provenance: {
-              origin: 'human',
-              changelog: null,
-              createdBy: auth.user.id
-            }
-          })
-        : null;
-
-      return { ...row, version: cut?.version ?? row.version };
+    // Cuts the version AFTER the update so it snapshots the after-image;
+    // cutScriptVersion owns scripts.version — `updates` must never carry it.
+    const updated = await applyScriptUpdate(scriptId, updates, {
+      versionChanged,
+      actorUserId: auth.user.id
     });
 
     // The row was read+authorized above, but RLS (USING) or a concurrent
@@ -1200,60 +1127,25 @@ scriptRoutes.delete(
     const auth = c.get('auth');
     const { id: scriptId } = c.req.valid('param');
 
-    const script = await getScriptWithOrgCheck(scriptId, auth);
-    if (!script) {
-      return c.json({ error: 'Script not found' }, 404);
-    }
-
-    // Partner-wide records belong to the MSP — ownership, read-only, and
-    // capability rules live in partnerWideScriptWriteError (#3262), same
-    // reasoning as the edit path. Deleting a partner-wide script removes
-    // automation from every org under the partner.
-    const partnerWideErr = partnerWideScriptWriteError(script, auth);
-    if (partnerWideErr) {
-      return c.json({ error: partnerWideErr.error }, partnerWideErr.status);
-    }
-    // Cannot delete system scripts unless system scope
-    if (script.isSystem && auth.scope !== 'system') {
-      return c.json({ error: 'System scripts are read-only' }, 403);
-    }
-
-    // Check for active executions
-    const activeStatuses = ['pending', 'queued', 'running'] as const;
-    const activeExecutions = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(scriptExecutions)
-      .where(
-        and(
-          eq(scriptExecutions.scriptId, scriptId),
-          inArray(scriptExecutions.status, [...activeStatuses])
-        )
+    // Guard, active-execution check and soft delete live in
+    // services/scriptWrite.ts (deleteScript), shared with POST /scripts/bulk.
+    // Deleting a partner-wide script removes automation from every org under
+    // the partner, so it takes the partner-wide capability (#3262).
+    const deleted = await deleteScript(scriptId, auth);
+    if ('refusal' in deleted) {
+      const { refusal } = deleted;
+      return c.json(
+        refusal.activeExecutions !== undefined
+          ? { error: refusal.error, activeExecutions: refusal.activeExecutions }
+          : { error: refusal.error },
+        refusal.status
       );
-
-    const activeCount = Number(activeExecutions[0]?.count ?? 0);
-    if (activeCount > 0) {
-      return c.json({
-        error: 'Cannot delete script with active executions',
-        activeExecutions: activeCount
-      }, 409);
     }
-
-    // Soft delete: a hard `DELETE` throws an FK violation once the script has
-    // any execution history (script_executions / batches reference it), so we
-    // stamp deletedAt instead. Script listing/lookup paths filter
-    // `deletedAt IS NULL` to hide it; execution-history joins intentionally do
-    // not, so past runs still show the script name. The `isNull` guard in the
-    // WHERE makes a concurrent re-delete a genuine no-op the row-count catches.
-    const [deleted] = await db
-      .update(scripts)
-      .set({ deletedAt: new Date() })
-      .where(and(eq(scripts.id, scriptId), isNull(scripts.deletedAt)))
-      .returning({ id: scripts.id });
-
-    if (!deleted) {
+    if (deleted.outcome === 'already_deleted') {
       // Lost a race with a concurrent delete; surface it instead of a false success.
       return c.json({ error: 'Script not found' }, 404);
     }
+    const { script } = deleted;
 
     writeRouteAudit(c, {
       orgId: resolveScriptAuditOrgId(auth, script.orgId),
@@ -1350,12 +1242,43 @@ scriptRoutes.post(
     if (data.target) {
       const target = data.target;
       const partnerGroups = scriptRunPartnerGroupAccess(auth, permissions);
-      const resolution = await withAuthDbAccessContext(auth, () => resolveScriptRunTargets({
-        auth,
-        permissions,
-        target,
-        partnerGroups,
-      }));
+      // The number and digest a person confirmed, when the request carries
+      // them, are compared with this very resolution, so the devices that run
+      // are the compared ones.
+      const confirmation = data.confirmedCount !== undefined || data.previewDigest !== undefined
+        ? { confirmedCount: data.confirmedCount, previewDigest: data.previewDigest }
+        : null;
+      const { resolution, changed } = await withAuthDbAccessContext(auth, async () => {
+        if (!confirmation) {
+          return { resolution: await resolveScriptRunTargets({ auth, permissions, target, partnerGroups }), changed: null };
+        }
+        const scan = createExecutionTargetScan();
+        const resolved = await resolveScriptRunTargets({ auth, permissions, target, partnerGroups, scan });
+        return {
+          resolution: resolved,
+          changed: isCountedResolution(resolved)
+            ? await scriptRunConfirmationChange({ auth, permissions, resolution: resolved, confirmation, scan })
+            : null,
+        };
+      });
+      if (changed) {
+        auditScriptGroupTarget(c, {
+          scriptId,
+          orgId: rejectedRunOrgId(resolution.resolvedGroups, auth.orgId ?? null),
+          target,
+          resolvedGroups: resolution.resolvedGroups ?? [],
+          deviceIds: resolution.ok ? resolution.deviceIds : [],
+          count: changed.count,
+          outcome: 'rejected',
+          code: SCRIPT_RUN_GROUP_TARGET_CHANGED,
+        });
+        return c.json({
+          error: 'The devices of the selected device group(s) are not the ones that were confirmed; nothing was run. Review the present number and confirm again',
+          code: SCRIPT_RUN_GROUP_TARGET_CHANGED,
+          count: changed.count,
+          preview: changed,
+        }, 409);
+      }
       if (!resolution.ok) {
         auditScriptGroupTarget(c, {
           scriptId,
@@ -1676,7 +1599,7 @@ function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input:
   deviceIds: string[];
   count: number;
   outcome: 'admitted' | 'none_admitted' | 'rejected';
-  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY' | 'refused_before_dispatch' | TrustDenyCode;
+  code?: ScriptRunTargetFailureCode | typeof SCRIPT_RUN_GROUP_TARGET_CHANGED | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY' | typeof RUN_AS_CHOICE_CODE | 'refused_before_dispatch' | TrustDenyCode;
   requestId?: string;
   /** Only on the partner-level row of an organization-owned script's denied devices. */
   admissionStatus?: ScriptAdmissionResult['status'];
@@ -1783,6 +1706,7 @@ scriptRoutes.get(
         runAs: scriptExecutions.runAs,
         targetSessionId: scriptExecutions.targetSessionId,
         deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
         deviceOsType: devices.osType,
         // #9563 — a `queued` row only says the command was not delivered (no
         // live agent session); the device's own status is what tells the UI
@@ -1858,6 +1782,7 @@ scriptRoutes.get(
         reviewSummary: scriptExecutions.reviewSummary,
         approvalMethod: scriptExecutions.approvalMethod,
         deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
         deviceOsType: devices.osType,
         // #9563 — see the list endpoint above.
         deviceStatus: devices.status,

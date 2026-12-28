@@ -25,12 +25,6 @@ vi.mock('../devices/partnerGroups', () => ({
     canWritePartnerGroups: capabilities.canCreatePartnerGroup,
   }),
 }));
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (_key: string, options?: { defaultValue?: string; count?: number }) =>
-      options?.defaultValue ?? (options?.count == null ? _key : String(options.count)),
-  }),
-}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -98,6 +92,32 @@ describe('DeviceTargetSelector device options', () => {
     });
     await act(async () => vi.advanceTimersByTimeAsync(300));
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('search=server-42'))).toBe(true);
+  });
+
+  it('omits excluded device statuses from the Select Devices options', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({
+      ...optionPage(['device-a']),
+      data: [...optionPage(['device-a']).data, ...optionPage(['device-q']).data.map((device) => ({
+        ...device,
+        status: 'quarantined',
+      }))],
+    }));
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'devices', deviceIds: [] }}
+        onChange={vi.fn()}
+        modes={['manual']}
+        groups={[]}
+        sites={[]}
+        excludeStatus="quarantined"
+      />,
+    );
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('excludeStatus=quarantined'),
+    )).toBe(true));
+    expect(await screen.findByText('device-a')).toBeInTheDocument();
+    expect(screen.queryByText('device-q')).not.toBeInTheDocument();
   });
 
   it('reports unresolved selections as unsafe to submit', async () => {
@@ -222,6 +242,24 @@ describe('DeviceTargetSelector Save as group (#13184)', () => {
     expect(screen.getByTestId('target-save-as-group')).toBeDisabled();
   });
 
+  it('is enabled for a rule made only of conditions that take no value (#14356)', () => {
+    const noValue: FilterConditionGroup = { operator: 'AND', conditions: [
+      { field: 'hostname', operator: 'isNull', value: '' },
+      { operator: 'OR', conditions: [{ field: 'tags', operator: 'isEmpty', value: '' }] },
+    ] };
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: noValue }} onChange={vi.fn()} />);
+    expect(screen.getByTestId('target-save-as-group')).toBeEnabled();
+  });
+
+  it('stays disabled while every condition, nested ones included, is blank (#14356)', () => {
+    const blank: FilterConditionGroup = { operator: 'AND', conditions: [
+      { field: 'hostname', operator: 'contains', value: '  ' },
+      { operator: 'OR', conditions: [{ field: 'tags', operator: 'hasAny', value: [] }] },
+    ] };
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: blank }} onChange={vi.fn()} />);
+    expect(screen.getByTestId('target-save-as-group')).toBeDisabled();
+  });
+
   it('is not offered where the caller does not accept group targets', () => {
     render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={vi.fn()} modes={['all', 'filter']} />);
     expect(screen.queryByTestId('target-save-as-group')).not.toBeInTheDocument();
@@ -285,7 +323,7 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     const reason = screen.getByTestId('group-unavailable-org-group');
     // The reason names the checkbox, and the row holds only phrasing content
     // (a <label> may not contain a <p> or <div>).
-    expect(screen.getByRole('checkbox', { name: 'filters.targets.unavailableGroup' })).toBe(unavailable);
+    expect(screen.getByRole('checkbox', { name: /^Not available as a target here/ })).toBe(unavailable);
     const row = unavailable.closest('label')!;
     expect(row.contains(reason)).toBe(true);
     expect(row.querySelector('p, div')).toBeNull();
@@ -423,27 +461,10 @@ describe('DeviceTargetSelector Save as group with partner groups (#13184 W4b)', 
     fireEvent.click(screen.getByTestId('target-save-as-group'));
     saveGroup({ id: 'org-new', name: 'Web servers', type: 'dynamic', ownerScope: 'organization' });
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByTestId('target-saved-group-not-partner')).toHaveTextContent('filters.targets.savedGroupNotPartnerWide');
+    expect(screen.getByTestId('target-saved-group-not-partner')).toHaveTextContent('Only partner-wide device groups can be targets here.');
     expect(screen.getByTestId('target-saved-group-not-partner').className).toContain('text-warning-ink');
     expect(screen.getByTestId('target-saved-group-not-partner').className).not.toMatch(/amber-/);
     fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
     expect(screen.queryByTestId('group-checkbox-org-new')).not.toBeInTheDocument();
-  });
-
-  it('does not select a saved partner-wide group the picker refuses', () => {
-    const onChange = vi.fn();
-    render(
-      <DeviceTargetSelector
-        value={{ type: 'filter', filter: webFilter }}
-        onChange={onChange}
-        groups={[]}
-        groupOwnerScope="partner"
-        flagRefusedGroups
-      />,
-    );
-    fireEvent.click(screen.getByTestId('target-save-as-group'));
-    saveGroup({ id: 'p-new', name: 'Web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['hostname'] });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByTestId('target-saved-group-refused')).toBeInTheDocument();
   });
 });

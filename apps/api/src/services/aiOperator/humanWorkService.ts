@@ -661,6 +661,7 @@ export async function sendHumanWorkReminders(now: Date = new Date()): Promise<nu
         if (stamped.length === 0) continue;
 
         await db.insert(ticketComments).values({
+          channel: 'console', authorRole: 'ai_assistant',
           ticketId: row.ticketId,
           userId: null,
           portalUserId: null,

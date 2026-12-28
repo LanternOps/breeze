@@ -185,6 +185,12 @@ var ErrDestinationRefused = errors.New("backup destination refused every request
 // through it can succeed. storagesession.ErrSessionUnavailable is this value.
 var ErrStorageSessionUnavailable = errors.New("storage session: session is no longer usable")
 
+// Local seed limits end the file pass while leaving the session usable.
+var (
+	ErrSeedCallsLimit   = errors.New("storage session: seed calls limit reached")
+	ErrSeedObjectsLimit = errors.New("storage session: seed objects limit reached")
+)
+
 // StoreErrorCode returns the error code the object store answered a refused
 // request with (an S3 <Code> such as AccessDenied or NoSuchBucket), or "" when
 // err carries none.

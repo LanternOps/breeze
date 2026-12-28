@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { showToast } from '../shared/Toast';
@@ -44,6 +44,7 @@ const STATE_STYLES: Record<string, string> = {
 const COLUMNS = ['monitor', 'kind', 'policy', 'state', 'episode', 'escalation'] as const;
 
 export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: DeviceMonitoringTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation(['monitoring', 'common']);
   const [rows, setRows] = useState<DeviceEffectiveMonitorRow[]>([]);
   const [loading, setLoading] = useState(true);

@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceWorkspace from './InvoiceWorkspace';
@@ -97,6 +97,28 @@ describe('InvoiceWorkspace', () => {
     window.location.hash = '';
   });
 
+  it.each(['draft', 'sent'])('says which contract and quote a %s invoice came from, with links', async (status) => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/invoices/inv-1') {
+        return json({ data: { ...invoice({ status, invoiceNumber: status === 'draft' ? null : 'INV-1' }), source: { contracts: [{ id: 'c-1', name: 'Managed IT' }], quote: { id: 'q-1', quoteNumber: 'Q-0007' } } } });
+      }
+      return json({ data: [] });
+    });
+    render(<InvoiceWorkspace id="inv-1" />);
+    const source = await screen.findByTestId('invoice-workspace-source');
+    expect(within(source).getByRole('link', { name: 'From contract Managed IT' })).toHaveAttribute('href', '/contracts/c-1');
+    expect(within(source).getByRole('link', { name: 'From quote Q-0007' })).toHaveAttribute('href', '/billing/quotes/q-1');
+    // A long contract name is cut on a phone instead of widening the page.
+    expect(source).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it('says nothing of a source for an invoice that has none', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input === '/invoices/inv-1' ? { ...invoice({}), source: { contracts: [], quote: null } } : [] }));
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-workspace-title');
+    expect(screen.queryByTestId('invoice-workspace-source')).not.toBeInTheDocument();
+  });
+
   it('renders a draft as the editor with a "Draft invoice" header', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/catalog')) return json({ data: [] });
@@ -167,10 +189,28 @@ describe('InvoiceWorkspace', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-workspace-title')).toHaveTextContent('Draft invoice'));
 
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('invoice-workspace-title')).toHaveTextContent('INV-2026-0002'));
     // The draft editor is gone once issued — the read-only detail takes over.
     expect(screen.queryByTestId('invoice-editor')).not.toBeInTheDocument();
+  });
+
+  it('names the customer of an issued invoice as a link to its organization, and not on a draft', async () => {
+    let status: 'sent' | 'draft' = 'sent';
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/catalog') || input === '/invoices/inv-1/payments') return json({ data: [] });
+      if (input === '/invoices/inv-1') return json({ data: invoice({ status, invoiceNumber: 'INV-1', orgId: 'org-1', billToName: 'Acme Corp' }) });
+      return json({ data: {} });
+    });
+    const view = render(<InvoiceWorkspace id="inv-1" />);
+    const link = within(await screen.findByTestId('invoice-workspace-customer')).getByRole('link', { name: 'Acme Corp' });
+    expect(link).toHaveAttribute('href', '/organizations/org-1');
+    view.unmount();
+    status = 'draft';
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-editor');
+    expect(screen.queryByTestId('invoice-workspace-customer')).toBeNull();
   });
 
   it('keeps the draft editor MOUNTED (hidden, not unmounted) while another tab is active', async () => {
@@ -250,8 +290,9 @@ describe('InvoiceWorkspace', () => {
     fireEvent.click(screen.getByTestId('invoice-issue'));
     expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/issue'))).toBe(false);
 
-    // …the save lands → quiescence → the queued Issue fires.
+    // …the save lands → quiescence → the queued Issue asks, and fires on yes.
     resolvePatch(json({ data: {} }));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/issue') && (c[1] as RequestInit)?.method === 'POST')).toBe(true),
     );

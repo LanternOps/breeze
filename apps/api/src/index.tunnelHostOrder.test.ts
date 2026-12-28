@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
+import { parseTunnelOriginConfig } from './config/tunnelOrigin';
+import { effectivePoolLane, getPoolLaneStore } from './db/poolLane';
+import { publicAuthPoolLane } from './middleware/poolLane';
+import { exceptTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
 
 // Static contract (like caddyWebBillingCarveouts.test.ts): importing index.ts
 // boots the world, so pin the middleware ORDER from source instead.
@@ -39,5 +44,52 @@ describe('tunnel host middleware order (spec §3)', () => {
   it('exempts tunnel surfaces from the app security-header stack', () => {
     expect(src).toMatch(/exceptPathPrefix\(TUNNEL_HTTP_PATH_PREFIX, exceptTunnelSurface\(mw\)\)/);
     expect(src).toMatch(/skipHeadersWhen: isTunnelSurface/);
+  });
+});
+
+describe('DB pool lane of tunnel-host requests (#8840)', () => {
+  const parsed = parseTunnelOriginConfig({
+    NODE_ENV: 'production', PUBLIC_APP_URL: 'https://us.breeze-app.test',
+    TUNNEL_ORIGIN_TEMPLATE: 'https://{id}.us.breezetunnel.test',
+  });
+  if (!parsed.ok || !parsed.config) throw new Error('fixture config invalid');
+  const config = parsed.config;
+  const APP_HEADERS = { host: 'us.breeze-app.test' };
+  const TUNNEL_HEADERS = { host: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee.us.breezetunnel.test', 'x-breeze-tunnel-site': '1' };
+
+  /** What a DB permit taken by the handler that answered would be charged to. */
+  function probe(surface: string): Hono {
+    const app = new Hono();
+    app.all('*', (c) => {
+      const store = getPoolLaneStore();
+      return c.json({ surface, lane: effectivePoolLane(store), unauthenticated: store?.unauthenticated ?? false });
+    });
+    return app;
+  }
+
+  /** The lane, classifier and dispatch mounts exactly as index.ts writes and orders them. */
+  function chainFromIndex(): Hono {
+    const mounts = src.split('\n').filter((line) =>
+      /^app\.use\('\*', .*(publicAuthPoolLane|tunnelHostClassifier|tunnelHostDispatch)\(.*\);$/.test(line));
+    expect(mounts).toHaveLength(3);
+    const app = new Hono();
+    new Function(
+      'app', 'publicAuthPoolLane', 'exceptTunnelSurface', 'tunnelHostClassifier', 'tunnelHostDispatch', 'tunnelHostRoutes',
+      mounts.join('\n'),
+    )(app, publicAuthPoolLane, exceptTunnelSurface, () => tunnelHostClassifier(() => config), tunnelHostDispatch, probe('tunnel'));
+    app.route('/', probe('app'));
+    return app;
+  }
+
+  it.each([
+    ['POST', '/api/v1/auth/login'],
+    ['GET', '/api/v1/sso/callback'],
+    ['POST', '/api/v1/portal/auth/login'],
+  ])('%s %s is background on a tunnel host and pre-auth interactive on the API host', async (method, url) => {
+    const app = chainFromIndex();
+    expect(await (await app.request(url, { method, headers: APP_HEADERS })).json())
+      .toEqual({ surface: 'app', lane: 'interactive', unauthenticated: true });
+    expect(await (await app.request(url, { method, headers: TUNNEL_HEADERS })).json())
+      .toEqual({ surface: 'tunnel', lane: 'background', unauthenticated: false });
   });
 });

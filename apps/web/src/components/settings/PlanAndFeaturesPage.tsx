@@ -6,7 +6,8 @@ import { ENTITLEMENT_KEYS, HIDDEN_FEATURE_LABELS, type EntitlementKey } from '@b
 import { useEntitlements } from '../../hooks/useEntitlement';
 import type { ClientEntitlement } from '../../lib/entitlementsCache';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { formatNumber } from '@/lib/i18n/format';
+import { formatCurrency, formatNumber } from '@/lib/i18n/format';
+import { humanizeFieldPath } from '@/lib/apiError';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { PageHeader } from '../shared/PageHeader';
@@ -80,15 +81,17 @@ function isExpiredWithinGrace(e: ClientEntitlement, now: number): boolean {
 
 // A null limit value means "no cap" (e.g. verified_library.maxVerifiedPackages),
 // rendered with the same placeholder as an absent limits object.
-function formatLimitValue(value: unknown, none: string): string {
+function formatLimitValue(key: string, value: unknown, none: string): string {
   if (value === null || value === undefined) return none;
+  if (typeof value === 'number') return /Cents(?![a-z])/.test(key) ? formatCurrency(value / 100) : formatNumber(value);
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 }
 
-function limitPairs(limits: unknown, none: string): string[] {
+// A limit this version has no name for (a newer API) is shown in words made from its key.
+function limitPairs(limits: unknown, labels: Record<string, string>, none: string): string[] {
   if (!limits || typeof limits !== 'object' || Array.isArray(limits)) return [];
-  return Object.entries(limits as Record<string, unknown>).map(([k, v]) => `${k}: ${formatLimitValue(v, none)}`);
+  return Object.entries(limits as Record<string, unknown>).map(([k, v]) => `${labels[k] ?? humanizeFieldPath(k)}: ${formatLimitValue(k, v, none)}`);
 }
 
 export default function PlanAndFeaturesPage() {
@@ -136,6 +139,16 @@ export default function PlanAndFeaturesPage() {
     billing: t('planAndFeatures.source.billing'),
     license: t('planAndFeatures.source.license'),
     manual: t('planAndFeatures.source.manual'),
+  };
+
+  const limitLabels: Record<string, string> = {
+    maxWakesPerRun: t('planAndFeatures.limits.maxWakesPerRun'),
+    maxRepairsPerStep: t('planAndFeatures.limits.maxRepairsPerStep'),
+    perRunCostCents: t('planAndFeatures.limits.perRunCostCents'),
+    maxVerifiedPackages: t('planAndFeatures.limits.maxVerifiedPackages'),
+    maxGrants: t('planAndFeatures.limits.maxGrants'),
+    budgetCentsPerDayCeiling: t('planAndFeatures.limits.budgetCentsPerDayCeiling'),
+    minFloorTickMinutes: t('planAndFeatures.limits.minFloorTickMinutes'),
   };
 
   const now = Date.now();
@@ -225,7 +238,7 @@ export default function PlanAndFeaturesPage() {
                   // A key the API did not return (older API) is shown locked —
                   // never included by default.
                   const state: ClientEntitlement['state'] = entry?.state ?? 'disabled';
-                  const pairs = limitPairs(entry?.limits, t('planAndFeatures.noLimits'));
+                  const pairs = limitPairs(entry?.limits, limitLabels, t('planAndFeatures.noLimits'));
                   const inGrace = entry ? isExpiredWithinGrace(entry, now) : false;
                   return (
                     <tr key={key} className="align-top" data-testid={`entitlement-row-${key}`}>

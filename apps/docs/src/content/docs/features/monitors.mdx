@@ -6,6 +6,14 @@ description: Define alert conditions, device responses and delivery once, then a
 A monitor combines **what to watch**, **severity and alert lifecycle**, **responses**,
 **delivery**, and **escalation**. Author it at **Alerts → Monitors**.
 
+## Find a monitor
+
+**Alerts → Monitors** lists your monitors. Search looks in what each row shows:
+name, kind, severity, deployment and owner. Filter by severity, kind, owner or
+whether the monitor is enabled; **Critical**, **High** and **Disabled** are one
+click. The filter and search are part of the page address, so a link opens the
+same rows, and they stay when you go to **Needs conversion** and back.
+
 ## Create and deploy
 
 1. Select **New monitor**, choose a kind and configure its condition.
@@ -86,7 +94,15 @@ A few kinds have units or evidence rules worth knowing:
   cancelled, never reached the device, could not start or was killed counts as no
   data, even if it printed a marker. So does a run still in progress, or no run
   within three intervals. No data neither opens an episode nor resolves an open
-  alert. **Test** reads the same newest run; it does not run the script.
+  alert. **Test** reads the same runs; it does not run the script.
+  To ignore a short failure, set **For at least (minutes)** (1 to 1440; empty means
+  the newest run alone decides). The monitor then breaches only when the time from the
+  first to the latest failing run of an unbroken streak reaches that duration. One
+  passing run ends the streak; a run that counts as no data is skipped; and two results
+  more than three intervals apart start a new streak. Until the duration is reached the
+  monitor reports no data, for example "Failing for 6 of 10 minutes". The script runs
+  only once per interval, so the breach can come up to about one interval after the
+  duration, and a duration shorter than the interval means two failures in a row.
 - **Disk projected to fill** (`disk_runway`) alerts when a drive's nightly forecast
   says it will fill within **Projected to fill within (days)**: 1 to 365, default 30,
   severity Medium. It fires only for a steady upward trend built from recorded days,
@@ -126,7 +142,7 @@ and 30 seconds): a result that arrives sooner replaces the watch's latest result
 |---|---|---|---|
 | Network check | An ICMP, TCP, HTTP or DNS probe run from an agent fails N times in a row (optionally: is degraded or slow) | High | Agent (probe) + server (verdict) |
 
-Create network checks here; inspect their history under **Network → Results**.
+Create network checks here; inspect their history under **Fleet → Network → Results**.
 The optional asset picker binds an organization-owned check to an asset's site
 and guides alert-device selection. Evaluation is once per check per organization,
 even if that alert device is offline; an online agent runs the probe.
@@ -209,6 +225,19 @@ example _Re-arms on new evidence · cooldown 5 min (partner default)_. The brack
 name where the cooldown came from. Alerts opened before this line existed do not
 show it.
 
+### Match event-log monitors by Windows event ID
+
+An event-log monitor can count only events with certain Windows event IDs. Enter
+them in **Windows event IDs** as a comma-separated list, for example `4625, 4740`.
+The list takes up to 50 IDs, each from 0 to 65535. Leave it empty to count every
+event that matches the other fields. The ID is combined with category, level,
+source and message: an event must match all of them.
+
+Only Windows events carry an event ID. macOS and Linux events never match a
+monitor that lists IDs. The agent still collects only the events its collection
+policy allows (for example, the Security log keeps a fixed set of audit IDs), so an
+ID that is not collected cannot raise an alert.
+
 ### Clears when
 
 By default an alert clears when its trigger stops matching. For an event-log
@@ -287,7 +316,7 @@ v0.118.0. Review and complete conversion on v0.117.0 before upgrading (see the
 [v0.118.0 upgrade notes](/deploy/upgrades/#v01180--legacy-alerting-retired-network-checks-become-monitors)).
 Network checks retain their runtime and are excluded from automatic conversion and retirement.
 
-**Converting network checks:** use the banner on **Network → Results** to preview
+**Converting network checks:** use the banner on **Fleet → Network → Results** to preview
 and confirm supported checks, or explicitly retire unwanted ones. Conversion
 adopts the probe, keeps results and open-alert status/provenance, and attaches the
 monitor to a cumulative organization-level **Network checks — &lt;org name&gt;**
@@ -327,7 +356,7 @@ The server enforces alert-write permission and MFA for the reset action.
 
 ## Automation and AI tools
 
-Use **Jobs → Alert workflows** for broad event-triggered behavior. Severity and kind
+Use **Fleet → Automations → Jobs → Alert workflows** for broad event-triggered behavior. Severity and kind
 filters are optional; monitor responses stay device-bound. Fleet Designer proposes
 monitor definitions and applies them as policy attachments. Historical proposals
 using the old rule shape must be regenerated before applying.

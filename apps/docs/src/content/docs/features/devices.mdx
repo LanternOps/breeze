@@ -11,6 +11,18 @@ The **Devices** page is the home view for every managed endpoint — servers, wo
 
 ## The Device List
 
+### Paging, sorting and links
+
+Since v0.133.0 the list loads one page at a time. Breeze filters, searches, sorts and counts on the server across every device you can access, so the total, the device class counts and the sort order cover the whole fleet, not only the rows on screen. Choose **Rows per page** (10, 25, 50, 100 or 200; 50 by default) in the pager below the list.
+
+Names and other text columns sort in natural order (v0.133.0): `host-2` comes before `host-10`, and case and accents are ignored. A column that can't be sorted while the current device class is shown loses its sort control and says why.
+
+The page address carries the view — filters, search, device class, sort, page and page size — so a copied link or a bookmark opens the same view (v0.133.0). Whoever opens it still sees only the devices they have access to. Links into the list from the dashboard, device groups and contract coverage open it filtered, and links saved from earlier versions still open filtered.
+
+The rows on the page update as devices come online or go offline. When the change affects which devices the list holds (a device enrolls, or a status filter is applied), a **The list has changed.** notice offers **Refresh** instead of moving rows under you.
+
+The guest VMs of a VM host are drawn under their host when both are on the same page, and the host says how many of its guests are not (for example **+3 not on this page**), with a link to its **Linked Profiles** tab, which lists them all.
+
 ### Columns
 
 The list shows a compact set of columns by default — hostname, class, organization, site, OS, role, status, **Attention** (v0.124.0: the device's open alerts by severity and open tickets, or **Nothing open**), CPU, RAM, and last seen. Many more columns are available but hidden until you enable them through the **Columns** chooser in the list toolbar (v0.124.0: type to filter the column list by name), including:
@@ -28,7 +40,7 @@ The list shows a compact set of columns by default — hostname, class, organiza
 - **Serial, asset tag, location** — inventory fields for manual assets (asset tag and location) and, where reported, serial number (manual assets and agent devices); see [Manual Assets](#manual-assets).
 - **Product Number** (v0.127.0, in the chooser's Inventory group) — the manufacturer's product or machine code reported by Windows and Linux agents 0.127.0 and later, such as an HP product number or a Lenovo or Dell machine type. macOS has no equivalent, so the cell stays empty. Like other columns, it is included in the CSV export when visible.
 
-Your column selection and order are remembered per browser, so each technician can tailor the list to their workflow. Most columns are sortable by clicking the header.
+Since v0.133.0 your column selection and order, page size and sort are saved to your account rather than to one browser, so each technician can tailor the list once and get the same list on any computer. The first time you open the new list, the column and page-size settings the previous list kept in that browser are carried over. **Reset to defaults** in the **Columns** chooser restores the default columns and clears your saved sort. An organization's **Devices** tab keeps its own settings. Most columns are sortable by clicking the header when the list shows agent devices; **Attention**, **Disk usage** and **VPN** are among those that can't be sorted. Fewer columns can be sorted in the other device classes. A CPU or RAM value the device has not reported shows a dash (v0.133.0).
 
 ### Agent Version Colouring
 
@@ -44,23 +56,87 @@ Since v0.117.0 an **Updates withheld** badge appears next to the version when th
 
 ### Filters
 
-Above the list you can:
+The bar above the list has a search box, quick filters and the **Add filter**, **Groups** and **Advanced** buttons. Every filter you apply shows as a chip below them, where you can change or remove it.
 
 - **Search** by display name, hostname, IP address, serial number, asset tag, or last logged-in user. Typing a user's name (for example `harry`) finds the PC they last signed in to.
-- Build **structured filters** with the filter toolbar — status, OS, role, organization, site, group, hardware attributes, and more. To keep a filter, save it as a [device group](/features/device-groups/#saving-a-filter-as-a-group); the **Groups** menu applies a saved group to the list.
-- Switch the **class facet** between All, Agent (endpoints running the Breeze agent), Network (devices found by network discovery), and Manual (hand-entered assets — see [Manual Assets](#manual-assets)). The list opens on **Agent** by default and remembers the last facet you chose.
-- Filter by **VPN** when the VPN column is enabled (see below).
-- Filter by **Warranty Status** (v0.126.0, under Hardware in **+ Add filter**): Active, Expiring, Expired, Unknown or Subscription Active. A device that has never had a warranty lookup counts as Unknown. The status is the one stored at the last warranty sync, so a warranty that ended since then keeps its old status until the next sync; the **Warranty Ends** date is always current.
+- **Quick filters** apply one common condition with a click: **Online**, **Offline**, **Servers**, **Needs Patches**, **Critical**, **Reboot Needed**, **Log Shipping Failing**, **Not seen 7d**, **Low Disk** and **Untagged**. **Critical** finds every device whose **Attention** column shows a critical alert, acknowledged ones included.
+- **Add filter** lists the fields you can filter on, grouped by kind: status, OS, role, organization, site, group, hardware, network, software, patches, custom fields and more.
+- **Advanced** opens the whole filter as rules, where you can combine conditions with AND and OR and nest them in groups.
+- **Groups** shows the devices of a saved [device group](/features/device-groups/) (see [Saving a filter as a group](#saving-a-filter-as-a-group)).
+- **Clear filters** removes every filter and the search text. The device class stays as you chose it.
+
+On a phone, **Add filter**, **Groups** and **Advanced** open from one **Filters** button, which also says how many filters are active.
+
+The **class facet** switches between All, Agent (endpoints running the Breeze agent), Network (devices found by network discovery), and Manual (hand-entered assets — see [Manual Assets](#manual-assets)). The list opens on **Agent** unless the link names another class. Since v0.133.0 the class you choose is kept in the page address, each option shows how many devices of that class match the current filter, and the switch appears once there is more than agent devices to choose from.
+
+**Warranty Status** (v0.126.0, under Hardware in **Add filter**) offers Active, Expiring, Expired, Unknown or Subscription Active. A device that has never had a warranty lookup counts as Unknown. The status is the one stored at the last warranty sync, so a warranty that ended since then keeps its old status until the next sync; the **Warranty Ends** date is always current.
+
+Conditions that need no value (**is empty**, **is not empty**, **is null**, **is not null**) apply as soon as you choose them, and a condition you haven't given a value yet is left out of the search until you do (v0.133.0).
+
+### Devices in maintenance
+
+While a technician's maintenance on a device is running, the list shows it as **Maintenance**, also when its agent is connected (from v0.134.0). The **Status** filter, the quick filters, sorting by status, the bulk actions and the CSV export read the same status, so **Online** and **Offline** leave these devices out. When the maintenance ends, the next refresh shows the device's own status again.
+
+A device group's rule on **Status** keeps reading the status stored for the device, which a connected agent sets back to **Online** while the maintenance is still running. A group can therefore hold other devices than the same filter on the list.
+
+### Showing removed devices
+
+[Removed devices](#removing-and-restoring-devices) are left out of the list. To see them (from v0.134.0):
+
+- Open **More actions** (**⋮**) above the list and choose **Show removed devices**. They are added to the other devices, marked **Removed**. The choice is kept in the page address, so a link or a bookmark keeps it. An organization's **Devices** tab has the same item.
+- Or filter **Status** is **Removed** to see only them.
+
+### Saving a filter as a group
+
+A filter you want to keep is saved as a device group; there are no separate saved views. Open **Groups** and choose **Save as group…**. The search text, device class, sort order, columns and page size are not part of a group. Creating a group needs `devices:write`.
+
+From the **Groups** menu you can also:
+
+- Search the groups, or list only those **Created by me**. Choosing a group shows its devices.
+- Select the pencil to edit a group's rule as a filter, then choose **Update group…** or **Save as new group…**. An updated rule applies everywhere the group is used, including policies and automations.
+- Select the star to show that group whenever you open the Devices list. This choice is kept in the browser you made it in, and a link that carries its own filter takes precedence.
+
+See [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group) for the other places that offer it, and for filters saved in earlier versions.
+
+### Links that carry a filter
+
+The page address holds your filters and search, so you can bookmark the list or send the link to a colleague (see [Paging, sorting and links](#paging-sorting-and-links)).
+
+From v0.134.0, a link whose filter can't be read, or can't be used on that list, no longer opens an unfiltered list. The page says **This link's filter cannot be applied here** and loads no devices, so you don't act on rows the filter should have left out. Clear the filter to load the list, or set a new one.
 
 ### Exporting the list to CSV
 
-**Export CSV** (v0.126.0), next to **Columns** in the list header, downloads `devices-YYYY-MM-DD.csv`. It includes **every device matching the current view** (search, organization, class facet, filters, and whether removed devices are shown), in the sort order shown, not just the current page. If you have checked rows, only those are exported and the button reads **Export CSV (N selected)**.
+**Export CSV** (v0.126.0), in the list toolbar, downloads `devices-YYYY-MM-DD.csv`. Since v0.133.0 it opens a menu:
 
-The file has the columns you have visible, in the same order, with hostname first, plus any visible custom-field columns. Headers use the English column names from the **Columns** chooser, and timestamps are in ISO format. If open alerts and tickets can't be loaded for some devices, those **Attention** cells read `unavailable` and a warning is shown. An organization's **Devices** tab has the same button.
+- **This page**: the rows on the page you are looking at.
+- **Selected (N)**: the rows you ticked. If you used **Select all N matching**, it is the whole matching set, unless you then unticked some rows. In that case export **All matching**, or tick the rows you want.
+- **All matching (N)**: every device matching the current view (search, organization, device class, filters, and whether removed devices are shown), across all pages.
+
+Rows are in the sort order shown. One export holds up to 10,000 rows. Narrow the filter if more devices match.
+
+The file has the device name first and the hostname beside it (from v0.134.0), then the columns you have visible, in the same order, including any visible custom-field columns. **Disk usage** is not exported. Headers use the English column names from the **Columns** chooser, timestamps are in ISO 8601 format, and yes/no values read `Yes` or `No`. An organization's **Devices** tab has the same button. On the other pages that use this list (see [Other pages that use the device list](#other-pages-that-use-the-device-list)), the page's own columns are exported where possible. A notice names any that are left out.
+
+### Selecting every matching device
+
+Ticking the header checkbox selects the rows on the current page. Since v0.133.0 the list then offers **Select all N matching**, which selects every device the current filter, search and device class find, on every page. You can untick individual rows afterwards. Changing the filter, search or class clears the selection.
+
+The bulk actions bar works out how many selected devices each action applies to. When some will be skipped, it says how many (for example, "12 of 340 selected will be skipped"). An action that can't run on the selection is disabled with the reason, for example:
+
+- The selection is larger than the action allows. Commands such as **Reboot**, **Run script** and **Deploy software** take up to 500 devices, and **Move to site** and installing patches from the **Patches** page take up to 100. The reason gives the limit and the eligible count, and asks you to narrow the filter.
+- The action needs devices from one organization and the selection spans several.
+- No selected device is one the action applies to.
+
+**Compare**, **Link as multi-boot** and **Link as VM host and guests** work on ticked rows only, not on an all-matching selection.
+
+When you choose an action on an all-matching selection, Breeze resolves the devices at that moment. The confirmation shows **Included:** with the number of devices the action will run on. Under **Skipped:** it lists those it leaves out and why: rows you unticked, devices that aren't agent devices, removed devices, or devices in a status the action skips. **Wake** skips devices that are already online, and **End maintenance** skips devices that aren't in maintenance, both in the count and when the action runs. When the set was chosen partly by values devices report about themselves (such as an installed application), the confirmation says which. A user who can't run any bulk action on devices can still tick rows to export them. The bar then says they don't have permission, and actions they can't perform aren't offered.
 
 ### Bulk power and lock actions
 
-Selecting several devices and choosing **Reboot**, **Reboot into safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions).
+Ticking several devices and choosing **Reboot**, **Reboot in safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions). For **Reboot** it also says how many of the devices are not online, that their reboot runs when each device checks in again, and where you can cancel it until then. When **Lock** can't run on some of the devices you ticked, the dialog says how many it skips and why. On an all-matching selection the confirmation shows the included and skipped counts instead (see [Selecting every matching device](#selecting-every-matching-device)).
+
+For **Reboot** and **Reboot in safe mode**, the dialog also shows a **Don't suspend BitLocker this time** box when a selected device runs Windows, or when the operating system of some selected devices is not known. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
+
+**Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the confirmation and the result say how many and why: macOS is not supported, other operating systems are not supported, and older agents need an update. When you select every device matching a filter, the count and the per-action limit cover only the devices that can be locked. A lock for an offline device waits at most 15 minutes for it to reconnect; after that it expires and never runs. For one device, **Lock** is also in the row menu, on the grid card and in the device page's actions menu. It is greyed out there, with the reason, for a device that cannot be locked.
 
 ### Moving devices to another site
 
@@ -73,11 +149,36 @@ Pick the target site and confirm with MFA. Each device is moved on its own, so o
 
 ### Adding devices to a static group
 
-Select devices and choose **Add to group…** or **Remove from group…** from the bulk actions bar (v0.126.0). The dialog offers only the selection's organization's **static** groups; a group tied to a site is offered only when every selected device is at that site. Dynamic groups and partner-owned groups can't be changed this way. The selection must be agent devices from one organization, up to 500 at a time; otherwise the actions are disabled with the reason shown. The whole selection is sent at once, and the result reports what happened to each device. Changing group membership needs `devices:write`.
+Select devices and choose **Add to group** or **Remove from group** from the bulk actions bar (v0.126.0). For one device, **Add to group** is also in the row menu, on the grid card and in the device page's actions menu. The dialog offers only the selection's organization's **static** groups; a group tied to a site is offered only when every selected device is at that site. Dynamic groups and partner-owned groups can't be changed this way. The selection must be agent devices from one organization, up to 500 at a time; otherwise the actions are disabled with the reason shown. The whole selection is sent at once, and the result reports what happened to each device. Changing group membership needs `devices:write`.
+
+### Rebooting a device that is not online
+
+**Reboot** can also be used while a device is not online, from the device page's **Power** menu (on a phone, in the **Actions** menu), the row menu, the grid card and the bulk actions bar. On the device page, in the row menu and on the grid card it then reads **Reboot when online**; the bulk actions bar keeps **Reboot**. The confirmation says that the reboot is queued and runs when the device checks in again. Until then, you can cancel it under **Queued actions** on the device's **Overview** tab; if the device stays away too long, the reboot expires and does not run (see [Queued Actions](#queued-actions)). The check-ins of a quarantined device are refused, so its reboot runs only after somebody approves the device. A connected device that has just been put into maintenance gets the reboot at its next check-in.
+
+If you choose **Reboot** on the device page or in the device list while one is already waiting, Breeze says that a reboot is already waiting and queues no second one; a bulk action counts these devices apart from failures. The result of a bulk action names the devices that got the command now and those that wait separately.
+
+On the device page, **Shut down** and **Reboot in safe mode** stay unavailable while the device is not online, with the reason shown: a device with a waiting shutdown would turn off as soon as it returned. A removed device can't be rebooted.
 
 ### Force reboot now
 
-**Force reboot now**, in the device page's **Power** menu, restarts the device immediately and closes running applications instead of waiting for them, so unsaved work is lost. Use it when an unattended device is stuck behind "this app is preventing shutdown". You type the hostname to confirm and pass an MFA check. It needs `devices:execute`, an online device and agent 0.125.0 or later, and it is not available as a bulk action or to API keys, MCP clients or the AI assistant. See [`force_reboot`](/agents/commands/#force_reboot).
+**Force reboot now**, in the device page's **Power** menu (on a phone, in **More actions**, whose button reads **Actions** there), restarts the device immediately and closes running applications instead of waiting for them, so unsaved work is lost. Use it when an unattended device is stuck behind "this app is preventing shutdown". You type the hostname to confirm and pass an MFA check. On a Windows device the dialog has a **Don't suspend BitLocker this time** box (see [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart)). It needs `devices:execute`, an online device and agent 0.125.0 or later, and it is not available as a bulk action or to API keys, MCP clients or the AI assistant. See [`force_reboot`](/agents/commands/#force_reboot).
+
+### Other pages that use the device list
+
+Since v0.133.0 these pages show their devices in the same list, with its **Columns** chooser, paging, sorting, filter toolbar and **Export CSV**. Each page offers the row and bulk actions that fit it, and some (such as a fleet finding's members) offer none:
+
+- The partner overview (`/partner`): the devices of all your organizations
+- **Quarantined Devices**
+- **Software Inventory**: the devices that have an application installed
+- **Patches**: the **Compliance** and **Vendor updates** tabs
+- **Security**: the Encryption, Firewall, Password policy and Antivirus pages
+- **OneDrive**
+- The **Fleet Posture Report** drill-down, and the member devices of a fleet finding
+- The member devices of a partner-wide device group
+- The **Terminal** and **File Transfer** launchers, which list online devices with **Open Terminal** or **Open Files** on each row
+- An organization's **Devices** tab
+
+A device's **Linked Profiles** tab and the **Unassigned Devices** page use the same table, with sorting, the columns chooser and page size, but they have no filter toolbar, **Export CSV** or **Select all N matching**.
 
 ---
 
@@ -109,7 +210,7 @@ Serial numbers are not required to be unique — the same manufacturer's serial 
 
 ### Editing, linking, and deleting
 
-Select a manual asset's row to reopen the same modal for editing. From there you can also **link** the record to an agent device or a discovered network asset once one shows up for that physical machine — for example, after IT installs the agent on a spare laptop that had been tracked manually. Linking is reversible (**Unlink** restores the manual record to the list) and never merges data destructively: the manual record's inventory fields (serial, asset tag, location, assigned contact, notes) stay attached and surface alongside the linked device or asset. A linked manual asset drops out of the Manual segment — the fleet is never double-counted — until you unlink it.
+Select a manual asset's row to reopen the same modal for editing. From there you can also **link** the record to any agent device or discovered network asset of its organization (search for it by name) once one shows up for that physical machine — for example, after IT installs the agent on a spare laptop that had been tracked manually. Linking is reversible (**Unlink** restores the manual record to the list) and never merges data destructively: the manual record's inventory fields (serial, asset tag, location, assigned contact, notes) stay attached and surface alongside the linked device or asset. A linked manual asset drops out of the Manual segment — the fleet is never double-counted — until you unlink it.
 
 **Delete** permanently removes a manual asset record (no agent to uninstall, so there's no separate "remove" step). It's available from the row actions and, for a manual-only selection, from the bulk actions menu.
 
@@ -125,7 +226,7 @@ Removing a device takes it out of the active fleet and stops monitoring it, with
 
 ### Removing a device
 
-From a device's **Actions** menu (or the bulk actions bar after selecting several active devices) choose **Remove**. The confirm dialog asks one question: what should happen to the Breeze agent still sitting on the machine.
+From a device's **Actions** menu (or the bulk actions bar after selecting several active devices) choose **Remove**. For one device the dialog names it, and you have a few seconds to undo the removal. If you close or reload the page before that, the removal is sent at once. The confirm dialog asks one question: what should happen to the Breeze agent still sitting on the machine.
 
 - **Uninstall the Breeze agent** (the default) -- queues a durable uninstall command. An online device collects it within moments; an offline one runs it the next time it checks in, up to a self-hosted drain window (a few days by default) after which the command is cancelled as expired rather than running late.
 - **Leave the agent installed** -- the machine keeps running the agent, but it can no longer be managed until the device is restored.
@@ -152,7 +253,7 @@ On Windows, from the release after v0.127.0, the agent reports the uninstall onl
 A removed device's **Actions** menu offers two choices in place of Remove:
 
 - **Restore** -- returns the device to the active fleet and cancels any still-pending agent uninstall. A restored device counts toward the partner's device limit again, so Restore is refused with **Device limit reached** when the partner is already at its limit, the same as enrolling a new device. Quick Support devices and devices waiting in the holding area never count, so restoring one of those is not limited.
-- **Delete permanently** -- deletes the device record and every record that references it (open tickets are kept but detached from the device). This cannot be undone.
+- **Delete permanently** -- deletes the device record and every record that references it (open tickets are kept but detached from the device). For one device the dialog names it, and you have a few seconds to undo before the deletion starts; for several you type how many. If you close or reload the page during those seconds, the deletion is sent at once. A finished deletion cannot be undone.
 
 From v0.118.0, **Delete permanently** (and the automatic purge below) is refused while the device has a backup snapshot under legal hold or inside its immutability window. From v0.122.1, a legal hold set on the device's backup policy or on a configuration policy's backup settings blocks it too. Release the hold, or wait for the window to end, then try again.
 
@@ -162,19 +263,19 @@ From v0.127.0, **Delete permanently** first checks that the agent confirmed it w
 
 API callers get `409` with `code: "UNINSTALL_NOT_CONFIRMED"` and an `uninstallState` (`failed`, `expired`, `cancelled`, `agent_returned` or `none`). Re-send `DELETE /devices/:id/permanent` with the JSON body `{ "force": true }` to delete anyway.
 
-Bulk **Delete Permanently…** and the automatic purge below never delete anyway. They skip these devices and report how many were skipped, and the devices stay until you delete them one at a time.
+Bulk **Delete permanently** and the automatic purge below never delete anyway. They skip these devices and report how many were skipped, and the devices stay until you delete them one at a time.
 
-Selecting several removed devices at once in the device list adds bulk equivalents: **Restore Selected** applies immediately, while **Delete Permanently…** asks you to type the device count to confirm, then runs as a background job (up to 500 devices per run) with a progress indicator -- deleting a large batch touches too many records to finish inside a single request.
+Selecting several removed devices at once in the device list (see [Showing removed devices](#showing-removed-devices)) adds bulk equivalents. They act on the removed devices in the selection only: **Restore** applies immediately, while **Delete permanently** asks you to type the device count to confirm, then runs as a background job (up to 500 devices per run) with a progress indicator -- deleting a large batch touches too many records to finish inside a single request.
 
 <Aside type="tip">
-  To purge removed devices automatically after a retention window instead of deleting them by hand, add the **Device Lifecycle** feature to a configuration policy (**Fleet Management → Config Policies**). It defaults to off; turning it on and setting a number of days (1-3650) permanently deletes any device still removed after that many days, on a daily schedule. See [Configuration Policies](/features/configuration-policies/).
+  To purge removed devices automatically after a retention window instead of deleting them by hand, add the **Device Lifecycle** feature to a configuration policy (**Fleet → Config Policies**). It defaults to off; turning it on and setting a number of days (1-3650) permanently deletes any device still removed after that many days, on a daily schedule. See [Configuration Policies](/features/configuration-policies/).
 </Aside>
 
 ---
 
 ## Moving a Device to Another Organization
 
-A partner technician can relocate a device -- with its history, tickets, custom-field values and policy assignments -- to a different organization of the same partner. Open the device page, choose **Move to Organization** from the **…** menu, pick the target organization and one of its sites, and confirm.
+A partner technician can relocate a device -- with its history, tickets, custom-field values and policy assignments -- to a different organization of the same partner. Open the device page, choose **Move to Organization** from **More actions** (the **…** button, which reads **Actions** on a phone), pick the target organization and one of its sites, and confirm.
 
 ### What moving requires
 
@@ -325,13 +426,9 @@ Clients that create a plain `utun` from a background daemon rather than a networ
 
 ### On the device list
 
-Enable the **VPN** column via the column picker (it is hidden by default). It shows a badge per provider — connected VPNs first in the provider's color, then any disconnected clients in a muted badge — is sortable, and adds a filter dropdown with:
+Enable the **VPN** column in the **Columns** chooser (it is hidden by default). It shows a badge per provider: connected VPNs first in the provider's color, then clients that are running without a tunnel in a muted badge. When a device has more than two, the rest are counted in a **+N** badge. The column can't be sorted, and the list has no VPN filter.
 
-- **All VPN** — no VPN filtering
-- **Any active VPN** — only devices with at least one active VPN
-- One entry per provider seen in the current list (e.g. **Tailscale**), to show only devices running that provider
-
-Hovering a VPN badge shows the full detail — interface, addresses, and DNS name, or `disconnected` for a client with no tunnel up. The filter matches **connected** VPNs only, so a device whose VPN client is running but disconnected does not count as having a VPN.
+Hover over the badges for the full detail: interface, addresses and DNS name, or `disconnected` for a client with no tunnel up.
 
 ### On the device Info tab
 
@@ -444,10 +541,15 @@ server on a maintenance reboot — Breeze no longer throws away work aimed at a
 device that happens to be offline. Instead the action is **queued** with a
 delivery deadline and handed to the device the moment it checks in again.
 
-The device page shows a **Queued actions** section listing everything currently
+The device page's **Overview** tab shows a **Queued actions** section listing everything currently
 waiting for that device: what the action is, who asked for it, when it was
 queued, and when it expires. Anything in the list can be **cancelled** from
 there if you no longer want it to run.
+
+A waiting patch install from a schedule, a policy, or an update ring also follows
+later decisions about its patches: when the device reconnects, patches that were
+declined or deferred in the meantime are left out, and the rest is installed. See
+[Offline devices](/features/patch-management/#offline-devices).
 
 Elsewhere in the product a waiting step reads **"Queued — device offline"**
 rather than Failed, so a nightly automation over a fleet of sleeping laptops no
@@ -472,6 +574,17 @@ A queued action that reaches its deadline without the device coming back expires
 undelivered and is reported as expired — it never sits pending forever, and it
 never runs late enough to surprise someone. Self-hosters can tune all three
 deadlines; see [Environment Variables](/deploy/environment/#feature-flags).
+
+When the device picks up a queued action, Breeze checks the access of the person
+who asked for it again. This applies to scripts, restarts, software installs and
+removals, patch scans, installs and rollbacks, disk scans and cleanup, **Scan
+now**, vault sync, inventory refreshes and messages to the user. If that person
+no longer has the permission the action needs, or access to the device's
+organization or site, the action is cancelled instead of delivered. The command
+history shows the reason `authorization_revoked` (`scope_changed` for scripts,
+restarts, software and patch installs), and the cancel is in the audit log as
+`device_command.claim_cancelled`. Someone who has the permission can queue it
+again.
 
 <Aside type="note">
   Interactive work is deliberately **not** queued. Anything where you are waiting

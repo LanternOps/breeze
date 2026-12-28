@@ -31,6 +31,13 @@ import { mfaGatedToolError } from './aiToolMfaGate';
 import { homebrewBootstrapPayload } from './homebrewBootstrap';
 import { escapeLikePattern } from './packageSearch';
 import { softwareActionPayloadSchema } from './softwareActionPayload';
+import {
+  isProtectedSoftwareTitle,
+  PROTECTED_SOFTWARE_TITLE_CODE,
+  PROTECTED_SOFTWARE_TITLE_MESSAGE,
+  ProtectedSoftwareUninstallError,
+} from './softwareProtectedTitles';
+import { checkSoftwareUpdateHolds } from './patchHolds/softwareUpdate';
 import { DEVICE_SOFTWARE_ACTIONS } from './aiToolSchemasSoftware';
 import { auditToolWrite, bounded, clampLimit, clampOffset, json, jsonError, notFound, thrown } from './aiToolsSoftwareShared';
 
@@ -130,6 +137,11 @@ export function registerDeviceSoftwareTools(aiTools: Map<string, AiTool>): void 
       });
       if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? 'Invalid input', 'VALIDATION_ERROR');
       const data = parsed.data;
+      // The same refusal, message and code as the one-device route (#8959);
+      // the command queue refuses it again for every caller.
+      if (action === 'uninstall' && isProtectedSoftwareTitle(data.name)) {
+        return jsonError(PROTECTED_SOFTWARE_TITLE_MESSAGE, PROTECTED_SOFTWARE_TITLE_CODE);
+      }
 
       try {
         const access = await verifyDeviceAccess(String(input.deviceId), auth);
@@ -149,6 +161,21 @@ export function registerDeviceSoftwareTools(aiTools: Map<string, AiTool>): void 
         const payload: Record<string, unknown> = { name: data.name, source: 'ai_tool' };
         if (data.version) payload.version = data.version;
         if (action === 'update' && data.packageId && isWindows) payload.packageId = data.packageId;
+        if (action === 'update') {
+          // #14133: the same hold check as the route; the AI tool has no override.
+          const holds = await checkSoftwareUpdateHolds({
+            orgId: device.orgId,
+            packageId: typeof payload.packageId === 'string' ? payload.packageId : null,
+            version: data.version ?? null,
+          });
+          if (holds.refused) {
+            const versions = holds.refused.held.map((h) => h.version).join(', ');
+            return jsonError(
+              `A version of ${String(payload.packageId)} is held for this partner (${versions}); nothing was queued, whatever version is pinned, because the update can end on the latest version winget offers. A technician must confirm the held version(s) on the device's Software tab to update anyway.`,
+              'HELD_VERSION',
+            );
+          }
+        }
         const type = action === 'update' ? CommandTypes.SOFTWARE_UPDATE : CommandTypes.SOFTWARE_UNINSTALL;
         const command = await aiQueueCommand(auth, 'manage_device_software', device.id, type, payload, auth.user.id);
         auditToolWrite(auth, {
@@ -162,6 +189,7 @@ export function registerDeviceSoftwareTools(aiTools: Map<string, AiTool>): void 
         return json({ queued: true, commandId: command.id, deviceId: device.id, action, name: data.name, version: data.version ?? null });
       } catch (error) {
         if (error instanceof RemoteToolsDisabledByPolicyError) return jsonError(error.message, 'POLICY_DENIED');
+        if (error instanceof ProtectedSoftwareUninstallError) return jsonError(error.message, error.code);
         return thrown('manage_device_software', error);
       }
     },

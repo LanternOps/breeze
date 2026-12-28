@@ -24,7 +24,7 @@ vi.mock('../services/workerReadinessRegistry', () => ({
   workerReadinessRegistry: { recordInitializationFailure: vi.fn() },
 }));
 vi.mock('../services/agentPresence', () => ({ readAgentPresence: vi.fn() }));
-vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(), sendCommandToAgent: vi.fn() }));
+vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(), writeCommandToLocalSocket: vi.fn() }));
 vi.mock('../services/agentCommandRelay', () => ({
   agentCommandRelayQueueName: (id: string) => `agent-command-relay-${id}`,
   claimRelaySend: vi.fn(),
@@ -54,6 +54,7 @@ import {
   sweepDeadRelayShards,
 } from '../services/agentCommandRelayShard';
 import {
+  agentCommandRelayConsuming,
   claimAgentCommandRelayShard,
   initializeAgentCommandRelayWorker,
   RelayShardConflictError,
@@ -89,12 +90,17 @@ describe('initializeAgentCommandRelayWorker', () => {
   it('takes the shard owner key, then consumes ONLY this instance\'s shard queue', async () => {
     await initializeAgentCommandRelayWorker();
 
-    expect(acquireRelayShard).toHaveBeenCalledWith('inst-1', expect.stringMatching(UUID));
+    expect(acquireRelayShard).toHaveBeenCalledWith('inst-1', expect.any(String));
+    // The owner-key value is this process's live-instance registry record
+    // (#13656 W2a): a fresh random token plus its identity.
+    const record = JSON.parse(vi.mocked(acquireRelayShard).mock.calls[0]![1]) as Record<string, unknown>;
+    expect(record).toMatchObject({ v: 1, instanceId: 'inst-1', slot: null });
+    expect(record.token).toMatch(UUID);
     expect(Worker).toHaveBeenCalledTimes(1);
     expect(workers[0]?.name).toBe('agent-command-relay-inst-1');
     expect(vi.mocked(acquireRelayShard).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(Worker).mock.invocationCallOrder[0]!);
-    expect(attachWorkerObservability).toHaveBeenCalledWith(workers[0], 'agentCommandRelay');
+    expect(attachWorkerObservability).toHaveBeenCalledWith(workers[0], 'agentCommandRelay', { replaceReadinessAttachment: false });
   });
 
   it('refuses to start a second consumer on a shard another consumer holds — no Worker, no timers', async () => {
@@ -365,5 +371,34 @@ describe('shutdownAgentCommandRelayWorker (drain path)', () => {
     await shutdownAgentCommandRelayWorker();
     await initializeAgentCommandRelayWorker();
     expect(Worker).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #14533: what the proxy probe (/health/serving) reads with slots configured.
+describe('agentCommandRelayConsuming', () => {
+  it('is false before a start, true while the consumer runs, false from shutdown', async () => {
+    expect(agentCommandRelayConsuming()).toBe(false);
+    await claimAgentCommandRelayShard();
+    expect(agentCommandRelayConsuming(), 'a claim is not a consumer').toBe(false);
+    await initializeAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(true);
+    await shutdownAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(false);
+  });
+
+  it('is false after a failed start and true after a later one succeeds', async () => {
+    vi.mocked(attachWorkerObservability).mockImplementationOnce(() => { throw new Error('attach failed'); });
+    await expect(initializeAgentCommandRelayWorker()).rejects.toThrow('attach failed');
+    expect(agentCommandRelayConsuming()).toBe(false);
+    await initializeAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(true);
+  });
+
+  it('is false once another consumer took the shard', async () => {
+    vi.mocked(refreshRelayShard).mockResolvedValue('lost');
+    await initializeAgentCommandRelayWorker();
+    expect(agentCommandRelayConsuming()).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(agentCommandRelayConsuming()).toBe(false);
   });
 });

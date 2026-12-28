@@ -145,6 +145,8 @@ vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }))
 // services/workloads/imageCompliance.integration.test.ts. Default: no
 // workload rows, so the report must be exactly what it was before.
 const imageTermsMock = vi.hoisted(() => vi.fn(async () => new Map()));
+const scanCountsMock = vi.hoisted(() => vi.fn(async () => ({ scanned: 4, notScanned: 0 })));
+vi.mock('../services/patchScanEvidence', () => ({ countPatchScannedDevices: scanCountsMock }));
 vi.mock('../services/workloads/imageCompliance', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/workloads/imageCompliance')>()),
   containerImageComplianceTerms: imageTermsMock,
@@ -490,6 +492,18 @@ describe('patch compliance report container image term (W06)', () => {
     expect(state.updateSets.at(-1)).toEqual(expect.objectContaining({ rowCount: 4 }));
   });
 
+  it('names the devices without a scan, and has no percentage when none was scanned', async () => {
+    scanCountsMock.mockResolvedValueOnce({ scanned: 4, notScanned: 2 });
+    const lines = await run();
+    expect(lines).toEqual(expect.arrayContaining(['"scanned_devices","4"', '"not_scanned_devices","2"', '"compliance_percent","50"']));
+
+    vi.mocked(writeFile).mockClear();
+    state.report = report();
+    state.statusRows = [];
+    scanCountsMock.mockResolvedValueOnce({ scanned: 0, notScanned: 9 });
+    expect(await run()).toEqual(expect.arrayContaining(['"not_scanned_devices","9"', '"compliance_percent",""']));
+  });
+
   it('a severity-filtered report excludes the term', async () => {
     state.report = report({ severity: 'critical' });
     imageTermsMock.mockResolvedValue(new Map([['d1', { stale: 9, current: 0, unknown: 0 }]]));
@@ -509,6 +523,8 @@ describe('formatComplianceCsv', () => {
     missing: 0,
     skipped: 0,
     compliancePercent: 66.7,
+    scannedDevices: 2,
+    notScannedDevices: 1,
   };
 
   // The compliance CSV used to hand-roll `${metric},${JSON.stringify(...)}`,

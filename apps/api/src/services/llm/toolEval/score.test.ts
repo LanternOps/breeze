@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { scoreFirstCall, scoreSchemaValidity, summarize } from './score';
 import { renderMarkdownReport } from './report';
 import { toolInputSchemas } from '../../aiToolSchemas';
+// Static on purpose: loading the whole tool registry takes several seconds cold,
+// which belongs to collection, not to one test's 5 s timeout (#14003).
+import { aiTools } from '../../aiTools';
 
 const c = { id: 'x', prompt: 'p', expect: [{ tool: 'manage_alerts', action: 'list' }, { tool: 'query_monitors' }] };
 
@@ -136,8 +139,7 @@ describe('scoreSchemaValidity', () => {
     expect(r).toMatchObject({ schemaValid: true, schemaCheckedCalls: 1, schemaValidCalls: 1, schemaInvalidCalls: [] });
   });
 
-  it('every registry tool has an input schema (drift pin for the skip above)', async () => {
-    const { aiTools } = await import('../../aiTools');
+  it('every registry tool has an input schema (drift pin for the skip above)', () => {
     const missing = [...aiTools.keys()].filter((n) => !Object.hasOwn(toolInputSchemas, n));
     expect(missing).toEqual([]);
   });

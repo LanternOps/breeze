@@ -14,6 +14,7 @@ vi.mock('./orgStore', () => ({ useOrgStore: { getState: () => ({ currentOrgId: n
 
 import { useAiStore } from './aiStore';
 import { runLogoutHooks } from './logoutHooks';
+import { useDockStore } from './dockStore';
 
 const SESSION = '42ad4512-c801-47a5-8b82-28f3e23c4e27';
 const ORG = 'aaaaaaaa-1111-4222-8333-444455556666';
@@ -48,6 +49,26 @@ describe('aiStore at logout', () => {
     expect(s.isStreaming).toBe(false);
     expect(s.isOpen).toBe(false);
     expect(s.error).toBeNull();
+  });
+
+  it('releases the dock claim of a panel that was open at sign-out', () => {
+    useDockStore.setState({ active: 'ai' });
+    runLogoutHooks();
+    expect(useDockStore.getState().active).toBeNull();
+  });
+
+  it('forgets both tab sessions and the picked tab before the next sign-in', () => {
+    useAiStore.setState({ panelTab: 'wisp', wispTabResume: { grantId: 'grant', sessionId: 'wisp-session' } });
+    expect(useAiStore.getState().plainTabSessionId).toBe(SESSION);
+    runLogoutHooks();
+    expect(useAiStore.getState()).toMatchObject({
+      panelTab: 'session', plainTabSessionId: null, wispTabResume: null,
+    });
+    localStorage.removeItem('breeze-ai-chat');
+    useAiStore.getState().open();
+    expect(JSON.parse(localStorage.getItem('breeze-ai-chat')!).state).toMatchObject({
+      panelTab: 'session', sessionId: null, plainTabSessionId: null,
+    });
   });
 
   it('leaves nothing for persist to write back once storage is cleared', () => {

@@ -3,7 +3,7 @@
 # ============================================
 
 # Stage 1: Base image with pnpm
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS base
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 RUN npm install -g pnpm@10.34.5
 RUN apk add --no-cache libc6-compat python3 make g++
 WORKDIR /app
@@ -106,13 +106,14 @@ COPY agent/pkg/httpguard ./pkg/httpguard
 RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w" -o /out/breeze-yarac ./cmd/breeze-yarac
 
 # Stage 4: Production runner
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS runner
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runner
 WORKDIR /app
 
 # Refresh libcrypto3/libssl3 because the pinned base digest predates the fix for
 # CVE-2026-14456; install wget for healthcheck; remove the bundled npm (and its
 # vendored undici, CVE-2026-12151) since the runtime entrypoint is `node`, not npm.
-RUN apk upgrade --no-cache libcrypto3 libssl3 && \
+# CVE-2026-124747: the base also ships busybox 1.38.0-r9; fixed in 1.38.0-r12.
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
     apk add --no-cache wget && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 

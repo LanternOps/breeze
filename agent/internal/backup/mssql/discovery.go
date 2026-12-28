@@ -282,14 +282,6 @@ func enrichInstance(inst *SQLInstance) {
 	inst.Databases = parseDatabaseList(dbOut)
 }
 
-// buildServerName constructs the -S parameter for sqlcmd.
-func buildServerName(instanceName string) string {
-	if strings.ToUpper(instanceName) == "MSSQLSERVER" {
-		return "."
-	}
-	return `.\` + instanceName
-}
-
 // runSqlcmd, findSqlcmd (the -C trust-cert fallback and sqlcmd.exe lookup
 // path list), and parseSqlcmdSingleValue now live in sqlcmd.go, shared with
 // backup.go and restore.go, and carry no build tag so their logic has real

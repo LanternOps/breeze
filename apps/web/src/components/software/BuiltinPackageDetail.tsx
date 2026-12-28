@@ -21,7 +21,8 @@ import { i18n } from "@/lib/i18n";
 export interface BuiltinPackageDetailProps {
   provider: IntegrationProvider;
   readiness: EdrReadiness;
-  onDeploy: () => void;
+  /** Not given to a user who may not deploy: then no Deploy is offered. */
+  onDeploy?: () => void;
 }
 export default function BuiltinPackageDetail({
   provider,
@@ -126,6 +127,7 @@ export default function BuiltinPackageDetail({
         )}
       </div>
 
+      {onDeploy && (
       <div className="flex justify-end">
         <button
           type="button"
@@ -137,6 +139,7 @@ export default function BuiltinPackageDetail({
           {i18n.t("policies:software.builtinPackageDetail.deploy")}
         </button>
       </div>
+      )}
     </div>
   );
 }

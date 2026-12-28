@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next';
+import { usePageHistory } from '@/lib/usePageHistory';
 import '@/lib/i18n';
 import { BarChart3, ListChecks, ShieldCheck } from 'lucide-react';
 import { useHashTab } from '@/lib/useHashState';
 import { OverflowTabs, type OverflowTab } from '@/components/shared/OverflowTabs';
+import { PageHeader } from '@/components/shared/PageHeader';
 import ComplianceDashboard from './ComplianceDashboard';
 import BaselineList from './BaselineList';
 import BaselineApplyTab from './BaselineApplyTab';
@@ -18,6 +20,7 @@ type TabId = (typeof tabs)[number]['id'];
 const TAB_IDS = tabs.map((tab) => tab.id);
 
 export default function AuditBaselinesPage() {
+  usePageHistory();
   const { t } = useTranslation('security');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashTab<TabId>(TAB_IDS, 'dashboard');
@@ -29,12 +32,10 @@ export default function AuditBaselinesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('auditBaselinesAuditBaselinesPage.title')}</h1>
-        <p className="text-muted-foreground">
-          {t('auditBaselinesAuditBaselinesPage.description')}
-        </p>
-      </div>
+      <PageHeader
+        title={t('auditBaselinesAuditBaselinesPage.title')}
+        description={t('auditBaselinesAuditBaselinesPage.description')}
+      />
 
       <OverflowTabs
         tabs={tabs.map((tab): OverflowTab => ({

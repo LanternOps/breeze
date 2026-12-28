@@ -98,6 +98,21 @@ describe('prompt catalog files', () => {
     }
   });
 
+  it('carries the technician-started notice strings', () => {
+    const common = PROMPT_CATALOG.common.messages as Record<string, Record<string, string>>;
+    for (const [key, english] of Object.entries({
+      'notify.requestStarted.title': 'IT sent you a message',
+      'notify.requestStarted.body': 'Open it to read and reply.',
+    })) {
+      const row = common[key];
+      expect(Object.keys(row ?? {}), key).toEqual([...PROMPT_LOCALES]);
+      expect(row!.en).toBe(english);
+      for (const locale of PROMPT_LOCALES) {
+        expect(row![locale], locale).not.toMatch(/[{}]/);
+      }
+    }
+  });
+
   it('pins the eight locales', () => {
     expect([...PROMPT_LOCALES]).toEqual(['en', 'de-DE', 'es-419', 'fr-FR', 'fr-CA', 'it-IT', 'pt-BR', 'tr-TR']);
   });
@@ -387,9 +402,7 @@ describe('notice namespace', () => {
     'sessionEnded.durationMinutes',
     'sessionEnded.durationUnderMinute',
     'tcc.title',
-    'tcc.bodyFullDiskAccess',
-    'tcc.bodyOthers',
-    'tcc.missingLabel',
+    'tcc.body',
     'tcc.permission.fullDiskAccess',
     'tcc.permission.screenRecording',
     'tcc.permission.accessibility',

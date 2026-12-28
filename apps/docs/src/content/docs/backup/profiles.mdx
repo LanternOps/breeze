@@ -42,6 +42,8 @@ Every profile is owned in exactly one of two ways, chosen when you create it:
 - **This organization** — the profile belongs to a single organization and is only assignable there.
 - **All organizations** (partner-wide) — the profile belongs to your partner and is assignable in **every** organization you manage, including organizations you create later.
 
+The **Profiles** tab lists the profiles of the organization chosen in the header, together with the partner-wide ones. When the header shows all organizations, each profile names the organization that owns it. **New profile**, **Edit** and **Delete** appear only for people whose role allows them.
+
 Partner-wide profiles carry an **All orgs** badge in the profile list. Because a partner-wide profile reaches across all your customers, creating, editing, or deleting one requires full partner access.
 
 <Aside type="caution">
@@ -55,7 +57,7 @@ Partner-wide profiles carry an **All orgs** badge in the profile list. Because a
 Profiles live on the **Profiles** tab of the **Backup** dashboard.
 
 <Steps>
-1. Open **Backup → Profiles**. Each profile shows its owner badge, the sources it enables, and how many policies currently use it ("Used by N policies").
+1. Open **Backup → Device Backup → Profiles**. Each profile shows its owner badge, the sources it enables, and how many policies currently use it ("Used by N policies").
 2. Click to create a profile. Start from a template card — **Server**, **Windows Workstation**, **macOS Workstation**, **Linux Server**, or **Blank** — which pre-fills the editor. Everything remains editable.
 3. Choose the owner scope (**This organization** or **All organizations**), name the profile, and enable the sources it should protect.
 4. Save. The profile is now available to assign from any configuration policy's Backup tab.

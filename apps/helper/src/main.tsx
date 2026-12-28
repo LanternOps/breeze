@@ -10,7 +10,6 @@ import { loadCallerBranding } from './windows/callerVerifyBranding';
 import { useCallerLogo } from './windows/callerVerifyLogo';
 import { BannerWindow, markBannerWindow } from './windows/BannerWindow';
 import { MessageCardWindow } from './components/MessageCard';
-import { EndpointChatWindow } from './components/EndpointChat';
 import { PromptCardWindow } from './prompt/PromptCardWindow';
 import { initTheme } from './lib/theme';
 import { loadUiContext, reapplyBrandingColors, useUiContext } from './i18n/uiContext';
@@ -20,10 +19,10 @@ import { loadUiContext, reapplyBrandingColors, useUiContext } from './i18n/uiCon
 initTheme(reapplyBrandingColors);
 
 // Locale + runtime branding of this session (never throws; defaults stay on
-// failure). Cards that render technician or agent text (message, chat,
+// failure). Cards that render technician or agent text (message and
 // prompt) are denied this command by design and do not call it; the message
 // card receives its locale inside its own label-checked view instead.
-if (!/^#(message|chat|prompt)\//.test(window.location.hash)) void loadUiContext();
+if (!/^#(message|prompt)\//.test(window.location.hash)) void loadUiContext();
 
 // ── Caller verification window ───────────────────────────────────────────────
 
@@ -72,9 +71,6 @@ if (hash.startsWith('#caller-verify/')) {
 } else if (hash.startsWith('#message/')) {
   // Endpoint message card (#8293): its own small window, never the main one.
   root = <MessageCardWindow messageId={hash.slice('#message/'.length)} />;
-} else if (hash.startsWith('#chat/')) {
-  // Endpoint live chat (#8743): its own window, not the AI chat and never the main one.
-  root = <EndpointChatWindow conversationId={hash.slice('#chat/'.length)} />;
 } else if (hash.startsWith('#prompt/')) {
   // Prompt host card (#10190): its own `prompt-<hash>` window, never the main one.
   root = <PromptCardWindow promptId={hash.slice('#prompt/'.length)} />;

@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -20,10 +21,6 @@ type LoadState =
 
 // Short range labels are literals, as in DevicePerformanceGraphs; "All" is translated.
 const SHORT_RANGE_LABELS: Record<Exclude<StorageRange, 'all'>, string> = { '30d': '30d', '90d': '90d', '1y': '1y' };
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-}
 
 /**
  * Per-volume space in use over time with a projected full date (disk space
@@ -75,7 +72,7 @@ export default function DeviceStorageCard({ deviceId, focused = false }: Props) 
     }
     if (scrolledForFocusRef.current || state.status === 'loading') return;
     scrolledForFocusRef.current = true;
-    rootRef.current?.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    if (rootRef.current) scrollWithinNearest(rootRef.current, { block: 'start', behavior: 'smooth' });
   }, [focused, state.status]);
 
   const today = utcToday();

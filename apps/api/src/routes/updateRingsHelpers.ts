@@ -144,17 +144,10 @@ export async function resolveRingDeviceIdsWithWarnings(
   return { deviceIds: Array.from(deviceIds), warnings: warningsForRefusedExecutionGroups(refusedGroups) };
 }
 
-/**
- * Resolve device counts per ring by tracing config policy assignments, plus
- * any field-provenance warnings per ring.
- * Config Policy → Feature Link (featureType=patch, featurePolicyId=ringId) → Assignment → Devices
- */
-export async function resolveRingDeviceCountsWithWarnings(
+/** The config-policy assignments that link each ring, with the ring's own partner. */
+async function loadRingAssignments(
   ringIds: string[],
-): Promise<Map<string, { count: number; warnings: string[] }>> {
-  const deviceCountMap = new Map<string, { count: number; warnings: string[] }>();
-  if (ringIds.length === 0) return deviceCountMap;
-
+): Promise<Map<string, { partnerId: string; assignments: RingAssignment[] }>> {
   // Find config policies linked to each ring via feature links
   const linkedAssignments = await db
     .select({
@@ -192,6 +185,50 @@ export async function resolveRingDeviceCountsWithWarnings(
     });
     ringAssignments.set(row.ringId, entry);
   }
+
+  return ringAssignments;
+}
+
+/**
+ * The devices each ring patches, grouped by the config policy that put them
+ * there (`Map<ringId, Map<configPolicyId, deviceId[]>>`). The same device set
+ * as the ring's device count, minus devices no patch policy wins: those have
+ * no policy, so the approval evaluator applies no ring to them. One failure
+ * fails the call: a missing ring here would read as "nothing is held".
+ */
+export async function resolveRingDevicesByPolicy(
+  ringIds: string[],
+): Promise<Map<string, Map<string, string[]>>> {
+  const result = new Map<string, Map<string, string[]>>();
+  if (ringIds.length === 0) return result;
+  const winners = new Map<string, PatchPolicyWinner | null>();
+  for (const [ringId, { partnerId, assignments }] of await loadRingAssignments(ringIds)) {
+    const { deviceIds } = await resolveRingAssignedDeviceIds(ringId, assignments, partnerId, winners);
+    const byPolicy = new Map<string, string[]>();
+    for (const deviceId of deviceIds) {
+      const policyId = winners.get(deviceId)?.configPolicyId;
+      if (!policyId) continue;
+      const list = byPolicy.get(policyId);
+      if (list) list.push(deviceId);
+      else byPolicy.set(policyId, [deviceId]);
+    }
+    result.set(ringId, byPolicy);
+  }
+  return result;
+}
+
+/**
+ * Resolve device counts per ring by tracing config policy assignments, plus
+ * any field-provenance warnings per ring.
+ * Config Policy → Feature Link (featureType=patch, featurePolicyId=ringId) → Assignment → Devices
+ */
+export async function resolveRingDeviceCountsWithWarnings(
+  ringIds: string[],
+): Promise<Map<string, { count: number; warnings: string[] }>> {
+  const deviceCountMap = new Map<string, { count: number; warnings: string[] }>();
+  if (ringIds.length === 0) return deviceCountMap;
+
+  const ringAssignments = await loadRingAssignments(ringIds);
 
   // Resolve each ring's device count (isolated per ring — one failure doesn't block others)
   const winners = new Map<string, PatchPolicyWinner | null>();

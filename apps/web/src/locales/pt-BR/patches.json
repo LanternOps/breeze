@@ -1,6 +1,8 @@
 {
   "patchApprovalModal": {
     "title": "Revisar patch",
+    "unapproveTitle": "Cancelar aprovação do patch",
+    "unapproveSummary": "Isso remove a aprovação deste patch. Ele não será implantado até ser aprovado novamente.",
     "close": "Fechar",
     "cancel": "Cancelar",
     "deferUntil": "Adiar até",
@@ -15,7 +17,7 @@
       },
       "defer": {
         "label": "Adiar",
-        "description": "Adiar a decisão e revisar mais tarde."
+        "description": "Adie a decisão. Nenhum anel instala o patch antes da data; depois dela, as regras do anel voltam a valer."
       }
     },
     "notes": {
@@ -25,13 +27,17 @@
     "errors": {
       "partnerLevel": "As aprovações de patches são gerenciadas no nível do parceiro",
       "chooseDeferUntil": "Escolha até quando o patch deve ficar adiado",
-      "updateFailed": "Falha ao atualizar a aprovação do patch"
+      "updateFailed": "Falha ao atualizar a aprovação do patch",
+      "updateFailedFor": "Falha ao atualizar a aprovação de “{{patch}}”.",
+      "deferUntilPast": "Escolha um momento no futuro. Até lá, o patch não é instalado."
     },
     "toast": {
       "approved": "Patch aprovado",
       "declined": "Patch recusado",
       "declinedAllRings": "Patch recusado em todos os anéis de atualização",
-      "deferred": "Patch adiado"
+      "deferred": "Patch adiado",
+      "unapproved": "Aprovação removida. O patch não é instalado até ser aprovado novamente.",
+      "unapprovedAllRings": "Aprovação removida em todos os anéis de atualização. O patch não é instalado até ser aprovado novamente."
     },
     "allRings": {
       "label": "Limpar todas as aprovações de anéis",
@@ -40,31 +46,21 @@
     "confirm": {
       "title": "Confirmar aprovação do patch",
       "selectedRing": "(sem nome)",
-      "messageRingOne": "Aprovar patch em {{count}} dispositivo em todas as organizações no anel {{ring}}?",
-      "messageRingMany": "Aprovar patch em {{count}} dispositivos em todas as organizações no anel {{ring}}?",
-      "messagePartnerWide": "Aprovar patch para todas as organizações do seu parceiro?"
+      "messageRingOne": "Aprovar “{{patch}}” em {{count}} dispositivo em todas as organizações no anel {{ring}}?",
+      "messageRingMany": "Aprovar “{{patch}}” em {{count}} dispositivos em todas as organizações no anel {{ring}}?",
+      "messagePartnerWide": "Aprovar “{{patch}}” para todas as organizações do seu parceiro?"
     },
     "checkingAccess": "Verificando seu acesso..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Desconhecido",
     "emptyValue": "—",
-    "searchPlaceholder": "Pesquisar dispositivos...",
-    "showing": "Mostrando {{shown}} de {{total}}",
     "empty": "Nenhum dispositivo encontrado.",
-    "emptyFiltered": "Nenhum dispositivo corresponde aos filtros.",
     "errors": {
-      "fetchData": "Falha ao buscar dados de patches",
-      "loadPendingPatches": "Falha ao carregar patches pendentes do dispositivo {{deviceId}}"
+      "summary": "Não foi possível carregar os totais de todos os dispositivos."
     },
     "actions": {
-      "tryAgain": "Tentar novamente",
       "export": "Exportar",
       "refreshCompliance": "Atualizar dados de conformidade",
-      "clear": "Limpar",
-      "scan": "Verificar",
-      "install": "Instalar",
-      "installCount": "Instalar ({{count}})",
       "view": "Ver"
     },
     "export": {
@@ -80,7 +76,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% em conformidade",
-      "devices": "{{compliant}} de {{total}} dispositivos",
+      "devices": "{{compliant}} de {{total}} dispositivos verificados",
       "pendingDevices": "{{count}} com patches pendentes",
       "approved": "{{count}} aprovados",
       "pendingApproval": "{{count}} aguardando aprovação",
@@ -89,49 +85,29 @@
       "critical": "{{count}} críticos",
       "reboot": "{{count}} reinicialização",
       "imagesNotChecked_one": "{{count}} imagem de contêiner não verificada",
-      "imagesNotChecked_other": "{{count}} imagens de contêiner não verificadas"
-    },
-    "filters": {
-      "allDevices": "Todos os dispositivos ({{count}})",
-      "statusFilterLabel": "Filtrar por status de conformidade",
-      "pendingPatches": "Patches pendentes ({{count}})",
-      "critical": "Críticos ({{count}})",
-      "failed": "Instalações com falha ({{count}})",
-      "pendingReboot": "Reinicialização pendente ({{count}})",
-      "thirdPartyPending": "Pendentes de terceiros ({{count}})",
-      "compliant": "Em conformidade ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} selecionados",
-      "selectAll": "Selecionar todos",
-      "deselectAll": "Desmarcar todos",
-      "selectDevice": "Selecionar {{name}}",
-      "deselectDevice": "Desmarcar {{name}}"
+      "imagesNotChecked_other": "{{count}} imagens de contêiner não verificadas",
+      "noneScanned": "Nenhum dispositivo foi verificado em busca de patches ainda",
+      "notScanned_one": "{{count}} dispositivo não verificado",
+      "notScanned_other": "{{count}} dispositivos não verificados"
     },
     "table": {
-      "device": "Dispositivo",
       "status": "Status",
       "approved": "Aprovados",
-      "approvedTitle": "Patches pendentes aprovados para instalação",
       "pendingApproval": "Aguardando aprovação",
-      "pendingApprovalTitle": "Patches pendentes ainda aguardando aprovação",
       "failed": "Com falha",
-      "failedTitle": "Patches pendentes cujo último pedido de instalação falhou",
       "osPatches": "Patches do SO",
-      "osPatchesTitle": "Atualizações pendentes do Windows Update, Apple ou gerenciadores de pacotes Linux",
       "thirdParty": "Terceiros",
-      "thirdPartyTitle": "Atualizações pendentes de fontes de terceiros ou personalizadas",
       "critical": "Críticos",
-      "criticalTitle": "Patches pendentes classificados como severidade crítica",
       "lastActivity": "Última atividade",
-      "lastActivityTitle": "Atividade mais recente de instalação ou verificação de patches",
-      "reboot": "Reinicialização",
-      "rebootTitle": "O SO informa uma reinicialização pendente — por qualquer causa (atualizações do Windows, CBS, renomeações de arquivos pendentes); informado pelo agente. Para dispositivos offline, isso reflete o estado no último check-in.",
-      "actions": "Ações"
+      "lastInstalled": "Última instalação de patches",
+      "reboot": "Reinicialização"
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} pendentes"
+      "outstanding": "{{count}} pendentes",
+      "imagesBehind_one": "{{count}} imagem desatualizada",
+      "imagesBehind_other": "{{count}} imagens desatualizadas",
+      "notScanned": "Não verificado"
     },
     "reboot": {
       "offlineTitle": "O dispositivo está offline — isso reflete o estado do SO no último check-in e pode estar desatualizado.",
@@ -145,6 +121,8 @@
       "daysAgo": "há {{count}} d"
     },
     "activity": {
+      "never": "Nunca",
+      "neverHint": "Nenhuma instalação de patch com data registrada",
       "noActivity": "Nenhuma atividade registrada",
       "installed": "Instalado {{time}}",
       "scanned": "Verificado {{time}}",
@@ -155,22 +133,69 @@
     },
     "confirm": {
       "title": "Confirmar ação em frota",
-      "selectedOrganization": "a organização selecionada",
       "scanAction": "Verificar patches",
       "installAction": "Instalar patches",
       "messageOne": "{{action}} em {{count}} dispositivo em {{org}}?",
       "messageMany": "{{action}} em {{count}} dispositivos em {{org}}?",
-      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?",
+      "chosen": "Escolhidos na aba Patches: {{patches}}",
+      "leftOut_one": "{{count}} dos {{ticked}} dispositivos marcados fica de fora: {{reason}}.",
+      "leftOut_other": "{{count}} dos {{ticked}} dispositivos marcados ficam de fora: {{reason}}."
     },
-    "pager": {
-      "range": "{{from}}–{{to}} de {{total}}",
-      "previous": "Página anterior",
-      "next": "Próxima página"
+    "quickFilters": {
+      "needsPatches": "Patches pendentes",
+      "critical": "Críticos",
+      "failed": "Instalações com falha",
+      "reboot": "Reinicialização pendente",
+      "thirdParty": "Pendentes de terceiros",
+      "compliant": "Em conformidade",
+      "notScanned": "Não verificado"
+    },
+    "fields": {
+      "compliant": "Em conformidade com patches",
+      "pending": "Patches pendentes",
+      "approved": "Patches aprovados",
+      "awaitingApproval": "Patches aguardando aprovação",
+      "failed": "Instalações de patches com falha",
+      "os": "Patches do SO",
+      "thirdParty": "Patches de terceiros",
+      "critical": "Patches críticos",
+      "important": "Patches importantes",
+      "staleImages": "Imagens de contêiner desatualizadas",
+      "lastActivity": "Última atividade de patches",
+      "lastInstalledAt": "Última instalação de patches",
+      "lastScannedAt": "Última verificação de patches"
+    },
+    "install": {
+      "queued_one": "Instalação de patches enfileirada em {{count}} dispositivo.",
+      "queued_other": "Instalação de patches enfileirada em {{count}} dispositivos.",
+      "skippedNoApproved": "{{count}} ignorados: nenhum patch aprovado para instalar",
+      "skippedUnavailable": "{{count}} ignorados: não encontrados ou sem acesso",
+      "skippedRemoved": "{{count}} ignorados: removidos do Breeze",
+      "ringNote": "Cada dispositivo instala o que o seu anel de atualização permite, então o trabalho ainda pode ignorar alguns. Abra os resultados para ver cada dispositivo.",
+      "viewResults": "Ver resultados",
+      "viewResultsFor": "Ver resultados de {{org}}",
+      "dismiss": "Dispensar",
+      "failed": "Falha ao enfileirar a instalação de patches",
+      "noneQueued": "Nada foi enfileirado: nenhum patch aprovado para instalar nos dispositivos selecionados",
+      "notStarted": "{{count}} de {{total}} trabalhos de patches foram criados, mas ainda não iniciados. O Breeze tenta de novo automaticamente.",
+      "nothingApproved": "Nenhum patch aprovado para instalar",
+      "busy": "Uma verificação ou instalação de patches ainda está sendo enviada. Aguarde a conclusão."
+    },
+    "held": {
+      "heading": "Versões retidas não são instaladas:",
+      "deferredHeading": "Patches adiados não são instalados:",
+      "item_one": "{{title}} (em {{count}} dispositivo)",
+      "item_other": "{{title}} (em {{count}} dispositivos)",
+      "more_one": "e mais {{count}}",
+      "more_other": "e mais {{count}}",
+      "checking": "Verificando versões retidas e patches adiados...",
+      "failed": "Não foi possível verificar as versões retidas e os patches adiados. O trabalho os deixa de fora e informa quais são.",
+      "matching": "Versões retidas e patches adiados não são instalados. O trabalho informa cada um que deixa de fora."
     }
   },
   "patchInstallHistory": {
     "title": "Histórico de operações de patch",
-    "loading": "Carregando histórico de patches...",
     "empty": "Nenhuma operação de patch encontrada.",
     "emptyValue": "--",
     "unknownPatch": "Patch desconhecido",
@@ -180,10 +205,8 @@
       "fetchHistory": "Falha ao buscar histórico de patches"
     },
     "actions": {
-      "retry": "Tentar novamente",
       "refresh": "Atualizar",
-      "refreshing": "Atualizando...",
-      "clearFilters": "Limpar filtros"
+      "refreshing": "Atualizando..."
     },
     "filters": {
       "allTypes": "Todos os tipos",
@@ -201,6 +224,7 @@
       "pending": "Pendente",
       "running": "Em execução",
       "timeout": "Tempo esgotado",
+      "cancelled": "Cancelada",
       "unknown": "Desconhecido"
     },
     "table": {
@@ -249,15 +273,19 @@
   "patchList": {
     "title": "Patches",
     "summary": "{{shown}} de {{total}} patches",
-    "searchPlaceholder": "Pesquisar patches...",
     "loading": "Carregando patches...",
-    "empty": "Nenhum patch encontrado. Tente ajustar sua pesquisa ou filtros.",
+    "emptyTitle": "Ainda não há patches",
+    "emptyDescription": "Os patches aparecem aqui depois que um dispositivo é verificado em busca de atualizações.",
+    "object": "patches",
     "vendorBy": "por {{vendor}}",
     "moreCves": "+{{count}} mais",
     "sortBy": "Ordenar por {{label}}",
     "errors": {
       "approvePatches": "Falha ao aprovar patches",
       "declinePatches": "Falha ao recusar patches",
+      "bulkInRing": "No anel {{ring}}: {{message}}",
+      "bulkInAllRings": "Para todos os anéis: {{message}}",
+      "loadFailed": "Não foi possível carregar os patches.",
       "staleList": "{{message}} Exibindo a lista carregada anteriormente, que pode estar desatualizada."
     },
     "severity": {
@@ -274,19 +302,11 @@
       "pending": "Pendente",
       "approved": "Aprovado",
       "declined": "Recusado",
-      "deferred": "Adiado"
-    },
-    "filters": {
-      "allSeverities": "Todas as severidades",
-      "allStatus": "Todos os status",
-      "moreFilters": "Mais filtros",
-      "lessFilters": "Menos filtros",
-      "allSources": "Todas as fontes",
-      "allOs": "Todos os SOs",
-      "severityLabel": "Gravidade",
-      "statusLabel": "Status de aprovação",
-      "sourceLabel": "Origem",
-      "osLabel": "Sistema operacional"
+      "deferred": "Adiado",
+      "approvedByRing": "Aprovado pelo anel",
+      "approvedByRingHint": "As regras do anel aprovam este patch e a próxima execução agendada o instala. Ninguém precisa decidir.",
+      "deferredUntil": "Adiado até {{date}}",
+      "deferredUndated": "Adiado até alguém decidir"
     },
     "actions": {
       "deploy": "Implantar",
@@ -297,7 +317,8 @@
       "declineCount": "Recusar {{count}}",
       "deployCount": "Implantar {{count}}",
       "clearSelection": "Limpar seleção",
-      "tryAgain": "Tentar novamente"
+      "tryAgain": "Tentar novamente",
+      "change": "Alterar"
     },
     "selection": {
       "selected": "{{count}} selecionados",
@@ -340,47 +361,97 @@
       "error": "Não foi possível carregar a lista de dispositivos.",
       "showing": "Mostrando {{shown}} de {{total}}",
       "loadMore": "Carregar mais",
-      "lastChecked": "Última verificação: {{when}}"
+      "lastChecked": "Última verificação: {{when}}",
+      "openAsList": "Abrir como lista"
     },
     "disambiguator": {
       "version": "Versão do pacote {{version}}",
       "id": "ID do catálogo {{id}}",
       "title": "Outra entrada do catálogo tem o mesmo título. Cada uma é aprovada separadamente."
+    },
+    "bulkDecline": {
+      "titleOne": "Recusar {{count}} patch?",
+      "titleMany": "Recusar {{count}} patches?",
+      "allRingsMessage": "As aprovações deles para todo o parceiro e em cada anel de atualização são removidas. Eles só serão instalados depois de uma nova aprovação.",
+      "ringMessage": "Recusa no anel {{ring}}. As aprovações em outros anéis não são removidas, mas a instalação manual fica bloqueada em todos os anéis até uma nova aprovação.",
+      "partnerMessage": "Recusa para o parceiro como um todo. As aprovações anteriores em anéis individuais não são removidas, mas esta decisão mais recente prevalece até que um anel aprove novamente."
+    },
+    "bulkApprove": {
+      "title_one": "Aprovar {{count}} patch?",
+      "title_other": "Aprovar {{count}} patches?",
+      "ringMessage": "A aprovação vale para os dispositivos no anel {{ring}}, em todas as organizações. Ela também permite a instalação manual em todos os dispositivos do seu parceiro, mesmo que outro anel tenha recusado o patch.",
+      "partnerMessage": "A aprovação vale para todas as organizações do seu parceiro. Ela também substitui uma recusa anterior em um anel individual.",
+      "deferredUntil_one": "{{count}} destes patches está adiado, no máximo até {{date}}. A aprovação encerra o adiamento.",
+      "deferredUntil_other": "{{count}} destes patches estão adiados, no máximo até {{date}}. A aprovação encerra o adiamento.",
+      "deferredUndated_one": "{{count}} destes patches está adiado sem data de término. A aprovação encerra o adiamento.",
+      "deferredUndated_other": "{{count}} destes patches estão adiados, pelo menos um deles sem data de término. A aprovação encerra o adiamento."
+    }
+  },
+  "patchFilters": {
+    "category": "Patch",
+    "search": "Pesquisar por nome, ID do pacote, KB ou CVE",
+    "fields": {
+      "severity": "Gravidade",
+      "status": "Status de aprovação",
+      "os": "Sistema operacional",
+      "source": "Origem"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Desconhecido"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "Terceiros",
+      "custom": "Personalizada"
+    },
+    "held": "Retidos indefinidamente",
+    "refused": {
+      "field": "A lista de patches não tem este filtro",
+      "operator": "Esta comparação não está disponível para este filtro",
+      "value": "Este filtro não reconhece este valor"
     }
   },
   "patchesPage": {
     "title": "Gerenciamento de patches",
     "description": "Gerencie anéis de atualização, aprovações, conformidade e implantações de patches.",
     "ringScopeHint": "Os anéis de atualização são gerenciados no nível do parceiro",
+    "approvalsPermissionRequired": "Aprovar, recusar ou adiar patches requer a permissão devices:execute.",
+    "partnerWideAccess": {
+      "approvals": "Aprovar, recusar ou adiar patches requer acesso a todas as organizações.",
+      "rings": "Criar, editar ou excluir anéis de atualização requer acesso a todas as organizações."
+    },
     "loadingRings": "Carregando anéis de atualização...",
     "tabs": {
       "compliance": "Conformidade",
       "patches": "Patches",
       "vendorUpdates": "Atualizações do fabricante",
       "jobs": "Trabalhos",
-      "updateRings": "Anéis de atualização"
+      "updateRings": "Anéis de atualização",
+      "missingApps": "Apps ausentes",
+      "heldVersions": "Versões retidas"
     },
     "actions": {
       "runScan": "Executar verificação",
       "scanning": "Verificando...",
       "newRing": "Novo anel",
-      "tryAgain": "Tentar novamente",
       "scan": "Verificar",
-      "close": "Fechar",
       "saving": "Salvando...",
       "creating": "Criando...",
       "saveChanges": "Salvar alterações",
       "createRing": "Criar anel"
     },
     "errors": {
-      "fetchRings": "Falha ao buscar anéis de atualização",
-      "fetchPatches": "Falha ao buscar patches",
+      "fetchRingsSentence": "Não foi possível carregar os anéis de atualização.",
       "fetchJobs": "Falha ao buscar trabalhos de patch",
       "partnerLevel": "As aprovações de patches são gerenciadas no nível do parceiro",
       "approvePatches": "Falha ao aprovar patches",
       "approveCountOne": "Falha ao aprovar {{count}} patch",
       "approveCountMany": "Falha ao aprovar {{count}} patches",
-      "declineCount": "Falha ao recusar {{count}} patches",
       "loadDevicesForScan": "Falha ao carregar dispositivos para verificação",
       "noDevicesForScan": "Nenhum dispositivo disponível para verificação",
       "updateRing": "Falha ao atualizar anel",
@@ -388,13 +459,20 @@
       "deleteRing": "Falha ao excluir anel",
       "approveUnknown": "Status de aprovação desconhecido — não foi possível ler a resposta do servidor. Atualize para confirmar quais patches foram aprovados.",
       "approveAbortedWithFailures": "{{message}} (O servidor também rejeitou {{count}} patches antes disso.)",
-      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído"
+      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído",
+      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}.",
+      "declineStopped": "Não enviados: {{notSent}}. Interrompido porque o servidor não respondeu várias vezes seguidas.",
+      "declineNotKnown": "Sem resposta, portanto resultado desconhecido: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",
       "ringCreated": "Anel de atualização criado",
       "ringDeleted": "Anel de atualização excluído",
-      "chooseDevicesForInstall": "Escolha os dispositivos para instalar este patch na aba Conformidade."
+      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação.",
+      "bulkApproved_one": "{{count}} patch aprovado",
+      "bulkApproved_other": "{{count}} patches aprovados",
+      "bulkDeclined_one": "{{count}} patch recusado",
+      "bulkDeclined_other": "{{count}} patches recusados"
     },
     "scan": {
       "confirmTitle": "Confirmar verificação de patches",
@@ -426,13 +504,25 @@
       "messageOne": "1 política deixará de aplicar patches agendados até que você escolha outro anel.",
       "messageMany": "{{count}} políticas deixarão de aplicar patches agendados até que você escolha outro anel.",
       "confirm": "Excluir anel"
+    },
+    "installChoice": {
+      "headingOne": "Instalar {{patch}} em…",
+      "headingMany": "Instalar {{count}} patches em…",
+      "neededBy": "Ainda necessário em",
+      "howTo": "Selecione os dispositivos na lista abaixo e depois escolha “{{action}}”.",
+      "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados previstos para ele, não apenas esta seleção.",
+      "listShowsAll": "A lista abaixo mostra todos os dispositivos. Para ver apenas os que precisam de um patch, abra o número de dispositivos dele e escolha “{{action}}”.",
+      "dismiss": "Descartar os patches escolhidos"
+    },
+    "heldNotice": {
+      "message": "Mostrando apenas os patches pendentes que este anel retém indefinidamente: eles não têm data de lançamento, então o adiamento nunca termina. Aprove-os manualmente para liberá-los."
     }
   },
   "patchJobsList": {
     "empty": "Ainda não há trabalhos de patch. Trabalhos criados por políticas, anéis de atualização ou pelo Breeze AI aparecerão aqui.",
-    "loading": "Carregando trabalhos de patch...",
     "columns": {
       "name": "Trabalho",
+      "organization": "Organização",
       "status": "Status",
       "devices": "Dispositivos",
       "createdBy": "Criado por",
@@ -450,16 +540,13 @@
     "devicesSummary": "{{completed}}/{{total}} concluídos",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} concluídos, {{failed}} falharam",
     "createdBySystem": "Sistema",
+    "unknownOrganization": "Organização desconhecida",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Tentar novamente",
       "previousPage": "Anterior",
       "nextPage": "Próximo"
     },
-    "pagination": "Página {{page}} de {{totalPages}}",
-    "filters": {
-      "allStatuses": "Todos os status"
-    }
+    "pagination": "Página {{page}} de {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Trabalho de patch",
@@ -494,25 +581,30 @@
       "all_managed_by_vendor_updates": "Ignorado: todas as atualizações pendentes neste dispositivo são gerenciadas pelas atualizações do fabricante, então nenhuma aprovação é necessária.",
       "requested_patches_not_eligible": "Ignorado: nenhuma das atualizações selecionadas para este trabalho pode ser instalada neste dispositivo de acordo com a política de atualização atual.",
       "invalid_patch_ids": "Ignorado: a lista de atualizações selecionadas para este trabalho não era válida, então nada foi instalado.",
-      "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão."
+      "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão.",
+      "held_version": "Ignorado: a versão oferecida a este dispositivo está retida, então não foi instalada.",
+      "agent_too_old_for_held_package": "Ignorado: este pacote tem uma versão retida e o agente do dispositivo é antigo demais para verificar qual versão ele instalaria. Atualize o agente para instalá-lo.",
+      "all_patches_held": "Ignorado: todas as atualizações aprovadas para este dispositivo estão retidas ou precisam de um agente mais novo para verificar as versões retidas.",
+      "held_versions_changed": "Cancelado antes da entrega: uma versão de um pacote desta instalação foi retida depois de entrar na fila. Execute a instalação novamente para enviar as versões retidas atuais.",
+      "deferred_by_decision": "Ignorado: alguém adiou este patch, então ele aguarda até a data ou uma nova decisão.",
+      "declined": "Ignorado: alguém recusou este patch.",
+      "all_patches_left_out_by_decision": "Ignorado: todas as atualizações deste dispositivo foram recusadas ou adiadas, então nada foi instalado."
+    },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Reinicialização retida: o agente é antigo demais para suspender o BitLocker. Atualize o agente ou reinicie o dispositivo sem suspender o BitLocker.",
+      "bitlocker_suspend_failed": "Reinicialização retida: não foi possível suspender o BitLocker, então o dispositivo não foi reiniciado.",
+      "unknown": "Reinicialização retida."
     },
     "errors": {
       "load": "Falha ao carregar o trabalho de patch"
-    }
+    },
+    "object": "trabalho de patch"
   },
   "ringSelector": {
     "label": "Anel de atualização:",
     "allRings": "Todos os anéis",
-    "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "Todos",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Terceiros"
-    }
+    "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)",
+    "unknownRing": "Anel selecionado (nome não carregado)"
   },
   "updateRingForm": {
     "discardChanges": {
@@ -612,6 +704,21 @@
       "cancel": "Cancelar",
       "saving": "Salvando...",
       "saveRing": "Salvar anel"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Reter versões que estão falhando",
+        "description": "Quando uma versão remove um aplicativo ou falha ao instalar em vários dispositivos, o Breeze deixa de instalá-la nessa organização e, quando uma segunda relata o mesmo, em todas as organizações."
+      },
+      "restorePrevious": {
+        "label": "Restaurar a versão anterior quando uma atualização remove o aplicativo",
+        "description": "Se uma atualização deixa o aplicativo ausente, o agente reinstala a versão que o dispositivo tinha antes."
+      }
+    },
+    "heldIndefinitely": {
+      "count": "Patches pendentes sem data de lançamento: {{patches}} (dispositivos aguardando: {{devices}})",
+      "explanation": "A retenção conta a partir da data de lançamento, então com estas configurações ela nunca termina para eles. Eles continuam retidos até você aprová-los manualmente.",
+      "previewFailed": "Não foi possível carregar o número de patches que este anel retém sem data de término."
     }
   },
   "updateRingList": {
@@ -631,10 +738,10 @@
       "deferral": "Adiamento",
       "deadline": "Prazo",
       "devices": "Dispositivos",
-      "compliance": "Conformidade",
       "updated": "Atualizado",
       "actions": "Ações",
-      "autoApprove": "Aprovação automática"
+      "autoApprove": "Aprovação automática",
+      "heldIndefinitely": "Retidos indefinidamente"
     },
     "badges": {
       "manual": "Manual",
@@ -644,7 +751,10 @@
       "appRules_other": "{{count}} regras de aplicativo",
       "featureUpdatesNewest": "Atualizações de recursos: mais recente",
       "featureUpdatesPinned": "Atualizações de recursos: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} retidos indefinidamente em {{ring}} (dispositivos aguardando: {{devices}}). Mostrar estes patches.",
+    "heldIndefinitelyHint": "Patches pendentes sem data de lançamento. O adiamento do anel nunca termina para eles, por isso aguardam aprovação manual.",
+    "heldIndefinitelyFailed": "Não foi possível carregar a quantidade de patches retidos indefinidamente."
   },
   "ringAppRules": {
     "applicationRules": "Regras de aplicativos",
@@ -669,6 +779,9 @@
   },
   "patchDetails": {
     "unknown": "Desconhecido",
+    "heading": "Detalhes do patch",
+    "object": "patch",
+    "loadFailed": "Não foi possível carregar o patch.",
     "source": "Origem",
     "packageId": "KB / ID do pacote",
     "severity": "Gravidade",
@@ -688,13 +801,8 @@
   },
   "vendorUpdates": {
     "description": "A ferramenta de atualização de cada fabricante, mantida em execução com um agendamento por uma política de configuração. Os dispositivos que nenhuma política desse tipo alcança aparecem como Não gerenciado.",
-    "loadError": "Não foi possível carregar as atualizações do fabricante.",
     "retry": "Tentar novamente",
-    "pickOrganization": "Selecione uma organização para ver as atualizações do fabricante dela.",
-    "loading": "Carregando atualizações do fabricante",
     "empty": "Nenhum dispositivo corresponde a este filtro.",
-    "vendorFilter": "Fabricante",
-    "allVendors": "Todos os fabricantes",
     "state": {
       "upToDate": "Em dia",
       "overdue": "Atrasado",
@@ -702,12 +810,10 @@
       "notSupported": "Sem suporte",
       "notManaged": "Não gerenciado",
       "waitingForReboot": "Aguardando reinicialização",
-      "rebootOverdue": "Reinicialização atrasada"
+      "rebootOverdue": "Reinicialização atrasada",
+      "pendingRefresh": "Em avaliação"
     },
     "columns": {
-      "device": "Dispositivo",
-      "organization": "Organização",
-      "site": "Local",
       "vendor": "Fabricante",
       "state": "Status",
       "lastRun": "Última execução",
@@ -715,8 +821,172 @@
     },
     "never": "Nunca",
     "scheduleNotHandedBack": "O Breeze não conseguiu devolver o agendamento da ferramenta do fabricante",
-    "range": "{{from}}–{{to}} de {{total}}",
-    "previous": "Anterior",
-    "next": "Avançar"
+    "pendingRefreshHint": "O Breeze ainda não determinou a política de atualizações do fabricante deste dispositivo. O estado aparece quando a atualização terminar.",
+    "pendingNotice_one": "{{count}} dispositivo ainda está em avaliação e aparece como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
+    "pendingNotice_other": "{{count}} dispositivos ainda estão em avaliação e aparecem como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
+    "refresh": "Atualizar",
+    "actions": {
+      "view": "Ver atualizações do fabricante"
+    },
+    "pickOrganizationToRefresh": "Selecione uma organização para determinar a política de atualizações do fabricante dos dispositivos mostrados Em avaliação.",
+    "refreshError": "Não foi possível atualizar os estados das atualizações do fabricante. As contagens não estão disponíveis."
+  },
+  "missingApps": {
+    "presetLabel": "App ausente após uma atualização",
+    "empty": "Nenhum dispositivo tem um app ausente após uma atualização.",
+    "columns": {
+      "missingApp": "App ausente"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} app",
+    "appCount_other": "{{count}} apps",
+    "actions": {
+      "reinstall": "Reinstalar"
+    },
+    "confirm": {
+      "reinstall_one": "Reinstalar {{apps}} em {{count}} dispositivo?",
+      "reinstall_other": "Reinstalar {{apps}} em {{count}} dispositivos?",
+      "recheck_one": "Verificar novamente {{apps}} em {{count}} dispositivo?",
+      "recheck_other": "Verificar novamente {{apps}} em {{count}} dispositivos?",
+      "dismiss_one": "Dispensar o alerta sobre {{apps}} em {{count}} dispositivo?",
+      "dismiss_other": "Dispensar os alertas sobre {{apps}} em {{count}} dispositivos?",
+      "reinstallNote": "Cada dispositivo recebe de volta a versão que tinha antes da atualização. O app é instalado em segundo plano; em um dispositivo offline, assim que ele voltar a ficar online.",
+      "choose": "Falta mais de um app em um dispositivo selecionado. Escolha os apps:",
+      "chooseFirst": "Escolha pelo menos um app.",
+      "reading": "Verificando quais apps estão ausentes…",
+      "nothing": "Não há nada a fazer nos dispositivos selecionados."
+    },
+    "leftOut": {
+      "unread_one": "Não foi possível ler {{count}} dispositivo, que fica de fora: {{names}}.",
+      "unread_other": "Não foi possível ler {{count}} dispositivos, que ficam de fora: {{names}}.",
+      "closed_one": "Em {{count}} dispositivo não falta mais nenhum app.",
+      "closed_other": "Em {{count}} dispositivos não falta mais nenhum app.",
+      "noPrevious": "Fora porque a versão anterior à atualização não é conhecida: {{names}}. Abra o dispositivo para instalar a mais recente.",
+      "sent": "Fora porque já foi enviado desta página: {{names}}. O dispositivo informará o resultado. Para enviar novamente, recarregue esta página."
+    },
+    "result": {
+      "reinstall_one": "Reinstalação na fila em {{count}} dispositivo. O dispositivo informará o resultado.",
+      "reinstall_other": "Reinstalação na fila em {{count}} dispositivos. Os dispositivos informarão os resultados.",
+      "recheck_one": "Nova verificação na fila em {{count}} dispositivo. O dispositivo informará o resultado.",
+      "recheck_other": "Nova verificação na fila em {{count}} dispositivos. Os dispositivos informarão os resultados.",
+      "dismiss_one": "Dispensado em {{count}} dispositivo.",
+      "dismiss_other": "Dispensados em {{count}} dispositivos.",
+      "failed": "Não realizado em: {{names}}",
+      "unknown": "Nenhuma resposta chegou para estes. A ação pode já ter sido feita, por isso nada foi enviado de novo. Verifique primeiro os dispositivos:",
+      "busy": "A última ação ainda está sendo enviada. Aguarde a conclusão.",
+      "left_one": "{{count}} ação sobre apps ausentes falhou ou ficou sem resposta. Abra “{{tab}}” para ver quais apps ainda estão ausentes.",
+      "left_other": "{{count}} ações sobre apps ausentes falharam ou ficaram sem resposta. Abra “{{tab}}” para ver quais apps ainda estão ausentes."
+    }
+  },
+  "brokenInstall": {
+    "title": "{{name}} está ausente após uma atualização para {{failedVersion}} (era {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} está ausente após uma atualização para {{failedVersion}}.",
+    "restoreFailed": "O Breeze tentou restaurar {{fromVersion}} e não conseguiu.",
+    "loadFailed": "Não foi possível verificar apps ausentes neste dispositivo.",
+    "actions": {
+      "reinstall": "Reinstalar {{fromVersion}}",
+      "latest": "Instalar a mais recente",
+      "recheck": "Verificar novamente",
+      "dismiss": "Dispensar"
+    },
+    "dismissConfirm": {
+      "title": "Dispensar este alerta?",
+      "message": "O app deveria ser removido."
+    },
+    "toasts": {
+      "repairQueued": "Reinstalação na fila. O dispositivo informará o resultado.",
+      "latestQueued": "Versão mais recente na fila. O dispositivo informará o resultado.",
+      "recheckQueued": "Nova verificação na fila. O dispositivo informará o resultado.",
+      "dismissed": "Dispensado."
+    },
+    "errors": {
+      "agentTooOld": "Atualize o agente do Breeze neste dispositivo para reparar daqui.",
+      "mfaRequired": "Reinstalar ou verificar novamente exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
+      "notOpen": "Este alerta já está fechado.",
+      "previousVersionUnknown": "A versão que o dispositivo tinha antes da atualização não é conhecida. Instale a mais recente.",
+      "failed": "A ação falhou. Tente novamente.",
+      "unknown": "Nenhuma resposta chegou, então a ação pode já ter sido feita. Verifique o dispositivo antes de tentar novamente.",
+      "alreadyQueued": "Uma reinstalação ou verificação anterior deste app ainda não terminou no dispositivo. Aguarde o resultado.",
+      "notSent": "Não enviado, porque sua sessão não pôde ser renovada agora. Você continua conectado: tente novamente em instantes."
+    },
+    "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado."
+  },
+  "heldVersions": {
+    "loading": "Carregando versões retidas",
+    "loadFailed": "Não foi possível carregar as versões retidas.",
+    "refreshFailed": "Não foi possível atualizar a lista. Exibindo o último resultado.",
+    "description": "Versões que o Breeze não instalará. Uma versão se aplica a todos os dispositivos da sua conta de parceiro, a menos que indique estar retida apenas para uma organização.",
+    "onlyFor": "Somente para {{organization}}. Será retida para todas se uma segunda organização a relatar.",
+    "oneOrganization": "uma organização",
+    "holdForAll": "Reter para todas",
+    "holdForAllRow": "Reter {{packageId}} {{version}} para todas as organizações",
+    "holdButton": "Reter uma versão",
+    "empty": "Nenhuma versão retida.",
+    "release": "Liberar",
+    "untilReleased": "Até ser liberada",
+    "fixesCves": "Corrige {{cves}}",
+    "columns": {
+      "package": "Pacote",
+      "version": "Versão",
+      "why": "Motivo",
+      "until": "Até",
+      "actions": "Ações"
+    },
+    "why": {
+      "removesApp_one": "Removeu o aplicativo em {{count}} dos seus dispositivos",
+      "removesApp_other": "Removeu o aplicativo em {{count}} dos seus dispositivos",
+      "failsToInstall_one": "Falhou ao instalar em {{count}} dos seus dispositivos",
+      "failsToInstall_other": "Falhou ao instalar em {{count}} dos seus dispositivos",
+      "removesAppNoCount": "Removeu o aplicativo após uma atualização",
+      "failsToInstallNoCount": "Falhou ao instalar",
+      "heldBy": "Retida por {{name}}",
+      "heldManually": "Retida manualmente",
+      "advisoryRemovesApp": "Aviso da Breeze: remove o aplicativo",
+      "advisoryFailsToInstall": "Aviso da Breeze: falha ao instalar"
+    },
+    "releaseConfirm": {
+      "title": "Liberar esta versão?",
+      "message": "{{packageId}} {{version}} poderá ser instalada novamente em todos os dispositivos da sua conta de parceiro."
+    },
+    "toasts": {
+      "heldForAll": "{{packageId}} {{version}} agora está retida para todas as organizações até que você a libere.",
+      "released": "{{packageId}} {{version}} liberada",
+      "held": "Retendo {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Reter ou liberar uma versão exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
+      "releaseFailed": "Não foi possível liberar a versão",
+      "holdFailed": "Não foi possível reter a versão"
+    },
+    "dialog": {
+      "title": "Reter uma versão",
+      "explain": "Esta retenção vale para todas as organizações da sua conta de parceiro. O Breeze não instalará a versão até que você a libere.",
+      "packageLabel": "ID do pacote",
+      "packagePlaceholder": "ex.: Zoom.Zoom",
+      "packageInvalid": "Informe um ID de pacote do winget, como Zoom.Zoom.",
+      "versionLabel": "Versão",
+      "versionPlaceholder": "ex.: 6.4.1.1234",
+      "versionInvalid": "Informe uma única versão, sem espaços.",
+      "noteLabel": "Observação (opcional)",
+      "notePlaceholder": "Por que esta versão está retida",
+      "submit": "Reter versão"
+    },
+    "releaseRow": "Liberar {{packageId}} {{version}}"
+  },
+  "missingPatch": {
+    "heading": "Dispositivos sem {{patch}}",
+    "headingUnnamed": "Dispositivos sem um patch",
+    "chip": "Falta: {{patch}}",
+    "chipUnnamed": "Falta um patch",
+    "scopeAll": "A lista mostra apenas os dispositivos sem este patch, de todas as organizações.",
+    "scopeOrg": "A lista mostra apenas dispositivos de {{org}}. Para ver outros, mude a organização no cabeçalho.",
+    "installNote": "“{{action}}” instala todos os patches aprovados previstos para um dispositivo, não apenas este. Este patch só é instalado se estiver aprovado.",
+    "showAll": "Mostrar todos os dispositivos",
+    "empty": "Este patch não falta mais em nenhum dispositivo.",
+    "emptyOrg": "Este patch não falta em nenhum dispositivo de {{org}}.",
+    "notFound": "Este patch não existe mais ou nenhum dos seus dispositivos o informou.",
+    "unreadable": "O link não indica um patch, por isso nenhum dispositivo é listado.",
+    "nameFailed": "Não foi possível carregar o nome do patch. A lista continua mostrando apenas os dispositivos sem ele."
   }
 }

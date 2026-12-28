@@ -1,0 +1,3 @@
+decimal_int32=0
+decimal_uint32=0
+hex=0x00000000

@@ -27,6 +27,7 @@ import { CORE_AGENT_ACTION_INDEX, isCoreAgentPath } from './agentCorePath';
 import { isParkedAllowedAgentPath, PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { agentAuthNegativeCache, type AgentAuthTerminalRejection } from './agentAuthNegativeCache';
 import { staleAgentCredentialRejection, terminalAgentAuthRejection } from './agentAuthRejection';
+import { withPoolLane } from './poolLane';
 
 export { staleAgentCredentialRejection };
 import { bufferAgentRequestBody } from './agentRequestBody';
@@ -434,6 +435,11 @@ export async function suspendAgentToken(
  * Merged into SELF_MANAGED_DB_CONTEXT_ACTIONS /
  * SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS below, so the same absolute
  * anchoring applies.
+ *
+ * #13958 adds the patch, hardware, changes and peripheral-event routes on the
+ * same terms. `changes`, `patches*` and `peripherals/events` also make Redis
+ * calls (ingest quotas, the new-catalog-row allowance), which run while none
+ * of their contexts is open.
  */
 const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
   'process-sample',
@@ -444,10 +450,16 @@ const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
   'connections',
   'config-state',
   'registry-state',
+  'hardware',
+  'changes',
+  'patches',
 ]);
 const SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
   ['security', 'status'],
   ['management', 'posture'],
+  ['patches', 'pending'],
+  ['patches', 'installed'],
+  ['peripherals', 'events'],
 ];
 
 /**
@@ -717,6 +729,10 @@ function isDrainAllowedAgentPath(
  * Sets agent context (deviceId, agentId, orgId, siteId) for route handlers.
  */
 export async function agentAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'agent', () => agentAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function agentAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   const authHeader = c.req.header('Authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     throw new HTTPException(401, { message: 'Missing or invalid Authorization header' });
@@ -765,6 +781,25 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // Authentication must work even when tenant RLS is deny-by-default.
   // Use system DB context for lookup, then scope all downstream queries to the device org.
   const device = await withSystemDbAccessContext(async () => {
+    // #13884 — sent as a server-prepared statement: postgres.js parses it once
+    // per pooled connection, and every later lookup on that connection is one
+    // Bind + Execute exchange instead of Parse + Describe, wait, Bind + Execute.
+    //
+    // The query is built and prepared HERE, per request, on purpose: `db`
+    // resolves to this context's transaction (AsyncLocalStorage), and a drizzle
+    // prepared query keeps the session it was created from. One prepared once
+    // from the root `db` and reused would run on a pooled connection outside
+    // this transaction, with none of its RLS settings. The name is drizzle's
+    // only: postgres.js names the server statement itself (`pg_prepared_statements`
+    // will not show this string).
+    //
+    // The explicit column list keeps the result type fixed when a migration
+    // adds a column, so a warm connection's statement stays valid. A migration
+    // that changes the type of, or drops, a projected column makes the next
+    // lookup on each warm connection fail once ("cached plan must not change
+    // result type": the driver's retry cannot run inside this aborted
+    // transaction, so that request is a 500); the driver drops the stale
+    // statement, and the connection's next lookup prepares it again.
     const [row] = await db
       .select({
         id: devices.id,
@@ -801,7 +836,9 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       .from(devices)
       .innerJoin(organizations, eq(organizations.id, devices.orgId))
       .where(eq(devices.agentId, agentId))
-      .limit(1);
+      .limit(1)
+      .prepare('agent_auth_device_lookup')
+      .execute();
     if (row && lookupRead) {
       // The savepoint keeps a failed read from aborting the lookup
       // transaction; the catch must stay outside it (docs/agents/tenancy-rls.md).

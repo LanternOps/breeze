@@ -1,0 +1,88 @@
+{
+  "spec": "5.2; 5.3 rule 4",
+  "why": "ids are compared without regard to case, a command asked about twice is answered once, and the answer names the id as it was asked",
+  "store": {
+    "storeId": "5b0f4c1e-9d2a-4c57-8e36-1f7a2b9c0d11",
+    "lineage": [
+      "c2a7e8d4-3b16-4f09-9a5d-6e4c1b8f7022"
+    ],
+    "degraded": false,
+    "disownFails": false,
+    "commands": [
+      {
+        "id": "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
+        "type": "run_script",
+        "state": "accepted"
+      }
+    ]
+  },
+  "request": {
+    "type": "reconcile_request",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "commands": [
+      {
+        "id": "AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA",
+        "type": "run_script"
+      },
+      {
+        "id": "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
+        "type": "run_script"
+      },
+      {
+        "id": "BBBBBBBB-2222-4222-8222-BBBBBBBBBBBB",
+        "type": "collect_inventory"
+      },
+      {
+        "id": "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb",
+        "type": "collect_inventory"
+      }
+    ]
+  },
+  "answer": {
+    "type": "reconcile_answer",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "storeId": "5b0f4c1e-9d2a-4c57-8e36-1f7a2b9c0d11",
+    "answers": [
+      {
+        "id": "AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA",
+        "state": "running"
+      },
+      {
+        "id": "BBBBBBBB-2222-4222-8222-BBBBBBBBBBBB",
+        "state": "never_accepted"
+      }
+    ]
+  },
+  "replays": [],
+  "storeAfter": [
+    {
+      "id": "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
+      "type": "run_script",
+      "state": "accepted"
+    },
+    {
+      "id": "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb",
+      "state": "disowned",
+      "disownedFor": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44"
+    }
+  ],
+  "then": [
+    {
+      "command": {
+        "id": "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb",
+        "type": "collect_inventory"
+      },
+      "runs": false,
+      "why": "the late original"
+    },
+    {
+      "command": {
+        "id": "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb",
+        "type": "collect_inventory",
+        "redeliveryOf": "7D3E2F1A-0B9C-4D8E-A7F6-5E4D3C2B1A44"
+      },
+      "runs": true,
+      "why": "the re-send, bound to this request"
+    }
+  ]
+}

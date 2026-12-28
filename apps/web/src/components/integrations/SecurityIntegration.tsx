@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -16,13 +16,15 @@ import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { ListFetchError } from "../../lib/fetchAllSites";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
-import { getJwtClaims, loginPathWithNext } from "../../lib/authScope";
+import { useJwtClaims, loginPathWithNext } from "../../lib/authScope";
 import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { pollUntil, type SyncSnapshot } from "./pax8SyncPoll";
 
 type Integration = {
   id: string;
@@ -63,8 +65,16 @@ type SaveState = {
   message?: string;
 };
 type SyncState = {
-  status: "idle" | "syncing" | "done" | "error";
+  status: "idle" | "syncing" | "done" | "warning" | "error";
   message?: string;
+};
+
+const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
+  idle: "text-muted-foreground",
+  syncing: "text-muted-foreground",
+  done: "text-success-ink",
+  warning: "text-warning-ink",
+  error: "text-destructive-ink",
 };
 
 const UNAUTHORIZED = () =>
@@ -158,12 +168,19 @@ export default function SecurityIntegration() {
   // is a property of the TOKEN (partner scope + partnerId claim), not of the
   // org currently selected in the header — a partner admin keeps the config +
   // mapping UI while working in a single org's context. Org-scope tokens get
-  // the read-only per-org views. currentOrgId is kept only as a data
-  // dependency (fetchWithAuth scopes /s1/status coverage to the selected
-  // org); it must never gate which UI renders.
+  // the read-only per-org views, and only those follow the selected org: the
+  // partner tab reads the same data whatever the header says.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const isPartnerAdmin = jwtScope === "partner" && !!jwtPartnerId;
+  const jwt = useJwtClaims();
+  const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
+  const orgDependency = isPartnerAdmin ? null : currentOrgId;
+  const syncAbortRef = useRef<AbortController | null>(null);
+  // What a running sync is compared with; a save moves its updatedAt along.
+  const syncBeforeRef = useRef<SyncSnapshot | null>(null);
+  // Only the newest load may write: the first one can start before the token
+  // is known, for one organization instead of all.
+  const loadSeq = useRef(0);
+  useEffect(() => () => syncAbortRef.current?.abort(), []);
 
   const unmappedCount = useMemo(
     () => sites.filter((row) => !row.mappedOrgId).length,
@@ -174,13 +191,16 @@ export default function SecurityIntegration() {
     managementUrl.trim().length > 0 &&
     (apiToken.trim().length > 0 || !!integration);
 
-  const fetchIntegration = useCallback(async () => {
+  // `fill` writes the stored values into the form; every later read leaves the
+  // form alone, so it cannot take away what was typed.
+  const fetchIntegration = useCallback(async (fill: boolean, isLatest: () => boolean) => {
     const res = await fetchWithAuth("/s1/integration");
     const json = await res.json().catch(() => ({}));
     if (!res.ok)
       throw new Error(
         readError(json, `Failed to load integration (${res.status})`),
       );
+    if (!isLatest()) return;
     const data = (json as { data?: Integration | null }).data ?? null;
     const mapped = (json as { mapped?: boolean }).mapped !== false;
     // Partner is connected if we got the full integration object back, or the
@@ -190,15 +210,18 @@ export default function SecurityIntegration() {
     setMappedForOrg(mapped);
     setPartnerConnected(connected);
     setIntegration(data);
-    if (data) {
+    if (data && fill) {
       setName(data.name);
       setManagementUrl(data.managementUrl);
       setApiToken("");
     }
   }, []);
 
-  const fetchStatus = useCallback(async () => {
-    const res = await fetchWithAuth("/s1/status");
+  const fetchStatus = useCallback(async (isLatest: () => boolean = () => true) => {
+    // The tab is partner-wide, so its numbers are too.
+    const res = await (isPartnerAdmin
+      ? fetchWithAuth("/s1/status", { orgIdOverride: null })
+      : fetchWithAuth("/s1/status"));
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
       console.error(
@@ -206,9 +229,10 @@ export default function SecurityIntegration() {
       );
       return;
     }
+    if (!isLatest()) return;
     setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
     setSummary((json as { summary?: StatusSummary }).summary ?? null);
-  }, []);
+  }, [isPartnerAdmin]);
 
   const fetchSites = useCallback(async () => {
     if (!isPartnerAdmin) return;
@@ -238,26 +262,30 @@ export default function SecurityIntegration() {
     }
   }, [isPartnerAdmin]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // `quiet` reads again behind the open panel and keeps the form as it is.
+  const load = useCallback(async (quiet = false) => {
+    const mine = ++loadSeq.current;
+    const isLatest = () => mine === loadSeq.current;
+    if (!quiet) setLoading(true);
     setLoadError(null);
     try {
-      await fetchIntegration();
-      await Promise.all([fetchStatus(), fetchSites(), fetchOrgs()]);
+      await fetchIntegration(!quiet, isLatest);
+      await Promise.all([fetchStatus(isLatest), fetchSites(), fetchOrgs()]);
     } catch (err) {
+      if (!isLatest()) return;
       setLoadError(
         err instanceof Error
           ? err.message
           : t("securityIntegration.failedToLoadSentinelOneIntegration"),
       );
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [fetchIntegration, fetchStatus, fetchSites, fetchOrgs]);
 
   useEffect(() => {
     void load();
-  }, [load, currentOrgId, isPartnerAdmin]);
+  }, [load, orgDependency, isPartnerAdmin]);
 
   const handleSave = useCallback(async () => {
     if (!isPartnerAdmin) return;
@@ -270,7 +298,7 @@ export default function SecurityIntegration() {
       };
       if (apiToken.trim().length > 0) body.apiToken = apiToken.trim();
 
-      const result = await runAction<{ warning?: string }>({
+      const result = await runAction<{ warning?: string; data?: { updatedAt?: string } }>({
         request: () =>
           fetchWithAuth("/s1/integration", {
             method: "POST",
@@ -284,12 +312,14 @@ export default function SecurityIntegration() {
           : t("securityIntegration.integrationConnected"),
         onUnauthorized: UNAUTHORIZED,
       });
+      if (syncBeforeRef.current && result?.data?.updatedAt)
+        syncBeforeRef.current.updatedAt = result.data.updatedAt;
       setSaveState({
         status: "saved",
         message: result?.warning ?? t("securityIntegration.integrationSaved"),
       });
       setApiToken("");
-      await load();
+      await load(true);
     } catch (err) {
       const message =
         err instanceof ActionError ? err.message : "Network error";
@@ -302,9 +332,26 @@ export default function SecurityIntegration() {
   }, [isPartnerAdmin, name, managementUrl, apiToken, integration, load]);
 
   const handleSync = useCallback(async () => {
-    if (!isPartnerAdmin) return;
+    if (!isPartnerAdmin || syncAbortRef.current) return;
+    const controller = new AbortController();
+    syncAbortRef.current = controller;
     setSyncState({ status: "syncing" });
+    // undefined: the read failed; null: there is no connection.
+    const read = async (): Promise<Integration | null | undefined> => {
+      const res = await fetchWithAuth("/s1/integration");
+      if (!res.ok) return undefined;
+      return ((await res.json()) as { data?: Integration | null }).data;
+    };
+    const snapshot = (row: Integration): SyncSnapshot => ({
+      lastSyncAt: row.lastSyncAt ?? null,
+      updatedAt: row.updatedAt ?? null,
+    });
     try {
+      // Read before asking: a scheduled sync may have ended since the page was
+      // opened, and that one must not count as the new one. When this read
+      // fails, the first good one after the request is the start instead.
+      const start = await read().catch(() => undefined);
+      syncBeforeRef.current = start ? snapshot(start) : null;
       await runAction({
         request: () =>
           fetchWithAuth("/s1/sync", {
@@ -317,14 +364,76 @@ export default function SecurityIntegration() {
         successMessage: t("securityIntegration.sentineloneSyncTriggered"),
         onUnauthorized: UNAUTHORIZED,
       });
-      setSyncState({
-        status: "done",
-        message: t("securityIntegration.syncTriggered"),
+      const waiting = () =>
+        setSyncState({
+          status: "syncing",
+          message: t("securityIntegration.syncTriggered"),
+        });
+      waiting();
+      const seen: {
+        disconnected: boolean;
+        ended: Integration | null;
+        failed: Integration | null;
+      } = { disconnected: false, ended: null, failed: null };
+      await pollUntil({
+        signal: controller.signal,
+        check: async () => {
+          const now = await read();
+          if (now === undefined || controller.signal.aborted) return false;
+          if (now === null) {
+            seen.disconnected = true;
+            return true;
+          }
+          const before = syncBeforeRef.current;
+          if (!before) {
+            syncBeforeRef.current = snapshot(now);
+            return false;
+          }
+          const synced = (now.lastSyncAt ?? null) !== before.lastSyncAt;
+          const touched = (now.updatedAt ?? null) !== before.updatedAt;
+          if (now.lastSyncStatus === "error" && (synced || touched)) {
+            // The server records every try and does not say which is the last,
+            // so this is not the end before the wait is over.
+            seen.failed = now;
+            setSyncState({
+              status: "syncing",
+              message: now.lastSyncError
+                ? t("securityIntegration.syncRetryingReason", { reason: now.lastSyncError.replace(/[.\s]+$/, "") })
+                : t("securityIntegration.syncRetrying"),
+            });
+            return false;
+          }
+          if (seen.failed) {
+            seen.failed = null;
+            waiting();
+          }
+          if (synced) seen.ended = now;
+          return synced;
+        },
       });
-      // The sync runs in the background; re-load shortly to surface lastSync*.
-      setTimeout(() => {
-        void load();
-      }, 3000);
+      if (controller.signal.aborted) return;
+      await load(true);
+      if (controller.signal.aborted) return;
+      const say = (status: "done" | "warning" | "error", message: string) => {
+        setSyncState({ status, message });
+        showToast({ type: status === "done" ? "success" : status, message });
+      };
+      if (seen.disconnected) {
+        say("warning", t("securityIntegration.syncNotConnected"));
+      } else if (seen.ended) {
+        // Only that a sync ended: a scheduled one leaves the same trace.
+        const time = formatDateTime(seen.ended.lastSyncAt);
+        if (seen.ended.lastSyncStatus === "partial")
+          say("warning", t("securityIntegration.syncEndedPartial", { time, reason: seen.ended.lastSyncError ?? "" }));
+        else say("done", t("securityIntegration.syncEnded", { time }));
+      } else if (seen.failed) {
+        const reason = seen.failed.lastSyncError;
+        say("error", reason
+          ? t("securityIntegration.syncFailedReason", { reason })
+          : t("securityIntegration.syncFailed"));
+      } else {
+        say("warning", t("securityIntegration.syncStillRunning"));
+      }
     } catch (err) {
       const message =
         err instanceof ActionError ? err.message : "Network error";
@@ -333,8 +442,13 @@ export default function SecurityIntegration() {
         err,
         t("securityIntegration.failedToScheduleASentinelOneSync"),
       );
+    } finally {
+      if (syncAbortRef.current === controller) {
+        syncAbortRef.current = null;
+        syncBeforeRef.current = null;
+      }
     }
-  }, [isPartnerAdmin, load]);
+  }, [isPartnerAdmin, load, t]);
 
   const handleDisconnect = useCallback(async () => {
     if (!isPartnerAdmin) return;
@@ -351,13 +465,14 @@ export default function SecurityIntegration() {
       setManagementUrl("");
       setApiToken("");
       setSaveState({ status: "idle" });
+      syncAbortRef.current?.abort(); // nothing left to wait for
       setSyncState({ status: "idle" });
-      await load();
+      await load(true);
     } catch (err) {
       setDisconnectOpen(false);
       handleActionError(err, t("securityIntegration.failedToDisconnect"));
       // A 404 means it was already disconnected elsewhere: show the real state.
-      void load();
+      void load(true);
     } finally {
       setDisconnecting(false);
     }
@@ -602,7 +717,9 @@ export default function SecurityIntegration() {
             )}
             {syncState.message && (
               <span
-                className={`text-sm ${syncState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+                role="status"
+                className={`min-w-0 break-words text-sm ${SYNC_MESSAGE_CLASS[syncState.status]}`}
+                data-testid="s1-sync-message"
               >
                 {syncState.message}
               </span>
@@ -649,6 +766,11 @@ export default function SecurityIntegration() {
               <h2 className="text-lg font-semibold">
                 {t("securityIntegration.coverage")}
               </h2>
+              {isPartnerAdmin && (
+                <p className="text-sm text-muted-foreground" data-testid="s1-coverage-scope">
+                  {t("securityIntegration.coverageAllOrganizations")}
+                </p>
+              )}
               <div className="mt-4 grid grid-cols-2 gap-4">
                 <Metric
                   label={t("securityIntegration.s1Agents")}
@@ -675,9 +797,9 @@ export default function SecurityIntegration() {
                   value={summary.pendingActions ?? 0}
                 />
                 <Metric
-                  label="High/Critical"
+                  // Counts threats of any status, so it is no alarm of its own.
+                  label={t("securityIntegration.highCriticalIncludingResolved")}
                   value={summary.highOrCriticalThreats ?? 0}
-                  warn={(summary.highOrCriticalThreats ?? 0) > 0}
                 />
               </div>
             </div>

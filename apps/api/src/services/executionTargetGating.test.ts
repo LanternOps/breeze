@@ -14,12 +14,15 @@ import type { SQL } from 'drizzle-orm';
 import {
   auditRefusedExecutionGroups,
   createExecutionTargetScan,
+  forgetScannedGroups,
+  judgeExecutionTargetGroups,
   resolveExecutionSafeGroupIds as resolveWithScope,
   inlineFilterHasExecutionRefusedFields,
   warningForRefusedInlineFilter,
   warningsForRefusedExecutionGroups,
   resetRefusedExecutionGroupAuditThrottle,
   claimRefusalAuditWindow,
+  isMissingRequestedGroup,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 
@@ -305,6 +308,45 @@ describe('resolveExecutionSafeGroupIds (denylist option)', () => {
   });
 });
 
+describe('judgeExecutionTargetGroups (shared member reader)', () => {
+  it('names the reviewable refusals apart from the hard ones, and the revision each requested group was judged at', async () => {
+    serve(
+      row(1, { filterRevision: 3 }),
+      row(2, { filterFieldsUsed: ['hostname'], filterConditions: all(cond('hostname', 'contains', 'pos')), filterRevision: 7 }),
+      row(3, { type: 'static', hasRuleMembers: true, filterRevision: 2 }),
+    );
+
+    const result = await judgeExecutionTargetGroups([G(1), G(2), G(3)], GROUP_SCOPE);
+
+    expect(result.allowedGroupIds).toEqual([G(1)]);
+    expect(result.reviewableGroupIds).toEqual([G(2)]);
+    expect(result.refusedGroups.map((g) => [g.id, g.reason])).toEqual([[G(2), 'refused_fields'], [G(3), 'unexplained_members']]);
+    expect([...result.revisions]).toEqual([[G(1), 3], [G(2), 7], [G(3), 2]]);
+  });
+
+  it('answers exactly what resolveExecutionSafeGroupIds answers', async () => {
+    serve(row(1), row(2, { filterFieldsUsed: ['hostname'] }));
+    const judged = await judgeExecutionTargetGroups([G(1), G(2), G(4)], GROUP_SCOPE);
+    const resolved = await resolveExecutionSafeGroupIds([G(1), G(2), G(4)]);
+    expect({ allowedGroupIds: judged.allowedGroupIds, refusedGroups: judged.refusedGroups }).toEqual(resolved);
+  });
+
+  it('forgetScannedGroups makes the next judgement with the scan read the group again', async () => {
+    serve(row(1, { filterRevision: 3 }));
+    const scan = createExecutionTargetScan();
+    scan.admitted.set(G(1), ['d']);
+    await judgeExecutionTargetGroups([G(1)], { members: { scope: 'group', scan } });
+    forgetScannedGroups(scan, [G(1).toUpperCase()]);
+    serve(row(1, { filterRevision: 4 }));
+
+    const again = await judgeExecutionTargetGroups([G(1)], { members: { scope: 'group', scan } });
+
+    expect(whereMock).toHaveBeenCalledTimes(2);
+    expect(again.revisions.get(G(1))).toBe(4);
+    expect(scan.admitted.has(G(1))).toBe(false);
+  });
+});
+
 describe('warningsForRefusedExecutionGroups', () => {
   it('produces one human-readable warning per refused group naming its refused fields', () => {
     const warnings = warningsForRefusedExecutionGroups([
@@ -341,6 +383,15 @@ describe('warningsForRefusedExecutionGroups', () => {
   it('tells how to fix a reference that cannot be resolved', () => {
     const [warning] = warningsForRefusedExecutionGroups([{ id: 'outer', refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: 'inner' }]);
     expect(warning).toContain('remove the reference, or point it at a group of the same organization');
+  });
+
+  it('words a group whose rules changed while its members were read as unavailable for this attempt, not as missing', () => {
+    const changed = { id: 'g1', refusedFields: ['changed_while_read'], reason: 'unavailable' as const, causeGroupId: 'g1' };
+    const [warning] = warningsForRefusedExecutionGroups([changed]);
+    expect(warning).toBe('Device group g1 was excluded from this execution target because its rules changed while its members were being read; it runs again at the next attempt.');
+    // A group that is gone is "not found"; one that changed is a refusal the caller reports.
+    expect(isMissingRequestedGroup(changed)).toBe(false);
+    expect(isMissingRequestedGroup({ ...changed, refusedFields: ['unresolvable'] })).toBe(true);
   });
 
   it('returns an empty array for no refused groups', () => {

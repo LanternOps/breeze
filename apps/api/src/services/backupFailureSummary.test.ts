@@ -57,3 +57,16 @@ describe('backupFailureFields', () => {
     }
   });
 });
+
+it('uses the startup marker even if an earlier line mentions storage', () => {
+  const job = {status: 'failed', errorLog: 'storage session expired\nRun interrupted', agentRestarted: true};
+  expect(backupFailureFields(job)).toEqual({
+    failureCategory: 'cancelled', failureCause: 'agent_restarted', failureSummary: 'Run interrupted',
+  });
+});
+
+it('keeps the same restart cause in assistant output and omits the internal marker', () => {
+  const out = withFailureFields({status: 'failed', errorLog: 'Run interrupted', agentRestarted: true});
+  expect(out.failureCause).toBe('agent_restarted');
+  expect(out).not.toHaveProperty('agentRestarted');
+});

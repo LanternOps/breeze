@@ -59,6 +59,13 @@ describe('WebhooksPage heading level', () => {
   });
 });
 
+it('details and history stand one below the other until the window is wide enough for both', async () => {
+  render(<WebhooksPage />);
+  const pair = await screen.findByTestId('webhook-details-and-history');
+  expect(pair).toHaveClass('2xl:grid-cols-[1.1fr_0.9fr]');
+  expect(pair.className).not.toMatch(/\b(lg|xl):grid-cols/);
+});
+
 describe('WebhooksPage modals are real dialogs (Escape closes)', () => {
   async function expectDialogClosesOnEscape(name: string) {
     const dialog = await screen.findByRole('dialog', { name });

@@ -4,6 +4,7 @@
  * Consumes the `ticket-events` BullMQ queue and fans out in-app and email
  * notifications according to Phase 1 rules (spec §3):
  *   - ticket.assigned / ticket.created (with assignee) → in-app + email to assignee
+ *   - ticket.requester_replied → in-app + eligible mobile devices, no email
  *   - ticket.commented (isPublic) → email to requester
  *   - ticket.status_changed → resolved → email to requester
  *   - ticket.sla_breached → in-app + email to assignee
@@ -32,7 +33,8 @@ import { DelayedError, Worker, type Job } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
 import { customerTicketNumber } from '@breeze/shared';
 import * as dbModule from '../db';
-import { organizations, partners, tickets, ticketComments, devices, ticketStatuses } from '../db/schema';
+import { getTicket, getOrgName, resolveCurrentTicketPartner } from './ticketNotificationLookups';
+import { partners, tickets, ticketComments, devices, ticketStatuses } from '../db/schema';
 import { getEmailService } from '../services/email';
 import { escapeHtml, renderButton, renderLayout, renderParagraph } from '../services/emailLayout';
 import { renderPartnerEmail, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
@@ -42,6 +44,8 @@ import { customerReplyRecipient, GRAPH_REPLY_RECIPIENTS_PINNED } from '../servic
 import { collectAiReplyEmail } from './ticketAiReplyMail';
 import { resolveOutboundMailbox } from '../services/ticketMailbox/resolveOutboundMailbox';
 import { sendThreadedReply, sendNewMail } from '../services/ticketMailbox/graphReplySender';
+import { collectRequesterReplyNotifications } from './ticketRequesterReplyNotify';
+import { readAssistPresenceHolder } from '../services/assistRequests/presence';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { TICKET_EVENTS_QUEUE, type TicketEvent } from '../services/ticketEvents';
@@ -128,16 +132,6 @@ type EmailPayloadSender =
     };
 
 type EmailPayload = EmailPayloadBase & EmailPayloadSender;
-
-async function getTicket(ticketId: string) {
-  const rows = await db.select().from(tickets).where(eq(tickets.id, ticketId)).limit(1);
-  return rows[0] ?? null;
-}
-
-async function getOrgName(orgId: string): Promise<string> {
-  const rows = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId)).limit(1);
-  return rows?.[0]?.name ?? '';
-}
 
 function dashboardBaseUrl(): string {
   return (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/+$/, '');
@@ -333,18 +327,6 @@ async function composeLaidOutRequesterMail(
     fullMessageReply: partner.inbound?.fullMessageReply === true,
     partnerName: partner.name.trim() || null,
   };
-}
-
-async function resolveCurrentTicketPartner(
-  ticket: { partnerId?: string | null; orgId: string },
-  testFixtureFallback?: string | null
-): Promise<string | null> {
-  if (ticket.partnerId) return ticket.partnerId;
-  // Production full-row selects always include partnerId. This fallback keeps
-  // older narrow unit fixtures compatible without weakening runtime behavior.
-  if (ticket.partnerId === undefined) return testFixtureFallback ?? null;
-  const rows = await db.select({ partnerId: organizations.partnerId }).from(organizations).where(eq(organizations.id, ticket.orgId)).limit(1);
-  return rows[0]?.partnerId ?? null;
 }
 
 /** Resolved once per event; collected results are sent after the context exits. */
@@ -977,8 +959,15 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string, opts
   let pushover: Collected['pushover'];
   let approvalThrottle: ApprovalCollected['throttle'] = null;
 
+  // Snapshot Redis presence before acquiring the collection transaction.
+  const holder = event.type === 'ticket.requester_replied' ? await readAssistPresenceHolder(event.ticketId) : null;
   await runWithSystemDbAccess(async () => {
     switch (event.type) {
+      case 'ticket.requester_replied': {
+        const collected = await collectRequesterReplyNotifications(event, eventId, { presenceHolderUserId: holder?.userId });
+        pending = collected.pushes;
+        return;
+      }
       case 'ticket.created':
       case 'ticket.assigned': {
         const assigneeId = event.payload.assigneeId;
@@ -1095,7 +1084,7 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string, opts
         return;
       }
       default: {
-        const _exhaustive: never = event as never;
+        const _exhaustive: never = event;
         console.warn('[TicketNotify] Unhandled event type:', (_exhaustive as TicketEvent).type);
       }
     }

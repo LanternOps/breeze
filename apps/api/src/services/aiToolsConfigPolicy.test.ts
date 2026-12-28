@@ -19,6 +19,20 @@ const { policyEffectivelyArmsOemUpdatesMock } = vi.hoisted(() => ({
   policyEffectivelyArmsOemUpdatesMock: vi.fn(async () => false),
 }));
 
+const {
+  policyEffectivelyArmsPatchBitLockerMock,
+  assignmentRemovalExposesPatchBitLockerMock,
+  policyWithdrawalExposesPatchBitLockerMock,
+  patchLinkDeleteExposesPatchBitLockerMock,
+} = vi.hoisted(() => ({
+  // Default (#13202): BitLocker suspension is off everywhere, so every
+  // pre-existing case keeps its meaning.
+  policyEffectivelyArmsPatchBitLockerMock: vi.fn(async (_id: string) => false),
+  assignmentRemovalExposesPatchBitLockerMock: vi.fn(async (_assignment: unknown) => false),
+  policyWithdrawalExposesPatchBitLockerMock: vi.fn(async (_id: string) => false),
+  patchLinkDeleteExposesPatchBitLockerMock: vi.fn(async (_id: string) => false),
+}));
+
 const { policyEffectivelyArmsSecurityAgentsMock } = vi.hoisted(() => ({
   // Default: no enabled security agent, so every pre-existing case keeps its meaning.
   policyEffectivelyArmsSecurityAgentsMock: vi.fn(async () => false),
@@ -157,6 +171,12 @@ vi.mock('../db/schema', () => ({
     configPolicyId: 'configPolicyFeatureLinks.configPolicyId',
     featureType: 'configPolicyFeatureLinks.featureType',
   },
+  configPolicyEffectiveFeatureLinks: {
+    id: 'configPolicyEffectiveFeatureLinks.id',
+    configPolicyId: 'configPolicyEffectiveFeatureLinks.configPolicyId',
+    featureType: 'configPolicyEffectiveFeatureLinks.featureType',
+    inherited: 'configPolicyEffectiveFeatureLinks.inherited',
+  },
   configPolicyAssignments: {
     id: 'configPolicyAssignments.id',
     configPolicyId: 'configPolicyAssignments.configPolicyId',
@@ -167,10 +187,10 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../routes/policyManagement/helpers', () => ({
-  getConfigPolicyComplianceRuleInfo: vi.fn(),
-  getConfigPolicyComplianceStats: vi.fn(),
-  buildComplianceSummary: vi.fn(),
+  getConfigPolicyComplianceByPolicy: vi.fn(async () => new Map()),
+  complianceDeviceInOrg: vi.fn(() => undefined),
   complianceSiteCondition: vi.fn(() => undefined),
+  currentConfigRuleResult: vi.fn(() => undefined),
 }));
 
 vi.mock('./configPolicyLegibleAssignments', () => ({ filterLegibleAssignments: filterLegibleMock }));
@@ -193,6 +213,21 @@ vi.mock('./configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: execRules.inForce,
   policyEffectivelyLinksExecutableRules: execRules.policyLinks,
 }));
+// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
+const { uninstalls } = vi.hoisted(() => ({
+  uninstalls: {
+    inForce: vi.fn(async (_id: string) => false),
+    policyLinks: vi.fn(async (_id: string) => false),
+    parentBrings: vi.fn(async (_id: string) => false),
+    listBrings: vi.fn(async (..._args: unknown[]) => false),
+  },
+}));
+vi.mock('./configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: uninstalls.inForce,
+  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
+  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
+  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+}));
 
 vi.mock('./configurationPolicy', () => ({
   resolveEffectiveConfig: vi.fn(),
@@ -206,6 +241,7 @@ vi.mock('./configurationPolicy', () => ({
   addFeatureLink: vi.fn(),
   updateFeatureLink: vi.fn(),
   removeFeatureLink: vi.fn(),
+  isBackupProfileReference: vi.fn(async () => false),
   // #12594: apply_configuration_policy reads the policy's own links for the
   // Helper branding check; default to none so every other case keeps its meaning.
   listFeatureLinks: vi.fn(async () => []),
@@ -223,6 +259,10 @@ vi.mock('./configurationPolicy', () => ({
   WarrantyConsentError: WarrantyConsentErrorMock,
   policyEffectivelyEnablesHpCmslCollection: policyEffectivelyEnablesHpCmslCollectionMock,
   policyEffectivelyArmsOemUpdates: policyEffectivelyArmsOemUpdatesMock,
+  policyEffectivelyArmsPatchBitLocker: policyEffectivelyArmsPatchBitLockerMock,
+  assignmentRemovalExposesPatchBitLocker: assignmentRemovalExposesPatchBitLockerMock,
+  policyWithdrawalExposesPatchBitLocker: policyWithdrawalExposesPatchBitLockerMock,
+  patchLinkDeleteExposesPatchBitLocker: patchLinkDeleteExposesPatchBitLockerMock,
   policyEffectivelyArmsSecurityAgents: policyEffectivelyArmsSecurityAgentsMock,
   policyEffectivelyCarriesPamLink: policyEffectivelyCarriesPamLinkMock,
   policyEffectivelyRunsDeviceActingAutomation: policyEffectivelyRunsDeviceActingAutomationMock,
@@ -594,7 +634,7 @@ describe('configuration policy AI tools', () => {
       targetId: GROUP_ID,
     }, makeAuth());
 
-    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }], expect.objectContaining({ scope: expect.any(String) }));
     expect(groupWarningsMock.mock.invocationCallOrder.at(-1)).toBeLessThan(assignPolicyMock.mock.invocationCallOrder.at(-1)!);
     expect(JSON.parse(output)).toMatchObject({
       success: true,
@@ -809,6 +849,197 @@ describe('configuration policy AI tools', () => {
       inlineSettings: automationSettings(),
     }, makeAuth());
     expect(JSON.parse(output).code).toBe('SCRIPTS_EXECUTE_REQUIRED');
+  });
+
+  describe('trigger list (#13837): the tool takes triggers with the route\'s checks', () => {
+    function triggerSettings(extra: Record<string, unknown>) {
+      return {
+        items: [{
+          name: 'Nightly alert',
+          actions: [{ type: 'create_alert', severity: 'low', message: 'nightly' }],
+          ...extra,
+        }],
+      };
+    }
+    async function addWith(inlineSettings: unknown) {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      return JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+        action: 'add', configPolicyId: POLICY_ID, featureType: 'automation', inlineSettings,
+      }, makeAuth()));
+    }
+
+    it('accepts one trigger and a quiet period, and passes them to the shared write path', async () => {
+      const inlineSettings = triggerSettings({
+        triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 15,
+      });
+      expect((await addWith(inlineSettings)).success).toBe(true);
+      expect(vi.mocked(addFeatureLink).mock.calls[0]?.[3]).toEqual(inlineSettings);
+    });
+
+    it('accepts two triggers (#13838: the worker runs every trigger)', async () => {
+      const inlineSettings = triggerSettings({
+        triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' }],
+      });
+      expect((await addWith(inlineSettings)).success).toBe(true);
+      expect(vi.mocked(addFeatureLink).mock.calls[0]?.[3]).toEqual(inlineSettings);
+    });
+
+    it('refuses six triggers with TRIGGER_LIMIT, nothing written', async () => {
+      const out = await addWith(triggerSettings({
+        triggers: [
+        { kind: 'schedule', cron: '0 1 * * *', timezone: 'UTC' },
+        { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+        { kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' },
+        { kind: 'event', eventType: 'device.online' },
+        { kind: 'event', eventType: 'device.offline' },
+        { kind: 'event', eventType: 'alert.triggered' },
+      ],
+      }));
+      expect(out.code).toBe('TRIGGER_LIMIT');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('refuses an invalid trigger with TRIGGER_INVALID, nothing written', async () => {
+      const out = await addWith(triggerSettings({ triggers: [{ kind: 'schedule', cron: '0 0 2 * * *', timezone: 'UTC' }] }));
+      expect(out.code).toBe('TRIGGER_INVALID');
+      expect(out.error).toMatch(/trigger/i);
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('returns a trigger refusal from the write path as a tool error with its code', async () => {
+      const { AutomationTriggerError } = await import('./configPolicyAutomationTriggers');
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      vi.mocked(addFeatureLink).mockRejectedValueOnce(new AutomationTriggerError('TRIGGER_CONFLICT', 'Automation "Nightly alert": triggers and the legacy trigger fields disagree.'));
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      const out = JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+        action: 'add', configPolicyId: POLICY_ID, featureType: 'automation',
+        inlineSettings: triggerSettings({ triggerType: 'manual' }),
+      }, makeAuth()));
+      expect(out).toEqual({ error: 'Automation "Nightly alert": triggers and the legacy trigger fields disagree.', code: 'TRIGGER_CONFLICT' });
+    });
+
+    it('returns an unknown time zone in an inline schedule as a tool error on its field', async () => {
+      const { ScheduleTimeZoneError } = await import('./scheduleTimeZone');
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      const chain: Record<string, unknown> = {};
+      chain.from = () => chain;
+      chain.where = () => chain;
+      chain.limit = async () => [{ featureType: 'sensitive_data' }];
+      vi.mocked(db.select).mockReturnValue(chain as any);
+      vi.mocked(addFeatureLink).mockRejectedValueOnce(new ScheduleTimeZoneError(['timezone']));
+      vi.mocked(updateFeatureLink).mockRejectedValueOnce(new ScheduleTimeZoneError(['timezone']));
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      const run = async (input: Record<string, unknown>) => JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+        configPolicyId: POLICY_ID, inlineSettings: { scheduleType: 'cron', cron: '0 2 * * *', timezone: 'Not/A_Zone' }, ...input,
+      }, makeAuth()));
+      const refusal = { error: 'Invalid inline settings — timezone: Invalid IANA timezone' };
+      expect(await run({ action: 'add', featureType: 'sensitive_data' })).toEqual(refusal);
+      expect(await run({ action: 'update', featureLinkId: 'link-1' })).toEqual(refusal);
+    });
+
+    describe('backup settings are checked as the policy form\'s are', () => {
+      const PROFILE_ID = 'abababab-abab-4bab-8bab-abababababab';
+      const settings = (over: Record<string, unknown> = {}, rest: Record<string, unknown> = {}) => ({
+        backupMode: 'file', targets: { paths: ['/srv'] }, schedule: { frequency: 'daily', time: '02:00', ...over }, ...rest,
+      });
+      const run = async (input: Record<string, unknown>) => {
+        const tools = new Map<string, any>();
+        registerConfigPolicyTools(tools);
+        return JSON.parse(await tools.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, ...input }, makeAuth()));
+      };
+      const actions = [['add', { action: 'add', featureType: 'backup' }], ['update', { action: 'update', featureLinkId: 'link-1' }]] as const;
+
+      beforeEach(async () => {
+        const { isBackupProfileReference } = await import('./configurationPolicy');
+        vi.mocked(isBackupProfileReference).mockReset().mockImplementation(async (id) => id === PROFILE_ID);
+        vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+        vi.mocked(addFeatureLink).mockReset().mockResolvedValue({ id: 'link-1', featureType: 'backup' } as any);
+        vi.mocked(updateFeatureLink).mockReset().mockResolvedValue({ id: 'link-1', featureType: 'backup' } as any);
+        const chain: Record<string, unknown> = {};
+        chain.from = () => chain;
+        chain.where = () => chain;
+        chain.limit = async () => [{ featureType: 'backup', featurePolicyId: null, inlineSettings: {} }];
+        vi.mocked(db.select).mockReturnValue(chain as any);
+      });
+
+      it.each(actions)('%s refuses a value of another type and names its field, nothing written', async (_name, action) => {
+        for (const [over, field] of [
+          [{ time: 200 }, 'schedule.time'], [{ time: '2:00' }, 'schedule.time'], [{ timezone: 7 }, 'schedule.timezone'],
+          [{ dayOfWeek: 'monday' }, 'schedule.dayOfWeek'], [{ windowStart: 600 }, 'schedule.windowStart'],
+        ] as const) {
+          const out = await run({ ...action, inlineSettings: settings(over) });
+          expect(out.error).toContain(`Invalid backup inline settings — ${field}: `);
+        }
+        expect(addFeatureLink).not.toHaveBeenCalled();
+        expect(updateFeatureLink).not.toHaveBeenCalled();
+      });
+
+      it('saves the settings the schema returns, and reads a linked profile\'s settings by its own schema', async () => {
+        const { INLINE_SETTINGS_EXAMPLES } = await import('./aiToolsConfigPolicyExamples');
+        expect((await run({ action: 'add', featureType: 'backup', inlineSettings: INLINE_SETTINGS_EXAMPLES.backup })).success).toBe(true);
+        expect((await run({ action: 'add', featureType: 'backup', inlineSettings: settings({}, { unknownKey: 1 }) })).success).toBe(true);
+        expect(vi.mocked(addFeatureLink).mock.calls[1]![3]).toEqual({ ...settings(), targets: { paths: ['/srv'] } });
+
+        // What to protect is on the profile: no paths here.
+        const linked = { schedule: { frequency: 'daily', time: '02:00' } };
+        expect((await run({ action: 'add', featureType: 'backup', featurePolicyId: PROFILE_ID, inlineSettings: linked })).success).toBe(true);
+        expect((await run({ action: 'update', featureLinkId: 'link-1', featurePolicyId: PROFILE_ID, inlineSettings: linked })).success).toBe(true);
+        expect(vi.mocked(updateFeatureLink).mock.calls[0]![1]).toEqual({ featurePolicyId: PROFILE_ID, inlineSettings: linked });
+        expect((await run({ action: 'update', featureLinkId: 'link-1', inlineSettings: linked })).error).toContain('targets.paths');
+      });
+
+      it.each(actions)('%s accepts paths given only at the top level and saves them under targets too', async (name, action) => {
+        const paths = ['/srv', '/etc'];
+        for (const targets of [undefined, {}, { paths: [] }]) {
+          expect((await run({ ...action, inlineSettings: { paths, targets } })).success).toBe(true);
+        }
+        const saved = name === 'add'
+          ? vi.mocked(addFeatureLink).mock.calls.map((call) => call[3])
+          : vi.mocked(updateFeatureLink).mock.calls.map((call) => call[1].inlineSettings);
+        expect(saved).toEqual(Array(3).fill({ backupMode: 'file', paths, targets: { paths } }));
+      });
+
+      it('keeps the paths under targets when both are given, and refuses when neither has one', async () => {
+        const inlineSettings = { paths: ['/etc'], targets: { paths: ['/srv'] } };
+        expect((await run({ action: 'add', featureType: 'backup', inlineSettings })).success).toBe(true);
+        expect(vi.mocked(addFeatureLink).mock.calls[0]![3]).toEqual({ backupMode: 'file', ...inlineSettings });
+        for (const paths of [undefined, [], ['  '], '/srv']) {
+          expect((await run({ action: 'add', featureType: 'backup', inlineSettings: { paths } })).error).toContain('Invalid backup inline settings');
+        }
+        expect(addFeatureLink).toHaveBeenCalledTimes(1);
+      });
+
+      it('an update that sends no settings is not checked', async () => {
+        expect((await run({ action: 'update', featureLinkId: 'link-1', featurePolicyId: PROFILE_ID })).success).toBe(true);
+        expect((await run({ action: 'add', featureType: 'backup', featurePolicyId: PROFILE_ID })).success).toBe(true);
+      });
+    });
+
+    it('update refuses six triggers with TRIGGER_LIMIT, nothing written', async () => {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      const chain: Record<string, unknown> = {};
+      chain.from = () => chain;
+      chain.where = () => chain;
+      chain.limit = async () => [{ featureType: 'automation' }];
+      vi.mocked(db.select).mockReturnValue(chain as any);
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      const out = JSON.parse(await tools.get('manage_policy_feature_link')!.handler({
+        action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1',
+        inlineSettings: triggerSettings({ triggers: [
+          { kind: 'schedule', cron: '0 1 * * *', timezone: 'UTC' }, { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+          { kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' },
+          { kind: 'event', eventType: 'device.offline' }, { kind: 'event', eventType: 'alert.triggered' },
+        ] }),
+      }, makeAuth()));
+      expect(out.code).toBe('TRIGGER_LIMIT');
+      expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+    });
   });
 
   it('update of an automation link carries the tool caller\'s script authority', async () => {
@@ -1150,7 +1381,7 @@ describe('configuration policy AI tools', () => {
 
     // configuration_policy_compliance status: read access.
     vi.mocked(getConfigPolicy).mockResolvedValue(policy as never);
-    vi.mocked(listFeatureLinks).mockResolvedValue([] as never);
+    mockSelectWhereRows([]);
     await tools.get('configuration_policy_compliance')!.handler({ action: 'status', policyId: POLICY_ID }, auth);
     expect(getConfigPolicy).toHaveBeenLastCalledWith(POLICY_ID, auth, { access: 'read' });
   });
@@ -1534,7 +1765,10 @@ describe('configuration policy AI tools', () => {
     expect(vi.mocked(updateFeatureLink)).toHaveBeenCalledWith(
       'link-1',
       { inlineSettings: onedriveHelperInlineSettingsSchema.parse(raw) },
-      POLICY_ID
+      POLICY_ID,
+      undefined,
+      undefined,
+      { onLockedPrevious: expect.any(Function) },
     );
   });
 
@@ -2736,6 +2970,288 @@ describe('AI tools cannot arm vendor updates (#11070)', () => {
   });
 });
 
+// ============================================================
+// BitLocker suspension before restarts (#13202): the assistant never
+// puts it into effect
+// ============================================================
+
+describe('AI tools cannot turn on BitLocker suspension before restarts (#13202)', () => {
+  const ON = { rebootPolicy: 'always', rebootSuspendBitLocker: true };
+  const OFF = { rebootPolicy: 'always', rebootSuspendBitLocker: false };
+  const patchLink = (inlineSettings: unknown, id = 'link-1') => ({ id, featureType: 'patch', featurePolicyId: null, inlineSettings });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(addFeatureLink).mockReset();
+    vi.mocked(updateFeatureLink).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyArmsPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    assignmentRemovalExposesPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    policyWithdrawalExposesPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    patchLinkDeleteExposesPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'active',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+
+  const link = async (map: Map<string, any>, args: Record<string, unknown>) =>
+    JSON.parse(await map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, ...args }, makeAuth()));
+
+  it('manage_policy_feature_link add that turns it on is refused, before anything is written', async () => {
+    const out = await link(tools(), { action: 'add', featureType: 'patch', inlineSettings: ON });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(out.error).toMatch(/assistant cannot turn on BitLocker suspension/i);
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('add with it off passes, without claiming authority; an override that keeps a parent\'s "on" passes', async () => {
+    vi.mocked(addFeatureLink).mockResolvedValue(patchLink(OFF) as any);
+    const out = await link(tools(), { action: 'add', featureType: 'patch', inlineSettings: OFF });
+    expect(out.success).toBe(true);
+    const call = vi.mocked(addFeatureLink).mock.calls[0]!;
+    expect((call[6] as { patchBitLockerArmAuthorized?: boolean } | undefined)?.patchBitLockerArmAuthorized).not.toBe(true);
+
+    const map = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [patchLink(ON, 'parent-link')] } });
+    expect((await link(map, { action: 'add', featureType: 'patch', inlineSettings: ON })).success).toBe(true);
+  });
+
+  it('add of an override with an unresolvable parent is compared with nothing (fails closed)', async () => {
+    const out = await link(tools({ parentPolicyId: 'parent', parentPolicy: null }), { action: 'add', featureType: 'patch', inlineSettings: ON });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('update that turns the stored link on is refused; turning it off or keeping it on passes', async () => {
+    let map = tools({ featureLinks: [patchLink(OFF)] });
+    mockSelectRows([{ featureType: 'patch', inlineSettings: OFF }]);
+    const on = await link(map, { action: 'update', featureLinkId: 'link-1', inlineSettings: ON });
+    expect(on.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+
+    vi.mocked(updateFeatureLink).mockResolvedValue(patchLink(OFF) as any);
+    map = tools({ featureLinks: [patchLink(ON)] });
+    for (const inlineSettings of [OFF, { rebootPolicy: 'never' }, ON]) {
+      mockSelectRows([{ featureType: 'patch', inlineSettings: ON }]);
+      expect((await link(map, { action: 'update', featureLinkId: 'link-1', inlineSettings })).success).toBe(true);
+    }
+  });
+
+  it('update is compared with the stored link as the route reads it (the normalized row), not a stale mirror', async () => {
+    // The JSON mirror says on, the normalized settings (what devices get) say off.
+    const map = tools({ featureLinks: [patchLink(OFF)] });
+    mockSelectRows([{ featureType: 'patch', inlineSettings: ON }]);
+    const out = await link(map, { action: 'update', featureLinkId: 'link-1', inlineSettings: ON });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('remove of an override that exposes a parent\'s "on" is refused; other removes pass', async () => {
+    const onParent = { parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [patchLink(ON, 'parent-link')] } };
+    const refused = await link(tools({ ...onParent, featureLinks: [patchLink(OFF)] }), { action: 'remove', featureLinkId: 'link-1' });
+    expect(refused.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+
+    const unresolved = await link(tools({ parentPolicyId: 'parent', parentPolicy: null, featureLinks: [patchLink(OFF)] }), { action: 'remove', featureLinkId: 'link-1' });
+    expect(unresolved.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+
+    vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'patch' } as any);
+    expect((await link(tools({ featureLinks: [patchLink(ON)] }), { action: 'remove', featureLinkId: 'link-1' })).success).toBe(true);
+    expect((await link(tools({ ...onParent, featureLinks: [patchLink(ON)] }), { action: 'remove', featureLinkId: 'link-1' })).success).toBe(true);
+  });
+
+  it('a service-backstop refusal reaches the model as a readable result', async () => {
+    const { PatchBitLockerLinkWriteError } = await import('./patchBitLockerLinkWrite');
+    vi.mocked(addFeatureLink).mockRejectedValue(new PatchBitLockerLinkWriteError());
+    const out = await link(tools(), { action: 'add', featureType: 'patch', inlineSettings: OFF });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(out.error).toMatch(/assistant cannot turn on BitLocker suspension/i);
+  });
+
+  it('apply_configuration_policy refuses a policy that effectively has it on', async () => {
+    mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Patch fleet' }]);
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    policyEffectivelyArmsPatchBitLockerMock.mockResolvedValueOnce(true);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    const out = JSON.parse(await map.get('apply_configuration_policy')!.handler({
+      configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID,
+    }, makeAuth()));
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(policyEffectivelyArmsPatchBitLockerMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('manage_configuration_policy refuses to activate a policy with it on (own, inherited, unresolvable parent), and allows deactivating', async () => {
+    for (const policy of [
+      { status: 'inactive', featureLinks: [patchLink(ON)] },
+      { status: 'inactive', parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [patchLink(ON, 'parent-link')] } },
+    ]) {
+      const map = tools(policy);
+      const call = (args: Record<string, unknown>) =>
+        map.get('manage_configuration_policy')!.handler({ policyId: POLICY_ID, ...args }, makeAuth()).then(JSON.parse);
+      expect((await call({ action: 'activate' })).code).toBe('patch_bitlocker_execute_required');
+      expect((await call({ action: 'update', status: 'active' })).code).toBe('patch_bitlocker_execute_required');
+    }
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+
+    // An unresolvable parent fails closed on the first arming check it meets.
+    const unresolved = tools({ status: 'inactive', parentPolicyId: 'parent', parentPolicy: null });
+    const out = JSON.parse(await unresolved.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+    expect(out.code).toMatch(/_execute_required$/);
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+
+    const map = tools({ status: 'active', featureLinks: [patchLink(ON)] });
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'inactive' } as any);
+    expect(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'deactivate', policyId: POLICY_ID }, makeAuth())).success).toBe(true);
+  });
+
+  it('an unresolvable parent is refused by the BitLocker check itself when the earlier checks pass', async () => {
+    const map = tools({ status: 'inactive', parentPolicyId: 'parent', parentPolicy: null });
+    vi.mocked(policyArmsOemUpdates).mockReturnValueOnce(false);
+    const out = JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+
+    const off = tools({ status: 'inactive', featureLinks: [patchLink(OFF)] });
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+    expect(JSON.parse(await off.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth())).success).toBe(true);
+  });
+
+  it('remove_configuration_policy_assignment refuses a removal that exposes another policy\'s "on" for the target; others pass', async () => {
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    unassignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    const map = tools();
+    const remove = () => {
+      mockSelectRows([{ id: 'assignment-1', configPolicyId: POLICY_ID, policyName: 'Patch fleet', policyOrgId: ORG_ID, level: 'site', targetId: DEVICE_ID }]);
+      return map.get('remove_configuration_policy_assignment')!.handler({ assignmentId: 'assignment-1' }, makeAuth()).then(JSON.parse);
+    };
+
+    assignmentRemovalExposesPatchBitLockerMock.mockResolvedValueOnce(true);
+    const refused = await remove();
+    expect(refused.code).toBe('patch_bitlocker_execute_required');
+    expect(assignmentRemovalExposesPatchBitLockerMock).toHaveBeenCalledWith({ configPolicyId: POLICY_ID, level: 'site', targetId: DEVICE_ID });
+    expect(unassignPolicyMock).not.toHaveBeenCalled();
+
+    expect((await remove()).success).toBe(true);
+    expect(unassignPolicyMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #13202 review: the assistant's other doors that hand a policy's devices to
+// the next policy in line. A person's deactivation, delete or link delete is
+// never gated (narrowing writes); only the assistant's is.
+describe('AI tools cannot expose another policy\'s BitLocker suspension by withdrawing a policy (#13202)', () => {
+  const OFF = { rebootPolicy: 'always', rebootSuspendBitLocker: false };
+  const patchLink = (inlineSettings: unknown, id = 'link-1') => ({ id, featureType: 'patch', featurePolicyId: null, inlineSettings });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    deleteConfigPolicyMock.mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    policyWithdrawalExposesPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    patchLinkDeleteExposesPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'active',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [patchLink(OFF)], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+  const manage = (map: Map<string, any>, args: Record<string, unknown>) =>
+    map.get('manage_configuration_policy')!.handler({ policyId: POLICY_ID, ...args }, makeAuth()).then(JSON.parse);
+
+  const OUT_OF_FORCE: Array<[string, Record<string, unknown>]> = [
+    ['deactivate', { action: 'deactivate' }],
+    ['update to inactive', { action: 'update', status: 'inactive' }],
+    ['update to archived', { action: 'update', status: 'archived' }],
+  ];
+
+  it.each(OUT_OF_FORCE)('manage_configuration_policy %s is refused when it exposes an "on" policy next in line', async (_label, args) => {
+    policyWithdrawalExposesPatchBitLockerMock.mockResolvedValueOnce(true);
+    const out = await manage(tools(), args);
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(policyWithdrawalExposesPatchBitLockerMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+  });
+
+  it.each(OUT_OF_FORCE)('manage_configuration_policy %s passes when nothing "on" takes over', async (_label, args) => {
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'inactive' } as any);
+    expect((await manage(tools(), args)).success).toBe(true);
+    expect(policyWithdrawalExposesPatchBitLockerMock).toHaveBeenCalledWith(POLICY_ID);
+  });
+
+  it('a policy that is not active is not judged (it applies nowhere)', async () => {
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'archived' } as any);
+    policyWithdrawalExposesPatchBitLockerMock.mockResolvedValue(true);
+    expect((await manage(tools({ status: 'inactive' }), { action: 'update', status: 'archived' })).success).toBe(true);
+    expect(policyWithdrawalExposesPatchBitLockerMock).not.toHaveBeenCalled();
+  });
+
+  it('manage_configuration_policy delete is refused when it exposes an "on" policy next in line; otherwise it deletes', async () => {
+    policyWithdrawalExposesPatchBitLockerMock.mockResolvedValueOnce(true);
+    const refused = await manage(tools(), { action: 'delete' });
+    expect(refused.code).toBe('patch_bitlocker_execute_required');
+    expect(policyWithdrawalExposesPatchBitLockerMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(deleteConfigPolicyMock).not.toHaveBeenCalled();
+
+    deleteConfigPolicyMock.mockResolvedValue({ id: POLICY_ID, name: 'Org policy' });
+    expect((await manage(tools(), { action: 'delete' })).success).toBe(true);
+    expect(deleteConfigPolicyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('manage_policy_feature_link remove of a patch link with no parent is refused when it exposes an "on" policy next in line', async () => {
+    const remove = (map: Map<string, any>) =>
+      map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-1' }, makeAuth()).then(JSON.parse);
+
+    patchLinkDeleteExposesPatchBitLockerMock.mockResolvedValueOnce(true);
+    const refused = await remove(tools());
+    expect(refused.code).toBe('patch_bitlocker_execute_required');
+    expect(patchLinkDeleteExposesPatchBitLockerMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+
+    vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'patch' } as any);
+    expect((await remove(tools())).success).toBe(true);
+  });
+
+  it('removing a link that is not the patch link is not judged', async () => {
+    vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-2', featureType: 'event_log' } as any);
+    patchLinkDeleteExposesPatchBitLockerMock.mockResolvedValue(true);
+    const map = tools({ featureLinks: [patchLink(OFF), { id: 'link-2', featureType: 'event_log', featurePolicyId: null, inlineSettings: {} }] });
+    const out = await map.get('manage_policy_feature_link')!.handler(
+      { configPolicyId: POLICY_ID, action: 'remove', featureLinkId: 'link-2' }, makeAuth(),
+    ).then(JSON.parse);
+    expect(out.success).toBe(true);
+    expect(patchLinkDeleteExposesPatchBitLockerMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('AI tools cannot bring an enabled security agent into force', () => {
   const ENABLED = { version: 1, agents: [{ vendor: 'huntress', enabled: true }] };
   const OPT_OUT = { version: 1, agents: [] };
@@ -3209,6 +3725,136 @@ describe('AI tools judge the person behind the session before bringing executabl
   });
 });
 
+describe('AI tools judge the person behind the session before bringing automatic uninstalls into force', () => {
+  const SW_ARMED = '77777777-7777-7777-7777-777777777777';
+  const SW_PLAIN = '88888888-8888-8888-8888-888888888888';
+  const swLink = (id: string, featurePolicyId: string | null) => ({ id, featureType: 'software_policy', featurePolicyId, inlineSettings: null });
+  const WRITE = { permissions: [{ resource: 'devices', action: 'write' }] };
+  const EXECUTE = { permissions: [...WRITE.permissions, { resource: 'devices', action: 'execute' }] };
+  const agentRun = () => ({ ...makeAuth(), principal: { kind: 'ai_agent', agentId: 'a', runId: 'r' } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(addFeatureLink).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyArmsSecurityAgentsMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+    execRules.inForce.mockReset().mockResolvedValue(false);
+    execRules.policyLinks.mockReset().mockResolvedValue(false);
+    execRules.perms.value = WRITE;
+    uninstalls.inForce.mockReset().mockImplementation(async (id: string) => id === SW_ARMED);
+    uninstalls.policyLinks.mockReset().mockResolvedValue(false);
+  });
+  afterEach(() => {
+    uninstalls.inForce.mockReset().mockResolvedValue(false);
+    uninstalls.policyLinks.mockReset().mockResolvedValue(false);
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'active',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+
+  it('apply_configuration_policy needs devices.execute and MFA, and refuses an agent run', async () => {
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    uninstalls.policyLinks.mockResolvedValue(true);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    const run = (auth: any) => {
+      mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Allowlist fleet' }]);
+      return map.get('apply_configuration_policy')!.handler({ configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID }, auth).then(JSON.parse);
+    };
+    expect((await run(makeAuth())).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    execRules.perms.value = EXECUTE;
+    expect((await run({ ...makeAuth(), token: { mfa: false } })).code).toBe('MFA_REQUIRED');
+    expect((await run(agentRun())).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+    expect(uninstalls.policyLinks).toHaveBeenCalledWith(POLICY_ID);
+  });
+
+  it('manage_configuration_policy: activating such a policy needs it', async () => {
+    const map = tools({ status: 'inactive', featureLinks: [swLink('l', SW_ARMED)] });
+    const activate = async (auth: any = makeAuth()) => JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, auth));
+    expect((await activate()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    execRules.perms.value = EXECUTE;
+    expect((await activate({ ...makeAuth(), token: { mfa: false } })).code).toBe('MFA_REQUIRED');
+    expect((await activate(agentRun())).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+    expect((await activate()).success).toBe(true);
+  });
+
+  it('manage_policy_feature_link: adding, repointing at, or restoring such a link needs it', async () => {
+    const run = async (map: Map<string, any>, input: Record<string, unknown>) => JSON.parse(
+      await map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, ...input }, makeAuth()),
+    );
+    const add = { action: 'add', featureType: 'software_policy', featurePolicyId: SW_ARMED };
+    expect((await run(tools(), add)).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+
+    mockSelectRows([{ featureType: 'software_policy', inlineSettings: null }]);
+    expect((await run(tools({ featureLinks: [swLink('link-1', SW_PLAIN)] }), {
+      action: 'update', featureLinkId: 'link-1', featurePolicyId: SW_ARMED,
+    })).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+
+    expect((await run(tools({
+      parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [swLink('p', SW_ARMED)] }, featureLinks: [swLink('link-1', SW_PLAIN)],
+    }), { action: 'remove', featureLinkId: 'link-1' })).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+
+    vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'software_policy' } as any);
+    expect((await run(tools(), { ...add, featurePolicyId: SW_PLAIN })).success).toBe(true);
+    execRules.perms.value = EXECUTE;
+    expect((await run(tools(), add)).success).toBe(true);
+  });
+
+  it('manage_policy_feature_link: keeping a reference is judged again against the link as the write locks it', async () => {
+    const saved = { id: 'link-1', featureType: 'software_policy', configPolicyId: POLICY_ID, featurePolicyId: SW_ARMED, inlineSettings: null };
+    // The write reads the link under its row lock, then changes it.
+    let locked: string = SW_ARMED;
+    const wrote = vi.fn();
+    vi.mocked(updateFeatureLink).mockImplementation((async (...args: any[]) => {
+      args[5]?.onLockedPrevious?.({ ...saved, featurePolicyId: locked });
+      wrote();
+      return saved;
+    }) as any);
+    const keep = async (auth: any = makeAuth()) => {
+      mockSelectRows([{ featureType: 'software_policy', featurePolicyId: SW_ARMED, inlineSettings: null }]);
+      return JSON.parse(await tools({ featureLinks: [swLink('link-1', SW_ARMED)] }).get('manage_policy_feature_link')!.handler(
+        { action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1', featurePolicyId: SW_ARMED }, auth,
+      ));
+    };
+    // It still names the list: nothing new comes into force.
+    expect((await keep()).success).toBe(true);
+    expect(wrote).toHaveBeenCalledTimes(1);
+
+    locked = SW_PLAIN;
+    expect((await keep()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect((await keep(agentRun())).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    execRules.inForce.mockResolvedValue(true);
+    expect((await keep()).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    execRules.inForce.mockResolvedValue(false);
+    execRules.perms.value = EXECUTE;
+    expect((await keep({ ...makeAuth(), token: { mfa: false } })).code).toBe('MFA_REQUIRED');
+    expect(wrote).toHaveBeenCalledTimes(1);
+    expect((await keep()).success).toBe(true);
+  });
+});
+
 const { codeAuthorityForToolCaller: realCodeAuthorityForToolCaller } =
   await vi.importActual<typeof import('./configPolicyCodeAuthoring')>('./configPolicyCodeAuthoring');
 
@@ -3484,6 +4130,22 @@ describe('manage_policy_feature_link update records old and new values like the 
     expect(event.details.before.inlineSettings.command).toEqual({ redacted: true, fingerprint: expect.stringMatching(/^fp1:/) });
     const text = JSON.stringify(event.details);
     for (const raw of ['echo before', 'echo after', 'stored-value']) expect(text).not.toContain(raw);
+  });
+
+  it('the old values are the link as the write locked it', async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy' } as any);
+    mockSelectRows([{ featureType: 'helper', featurePolicyId: null, inlineSettings: { enabled: false } }]);
+    vi.mocked(updateFeatureLink).mockImplementation((async (...args: any[]) => {
+      args[5]?.onLockedPrevious?.({ id: 'link-1', featureType: 'helper', featurePolicyId: null, inlineSettings: { enabled: null } });
+      return { id: 'link-1', featureType: 'helper', featurePolicyId: null, inlineSettings: { enabled: true } };
+    }) as any);
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    await tools.get('manage_policy_feature_link')!.handler({
+      action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1', inlineSettings: { enabled: true },
+    }, makeAuth());
+    const [, event] = auditToolWriteMock.mock.calls.find(([, e]) => e.action === 'config_policy.feature_link.update')!;
+    expect(event.details).toMatchObject({ before: { inlineSettings: { enabled: null } }, after: { inlineSettings: { enabled: true } } });
   });
 
   it('a refused update writes no audit row', async () => {

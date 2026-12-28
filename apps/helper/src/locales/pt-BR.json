@@ -179,6 +179,7 @@
   "requests.form.cancel": "Cancelar",
   "requests.thread.back": "Todas as solicitações",
   "requests.thread.sent": "Você enviou esta solicitação · {time} · {number}",
+  "requests.thread.startedBy": "{name} iniciou esta solicitação · {time} · {number}",
   "requests.thread.staff": "{name} · {partnerName} · {time}",
   "requests.thread.staffGeneric": "{name} · {time}",
   "requests.thread.staffUnnamed": "Sua equipe de TI",
@@ -267,5 +268,6 @@
   "requests.shot.error.reconnecting": "Reconectando à sua conta. Tente novamente em instantes.",
   "requests.shot.error.network": "Não foi possível conectar. Verifique sua conexão e tente novamente.",
   "requests.shot.error.failed": "A captura de tela não foi enviada.",
-  "requests.shot.error.capture_failed": "Não foi possível fazer a captura de tela. Você pode colar uma ou adicionar um arquivo."
+  "requests.shot.error.capture_failed": "Não foi possível fazer a captura de tela. Você pode colar uma ou adicionar um arquivo.",
+  "welcome.row.messagesHintNamed": "Quando {partnerName} precisar avisar algo, como uma reinicialização, aparecerá aqui com esse nome."
 }

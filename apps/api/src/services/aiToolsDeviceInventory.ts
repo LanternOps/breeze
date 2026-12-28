@@ -24,13 +24,12 @@
  * not parked) plus `verifyDeviceAccess` here. Every write's REST twin carries
  * `requireMfa()` (W13-D6). Users-FK columns get a verified user or NULL (W13-D5).
  */
-import { and, asc, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import {
   agentHealthObservations,
   deviceAgentHealthLatest,
   deviceHardware,
-  deviceProcessSamples,
   devices,
   deviceWarranty,
 } from '../db/schema';
@@ -42,6 +41,7 @@ import { deviceScopeCondition, siteScopeCondition } from './aiToolsSiteScope';
 import { DeviceFunctionError, clearDeviceFunction, getDeviceFunction, upsertDeviceFunction } from './deviceFunction';
 import { queryDeviceEventFeed, type DeviceEventFeedFilters, type DeviceEventRow } from './deviceEventFeed';
 import { getManagementPostureSummary, getPostureDevices } from './managementPostureReport';
+import { hasProcessSample, processSnapshot } from './metricsStore';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { WARRANTY_REFRESH_REFUSAL_MESSAGES, warrantyRefreshRefusal } from './warrantyDataSources';
 import { queueWarrantySyncForDevice } from './warrantyWorker';
@@ -269,24 +269,12 @@ export function registerDeviceInventoryTools(aiTools: Map<string, AiTool>): void
         const device = await deviceOr404(input, auth);
         if (typeof device === 'string') return device;
         const at = isoOrUndefined(input.at) ?? new Date();
-        const [sample] = await db
-          .select({
-            timestamp: deviceProcessSamples.timestamp,
-            agentTimestamp: deviceProcessSamples.agentTimestamp,
-            topProcesses: deviceProcessSamples.topProcesses,
-          })
-          .from(deviceProcessSamples)
-          .where(and(eq(deviceProcessSamples.deviceId, device.id), lte(deviceProcessSamples.timestamp, at)))
-          .orderBy(desc(deviceProcessSamples.timestamp))
-          .limit(1);
+        const sampled = { deviceId: device.id, orgId: device.orgId };
+        const sample = await processSnapshot(sampled, at);
         if (!sample) {
           // Route parity (#1722): "never recorded" vs "none at or before this time".
-          const [any] = await db
-            .select({ timestamp: deviceProcessSamples.timestamp })
-            .from(deviceProcessSamples)
-            .where(eq(deviceProcessSamples.deviceId, device.id))
-            .limit(1);
-          return json({ device: { id: device.id, hostname: device.hostname }, sample: null, hasAnySample: Boolean(any) });
+          const hasAnySample = await hasProcessSample(sampled);
+          return json({ device: { id: device.id, hostname: device.hostname }, sample: null, hasAnySample });
         }
         return bounded({
           device: { id: device.id, hostname: device.hostname },

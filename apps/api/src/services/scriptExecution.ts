@@ -15,8 +15,10 @@ import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliverDeferredDispatch } from './scriptDeferredDelivery';
+import { prepareScriptDispatches } from './scriptDispatchPreparation';
 import { TrustDeniedError } from './partnerTrust.commands';
 import type { TrustDenyCode } from './partnerTrust';
+import { choosesAnotherRunAs, mayChooseRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from './scriptRunAsAuthority';
 import { captureException } from './sentry';
 import { loadTenantVariableScope, type TenantVariableScope } from './tenantVariableResolution';
 import { scriptNeedsVariableScope, type SourcedParameterNameContext } from './sourcedParameters';
@@ -43,6 +45,7 @@ type ExecuteScriptOnDevicesInput = {
   runAs?: 'system' | 'user';
   targetSessionId?: number;
   auth: ScriptExecutionAuth;
+  /** Also decides whether `runAs` may differ from the saved one; without it, it may not. */
   permissions?: UserPermissions;
   /**
    * #7103 — commit the rows before any command is sent.
@@ -92,6 +95,9 @@ type ExecuteScriptOnDevicesFailure =
   // #13624 — every requested device is one the requester has no authority
   // over that the delivery-time check would accept. Nothing was written.
   | { ok: false; status: 403; code: typeof REQUESTER_NO_SCRIPT_AUTHORITY_CODE; error: string }
+  // The caller asked for another identity than the saved one and may not
+  // edit scripts (scriptRunAsAuthority.ts). Nothing was written.
+  | { ok: false; status: 403; code: typeof RUN_AS_CHOICE_CODE; error: string }
   // #13482 — the partner trust gate denied a device's command. The denial
   // rolled back the dispatch transaction: no execution, batch or command row
   // of the run remains.
@@ -289,6 +295,10 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
   if (!admitted.ok) return admitted;
   const { script, requestedDeviceIds, targetById, deviceOrgIds } = admitted;
 
+  if (choosesAnotherRunAs(input.runAs, script.runAs) && !mayChooseRunAs(input.permissions)) {
+    return { ok: false, status: 403, code: RUN_AS_CHOICE_CODE, error: RUN_AS_CHOICE_MESSAGE };
+  }
+
   // #13624 — the requester-authority rule the delivery check applies to every
   // queued `script` command (scriptRequesterAuthority.ts), applied before any
   // row exists. A device the requester could not have a script delivered on
@@ -368,6 +378,12 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
     });
     if (refusal) return { ok: false, status: 409, code: 'refused_before_dispatch', error: refusal };
   }
+
+  // #15416 — the system-scope reads of every dispatch, also between the
+  // phases: the creation phase below holds locks on each device it has written
+  // a row for, so it opens no second connection.
+  const actor = { triggeredBy: input.auth.user.id, createdBy: input.auth.user.id };
+  const preparations = await prepareScriptDispatches({ source: { kind: 'saved', script }, ...actor }, executableDevices);
 
   const batchIdByOrg = new Map<string, string>();
   // A Set, not an array: see `ignoredParameters` on the success type. Insertion
@@ -557,8 +573,8 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
         trigger: input.trigger,
         parameters,
         triggerType,
-        triggeredBy: input.auth.user.id,
-        createdBy: input.auth.user.id,
+        ...actor,
+        preparation: preparations.get(device.id),
         runAs,
         targetSessionId: input.targetSessionId,
         batchId: batchIdByOrg.get(device.orgId) ?? null,

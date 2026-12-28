@@ -24,12 +24,19 @@ export interface FlowTriggerScope {
   kind: FlowTriggerKind;
   orgId: string;
   firedAt: string;
+  /** #13824: the trigger of a v2 document that started the run. Absent for a v1 flow and an on-demand run. */
+  id?: string;
   event?: { id: string; type: string };
   payload?: Record<string, FlowValue>;
   device?: { id: string; hostname: string; siteId: string | null };
   /** W5 (#5220): a webhook's JSON body, redacted — templates read `trigger.body.*`. */
   body?: Record<string, FlowValue>;
-  webhook?: { deliveryId: string | null; receivedAt: string };
+  webhook?: {
+    deliveryId: string | null;
+    receivedAt: string;
+    /** #13824: the devices the body names at the trigger's `devicePath`; steps act on no other (deviceGate.ts). */
+    onlyDeviceIds?: string[];
+  };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

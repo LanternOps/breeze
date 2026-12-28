@@ -1,3 +1,4 @@
+import type { AssistRequestEntryPoint } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean, check, foreignKey, index, integer, pgSequence, pgTable,
@@ -20,7 +21,7 @@ export const assistRequests = pgTable('assist_requests', {
   ownerKey: varchar('owner_key', { length: 200 }).notNull(),
   ownerKind: varchar('owner_kind', { length: 20 }).$type<'windows_sid' | 'macos_guid' | 'linux_uid'>().notNull(),
   ownerDisplayName: varchar('owner_display_name', { length: 256 }),
-  entryPoint: varchar('entry_point', { length: 10 }).$type<'form' | 'chat'>().notNull(),
+  entryPoint: varchar('entry_point', { length: 10 }).$type<AssistRequestEntryPoint>().notNull(),
   aiSessionId: uuid('ai_session_id').references(() => aiSessions.id, { onDelete: 'set null' }),
   wantsPerson: boolean('wants_person').notNull().default(false),
   blocking: boolean('blocking').notNull().default(false),
@@ -40,7 +41,7 @@ export const assistRequests = pgTable('assist_requests', {
   index('assist_requests_owner_idx').on(t.originDeviceId, t.originAgentId, t.originOwnershipEpoch, t.ownerKey),
   index('assist_requests_org_idx').on(t.orgId),
   index('assist_requests_folded_idx').on(t.foldedIntoRequestId).where(sql`${t.foldedIntoRequestId} IS NOT NULL`),
-  check('assist_requests_entry_point_chk', sql`${t.entryPoint} IN ('form', 'chat')`),
+  check('assist_requests_entry_point_chk', sql`${t.entryPoint} IN ('form', 'chat', 'technician')`),
   check('assist_requests_owner_kind_chk', sql`${t.ownerKind} IN ('windows_sid', 'macos_guid', 'linux_uid')`),
   check('assist_requests_key_kind_chk', sql`
     (${t.ownerKind} = 'windows_sid' AND ${t.ownerKey} LIKE 'win:_%')

@@ -207,3 +207,52 @@ describe('BackupHealthDeviceTable — Last test restore column', () => {
     expect(screen.getByTestId('backup-health-test-restore-breeze:old').textContent).toBe('Never');
   });
 });
+
+describe('BackupHealthDeviceTable — later backup in parts', () => {
+  it('says that a large backup is continuing next to the overdue status, without softening it', () => {
+    const overdue = {status: 'completed' as const, health: 'warning' as const, recency: 'over_48h' as const,
+      covered: false, lastSuccessAt: '2026-01-01T00:00:00.000Z'};
+    const {rerender} = render(<BackupHealthDeviceTable rows={[makeRow({...overdue, largeBackupInParts: true})]} />);
+    expect(screen.getByTestId('backup-health-status-breeze:dev-1')).toHaveTextContent('No recent backup');
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).toHaveTextContent('Large backup in parts');
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', 'Needs attention');
+    rerender(<BackupHealthDeviceTable rows={[makeRow(overdue)]} />);
+    expect(screen.queryByTestId('backup-health-parts-breeze:dev-1')).toBeNull();
+  });
+
+  it('says that it stalled while a system image completes every night', () => {
+    render(<BackupHealthDeviceTable rows={[makeRow({status: 'completed', health: 'critical', recency: 'under_24h',
+      largeBackupInParts: true, largeBackupStalled: true})]} />);
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).toHaveTextContent('This backup stopped making progress in parts.');
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).not.toHaveTextContent('Large backup in parts');
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', 'Critical');
+  });
+});
+
+describe('BackupHealthDeviceTable — open seed series', () => {
+  it.each([
+    ['in_progress', 'warning', false, false, 'Needs attention'],
+    ['failed', 'critical', true, false, 'Critical'],
+    ['failed', 'warning', false, false, 'Needs attention'],
+    ['in_progress', 'critical', true, false, 'Critical'],
+    ['completed', 'critical', false, true, 'Critical'],
+  ] as const)('labels an open series over the last %s job and preserves server severity', (status, health, stalled, overdue, title) => {
+    const row = makeRow({
+      status, health, lastSuccessAt: null, recency: 'never', covered: false,
+      seed: {
+        phase: 'seeding', hold: stalled ? 'stalled' : null, holdReason: stalled && status === 'in_progress' ? 'no_promotion_72h' : null,
+        filesInventoried: null, bytesInventoried: null, inventoryComplete: false,
+        filesCovered: 4, bytesCovered: 80, outstandingFiles: 0, unknownSubtrees: 0,
+        liveRoots: 0, lastCheckpointAt: null, stalled, overdue,
+      },
+    });
+    render(<BackupHealthDeviceTable rows={[row]} />);
+    const statusCell = screen.getByTestId('backup-health-status-breeze:dev-1');
+    expect(statusCell).toHaveTextContent(/^Seeding/);
+    if (stalled) expect(statusCell).toHaveTextContent('Seeding stalled.');
+    if (row.seed?.holdReason) expect(statusCell).toHaveTextContent('72 hours');
+    if (status === 'failed') expect(statusCell).toHaveTextContent('Last backup failed');
+    if (!stalled && status !== 'failed') expect(statusCell).toHaveTextContent(/^Seeding$/);
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', title);
+  });
+});

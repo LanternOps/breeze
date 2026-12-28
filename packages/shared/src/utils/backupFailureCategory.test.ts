@@ -39,6 +39,11 @@ const BINDING_CORPUS: Row[] = [
   ['failed', `${REAPER} Backup command timed out: Server-side timeout: no response from agent after 60 minutes`, 'timeout'],
   ['failed', 'publish_lease_expired: late result rejected — the publish lease expired before this result arrived', 'timeout'],
   ['failed', 'could not ask to continue interrupted snapshot snapshot-1: storage session: session is no longer usable: renew rejected with status 410', 'storage'],
+  ['failed', 'disk_full: /work needs 4096 bytes, 0 free (no space left on device). Nothing published. The next run resumes.', 'device_disk_low'],
+  ['failed', 'manifest_over_server_cap: update the Breeze server', 'configuration'],
+  ['failed', 'publish failed: manifest_over_server_cap', 'configuration'],
+  ['failed', 'storage session: manifest_over_server_cap: update the Breeze server', 'configuration'],
+  ['failed', 'backup helper exited: manifest_over_server_cap', 'configuration'],
   ['failed', 'failed to upload file to s3 with multipart upload: AccessDenied: Access Denied', 'storage'],
   ['failed', 'base_retired: late result rejected — the base snapshot was retired before this result arrived', 'storage'],
   ['failed', 'backup helper exited unexpectedly', 'agent'],
@@ -86,6 +91,8 @@ const WRITER_CORPUS: Row[] = [
   ['failed', 'Update the Breeze agent on this device, then try again. Backups now require secure storage access, and the backup component on this device has not reported support for it.', 'agent'],
   ['failed', 'The backup was not started: it could not be queued again while waiting for the device to report its backup features. Run the backup again.', 'agent'],
   ['failed', 'Malformed backup result payload: status: Invalid input', 'agent'],
+  ['failed', 'The device reported success but sent no backup details, so there is no restore point', 'agent'],
+  ['failed', 'The device reported success but sent no backup details, so there is no restore point; VSS shadow copy could not be created', 'agent'],
 
   // Worker: configuration and scope.
   ['failed', 'Backup config not found', 'configuration'],
@@ -246,9 +253,9 @@ const WRITER_CORPUS: Row[] = [
 ];
 
 describe('classifyBackupFailure (#11027)', () => {
-  it('declares the nine categories the UI has copy for', () => {
+  it('declares the ten categories the UI has copy for', () => {
     expect([...BACKUP_FAILURE_CATEGORIES]).toEqual([
-      'device_offline', 'timeout', 'storage', 'staging_volume_low', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
+      'device_offline', 'timeout', 'storage', 'staging_volume_low', 'device_disk_low', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
     ]);
   });
 

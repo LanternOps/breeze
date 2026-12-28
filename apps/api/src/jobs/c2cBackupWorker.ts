@@ -24,6 +24,7 @@ import {
 } from './c2cEnqueue';
 import { createC2cSyncJobIfIdle } from '../services/c2cJobCreation';
 import { isFeatureVisible } from '../services/featureMaturity';
+import { reportUnevaluableSchedule } from '../services/unevaluableScheduleReport';
 import {
   authorizeAndFinalizeC2cQueuedWork,
   type C2cQueuedAuthorizationDependencies,
@@ -113,7 +114,13 @@ async function processCheckSchedules(): Promise<{ enqueued: number; skipped?: 'f
     const schedule = config.schedule as C2cSchedule | null;
     if (!schedule?.frequency) continue;
 
-    const isDue = isScheduleDue(schedule, now);
+    let isDue: boolean;
+    try {
+      isDue = isScheduleDue(schedule, now);
+    } catch {
+      reportUnevaluableSchedule({ kind: 'cloud_backup_config', id: config.id }, 'malformed_schedule');
+      continue;
+    }
     if (!isDue) continue;
 
     const created = await createC2cSyncJobIfIdle({

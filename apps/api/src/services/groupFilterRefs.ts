@@ -4,26 +4,17 @@ import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
+import { collectGroupRefs, MAX_DEPENDENT_GROUP_WALK, referencingGroups, type FilterNode } from './groupFilterRefCollect';
+
+// Pure, so the per-device evaluator can load them without this module.
+export { MAX_DEPENDENT_GROUP_WALK, referencingGroups };
 
 // #9179: dynamic groups can now exclude other groups (groupId notEquals /
 // notIn). A dynamic group that references itself, or two dynamic groups that
 // reference each other, would have membership that depends on its own previous
 // evaluation and can oscillate, so such filters are refused on save.
 
-type FilterNode = { conditions?: unknown[]; field?: string; operator?: string; value?: unknown };
-
-/** Every group id a filter references through `groupId` (any operator). */
-export function collectGroupRefs(filter: unknown, out: Set<string> = new Set()): Set<string> {
-  const node = filter as FilterNode | null;
-  if (!node || typeof node !== 'object') return out;
-  if (Array.isArray(node.conditions)) {
-    for (const c of node.conditions) collectGroupRefs(c, out);
-  } else if (node.field === 'groupId') {
-    const vals = Array.isArray(node.value) ? node.value : [node.value];
-    for (const v of vals) if (typeof v === 'string') out.add(v);
-  }
-  return out;
-}
+export { collectGroupRefs };
 
 /**
  * Depth-first search for a path from `selfId` back to itself. `directRefs` are
@@ -83,6 +74,25 @@ export function groupReferenceGraph(groups: readonly OrgRuleGroup[]): Map<string
   return graph;
 }
 
+/**
+ * An organization's rule groups with what the save checks derive from them,
+ * built once: a batch caller classifying many rows of one organization builds
+ * this once per organization instead of once per row (#13435).
+ */
+export interface OrgRuleIndex {
+  rules: readonly OrgRuleGroup[];
+  byId: ReadonlyMap<string, OrgRuleGroup>;
+  /** `groupReferenceGraph(rules)`. */
+  graph: ReadonlyMap<string, ReadonlySet<string>>;
+  /** `referencingGroups(graph)`. */
+  referencedBy: ReadonlyMap<string, readonly string[]>;
+}
+
+export function orgRuleIndex(rules: readonly OrgRuleGroup[]): OrgRuleIndex {
+  const graph = groupReferenceGraph(rules);
+  return { rules, byId: new Map(rules.map((rule) => [rule.id, rule])), graph, referencedBy: referencingGroups(graph) };
+}
+
 /** The cycle path if saving `filter` on `groupId` would create one, over the org's rules in `graph`. */
 export function findCycleInGraph(
   groupId: string,
@@ -95,28 +105,18 @@ export function findCycleInGraph(
   return findGroupFilterCycle(groupId, refs, graph);
 }
 
-/** Most referencing groups one save re-evaluates; a save with more is refused. */
-export const MAX_DEPENDENT_GROUP_WALK = 50;
-
 /**
  * Every group whose rule references `groupId` through a group condition,
  * transitively, ordered so a group comes after the groups it references
  * within the set. `graph` maps each group to the groups its rule references.
  * Terminates on stored reference cycles; their members are appended in walk
- * order.
+ * order. `referencedBy`: `referencingGroups(graph)`, when the caller has it.
  */
 export function orderDependentGroups(
   groupId: string,
   graph: ReadonlyMap<string, ReadonlySet<string>>,
+  referencedBy: ReadonlyMap<string, readonly string[]> = referencingGroups(graph),
 ): string[] {
-  const referencedBy = new Map<string, string[]>();
-  for (const [id, refs] of graph) {
-    for (const ref of refs) {
-      const list = referencedBy.get(ref);
-      if (list) list.push(id);
-      else referencedBy.set(ref, [id]);
-    }
-  }
   const seen = new Set<string>([groupId]);
   const reachable: string[] = [];
   const queue = [groupId];

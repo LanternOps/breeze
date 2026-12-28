@@ -1,14 +1,21 @@
 import { Hono } from 'hono';
-import { ERROR_CODES } from '@breeze/shared';
 import { basename } from 'node:path';
 import { zValidator } from '../../lib/validation';
-import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
+import {
+  authMiddleware,
+  dbAccessContextFromAuth,
+  requirePermission,
+  requireScope,
+  withAuthDbAccessContext,
+} from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
-import { executeCommand, CommandTypes } from '../../services/commandQueue';
+import { executeCommandWithCallerPrecheck, CommandTypes } from '../../services/commandQueue';
 import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import { auditSensitiveRead } from '../../services/sensitiveReadAudit';
 import { getDeviceWithOrgAndSiteCheck, requireDevicesExecute, SITE_ACCESS_DENIED } from './helpers';
+import { targetRefusal } from './devicePaths';
+import { executeWrite } from './deviceWrite';
 import { isAgentConfigPath } from './sensitiveTargets';
 import {
   isCommandFailure,
@@ -20,7 +27,21 @@ import {
 } from './fileBrowserHelpers';
 import { deviceIdParamSchema, fileListQuerySchema, fileDownloadQuerySchema, fileCopyBodySchema, fileMoveBodySchema, fileMkdirBodySchema, fileDeleteBodySchema, fileTrashRestoreBodySchema, fileTrashPurgeBodySchema, fileUploadBodySchema } from './schemas';
 
+// Registered in middleware/selfManagedDbContextRoutes.ts: these handlers hold no
+// request transaction. The checks run in a short context of the caller, every
+// command is written and awaited with none held (copy, move, delete and restore
+// send one after the other), and each audit entry has its own.
 export const fileBrowserRoutes = new Hono();
+
+/** How many links the agent left out of a folder copy; undefined when none, or when it does not say. */
+function skippedLinksOf(stdout: string | undefined): number | undefined {
+  try {
+    const { skippedLinks } = JSON.parse(stdout || '{}');
+    return Number.isInteger(skippedLinks) && skippedLinks > 0 ? skippedLinks : undefined;
+  } catch {
+    return undefined; // The copy was done all the same.
+  }
+}
 
 // Upload, copy, move and mkdir write to the device with the agent's own
 // privileges, so they need the grant script execution needs (scripts:execute)
@@ -41,10 +62,10 @@ fileBrowserRoutes.get(
   zValidator('query', fileListQuerySchema),
   async (c) => {
     const { deviceId } = c.req.valid('param');
-    const { path } = c.req.valid('query');
+    const { path, limit } = c.req.valid('query');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -52,9 +73,10 @@ fileBrowserRoutes.get(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_LIST, {
-      path
-    }, { userId: auth.user?.id, timeoutMs: 30000 });
+    const result = await executeCommandWithCallerPrecheck(deviceId, CommandTypes.FILE_LIST, {
+      path,
+      ...(limit === undefined ? {} : { limit })
+    }, dbAccessContextFromAuth(auth), { userId: auth.user?.id, timeoutMs: 30000, expectedOrgId: device.orgId });
 
     if (isCommandFailure(result)) {
       const { message, status, code } = mapCommandFailure(result, 'Failed to list files.');
@@ -69,7 +91,8 @@ fileBrowserRoutes.get(
       // path so breadcrumbs, "go up" and the upload destination refer to a real
       // directory rather than to the alias file.
       const listedPath = typeof data.path === 'string' && data.path ? data.path : path;
-      return c.json({ data: data.entries || [], path: listedPath });
+      // `truncated`: the folder holds more than the agent listed.
+      return c.json({ data: data.entries || [], path: listedPath, truncated: data.truncated === true });
     } catch {
       // 500, not 502: Cloudflare replaces an origin 502 body with its own
       // branded page, which would blank this message on hosted deployments.
@@ -88,7 +111,7 @@ fileBrowserRoutes.get(
     const { deviceId } = c.req.valid('param');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -96,9 +119,10 @@ fileBrowserRoutes.get(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_LIST_DRIVES, {}, {
+    const result = await executeCommandWithCallerPrecheck(deviceId, CommandTypes.FILE_LIST_DRIVES, {}, dbAccessContextFromAuth(auth), {
       userId: auth.user?.id,
       timeoutMs: 15000,
+      expectedOrgId: device.orgId,
     });
 
     if (isCommandFailure(result)) {
@@ -129,7 +153,7 @@ fileBrowserRoutes.get(
     const { path } = c.req.valid('query');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -140,7 +164,7 @@ fileBrowserRoutes.get(
     // Reading file content back off the device is a privileged operation —
     // require devices:execute, matching the AI tool path (see
     // requireDevicesExecute for the parity rationale).
-    if (!(await requireDevicesExecute(c, auth))) {
+    if (!(await withAuthDbAccessContext(auth, () => requireDevicesExecute(c, auth)))) {
       return c.json({ error: 'Permission denied' }, 403);
     }
 
@@ -151,10 +175,10 @@ fileBrowserRoutes.get(
       return c.json({ error: 'Access to this path is not permitted', code: 'sensitive_path_denied' }, 403);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_READ, {
+    const result = await executeCommandWithCallerPrecheck(deviceId, CommandTypes.FILE_READ, {
       path,
       encoding: 'base64'
-    }, { userId: auth.user?.id, timeoutMs: 30000 });
+    }, dbAccessContextFromAuth(auth), { userId: auth.user?.id, timeoutMs: 30000, expectedOrgId: device.orgId });
 
     if (isCommandFailure(result)) {
       // The local `not found` test that used to live here is now part of
@@ -222,7 +246,7 @@ fileBrowserRoutes.post(
     const { deviceId } = c.req.valid('param');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -242,11 +266,11 @@ fileBrowserRoutes.post(
     const sizeBytes = Buffer.byteLength(body.content, 'utf8');
     const timeoutMs = sizeBytes > 1024 * 1024 ? 120000 : 30000;
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_WRITE, {
+    const result = await executeWrite(deviceId, CommandTypes.FILE_WRITE, {
       path: body.path,
       content: body.content,
       encoding: body.encoding
-    }, { userId: auth.user?.id, timeoutMs });
+    }, { userId: auth.user?.id, timeoutMs, expectedOrgId: device.orgId }, dbAccessContextFromAuth(auth));
 
     await createAuditLog({
       orgId: device.orgId,
@@ -264,7 +288,7 @@ fileBrowserRoutes.post(
       ipAddress: getTrustedClientIpOrUndefined(c),
       result: isCommandFailure(result) ? 'failure' : 'success',
       errorMessage: isCommandFailure(result) ? auditErrorMessage(result) : undefined,
-    });
+    }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
 
     if (isCommandFailure(result)) {
       const body = buildSingleItemUploadBody(result, 'Failed to write file.');
@@ -304,7 +328,7 @@ fileBrowserRoutes.post(
     const { items } = c.req.valid('json');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -328,47 +352,45 @@ fileBrowserRoutes.post(
         });
         continue;
       }
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_COPY, {
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-        }, { userId: auth.user?.id, timeoutMs: 60000 });
-
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: success ? 'success' : 'failure',
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
-
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_copy',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
+      const refusal = targetRefusal(device.osType, item.sourcePath, item.destPath, 'copied');
+      if (refusal) {
+        results.push({ sourcePath: item.sourcePath, destPath: item.destPath, status: 'failure', ...refusal });
+        continue;
       }
+      const result = await executeWrite(deviceId, CommandTypes.FILE_COPY, {
+        sourcePath: item.sourcePath,
+        destPath: item.destPath,
+      }, { userId: auth.user?.id, timeoutMs: 60000, expectedOrgId: device.orgId }, dbAccessContextFromAuth(auth));
+
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      const skippedLinks = success ? skippedLinksOf(result.stdout) : undefined;
+      results.push({
+        sourcePath: item.sourcePath,
+        destPath: item.destPath,
+        status: success ? 'success' : 'failure',
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+        // Links are never copied. How many that was, when the agent says it.
+        skippedLinks,
+      });
+
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_copy',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined, skippedLinks },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     // Always 200: the batch itself was processed, and `results` carries each
@@ -392,7 +414,7 @@ fileBrowserRoutes.post(
     const { items } = c.req.valid('json');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -414,47 +436,42 @@ fileBrowserRoutes.post(
         });
         continue;
       }
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_RENAME, {
-          oldPath: item.sourcePath,
-          newPath: item.destPath,
-        }, { userId: auth.user?.id, timeoutMs: 60000 });
-
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: success ? 'success' : 'failure',
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
-
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_move',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
+      const refusal = targetRefusal(device.osType, item.sourcePath, item.destPath, 'moved');
+      if (refusal) {
+        results.push({ sourcePath: item.sourcePath, destPath: item.destPath, status: 'failure', ...refusal });
+        continue;
       }
+      const result = await executeWrite(deviceId, CommandTypes.FILE_RENAME, {
+        oldPath: item.sourcePath,
+        newPath: item.destPath,
+      }, { userId: auth.user?.id, timeoutMs: 60000, expectedOrgId: device.orgId }, dbAccessContextFromAuth(auth));
+
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      results.push({
+        sourcePath: item.sourcePath,
+        destPath: item.destPath,
+        status: success ? 'success' : 'failure',
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+      });
+
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_move',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     // Always 200: the batch itself was processed, and `results` carries each
@@ -479,7 +496,7 @@ fileBrowserRoutes.post(
     const { path } = c.req.valid('json');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -493,10 +510,11 @@ fileBrowserRoutes.post(
       return c.json({ error: 'Access to this path is not permitted', code: 'sensitive_path_denied' }, 403);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_MKDIR, { path }, {
+    const result = await executeWrite(deviceId, CommandTypes.FILE_MKDIR, { path }, {
       userId: auth.user?.id,
       timeoutMs: 30000,
-    });
+      expectedOrgId: device.orgId,
+    }, dbAccessContextFromAuth(auth));
     const failed = isCommandFailure(result);
 
     // Caught, not awaited bare: the command has already run on the device, so an
@@ -548,7 +566,7 @@ fileBrowserRoutes.post(
     const { paths, permanent } = c.req.valid('json');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -569,47 +587,38 @@ fileBrowserRoutes.post(
         });
         continue;
       }
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_DELETE, {
-          path,
-          permanent,
-          recursive: true,
-          deletedBy: auth.user?.email || auth.user?.id,
-        }, { userId: auth.user?.id, timeoutMs: 30000 });
+      const result = await executeWrite(deviceId, CommandTypes.FILE_DELETE, {
+        path,
+        permanent,
+        recursive: true,
+        deletedBy: auth.user?.email || auth.user?.id,
+      }, { userId: auth.user?.id, timeoutMs: 30000, expectedOrgId: device.orgId }, dbAccessContextFromAuth(auth));
 
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        results.push({
-          path,
-          status: success ? 'success' : 'failure',
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      results.push({
+        path,
+        status: success ? 'success' : 'failure',
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+      });
 
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_delete',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { path, permanent, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          path,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
-      }
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_delete',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { path, permanent, unverified: failure?.unverified || undefined },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     // Always 200: the batch itself was processed, and `results` carries each
@@ -630,7 +639,7 @@ fileBrowserRoutes.get(
     const { deviceId } = c.req.valid('param');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -638,7 +647,7 @@ fileBrowserRoutes.get(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_TRASH_LIST, {}, { userId: auth.user?.id, timeoutMs: 30000 });
+    const result = await executeCommandWithCallerPrecheck(deviceId, CommandTypes.FILE_TRASH_LIST, {}, dbAccessContextFromAuth(auth), { userId: auth.user?.id, timeoutMs: 30000, expectedOrgId: device.orgId });
 
     if (isCommandFailure(result)) {
       const { message, status, code } = mapCommandFailure(result, 'Failed to list trash.');
@@ -647,7 +656,7 @@ fileBrowserRoutes.get(
 
     try {
       const data = JSON.parse(result.stdout || '{}');
-      return c.json({ data: data.items || [] });
+      return c.json({ data: data.items || [], truncated: data.truncated === true });
     } catch {
       // 500, not 502: Cloudflare replaces an origin 502 body with its own
       // branded page, which would blank this message on hosted deployments.
@@ -668,7 +677,7 @@ fileBrowserRoutes.post(
     const { trashIds } = c.req.valid('json');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -678,55 +687,46 @@ fileBrowserRoutes.post(
 
     const results = [];
     for (const trashId of trashIds) {
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_TRASH_RESTORE, {
-          trashId,
-        }, { userId: auth.user?.id, timeoutMs: 30000 });
+      const result = await executeWrite(deviceId, CommandTypes.FILE_TRASH_RESTORE, {
+        trashId,
+      }, { userId: auth.user?.id, timeoutMs: 30000, expectedOrgId: device.orgId }, dbAccessContextFromAuth(auth));
 
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        let restoredPath: string | undefined;
-        if (success) {
-          try {
-            const data = JSON.parse(result.stdout || '{}');
-            restoredPath = data.restoredPath;
-          } catch (parseErr) {
-            console.error(`[fileBrowser] failed to parse restore response for device ${deviceId}:`, parseErr instanceof Error ? parseErr.message : parseErr);
-          }
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      let restoredPath: string | undefined;
+      if (success) {
+        try {
+          const data = JSON.parse(result.stdout || '{}');
+          restoredPath = data.restoredPath;
+        } catch (parseErr) {
+          console.error(`[fileBrowser] failed to parse restore response for device ${deviceId}:`, parseErr instanceof Error ? parseErr.message : parseErr);
         }
-
-        results.push({
-          trashId,
-          status: success ? 'success' : 'failure',
-          restoredPath,
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
-
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_restore',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { trashId, restoredPath, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          trashId,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
       }
+
+      results.push({
+        trashId,
+        status: success ? 'success' : 'failure',
+        restoredPath,
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+      });
+
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_restore',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { trashId, restoredPath, unverified: failure?.unverified || undefined },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     return c.json({ results });
@@ -745,7 +745,7 @@ fileBrowserRoutes.post(
     const body = c.req.valid('json');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -753,11 +753,13 @@ fileBrowserRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_TRASH_PURGE, {
-      trashIds: body.trashIds || [],
-    }, { userId: auth.user?.id, timeoutMs: 30000 });
+    const result = await executeWrite(deviceId, CommandTypes.FILE_TRASH_PURGE, {
+      // The agent takes an empty list as "everything"; the schema lets it pass only with `purgeAll`.
+      trashIds: body.trashIds ?? [],
+    }, { userId: auth.user?.id, timeoutMs: 30000, expectedOrgId: device.orgId }, dbAccessContextFromAuth(auth));
 
     const success = !isCommandFailure(result);
+    const failure = success ? null : buildCommandFailureResponse(result, 'Failed to purge trash.', { mutating: true });
 
     await createAuditLog({
       orgId: device.orgId,
@@ -769,22 +771,22 @@ fileBrowserRoutes.post(
       resourceName: device.hostname ?? device.id,
       details: {
         trashIds: body.trashIds,
-        purgeAll: !body.trashIds,
-        unverified: result.status === 'timeout' ? true : undefined,
+        purgeAll: body.purgeAll === true,
+        unverified: failure?.body.unverified,
       },
       ipAddress: getTrustedClientIpOrUndefined(c),
       result: success ? 'success' : 'failure',
       errorMessage: success ? undefined : auditErrorMessage(result),
     }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
 
-    if (isCommandFailure(result)) {
-      const { message, status, code } = mapCommandFailure(result, 'Failed to purge trash.', { mutating: true });
-      return c.json({ error: message, code }, status);
-    }
+    if (failure) return c.json(failure.body, failure.status);
 
     try {
       const data = JSON.parse(result.stdout || '{}');
-      return c.json({ success: true, purged: data.purged || 0 });
+      if (typeof data.purged !== 'number') throw new Error('no purge count in the answer');
+      // The device goes on past an item it cannot remove: "<trash id>: <reason>" for each.
+      const errors = (Array.isArray(data.errors) ? data.errors : []).filter((entry: unknown) => typeof entry === 'string');
+      return c.json({ success: true, purged: data.purged, ...(errors.length > 0 ? { errors } : {}) });
     } catch (parseErr) {
       console.error(`[fileBrowser] failed to parse purge response for device ${deviceId}:`, parseErr instanceof Error ? parseErr.message : parseErr);
       return c.json({ success: true, warning: 'Could not confirm purge count from agent' });

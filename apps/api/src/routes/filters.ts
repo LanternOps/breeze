@@ -11,7 +11,8 @@
  * group id when the caller can see that group, and 404 (as GET) otherwise.
  * Row writes match only unconverted rows (`converted_at IS NULL`), so an edit
  * never lands on a row converted under the old rule. POST and PATCH refuse a
- * rule the engine cannot run. Every CRUD route carries `Deprecation: true`.
+ * rule the engine cannot run. Every CRUD route carries `Deprecation: true`
+ * and `Sunset: SAVED_FILTER_SHIM_SUNSET`.
  */
 import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -23,9 +24,12 @@ import { deviceGroups, savedFilters } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import type { UserPermissions } from '../services/permissions';
 import { groupSiteAllowed } from './groups';
-import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterConditionGroup } from '../services/filterEngine';
+import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError, FilterConditionGroup } from '../services/filterEngine';
+import { checkRequestRule } from '../services/requestRule';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
+import { createRunRuleJudge, runReachRule, seesWholeTarget, targetCountFields, targetOwnerProblem, targetOwnerSchema } from '../services/targetCount';
 import { writeRouteAudit } from '../services/auditEvents';
+import { MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { PERMISSIONS } from '../services/permissions';
 import {
   filterConditionGroupSchema,
@@ -65,10 +69,18 @@ const previewQuerySchema = z.object({
 
 filterRoutes.use('*', authMiddleware);
 
-/** The saved filter CRUD routes are deprecated; a later wave adds `Sunset`. */
+/**
+ * When the saved filter CRUD routes go (RFC 8594 HTTP-date): the release that
+ * drops `saved_filters` (#13184 W6b). Set in W6a (#13194) and provisional: the
+ * owner has not ruled the date, so it lives here alone.
+ */
+export const SAVED_FILTER_SHIM_SUNSET = 'Sun, 31 Jan 2027 23:59:59 GMT';
+
+/** The saved filter CRUD routes are deprecated and carry their `Sunset` date. */
 const deprecated: MiddlewareHandler = async (c, next) => {
   await next();
   c.res.headers.set('Deprecation', 'true');
+  c.res.headers.set('Sunset', SAVED_FILTER_SHIM_SUNSET);
 };
 
 function convertedResponse(c: { json(body: unknown, status: 410): Response }, id: string): Response {
@@ -137,7 +149,8 @@ function mapFilterRow(filter: typeof savedFilters.$inferSelect): SavedFilterResp
     orgId: filter.orgId,
     name: filter.name,
     description: filter.description ?? null,
-    conditions: filter.conditions,
+    // A stored rule too deep to serialize is returned as null (#13435).
+    conditions: storedRuleForResponse(filter.conditions),
     createdBy: filter.createdBy ?? null,
     createdAt: filter.createdAt.toISOString(),
     updatedAt: filter.updatedAt.toISOString(),
@@ -270,25 +283,34 @@ filterRoutes.post(
     // sets it so its preview matches what membership evaluation will
     // materialize (#9933); the device list, whose "show removed" view needs
     // them, leaves it unset.
-    excludeDecommissioned: z.boolean().optional()
+    excludeDecommissioned: z.boolean().optional(),
+    // Whose target this is: adds `organizationCount` and `partial` to the answer.
+    owner: targetOwnerSchema.optional(),
+    // The rule is a target that is run: removed and quarantined devices are left
+    // out, and an organization in which the run would refuse the rule counts none.
+    forRun: z.boolean().optional()
   })),
   async (c) => {
     const auth = c.get('auth');
-    const { conditions, limit, idsOnly, excludeDecommissioned } = c.req.valid('json');
+    const { conditions: sent, limit, idsOnly, owner, forRun, ...body } = c.req.valid('json');
+    const excludeDecommissioned = forRun ? true : body.excludeDecommissioned;
 
-    // Validate field/operator names (and regex length) up front so an unknown
-    // field or over-long `matches` pattern returns a clean 400 instead of a 500
-    // from the engine's getColumnForField throw (issue #1044, item 3).
-    const validation = validateFilter(conditions as unknown as FilterConditionGroup);
-    if (!validation.valid) {
-      return c.json({ error: 'Invalid filter', details: validation.errors }, 400);
+    // Checked in full as sent, up front, so an unknown field, an over-long
+    // `matches` pattern (issue #1044, item 3) or a value its column cannot
+    // read (#14387) returns a clean 400; the form returned is what runs.
+    const checked = checkRequestRule(sent as unknown as FilterConditionGroup);
+    if (!checked.ok) {
+      return c.json({ error: 'Invalid filter', details: checked.errors }, 400);
     }
+    const conditions = checked.filter;
 
     // Honor a pinned ?orgId= (the web client injects the current org-scope
     // selection via fetchWithAuth). Without it the preview spans every
     // accessible org, which over-counts when a partner user is scoped to a
     // single org — the count then disagrees with the org-scoped device list.
     const pinnedOrgId = c.req.query('orgId');
+    const ownerProblem = targetOwnerProblem(owner, pinnedOrgId, auth);
+    if (ownerProblem) return c.json({ error: ownerProblem }, 400);
     let orgIds: string[] | null;
     if (pinnedOrgId) {
       if (!(await ensureOrgAccess(pinnedOrgId, auth))) {
@@ -299,11 +321,28 @@ filterRoutes.post(
       orgIds = await getOrgIdsForAuth(auth);
     }
     if (!orgIds || orgIds.length === 0) {
+      const none = targetCountFields(owner, 0, auth, auth.allowedSiteIds);
       if (idsOnly) {
-        return c.json({ data: { totalCount: 0, deviceIds: [], evaluatedAt: new Date().toISOString() } });
+        return c.json({ data: { totalCount: 0, deviceIds: [], evaluatedAt: new Date().toISOString(), ...none } });
       }
-      return c.json({ data: { totalCount: 0, devices: [], evaluatedAt: new Date().toISOString() } });
+      return c.json({ data: { totalCount: 0, devices: [], evaluatedAt: new Date().toISOString(), ...none } });
     }
+
+    const judge = forRun ? createRunRuleJudge(conditions) : null;
+    const counted = forRun ? runReachRule(conditions) : conditions;
+    let refusedOrgs = 0;
+    let organizationCount = 0;
+    const answerFields = () => {
+      // Only when no organization runs it: otherwise the number says it all.
+      // A group is judged for the whole target, so it is given as the reason
+      // only to a caller who sees all of it; a field is in the rule itself.
+      const refused = judge && refusedOrgs === orgIds.length
+        && (judge.fields.length > 0 || seesWholeTarget(owner, auth, auth.allowedSiteIds));
+      return {
+        ...targetCountFields(owner, organizationCount, auth, auth.allowedSiteIds),
+        ...(refused ? { runRefused: { fields: judge.fields } } : {})
+      };
+    };
 
     // idsOnly: skip the preview/enrichment path entirely and return the full
     // matching id set. evaluateFilter applies no row limit, so the per-org
@@ -314,13 +353,20 @@ filterRoutes.post(
       try {
         for (const orgId of orgIds) {
           evaluatingOrgId = orgId;
+          if (await judge?.refusedIn(orgId)) {
+            refusedOrgs += 1;
+            continue;
+          }
           const result = await evaluateFilter(
-            conditions as unknown as FilterConditionGroup,
+            counted,
             { orgId, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
           );
           deviceIds.push(...result.deviceIds);
+          if (result.deviceIds.length > 0) organizationCount += 1;
         }
       } catch (error) {
+        // The engine refuses the value before any statement runs (#14387).
+        if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter', details: [error.message] }, 400);
         if (!(error instanceof FilterQueryTimeoutError)) throw error;
         reportFilterPreviewTimeout(evaluatingOrgId);
         return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);
@@ -341,7 +387,8 @@ filterRoutes.post(
         data: {
           totalCount: deviceIds.length,
           deviceIds,
-          evaluatedAt: new Date().toISOString()
+          evaluatedAt: new Date().toISOString(),
+          ...answerFields()
         }
       });
     }
@@ -354,14 +401,21 @@ filterRoutes.post(
     try {
       for (const orgId of orgIds) {
         evaluatingOrgId = orgId;
+        if (await judge?.refusedIn(orgId)) {
+          refusedOrgs += 1;
+          continue;
+        }
         const preview = await evaluateFilterWithPreview(
-          conditions as unknown as FilterConditionGroup,
+          counted,
           { orgId, previewLimit: limit, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
         );
         totalCount += preview.totalCount;
+        if (preview.totalCount > 0) organizationCount += 1;
         allDevices.push(...preview.devices);
       }
     } catch (error) {
+      // The engine refuses the value before any statement runs (#14387).
+      if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter', details: [error.message] }, 400);
       if (!(error instanceof FilterQueryTimeoutError)) throw error;
       reportFilterPreviewTimeout(evaluatingOrgId);
       return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);
@@ -392,7 +446,8 @@ filterRoutes.post(
           status: device.status,
           lastSeenAt: device.lastSeenAt ? device.lastSeenAt.toISOString() : null
         })),
-        evaluatedAt: new Date().toISOString()
+        evaluatedAt: new Date().toISOString(),
+        ...answerFields()
       }
     });
   }
@@ -496,10 +551,11 @@ filterRoutes.post(
     }
 
     // The conversion job makes this row a device group; refuse a rule the
-    // engine cannot run before anything is written.
-    const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup);
-    if (!validation.valid) {
-      return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
+    // engine cannot run before anything is written. Checked as sent; the form
+    // returned is the one stored (#14387).
+    const checked = checkRequestRule(payload.conditions as unknown as FilterConditionGroup);
+    if (!checked.ok) {
+      return c.json({ error: 'Invalid filter conditions', details: checked.errors }, 400);
     }
 
     const [filter] = await db
@@ -508,7 +564,7 @@ filterRoutes.post(
         orgId: orgId!,
         name: payload.name,
         description: payload.description ?? null,
-        conditions: payload.conditions,
+        conditions: checked.filter,
         createdBy: auth.user.id
       })
       .returning();
@@ -581,17 +637,22 @@ filterRoutes.patch(
     }
 
     // Same check as POST: the conversion job makes this row a device group.
+    // The stored rule sent back unchanged (a rename) is read as it was
+    // accepted; any other rule, or one replacing a stored rule too deep to
+    // compare, is checked in full as sent, and the form returned is stored.
+    let conditions: FilterConditionGroup | undefined;
     if (payload.conditions !== undefined) {
-      const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup);
-      if (!validation.valid) {
-        return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
+      const checked = checkRequestRule(payload.conditions as unknown as FilterConditionGroup, { stored: filter.conditions });
+      if (!checked.ok) {
+        return c.json({ error: 'Invalid filter conditions', details: checked.errors }, 400);
       }
+      conditions = checked.filter;
     }
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };
     if (payload.name !== undefined) updates.name = payload.name;
     if (payload.description !== undefined) updates.description = payload.description;
-    if (payload.conditions !== undefined) updates.conditions = payload.conditions;
+    if (conditions !== undefined) updates.conditions = conditions;
 
     const [updated] = await db
       .update(savedFilters)
@@ -687,6 +748,11 @@ filterRoutes.post(
       filter = { id: group.id, orgId: group.orgId, name: group.name, conditions: group.filterConditions };
     }
 
+    // A stored rule too deep to walk is refused before the engine walks it (#13435).
+    if (storedRuleTooDeep(filter.conditions)) {
+      return c.json({ error: 'Invalid filter conditions', details: [`The rule is nested more than ${MAX_STORED_RULE_DEPTH} levels deep`] }, 400);
+    }
+
     let preview;
     try {
       preview = await evaluateFilterWithPreview(
@@ -694,6 +760,8 @@ filterRoutes.post(
         { orgId: filter.orgId, previewLimit: query.limit, allowedSiteIds: auth.allowedSiteIds }
       );
     } catch (error) {
+      // A stored rule holding a value the engine refuses (#14387).
+      if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter conditions', details: [error.message] }, 400);
       if (!(error instanceof FilterQueryTimeoutError)) throw error;
       reportFilterPreviewTimeout(filter.orgId);
       return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);

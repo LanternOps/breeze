@@ -1,4 +1,105 @@
+import { Counter, Gauge } from 'prom-client';
+import { metricsRegistry } from './metricsRegistry';
+
+function gcGauge(name: string, help: string) {
+  return new Gauge({ name: 'breeze_backup_gc_' + name, help, registers: [metricsRegistry] });
+}
+
+const additionalObjects = gcGauge('additional_retired_objects', 'Files counted or removed in the last retired cleanup pass');
+const additionalSnapshots = gcGauge('additional_retired_snapshots', 'Expired restore points with files counted or removed');
+const estimatedRuns = gcGauge('estimated_runs', 'Estimated capped cleanup runs for those files');
+const countPartial = gcGauge('count_partial', 'One if the last retired cleanup count was incomplete');
+
+// Keep the label set finite and identical across workers, including idle runs.
+export const backupGcSkipReasons = {
+  moved_configuration: 'a moved device uses a configuration from another organization',
+  missing_manifest: 'a live backup in another organization has no listed manifest',
+  legacy_helper: 'an old agent still uses this destination',
+  unresolved_fence: 'cleanup is waiting for an erasure check',
+  invalid_root: 'a backup has an invalid key root',
+  unreadable_destination: 'the server cannot read the destination',
+  no_time: 'there was no time left',
+  missing_configuration: 'the backup configuration is missing',
+  unsupported_layout: 'cleanup does not recognize the storage layout',
+  protected: 'a restore point is still protected',
+  unresolved_identity: 'cleanup could not confirm which destination holds the backup',
+  failed_key: 'a file could not be removed',
+  long_chain: 'too many later backups build on the expired one to check them all',
+} as const;
+export type BackupGcSkipReason = keyof typeof backupGcSkipReasons;
+const retiredSkips = new Gauge({
+  name: 'breeze_backup_gc_retired_skips',
+  help: 'Skips by reason in the last expired restore point cleanup pass',
+  labelNames: ['reason'] as const,
+  registers: [metricsRegistry],
+});
+
+const unrecordedBackups = gcGauge('unrecorded_backups', 'Finished backups in storage that this database does not know, kept by the last cleanup');
+// Not 0 before a cleanup has looked: that would say that there are none.
+unrecordedBackups.set(NaN);
+
+export function recordBackupGcUnrecorded(count: number): void {
+  unrecordedBackups.set(count);
+}
+
+export function recordBackupGcCounts(counts: {
+  objects: number;
+  snapshots: number;
+  runs: number;
+  partial: boolean;
+  skips?: Partial<Record<BackupGcSkipReason, number>>;
+}) {
+  additionalObjects.set(counts.objects);
+  additionalSnapshots.set(counts.snapshots);
+  estimatedRuns.set(counts.runs);
+  countPartial.set(Number(counts.partial));
+  for (const reason of Object.keys(backupGcSkipReasons) as BackupGcSkipReason[]) {
+    retiredSkips.labels(reason).set(counts.skips?.[reason] ?? 0);
+  }
+}
+
+const gcBlockReasons = [
+  'live_set_budget', 'manifest_unreadable', 'system_state_unreadable',
+  'cross_root', 'relist_failed', 'listing_failed', 'sweep_error',
+] as const;
+export type BackupGcBlockReason = typeof gcBlockReasons[number];
+
+// The split worker exposes this registry at /metrics without loading routes/metrics.
+// Use the same counter there and in combined deployments.
+const gcUnits = new Counter({
+  name: 'breeze_backup_gc_units_total',
+  help: 'Backup garbage collection units by sweep outcome and reason',
+  labelNames: ['outcome', 'reason'] as const,
+  registers: [metricsRegistry],
+});
+
+// Give increase() a baseline before the first failed sweep.
+for (const reason of gcBlockReasons) gcUnits.labels('blocked', reason).inc(0);
+gcUnits.labels('swept', 'none').inc(0);
+gcUnits.labels('deferred', 'fence_unresolved').inc(0);
+
+const budgetReasons = ['manifest_bytes', 'manifest_time', 'run_deadline'] as const;
+
+// Seed the series on the process running cleanup before the first sweep.
+export function initializeGcBudgetMetrics() {
+  for (const reason of budgetReasons) gcUnits.labels('deferred', reason).inc(0);
+}
+
+type GcUnitResult =
+  | [outcome: 'blocked', reason: BackupGcBlockReason]
+  | [outcome: 'swept', reason: 'none']
+  | [outcome: 'deferred', reason: 'fence_unresolved' | typeof budgetReasons[number]];
+
+export function recordBackupGcUnitMetric(...result: GcUnitResult): void {
+  gcUnits.labels(...result).inc();
+}
+
+export function recordBackupGcUnit(...result: GcUnitResult): void {
+  recorder.onGcUnit(...result);
+}
+
 type BackupMetricsRecorder = {
+  onGcUnit: typeof recordBackupGcUnitMetric;
   onDispatchFailure: (operation: string, reason: string, count?: number) => void;
   onVerificationSkip: (verificationType: string, reason: string, count?: number) => void;
   onRestoreTimeout: (commandType: string, count?: number) => void;
@@ -28,6 +129,7 @@ type BackupMetricsRecorder = {
 const noop = () => {};
 
 let recorder: BackupMetricsRecorder = {
+  onGcUnit: recordBackupGcUnitMetric,
   onDispatchFailure: noop,
   onVerificationSkip: noop,
   onRestoreTimeout: noop,
@@ -52,6 +154,7 @@ let recorder: BackupMetricsRecorder = {
 
 export function setBackupMetricsRecorder(next: Partial<BackupMetricsRecorder> | null | undefined): void {
   recorder = {
+    onGcUnit: next?.onGcUnit ?? recordBackupGcUnitMetric,
     onDispatchFailure: next?.onDispatchFailure ?? noop,
     onVerificationSkip: next?.onVerificationSkip ?? noop,
     onRestoreTimeout: next?.onRestoreTimeout ?? noop,
@@ -125,7 +228,7 @@ export function recordBackupReadDispatch(
 }
 
 /** Backup-helper protocols a device reports (routes/agents/heartbeat.ts). */
-export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint';
+export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint' | 'manifest_segments';
 
 /**
  * A device's backup helper reported a LOWER protocol version than the one
@@ -143,6 +246,7 @@ export type StorageSessionScope = 'snapshot_read' | 'snapshot_write';
 /** Agent-facing storage-session operations (routes/agents/storageSessions.ts). */
 export type StorageSessionOp =
   | 'resolve'
+  | 'head'
   | 'renew'
   | 'object'
   | 'resume'
@@ -152,8 +256,8 @@ export type StorageSessionOp =
   | 'list'
   | 'delete';
 
-/** How a presigned storage-session object URL may be used. */
-export type StorageSessionObjectMethod = 'GET' | 'PUT' | 'UPLOAD_PART';
+/** Method for a returned object URL or metadata result. */
+export type StorageSessionObjectMethod = 'GET' | 'PUT' | 'UPLOAD_PART' | 'HEAD';
 
 /**
  * One agent call to a storage-session endpoint, by the HTTP status it was
@@ -164,7 +268,7 @@ export function recordStorageSessionCall(scope: StorageSessionScope, op: Storage
   recorder.onStorageSessionCall(scope, op, status, count);
 }
 
-/** Presigned object URLs handed out by storage-session calls. */
+/** Presigned URLs and HEAD metadata returned by storage-session calls. */
 export function recordStorageSessionObjects(
   scope: StorageSessionScope,
   method: StorageSessionObjectMethod,
@@ -318,4 +422,17 @@ export function recordRestoreIntegrity(
   count = 1,
 ): void {
   recorder.onRestoreIntegrity(commandType, status, reason, count);
+}
+
+const storageRateGrants = new Counter({
+  name: 'breeze_backup_storage_session_rate_grants_total',
+  help: 'Storage session budget grants, by whether the call was credited above the base rate (floor also counts calls that needed no extra)',
+  labelNames: ['rate'] as const,
+  registers: [metricsRegistry],
+});
+storageRateGrants.labels('floor').inc(0);
+storageRateGrants.labels('boosted').inc(0);
+
+export function recordStorageRateGrant(rate: 'floor' | 'boosted'): void {
+  storageRateGrants.labels(rate).inc();
 }

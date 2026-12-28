@@ -7,6 +7,9 @@ import { resetHypervCheckpointAvailabilityCache } from '../../hooks/useHypervChe
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -72,7 +75,6 @@ describe('BackupProfilesTab Hyper-V backup method (#13125 W07b)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetHypervCheckpointAvailabilityCache();
-    HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
   it('hides the method select while the method is unavailable, with no note for export', async () => {

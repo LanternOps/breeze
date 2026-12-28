@@ -457,6 +457,19 @@ it('imports a product into the catalog with a distributor snapshot', async () =>
   expect(enrichMocks.enrichDistributorListing).not.toHaveBeenCalled(); // aiCleanup unset → no AI
 });
 
+it.each([
+  [false, undefined, false],
+  [true, undefined, true],
+  [false, true, true], // the caller's own answer wins
+])('auto-tax hardware %s, item taxable %s: stored as %s', async (autoTaxHardware, taxable, expected) => {
+  const createSpy = vi.mocked(createCatalogItem).mockResolvedValue({ id: 'item-tax' } as any);
+  mocks.db.select.mockReset();
+  mocks.db.select.mockReturnValue(selectChain([{ autoTaxHardware }]));
+  const product = { source: 'td_synnex_ec_express' as const, synnexSku: '1', mfgPartNo: 'M', manufacturer: 'Dell', status: 'ACTIVE', name: 'Dock', description: null, currency: 'USD', cost: 10, msrp: 20, discount: null, totalQty: 1, warehouses: [], weight: null, parcelShippable: 'Y', raw: {} };
+  await importEcExpressCatalogItem({ product, item: { name: 'Dock', unitPrice: 20, taxable } }, actor, dbCtx);
+  expect(createSpy.mock.calls.at(-1)![0].taxable).toBe(expected);
+});
+
 it('stores the cost as NULL (not partner currency) when the distributor feed currency is null (#3775 review #2)', async () => {
   const createSpy = vi.mocked(createCatalogItem).mockResolvedValue({ id: 'item-null-currency' } as any);
   const product = { source: 'td_synnex_ec_express' as const, synnexSku: '8938996', mfgPartNo: 'DELL-U2724DE', manufacturer: 'Dell', status: 'ACTIVE', name: 'Dell U2724DE', description: 'Dell U2724DE', currency: null, cost: 400, msrp: 575, discount: null, totalQty: 20, warehouses: [], weight: 20.50, parcelShippable: 'Y', raw: {} };

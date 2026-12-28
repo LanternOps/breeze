@@ -233,7 +233,7 @@ export async function main(argv, { makeGitHub = (budget) => createGitHub({ token
   if (opts.command === 'metrics') {
     const stateDir = opts.stateDir ?? DEFAULT_STATE_DIR;
     const history = History.fromSightings(readJsonl(join(stateDir, 'sightings.jsonl')));
-    const rows = await weekMetrics(gh, { repo: opts.repo, week: opts.week, decisionsLog: readJsonl(join(stateDir, 'decisions.jsonl')), apiBudget: opts.budget, ciYml: readCiYml(), repoRoot: REPO_ROOT, history, onError: (e) => process.stderr.write(`shepherd: metrics: ${e}\n`) });
+    const rows = await weekMetrics(gh, { repo: opts.repo, week: opts.week, decisionsLog: readJsonl(join(stateDir, 'decisions.jsonl')), reviewedLog: readJsonl(join(stateDir, 'reviewed', 'events.jsonl')), apiBudget: opts.budget, ciYml: readCiYml(), repoRoot: REPO_ROOT, history, onError: (e) => process.stderr.write(`shepherd: metrics: ${e}\n`) });
     process.stdout.write(opts.json ? `${JSON.stringify(rows, null, 2)}\n` : renderWeekly({ week: opts.week, rows }));
     process.stderr.write(`shepherd: metrics: ${gh.calls} API calls\n`);
     return 0;

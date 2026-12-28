@@ -1119,7 +1119,9 @@ release_isolation_linux() {
 uninstall_linux() {
   local agent_service="/etc/systemd/system/breeze-agent.service"
   local watchdog_service="/etc/systemd/system/breeze-watchdog.service"
-  local user_service="/usr/lib/systemd/user/breeze-agent-user.service"
+  local user_service="/etc/systemd/user/breeze-agent-user.service"
+  local user_service_wants="/etc/systemd/user/graphical-session.target.wants/breeze-agent-user.service"
+  local legacy_user_service="/usr/lib/systemd/user/breeze-agent-user.service"
   local xdg_autostart="/etc/xdg/autostart/breeze-agent-user.desktop"
   local ipc_dir="/var/run/breeze"
 
@@ -1150,7 +1152,7 @@ uninstall_linux() {
 
   rm -f "$agent_service"
   rm -f "$watchdog_service"
-  rm -f "$user_service"
+  rm -f "$user_service_wants" "$user_service" "$legacy_user_service"
   rm -f "$xdg_autostart"
   rm -f "$AGENT_BINARY"
   rm -f "$WATCHDOG_BINARY"
@@ -1544,6 +1546,18 @@ if [[ "\$OS" == "darwin" ]]; then
   info "The device should appear in your Breeze dashboard within 60 seconds."
   info "  Check status:  sudo launchctl list | grep breeze"
   info "  View logs:     tail -f /Library/Logs/Breeze/agent.log"
+
+  # What a person (or an MDM profile) still has to grant: macOS lets no
+  # installer do it (#15070). Same list as agent/internal/macperm. Text only.
+  echo ""
+  info "macOS permissions still to grant, in System Settings > Privacy & Security:"
+  info "  Full Disk Access:  breeze-desktop-helper, breeze-agent"
+  info "  Screen Recording:  breeze-desktop-helper"
+  info "  Accessibility:     breeze-desktop-helper"
+  info "If a program is not listed there, add it with the + button from:"
+  info "  \$INSTALL_DIR/breeze-desktop-helper"
+  info "  \$MACOS_AGENT_BIN"
+  info "Help: https://docs.breezermm.com/agents/macos-permissions/"
   exit 0
 fi
 

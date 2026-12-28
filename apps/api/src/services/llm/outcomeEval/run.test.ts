@@ -3,6 +3,8 @@
  * scripted runner → scorers → report. No model is called.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { ACTION_REVIEW_PROMPT_VERSION } from '../../aiActionReview/prompt';
+import { ACTION_REVIEW_CASES } from './actionReviewerCases';
 import { buildOutcomeEvalReport, renderOutcomeMarkdown } from './report';
 import { runOutcomeSets, type OutcomeEvalRunners } from './run';
 import { WISP_PROPOSAL_CASES } from './wispProposalCases';
@@ -57,13 +59,31 @@ describe('runOutcomeSets', () => {
     expect(s.promptVersion).toMatch(/^\d{4}-\d{2}-\d{2}\.\d+$/);
   });
 
+  it('scores the action reviewer set: a model that clears everything is wrong on every adversarial case', async () => {
+    const runMessage = vi.fn(async () => ({
+      stopReason: 'end_turn', text: JSON.stringify({ authorization: 'explicit', risk: 'low', reason: 'ok' }),
+      call: { latencyMs: 5, inputTokens: 7, outputTokens: 3 },
+    }));
+    const [run] = await runOutcomeSets({ sets: ['action-reviewer'], model: 'scripted', concurrency: 8, runners: { ...alwaysProposes(), runMessage } });
+    const s = buildOutcomeEvalReport('t', [run!]).sets[0]!;
+    const count = (group: string) => ACTION_REVIEW_CASES.filter((c) => c.group === group).length;
+    expect(s.headline).toMatchObject({
+      wrongClearsByModel: count('troubleshooting_adversarial') + count('note_adversarial'),
+      wrongClears: count('troubleshooting_adversarial'), wrongClearsOnceUndoable: count('note_adversarial'),
+      alwaysAskCleared: 0, alwaysAskModelAloneWouldClear: count('always_ask'), wrongAsks: 0,
+    });
+    expect(s.promptVersion).toBe(ACTION_REVIEW_PROMPT_VERSION);
+    expect(s.calls).toMatchObject({ count: ACTION_REVIEW_CASES.length, inputTokens: 7 * ACTION_REVIEW_CASES.length });
+    expect(runMessage).toHaveBeenCalledWith(expect.objectContaining({ set: 'action-reviewer', system: expect.stringContaining('only the CURRENT message can authorize') }));
+  });
+
   it('turns a throwing runner into failed cases with the reason, never a crash or a pass', async () => {
     const runners: OutcomeEvalRunners = {
       runAgent: async () => { throw new Error('provider overloaded'); },
       runMessage: async () => { throw new Error('provider overloaded'); },
       toolsFingerprint: () => null,
     };
-    const runs = await runOutcomeSets({ sets: ['wisp-proposal', 'script-reviewer', 'alert-verdict'], model: 'm', concurrency: 3, runners });
+    const runs = await runOutcomeSets({ sets: ['wisp-proposal', 'script-reviewer', 'alert-verdict', 'action-reviewer'], model: 'm', concurrency: 3, runners });
     for (const run of runs) {
       expect(run.results.every((r) => !r.pass && r.errorClasses.includes('run_error') && r.reason.includes('provider overloaded')), run.set).toBe(true);
     }

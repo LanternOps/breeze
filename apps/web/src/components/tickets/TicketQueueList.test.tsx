@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -257,6 +257,16 @@ describe('TicketQueueList listbox semantics', () => {
     expect(onToggleSelect).toHaveBeenCalledWith('tk-1');
   });
 
+  it('keeps the row menus out of the listbox, which may own options only, in the order of the rows', () => {
+    render(<TicketQueueList tickets={three} selectedId="tk-2" onSelect={vi.fn()} loading={false} rowActions={() => [{ id: 'open', label: 'Open ticket', onSelect: vi.fn() }]} />);
+    const listbox = screen.getByRole('listbox', { name: 'Ticket queue' });
+    expect(within(listbox).queryAllByRole('button')).toEqual([]);
+    const menus = screen.getAllByRole('button');
+    expect(menus.map((b) => b.dataset.testid)).toEqual(['ticket-row-menu-tk-1', 'ticket-row-menu-tk-2', 'ticket-row-menu-tk-3']);
+    // One tab stop, beside the active row.
+    expect(menus.map((b) => b.tabIndex)).toEqual([-1, 0, -1]);
+  });
+
   it('omits aria-checked when the host offers no bulk selection', () => {
     render(<TicketQueueList tickets={three} selectedId="tk-1" onSelect={vi.fn()} loading={false} />);
     expect(screen.getByTestId('ticket-row-tk-1')).not.toHaveAttribute('aria-checked');
@@ -375,5 +385,28 @@ describe('TicketQueueList Wants a person chip (#13240 W07)', () => {
     );
     expect(screen.getByTestId('ticket-row-merged-tk-m')).toHaveTextContent('Merged');
     expect(screen.getByTestId('ticket-row-wants-person-tk-m')).toHaveTextContent('Wants a person');
+  });
+});
+
+describe('unread reply count', () => {
+  it('names positive counts and omits zero and missing counts', () => {
+    render(
+      <TicketQueueList
+        tickets={[
+          makeTicket({ id: 'one', unreadReplies: 1 }),
+          makeTicket({ id: 'many', unreadReplies: 3 }),
+          makeTicket({ id: 'zero', unreadReplies: 0 }),
+          makeTicket({ id: 'absent' }),
+        ]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        loading={false}
+      />
+    );
+    expect(screen.getByTestId('ticket-row-unread-one')).toHaveAccessibleName('1 unread reply');
+    expect(screen.getByTestId('ticket-row-unread-many')).toHaveAccessibleName('3 unread replies');
+    expect(screen.getByTestId('ticket-row-unread-many')).toHaveTextContent('3');
+    expect(screen.queryByTestId('ticket-row-unread-zero')).toBeNull();
+    expect(screen.queryByTestId('ticket-row-unread-absent')).toBeNull();
   });
 });

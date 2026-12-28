@@ -12,8 +12,21 @@
  * - Remove: `POST /device-groups/:id/devices/remove`, which answers 200 with one outcome per
  *   device, so a 200 is NOT a success by itself — `summarizeBulkGroupRemove` decides the tone.
  */
+import { BULK_GROUP_MEMBERSHIP_CAP } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction } from '../../lib/runAction';
+
+/**
+ * `ids` in order, in batches of at most `BULK_GROUP_MEMBERSHIP_CAP` (the
+ * per-request cap of the membership routes). For a writer that may hold more
+ * than one request's worth, such as a static group's member chooser.
+ */
+export function membershipBatches(ids: readonly string[]): string[][] {
+  const size = BULK_GROUP_MEMBERSHIP_CAP;
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) batches.push(ids.slice(i, i + size));
+  return batches;
+}
 
 export type BulkGroupAddResult = { added: number; skipped: number; total: number };
 

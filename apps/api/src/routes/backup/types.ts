@@ -82,6 +82,11 @@ export type BackupJob = {
   fileCount?: number | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  /** What the job backed up, as far as its row says (absent on seed data). */
+  backupMode?: string | null;
+  backupType?: string | null;
+  featureLinkId?: string | null;
+  modeTargets?: unknown;
 };
 
 export type BackupSnapshot = {
@@ -106,7 +111,7 @@ export type BackupSnapshot = {
   immutabilityEnforcement?: 'application' | 'provider' | null;
   requestedImmutabilityEnforcement?: 'application' | 'provider' | null;
   immutabilityFallbackReason?: string | null;
-  retentionBlockedReason?: 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
+  retentionBlockedReason?: 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | 'last_complete' | null;
 };
 
 export type SnapshotTreeItem = {
@@ -156,6 +161,7 @@ export type BackupVerification = {
   completedAt?: string | null;
   restoreTimeSeconds?: number | null;
   filesVerified: number;
+  filesChecked?: number;
   filesFailed: number;
   sizeBytes?: number | null;
   details?: Record<string, unknown> | null;

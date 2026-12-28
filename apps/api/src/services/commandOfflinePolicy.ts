@@ -179,6 +179,13 @@ const LIVE: readonly string[] = [
   // self-consistent class for them.
   'network_discovery',
   'network_discovery_guarded',
+  // Like the base types, which are sent to a connected agent only: a check is one
+  // measurement for one interval, and a late one is of no use.
+  'snmp_poll_guarded',
+  'network_ping_guarded',
+  'network_tcp_check_guarded',
+  'network_http_check_guarded',
+  'network_dns_check_guarded',
   'update_agent',
   'update_watchdog',
   'restart_agent',
@@ -229,6 +236,12 @@ const LIVE_ONLY: readonly string[] = [
   // barrier (commandClaimEligibility.ts), so a reboot held by in-flight work
   // expires visibly instead of firing late.
   C.FORCE_REBOOT,
+  // #14375: Lock a device's signed-in session. A lock that reaches a laptop
+  // hours later locks whoever is signed in by then, so it waits 15 minutes
+  // (the route caps it there: services/deviceLock.ts) and then expires; the
+  // claim never takes it past that deadline and the reaper records it. Not a
+  // power-state change, so it is NOT in the power-state barrier.
+  'lock',
 ];
 
 /**
@@ -283,12 +296,18 @@ const EXTRA_ROUTE_TYPES: readonly string[] = [
   'reboot',
   'shutdown',
   'reboot_safe_mode',
+  'lock',
   'schedule_reboot',
   'update',
   'set_auto_update',
   'wake',
   'network_discovery',
   'network_discovery_guarded',
+  'snmp_poll_guarded',
+  'network_ping_guarded',
+  'network_tcp_check_guarded',
+  'network_http_check_guarded',
+  'network_dns_check_guarded',
   'update_agent',
   'update_watchdog',
   'restart_agent',
@@ -312,7 +331,10 @@ const STANDARD_REVIEWED: readonly string[] = [
   C.CIS_BENCHMARK,
   C.APPLY_CIS_REMEDIATION,
   C.PATCH_SCAN,
+  // #14130: a re-check queues like a scan; a repair like an install.
+  C.VERIFY_PACKAGES,
   C.INSTALL_PATCHES,
+  C.REPAIR_PACKAGE,
   C.ROLLBACK_PATCHES,
   C.SECURITY_SCAN,
   C.SECURITY_THREAT_QUARANTINE,

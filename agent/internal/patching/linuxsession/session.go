@@ -26,6 +26,13 @@ import (
 // count turns a pile of logins into a pile of zenity processes.
 const maxSessions = 8
 
+// maxEnumeratedSessions bounds how many logind sessions are QUERIED, as
+// distinct from how many graphical ones are returned (maxSessions). The two
+// differ on purpose: tty, ssh and greeter sessions are all enumerated and then
+// filtered out, so a single cap would let cheap non-graphical logins crowd the
+// real desktops out of the list.
+const maxEnumeratedSessions = 64
+
 // defaultWaylandDisplay is the socket every mainstream compositor opens in
 // XDG_RUNTIME_DIR. logind does not report it — its Display property is the X11
 // display — so it is assumed rather than read.
@@ -287,4 +294,63 @@ func (s GraphicalSession) XAuthorityCandidates() []string {
 		candidates = append(candidates, s.Home+"/.Xauthority")
 	}
 	return candidates
+}
+
+// parseSessionIDs reads the session ids from `loginctl list-sessions
+// --no-legend` output, capped at maxEnumeratedSessions; truncated is true when
+// more ids followed the cap.
+func parseSessionIDs(out string) (ids []string, truncated bool) {
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		// Capped at the ENUMERATION limit, not the graphical one. Capping the
+		// raw list at maxSessions would let a local user hide every real
+		// desktop behind eight tty or ssh logins, silently suppressing the
+		// reboot dialog for everyone else on the box.
+		if len(ids) >= maxEnumeratedSessions {
+			return ids, true
+		}
+		ids = append(ids, fields[0])
+	}
+	return ids, false
+}
+
+// LockListing is what the lock command reads from logind.
+type LockListing struct {
+	// Sessions are the local graphical user sessions found.
+	Sessions []GraphicalSession
+	// Unreadable are session ids whose show-session failed or ran out of
+	// time. Any of them may be a graphical session, so the lock reports each
+	// one as not locked rather than leaving it out.
+	Unreadable []string
+	// Truncated is true when logind listed more sessions than the agent
+	// reads (maxEnumeratedSessions).
+	Truncated bool
+}
+
+// LockableSessions queries each session id with show (logind's `show-session`
+// properties) and keeps the graphical sessions ParseLoginctlSessions accepts,
+// with no cap beyond the ids it is given. A session that cannot be queried is
+// listed under Unreadable, never skipped.
+func LockableSessions(ids []string, show func(id string) (string, error)) LockListing {
+	listing := LockListing{Sessions: make([]GraphicalSession, 0, len(ids))}
+	for _, id := range ids {
+		out, err := show(id)
+		if err != nil {
+			listing.Unreadable = append(listing.Unreadable, id)
+			continue
+		}
+		parsed := ParseLoginctlSessions(out)
+		if len(parsed) == 0 {
+			continue
+		}
+		s := parsed[0]
+		if s.ID == "" {
+			s.ID = id
+		}
+		listing.Sessions = append(listing.Sessions, s)
+	}
+	return listing
 }

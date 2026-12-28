@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
+import { EntityLink } from '../shared/EntityLink';
+import HashLink from '../shared/HashLink';
+import { formatNumber } from '@/lib/i18n/format';
+import { formatDiscoveryHash } from './discoveryHash';
+import { readBaselines, readMoreBaselines, type LoadedBaselines } from './networkChangePages';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
-import { formatDateTime, mapNetworkBaseline, type NetworkBaseline } from './networkTypes';
+import { formatDateTime, type NetworkBaseline } from './networkTypes';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, type LoadError } from '../shared/states';
+
+const NO_BASELINES: NetworkBaseline[] = [];
 
 type SiteOption = {
   id: string;
@@ -29,7 +37,6 @@ type NetworkBaselinesPanelProps = {
   currentSiteId: string | null;
   siteOptions: SiteOption[];
   timezone?: string;
-  onViewChanges: (baselineId: string) => void;
 };
 
 const cidrRegex = /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/;
@@ -60,35 +67,32 @@ function mapBaselineToForm(baseline: NetworkBaseline): BaselineFormState {
   };
 }
 
-async function extractError(response: Response, fallback: string): Promise<string> {
-  const data = await response.json().catch(() => null);
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>;
-    if (typeof record.error === 'string' && record.error.trim().length > 0) {
-      return record.error;
-    }
-    if (typeof record.message === 'string' && record.message.trim().length > 0) {
-      return record.message;
-    }
-  }
-  return `${fallback} (HTTP ${response.status})`;
-}
-
 export default function NetworkBaselinesPanel({
   currentOrgId,
   currentSiteId,
   siteOptions,
-  timezone,
-  onViewChanges
+  timezone
 }: NetworkBaselinesPanelProps) {
   const { t } = useTranslation('discovery');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [baselines, setBaselines] = useState<NetworkBaseline[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Null until a read of this organization and site answered.
+  const [loaded, setLoaded] = useState<LoadedBaselines | null>(null);
+  const loadedRef = useRef<LoadedBaselines | null>(null);
+  loadedRef.current = loaded;
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<LoadError | null>(null);
+  const baselines = loaded?.rows ?? NO_BASELINES;
+  const baselinesRequest = useRef(0);
+  // A read of the list is running: "Load more" waits, or it would throw that answer away.
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [canManage, setCanManage] = useState(true);
+  const { can } = usePermissions();
+  // Without the permission nothing is offered. Refused all the same: the controls stay, off, and the panel says why.
+  const mayManage = can('devices', 'write');
+  const [refused, setRefused] = useState(false);
+  const canManage = mayManage && !refused;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<NetworkBaseline | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -98,6 +102,7 @@ export default function NetworkBaselinesPanel({
     () => new Map(siteOptions.map((site) => [site.id, site.name])),
     [siteOptions]
   );
+  const renderSite = (id: string) => <EntityLink kind="site" id={id} name={siteNameById.get(id) ?? id} />;
 
   const editingBaseline = useMemo(
     () => baselines.find((baseline) => baseline.id === editingId) ?? null,
@@ -105,39 +110,49 @@ export default function NetworkBaselinesPanel({
   );
 
   const fetchBaselines = useCallback(async () => {
-    setLoading(true);
+    const request = ++baselinesRequest.current;
+    setRefreshing(true);
     setError(null);
+    setLoadError(null);
 
+    const params = new URLSearchParams();
+    if (currentOrgId) params.set('orgId', currentOrgId);
+    if (currentSiteId) params.set('siteId', currentSiteId);
+    const query = params.toString();
+    // Rows of another organization or site never stand in for this one's, not even while they load.
+    setLoaded((previous) => (previous?.key === query ? previous : null));
+    setMoreError(null);
+    // The same list again (a refresh, or after an action) comes back as long as it was.
+    const shown = loadedRef.current?.key === query ? loadedRef.current.read : undefined;
     try {
-      const params = new URLSearchParams();
-      if (currentOrgId) params.set('orgId', currentOrgId);
-      if (currentSiteId) params.set('siteId', currentSiteId);
-      params.set('limit', '200');
-
-      const query = params.toString();
-      const response = await fetchWithAuth(`/network/baselines${query ? `?${query}` : ''}`);
-      if (!response.ok) {
-        throw new Error(await extractError(response, stableT('networkBaselinesPanel.errors.load')));
-      }
-
-      const payload = await response.json();
-      const items = Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload)
-          ? payload
-          : [];
-
-      const mapped = items
-        .map((row: unknown) => mapNetworkBaseline(row))
-        .filter((row: NetworkBaseline | null): row is NetworkBaseline => row !== null);
-
-      setBaselines(mapped);
+      const next = await readBaselines(query, shown);
+      if (request === baselinesRequest.current) setLoaded(next);
     } catch (fetchError) {
-      setError(fetchError instanceof Error ? fetchError.message : stableT('networkBaselinesPanel.errors.load'));
+      if (request !== baselinesRequest.current) return;
+      setLoadError(loadErrorFromThrown(fetchError));
     } finally {
-      setLoading(false);
+      if (request === baselinesRequest.current) setRefreshing(false);
     }
-  }, [currentOrgId, currentSiteId, stableT]);
+  }, [currentOrgId, currentSiteId]);
+
+  // The list as it is when an action ends, not as it was when it started.
+  const refetchBaselines = useRef(fetchBaselines);
+  refetchBaselines.current = fetchBaselines;
+
+  const loadMore = async () => {
+    if (!loaded || loadingMore || refreshing) return;
+    const request = ++baselinesRequest.current;
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const next = await readMoreBaselines(loaded);
+      if (request === baselinesRequest.current) setLoaded(next);
+    } catch (moreFailure) {
+      if (request === baselinesRequest.current) setMoreError(loadErrorFromThrown(moreFailure));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     fetchBaselines();
@@ -155,6 +170,8 @@ export default function NetworkBaselinesPanel({
     setEditingId(null);
     setForm(createDefaultForm(currentSiteId, siteOptions));
   }, [currentSiteId, siteOptions]);
+  const resetFormNow = useRef(resetForm);
+  resetFormNow.current = resetForm;
 
   const handleEdit = (baseline: NetworkBaseline) => {
     setEditingId(baseline.id);
@@ -202,7 +219,7 @@ export default function NetworkBaselinesPanel({
       handleActionError(err, fallback);
       if (err instanceof ActionError) {
         if (err.status === 401) return;
-        if (err.status === 403) setCanManage(false);
+        if (err.status === 403) setRefused(true);
       }
       setError(err instanceof Error ? err.message : fallback);
     };
@@ -243,8 +260,8 @@ export default function NetworkBaselinesPanel({
         setInfo(t('networkBaselinesPanel.messages.created'));
       }
 
-      await fetchBaselines();
-      resetForm();
+      await refetchBaselines.current();
+      resetFormNow.current();
     } catch (saveError) {
       onFailure(saveError, saveFallback);
     } finally {
@@ -272,11 +289,11 @@ export default function NetworkBaselinesPanel({
         : null;
 
       setInfo(queueJobId ? t('networkBaselinesPanel.messages.scanQueuedWithId', { id: queueJobId }) : t('networkBaselinesPanel.messages.scanQueued'));
-      await fetchBaselines();
+      await refetchBaselines.current();
     } catch (runError) {
       handleActionError(runError, fallback);
       if (runError instanceof ActionError && runError.status === 401) return;
-      if (runError instanceof ActionError && runError.status === 403) setCanManage(false);
+      if (runError instanceof ActionError && runError.status === 403) setRefused(true);
       setError(runError instanceof Error ? runError.message : fallback);
     }
   };
@@ -306,31 +323,20 @@ export default function NetworkBaselinesPanel({
       });
 
       setInfo(t('networkBaselinesPanel.messages.deleted', { subnet: deleteTarget.subnet }));
-      await fetchBaselines();
+      await refetchBaselines.current();
       if (editingId === deleteTarget.id) {
-        resetForm();
+        resetFormNow.current();
       }
       setDeleteTarget(null);
     } catch (deleteError) {
       handleActionError(deleteError, fallback);
       if (deleteError instanceof ActionError && deleteError.status === 401) return;
-      if (deleteError instanceof ActionError && deleteError.status === 403) setCanManage(false);
+      if (deleteError instanceof ActionError && deleteError.status === 403) setRefused(true);
       setError(deleteError instanceof Error ? deleteError.message : fallback);
     } finally {
       setDeleting(false);
     }
   };
-
-  if (loading && baselines.length === 0) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card p-10 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('networkBaselinesPanel.loading')}</p>
-        </div>
-      </div>
-    );
-  }
 
   const enabledAlertsFor = (baseline: NetworkBaseline): string[] => {
     const enabledAlerts: string[] = [];
@@ -373,25 +379,27 @@ export default function NetworkBaselinesPanel({
           ? t('networkBaselinesPanel.everyHoursShort', { count: baseline.scanSchedule.intervalHours })
           : t('networkBaselinesPanel.paused')}
       </div>
-      <div className="text-xs text-muted-foreground">
-        {t('networkBaselinesPanel.next', { time: formatDateTime(baseline.scanSchedule.nextScanAt, timezone) })}
-      </div>
+      {/* A paused or held schedule starts nothing, whatever time it was armed for. */}
+      {baseline.scanSchedule.enabled && !baseline.scheduleBlockedReason && baseline.scanSchedule.nextScanAt && (
+        <div className="text-xs text-muted-foreground">
+          {t('networkBaselinesPanel.next', { time: formatDateTime(baseline.scanSchedule.nextScanAt, timezone) })}
+        </div>
+      )}
       {renderScheduleBlocked(baseline)}
     </>
   );
 
   const renderActions = (baseline: NetworkBaseline) => (
     <div className="flex items-center justify-end gap-2">
-      <button
-        type="button"
-        onClick={() => onViewChanges(baseline.id)}
+      <HashLink
+        hash={formatDiscoveryHash({ tab: 'changes', siteId: currentSiteId, filters: { baseline: baseline.id } })}
         className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
         title={t('networkBaselinesPanel.actions.viewChanges')}
       >
         {t('networkBaselinesPanel.actions.changes')}
         <ArrowRight className="h-3 w-3" />
-      </button>
-      <button
+      </HashLink>
+      {mayManage && <><button
         type="button"
         onClick={() => handleRunNow(baseline)}
         disabled={!canManage}
@@ -417,18 +425,29 @@ export default function NetworkBaselinesPanel({
         title={t('common:actions.delete')}
       >
         <Trash2 className="h-4 w-4" />
-      </button>
+      </button></>}
     </div>
   );
 
+  const countText = !loaded
+    ? null
+    : !loaded.more
+      ? t('networkBaselinesPanel.configuredCount', { count: baselines.length })
+      : loaded.total === null
+        ? t('networkBaselinesPanel.shownMore', { shown: formatNumber(baselines.length) })
+        : t('networkBaselinesPanel.shownOf', { shown: formatNumber(baselines.length), total: formatNumber(loaded.total) });
+
   return (
     <>
-    <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div className={mayManage ? 'grid gap-6 xl:grid-cols-[2fr_1fr]' : 'grid gap-6'}>
+      {/* min-w-0: a column does not grow to its content, so a wide table scrolls in its own box. */}
+      <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">{t('networkBaselinesPanel.title')}</h2>
-            <p className="text-sm text-muted-foreground">{t('networkBaselinesPanel.configuredCount', { count: baselines.length })}</p>
+            {loaded && (
+              <p className="text-sm text-muted-foreground">{countText}</p>
+            )}
           </div>
           <button
             type="button"
@@ -440,7 +459,7 @@ export default function NetworkBaselinesPanel({
           </button>
         </div>
 
-        {!canManage && (
+        {refused && (
           <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
             {t('networkBaselinesPanel.permissionManage')}
           </div>
@@ -457,8 +476,21 @@ export default function NetworkBaselinesPanel({
           </div>
         )}
 
+        <StateRegion label={t('networkBaselinesPanel.title')} className="mt-6">
+        {loadError && (
+          <LoadErrorState
+            error={loadError}
+            onRetry={() => void fetchBaselines()}
+            title={t('networkBaselinesPanel.errors.load')}
+            testId="baselines-load-error"
+          />
+        )}
+        {!loaded && !loadError && (
+          <LoadingState layout="rows" columns={6} label={t('networkBaselinesPanel.loading')} testId="baselines-loading" />
+        )}
+        {loaded && (
         <ResponsiveTable
-          className="mt-6"
+          className={loadError ? 'mt-4' : undefined}
           table={
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
@@ -482,7 +514,7 @@ export default function NetworkBaselinesPanel({
                   baselines.map((baseline) => (
                     <tr key={baseline.id} className="transition hover:bg-muted/40">
                       <td className="px-4 py-3">{renderSubnet(baseline)}</td>
-                      <td className="px-4 py-3 text-sm">{siteNameById.get(baseline.siteId) ?? baseline.siteId}</td>
+                      <td className="px-4 py-3 text-sm">{renderSite(baseline.siteId)}</td>
                       <td className="px-4 py-3">{renderSchedule(baseline)}</td>
                       <td className="px-4 py-3 text-sm">{formatDateTime(baseline.lastScanAt, timezone)}</td>
                       <td className="px-4 py-3 text-sm">{baseline.knownDevices.length}</td>
@@ -511,7 +543,7 @@ export default function NetworkBaselinesPanel({
                   </div>
                   <div className="mt-3 space-y-2 border-t pt-3">
                     <CardField label={t('common:labels.site')}>
-                      <span className="text-sm">{siteNameById.get(baseline.siteId) ?? baseline.siteId}</span>
+                      <span className="text-sm">{renderSite(baseline.siteId)}</span>
                     </CardField>
                     <div>
                       <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('networkBaselinesPanel.columns.schedule')}</span>
@@ -531,9 +563,34 @@ export default function NetworkBaselinesPanel({
             )
           }
         />
+        )}
+        {loaded?.more && (
+          <div className="mt-4 flex flex-col items-center gap-2 text-sm text-muted-foreground">
+            {moreError ? (
+              <LoadErrorState
+                error={moreError}
+                onRetry={() => void loadMore()}
+                title={t('networkBaselinesPanel.errors.loadMore')}
+                size="sm"
+                testId="baselines-load-more-error"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore || refreshing}
+                className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                data-testid="baselines-load-more"
+              >
+                {loadingMore ? t('networkChangesPanel.actions.loadingMore') : t('networkChangesPanel.actions.loadMore')}
+              </button>
+            )}
+          </div>
+        )}
+        </StateRegion>
       </div>
 
-      <form onSubmit={handleSubmit} className="rounded-lg border bg-card p-6 shadow-xs">
+      {mayManage && <form onSubmit={handleSubmit} className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">{editingBaseline ? t('networkBaselinesPanel.form.editTitle') : t('networkBaselinesPanel.form.createTitle')}</h2>
@@ -662,7 +719,7 @@ export default function NetworkBaselinesPanel({
             ? (editingBaseline ? t('common:states.saving') : t('networkBaselinesPanel.actions.creating'))
             : (editingBaseline ? t('networkBaselinesPanel.actions.saveSettings') : t('networkBaselinesPanel.actions.create'))}
         </button>
-      </form>
+      </form>}
     </div>
     <ConfirmDialog
       open={deleteTarget !== null}

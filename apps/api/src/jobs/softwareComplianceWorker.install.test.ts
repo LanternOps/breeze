@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const armingMockRef = vi.hoisted(() => ({ current: null as null | ((policy: unknown, verb: string) => { armed: boolean }) }));
+
 const {
   addMock,
   dbSelectMock,
@@ -7,6 +9,7 @@ const {
   auditMock,
   resolveDeviceIdsMock,
   armingMock,
+  uninstallArmingMock,
   upsertMock,
   inventoryMock,
   scheduleUninstallMock,
@@ -38,6 +41,12 @@ const {
     reason?: string;
     message?: string;
   }),
+  // #8959 W4a: the uninstall verb's one arming truth is per rule
+  // (matchArmedUninstallViolations). By default it follows the policy-level
+  // double above, so the uninstall verb is armed exactly when armingMock says.
+  uninstallArmingMock: vi.fn((policy: unknown, _rules: unknown, violations: Array<{ type?: string }>) => (
+    armingMockRef.current?.(policy, 'uninstall').armed ? violations.filter((v) => v.type === 'unauthorized') : []
+  )),
   upsertMock: vi.fn(async (_inputs: Array<Record<string, unknown>>) => undefined),
   inventoryMock: vi.fn(async () => new Map<string, unknown[]>([['device-1', []]])),
   scheduleUninstallMock: vi.fn(async (..._args: unknown[]) => 0),
@@ -79,11 +88,14 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
   return {
     ...actual,
     evaluateSoftwarePolicyArming: armingMock,
+    matchArmedUninstallViolations: uninstallArmingMock,
     upsertSoftwareComplianceStatuses: upsertMock,
     getSoftwareInventoryByDeviceIds: inventoryMock,
     recordSoftwarePolicyAudit: auditMock,
   };
 });
+
+armingMockRef.current = armingMock;
 
 import {
   decideInstallRemediation,
@@ -153,14 +165,14 @@ describe('processCheckPolicy — arming comes from the shared helper only (contr
     scheduleInstallMock.mockResolvedValue([]);
   });
 
-  it('asks evaluateSoftwarePolicyArming for BOTH verbs, once each', async () => {
+  it('asks the shared helpers for BOTH verbs: evaluateSoftwarePolicyArming for install, matchArmedUninstallViolations for uninstall', async () => {
     primeStandardPass();
 
     await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const verbs = armingMock.mock.calls.map((call) => call[1]);
-    expect(verbs).toContain('uninstall');
     expect(verbs).toContain('install');
+    expect(uninstallArmingMock).toHaveBeenCalled();
   });
 
   /**
@@ -176,6 +188,7 @@ describe('processCheckPolicy — arming comes from the shared helper only (contr
       reason: 'enforce_mode_off',
       message: 'test double: unarmed',
     });
+    uninstallArmingMock.mockReturnValueOnce([]);
     primeSelects([
       [FULLY_ARMED_POLICY],
       [{ id: 'device-1', orgId: 'org-1' }],

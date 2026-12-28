@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 // TestFileSecurityReturnsSelfRelativeSD proves fileSecurity's output is a
@@ -62,10 +65,9 @@ func TestFileSecurityRoundTrip(t *testing.T) {
 	}
 	// Protected (P), two explicit ACEs: BUILTIN\Administrators full control,
 	// Authenticated Users read. The seed string also requests AI
-	// (auto-inherited), but SE_DACL_AUTO_INHERITED is a state the OS's
-	// inheritance engine computes, not a bit SetFileSecurityW/
-	// SetKernelObjectSecurity will honor from a caller-supplied SD, so it is
-	// not asserted below — confirmed by native Windows run 2026-09-23.
+	// (auto-inherited), but this SetFileSecurityW seed lacks the matching
+	// auto-inherit request bit (native Windows run 2026-09-23).
+	// TestRestoreInheritanceRoundTrip exercises the request on restore.
 	setFileSDDLForTest(t, src, "D:PAI(A;;FA;;;BA)(A;;FR;;;S-1-5-11)")
 
 	sd, err := fileSecurity(src)
@@ -202,8 +204,7 @@ func TestRestore_AppliesSecurityDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 	// See TestFileSecurityRoundTrip: AI is requested in the seed but not
-	// asserted, since SE_DACL_AUTO_INHERITED is OS-computed, not settable
-	// via SetFileSecurityW.
+	// asserted, since the SetFileSecurityW seed lacks the request bit.
 	setFileSDDLForTest(t, src, "D:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;S-1-5-11)")
 	sd, err := fileSecurity(src)
 	if err != nil {
@@ -246,7 +247,7 @@ func TestRestore_AppliesSecurityDescriptor(t *testing.T) {
 	}
 	agg := 0
 	for _, w := range result.Warnings {
-		if strings.HasPrefix(w, "1 entries had no security descriptor recorded") {
+		if strings.HasPrefix(w, "1 item inherited permissions from the restore folder because the backup did not contain permission details") {
 			agg++
 		}
 	}
@@ -260,6 +261,7 @@ func TestRestore_AppliesSecurityDescriptor(t *testing.T) {
 // lands on the recreated directory, and the file beneath it is still
 // restored (the DACL went on after it was placed).
 func TestRestore_AppliesDirectorySecurityDescriptor(t *testing.T) {
+	t.Run("selected folder and inherited child", testSelectedFolderSecurity)
 	srcDir := filepath.Join(t.TempDir(), "dirsd")
 	if err := os.Mkdir(srcDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -407,4 +409,187 @@ func tokenPrivilegeForTest(t *testing.T, name string) (attrs uint32, held bool) 
 		}
 	}
 	return 0, false
+}
+
+// Run under the Windows CI job's named directory-restore test.
+func testSelectedFolderSecurity(t *testing.T) {
+	if !privilegeHeldForTest(t, "SeRestorePrivilege") {
+		t.Skip("setting a SYSTEM owner requires SeRestorePrivilege")
+	}
+	dir := filepath.Join(t.TempDir(), "folder")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(dir, "child.txt")
+	systemFile := filepath.Join(dir, "system.txt")
+	func() {
+		defer enableRestoreSDPrivileges()()
+		desc, err := windows.SecurityDescriptorFromString("O:SYG:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FR;;;AU)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, _, err := desc.Owner()
+		if err != nil {
+			t.Fatal(err)
+		}
+		group, _, err := desc.Group()
+		if err != nil {
+			t.Fatal(err)
+		}
+		acl, _, err := desc.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		const info = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+		if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, info, owner, group, acl, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(child, []byte("data"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(systemFile, []byte("protected"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(systemFile, windows.SE_FILE_OBJECT, info, owner, group, acl, nil); err != nil {
+			t.Fatal(err)
+		}
+		admin, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(child, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, admin, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	read := func(path string) []byte {
+		sd, err := fileSecurity(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sd
+	}
+	folderSD, childSD := read(dir), read(child)
+	folderText, childText := sdBytesToSDDLForTest(t, folderSD), sdBytesToSDDLForTest(t, childSD)
+	if !strings.HasPrefix(folderText, "O:SYG:BAD:P") || !strings.HasPrefix(childText, "O:BA") || !strings.Contains(childText, ";ID;") {
+		t.Fatalf("unexpected source descriptors %q and %q", folderText, childText)
+	}
+	systemText := sdBytesToSDDLForTest(t, read(systemFile))
+	if !strings.HasPrefix(systemText, "O:SYG:BAD:P") {
+		t.Fatalf("unexpected file permissions %q", systemText)
+	}
+	root := filepath.Dir(dir)
+	other := createTempFile(t, root, "other.txt", "other")
+	provider := privateTestLocalProvider(t, t.TempDir())
+	manager := NewBackupManager(BackupConfig{Provider: provider, Paths: []string{root}, CaptureSecurityDescriptors: true, StagingDir: privateStreamStage(t, t.TempDir())})
+	job, err := manager.RunBackupContext(t.Context(), nil)
+	if err != nil || job.Snapshot == nil || job.FilesBackedUp != 4 {
+		t.Fatalf("backup = %+v, %v", job, err)
+	}
+	id := job.Snapshot.ID
+	target := t.TempDir()
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: id, TargetPath: target, SelectedPaths: []string{dir}}, nil)
+	if err != nil || result.FilesRestored != 3 || result.FilesFailed != 0 {
+		t.Fatalf("restore = %+v, %v", result, err)
+	}
+	if _, err := os.Stat(restoredPathForTest(t, target, other)); !os.IsNotExist(err) {
+		t.Fatalf("unselected item stat = %v", err)
+	}
+	for path, want := range map[string]string{dir: folderText, child: childText, systemFile: systemText} {
+		got := sdBytesToSDDLForTest(t, read(restoredPathForTest(t, target, path)))
+		if got != want {
+			t.Errorf("%s got %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestRestoreInheritanceRoundTrip(t *testing.T) {
+	defer enableRestoreSDPrivileges()()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, acl := range []string{"D", "S"} {
+		t.Run(acl, func(t *testing.T) {
+			if acl == "S" && !hasSecurityPrivilege.Load() {
+				t.Skip("audit capture requires SeSecurityPrivilege")
+			}
+			for _, flags := range []string{"AI", "PAI", "P", ""} {
+				t.Run("flags_"+flags, func(t *testing.T) {
+					base := t.TempDir()
+					want := acl + ":" + flags + "("
+					sddl := want + "A;;FA;;;" + user.User.Sid.String() + ")"
+					if acl == "S" {
+						sddl = want + "AU;SA;FR;;;WD)"
+					}
+					desc, err := windows.SecurityDescriptorFromString(sddl)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := desc.String(); !strings.Contains(got, want) {
+						t.Fatalf("fixture %q, want %q", got, want)
+					}
+					raw := unsafe.Slice((*byte)(unsafe.Pointer(desc)), desc.Length())
+					if acl == "D" && flags == "" {
+						// Windows reports an access list with neither flag as
+						// protected unless its entries are the ones the parent
+						// hands down (GetSecurityInfo, which the backup reads
+						// through). So the only flagless list a backup can hold
+						// is that of an ordinary inherited file: use one.
+						seed := filepath.Join(base, "seed")
+						if err := os.WriteFile(seed, []byte("seed"), 0600); err != nil {
+							t.Fatal(err)
+						}
+						captured, err := fileSecurity(seed)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if got := alignedSD(captured).String(); !strings.Contains(got, want) {
+							t.Skipf("a new file here is not flagless: %q", got)
+						}
+						raw = captured
+					}
+					applier, err := securityApplier(raw)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(filepath.Join(base, "dir"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := securefs.ApplyDirSecurity(base, "dir", *applier); err != nil {
+						t.Fatal(err)
+					}
+					src := filepath.Join(base, "source")
+					if err := os.WriteFile(src, []byte("data"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if warnings, err := securefs.InstallFileWithSecurity(base, "file", src, 0600, time.Time{}, nil, 0, applier); err != nil || len(warnings) > 0 {
+						t.Fatalf("install: %v %v", err, warnings)
+					}
+					names := []string{"dir", "file"}
+					if acl == "D" && flags == "" {
+						// File entries inherited by a file carry no folder
+						// inheritance flags, so a folder's own view of them
+						// differs by design; the folder case is covered by
+						// the flagged subtests.
+						names = []string{"file"}
+					}
+					for _, name := range names {
+						captured, err := fileSecurity(filepath.Join(base, name))
+						if err != nil {
+							t.Fatal(err)
+						}
+						table := newSDTable()
+						slot := table.index(captured)
+						saved, err := base64.StdEncoding.DecodeString(table.encoded()[slot-1])
+						if err != nil {
+							t.Fatal(err)
+						}
+						if got := alignedSD(saved).String(); !strings.Contains(got, want) {
+							t.Errorf("%s captured %q, want %q", name, got, want)
+						}
+					}
+				})
+			}
+		})
+	}
 }

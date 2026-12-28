@@ -1,7 +1,11 @@
+import type { MouseEvent } from 'react';
 import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { navigateTo } from '@/lib/navigation';
 import type { BoardRow, ReadinessChip } from '@/lib/orgReadiness';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { useOrgStore } from '@/stores/orgStore';
 
 export type ChipSection = 'setup' | 'account' | 'all';
 
@@ -23,12 +27,21 @@ export interface ReadinessChipsProps {
  * somewhere), a single quiet check when nothing is missing, a dash when the
  * section does not apply or the org was not in the payload, "Unavailable"
  * when the row's batch failed, and a skeleton while the batch is in flight.
+ * Backup has no organization in its address, so that chip switches the header
+ * to the row's organization first (as the organization record does).
  * Chips stop click propagation so the row's open-record hit area never fires
  * on top of a repair link.
  */
 export function ReadinessChips({ row, section, testIdPrefix = 'org-board-chip' }: ReadinessChipsProps) {
   const { t } = useTranslation('organizations');
   const orgName = row.org.name;
+
+  const openBackup = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (useOrgStore.getState().currentOrgId === row.org.id) void navigateTo(href);
+    else void applyOrgSwitch(row.org.id, t('orgRecord.actions.workHereToast', { orgName }), href);
+  };
 
   if (row.state === 'pending') {
     return (
@@ -74,7 +87,10 @@ export function ReadinessChips({ row, section, testIdPrefix = 'org-board-chip' }
             data-testid={`${testIdPrefix}-${chip.key}`}
             aria-label={t('orgBoard.chips.link', { chip: label, orgName })}
             title={t(/* i18n-dynamic */ `orgBoard.repair.${chip.target}`, { orgName })}
-            onClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (chip.target === 'backup') openBackup(event, chip.href);
+            }}
             className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium leading-none transition ${TONE_CLASS[chip.tone]}`}
           >
             {label}

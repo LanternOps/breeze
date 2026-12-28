@@ -56,6 +56,7 @@
     "contract": "Contrato",
     "noContract": "Sem vínculo com contrato",
     "contractsUnavailable": "Não foi possível carregar os contratos desta organização. Recarregue a página antes de salvar.",
+    "contractsCut": "Mostrando {{shown}} de {{total}} contratos. Para outro, adicione a entrega na página desse contrato.",
     "cadence": "Frequência",
     "anchorDueDate": "Primeira data de vencimento",
     "effectiveFrom": "Vigente a partir de",
@@ -201,9 +202,20 @@
       "addItem": "Adicionar entrega",
       "apply": "Aplicar conjunto de modelos",
       "edit": "Editar",
+      "editSet": "Editar conjunto de modelos",
       "delete": "Excluir",
       "save": "Salvar",
       "cancel": "Cancelar"
+    },
+    "deleteSet": {
+      "title": "Excluir “{{name}}”?",
+      "message_one": "O conjunto de modelos e sua {{count}} entrega são excluídos. As entregas que as organizações já têm não mudam.",
+      "message_other": "O conjunto de modelos e suas {{count}} entregas são excluídos. As entregas que as organizações já têm não mudam."
+    },
+    "removeItem": {
+      "title": "Remover “{{name}}”?",
+      "message": "É removida do conjunto de modelos “{{set}}” com suas configurações e instruções. As entregas que as organizações já têm não mudam.",
+      "confirm": "Remover entrega"
     },
     "form": {
       "name": "Nome do conjunto",
@@ -212,7 +224,6 @@
       "cadence": "Frequência",
       "leadDays": "Abrir este número de dias antes do vencimento",
       "graceDays": "Marcar como não cumprida este número de dias após o vencimento",
-      "artifactRequired": "Evidência obrigatória",
       "completionMode": "Conclusão",
       "autoEvidenceReportType": "Tipo de relatório de evidência"
     },
@@ -243,6 +254,7 @@
       "collision": "Estas entregas já existem no destino: {{names}}",
       "duplicateSetName": "Já existe um conjunto de modelos com este nome.",
       "duplicateItemName": "Já existe um item com este nome no conjunto.",
+      "daysRange": "Informe um número inteiro de dias de 0 a 365.",
       "partnerWideDenied": "Gerenciar modelos válidos para todo o parceiro exige acesso completo à organização do parceiro.",
       "loadFailed": "Não foi possível carregar os conjuntos de modelos.",
       "saveFailed": "Não foi possível salvar o conjunto de modelos.",

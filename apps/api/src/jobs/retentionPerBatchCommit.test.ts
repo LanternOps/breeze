@@ -12,6 +12,11 @@ const { executeMock, contextOpens, capturedProcessor } = vi.hoisted(() => ({
   contextOpens: { count: 0 },
   capturedProcessor: { current: null as null | ((job: { data: Record<string, unknown> }) => Promise<unknown>) },
 }));
+vi.hoisted(() => {
+  // Pacing has its own suite (retentionPacing.test.ts); do not wait for real pauses here.
+  process.env.DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS = '0';
+  process.env.PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS = '0';
+});
 
 vi.mock('bullmq', () => ({
   Queue: class {

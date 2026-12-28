@@ -178,6 +178,7 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // aborts on 23505 and a dedupe-DELETE would silently destroy a working
   // integration. The executor renames the loser's colliding slug in-grammar and
   // rewrites every child's qualified_name, which embeds it.
+  patch_install_outcomes: { kind: 'custom', note: 'repoint org_id, and with it patch_version_holds.limited_to_org_id of the holds these rows evidenced' },
   tool_sources: { kind: 'custom', note: 'rename a loser source whose slug collides with a survivor source (suffix stays inside tool_sources_slug_chk), rewrite the affected tool_source_tools.qualified_name values, then repoint org_id — so no registration is silently dropped' },
   tool_source_tools: { kind: 'custom', note: 'repoint org_id alongside the parent source; the owner-guard constraint trigger is deferred for the merge transaction, so parent and child may move in separate statements' },
 
@@ -800,6 +801,7 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   reports: { kind: 'custom', note: "dedupe narrative-schedule definitions by source_ai_agent_schedule_id, portal-self-service definitions by type, and ai_fleet_design definitions by type (Fleet Designer W01, #5651); in all three passes re-home report_runs.report_id (with its org_id, #4247 — the remaining runs follow via the report_runs repoint), re-point service_deliverable_evidence.report_id and service_deliverables.auto_evidence_report_id (#7443 — evidence would otherwise CASCADE away with the duplicate and the auto-evidence binding SET NULL; sd_evidence_report_run_fk is DEFERRABLE since 2026-12-03-120200 so the run/evidence pair may mismatch until commit), dedupe report_schedule_recipients by (report_id, contact_id), and re-home remaining recipients before deleting duplicate definitions. Multi-org report series children (W02) colliding on reports_series_active_child_uniq (org_id, series_id) are ARCHIVED in place, never deleted and never re-homed (their runs and evidence stay attached to the archived child); their recipient overrides are unioned onto the survivor's child with removes winning. NEVER delete report runs or recipient rows except recipient-key collisions; partner-owned definitions (org_id NULL, #3198) are never touched by an org merge — the pass keys on org_id = loser" },
   incidents: { kind: 'custom', note: "NULL the colliding loser row's source_ref (it leaves the incidents_source_ref_unique partial index, which is WHERE source_ref IS NOT NULL) and record the old value in `summary`; NEVER delete — incident_actions/incident_evidence are NOT NULL NO ACTION children and an incident is a case file, not a derived row" },
   contacts: { kind: 'custom', note: 'clear loser is_primary if survivor has one, then repoint (partial unique)' },
+  alert_rules: { kind: 'custom', note: "repoint, but fold a live built-in rule into the survivor's of the same name (alert_rules_builtin_anchor_uidx: one per org and name): its alerts and everything that names it follow, a colliding open alert is closed, 'off' wins, then the folded rule is deleted — see orgMergeAlertRules.ts" },
   backup_configs: { kind: 'custom', note: 'clear loser is_default if survivor has one, then repoint (org-owned storage creds must NOT be dropped)' },
   trust_pages: { kind: 'custom', note: 'public identity — loser page always retired (children cascade); never repointed' },
   audit_baselines: { kind: 'custom', note: 'deactivate (is_active=false) colliding active baselines; NEVER DELETE — audit_baseline_results and audit_baseline_apply_approvals are ON DELETE CASCADE' },
@@ -877,6 +879,9 @@ const REPOINT_TABLES: readonly string[] = [
   "agreement_request_recipients",
   "agreement_requests",
   "ai_action_plans",
+  // #11990: follows its session; the composite FK to ai_sessions(id, org_id)
+  // is DEFERRABLE, and execution_id is unique across orgs, so no collision.
+  "ai_action_reviews",
   // ai_invocations (#7600 W02) is append-only, but its trigger admits exactly
   // the org_id-only UPDATE this policy issues while the loser org is fenced
   // 'merging' (same partner), and breeze_app holds a column-level UPDATE
@@ -896,7 +901,6 @@ const REPOINT_TABLES: readonly string[] = [
   "ai_usage_charges",
   "alert_correlation_members",
   "alert_external_refs",
-  "alert_rules",
   "alert_templates",
   "alerts",
   "analytics_dashboards",
@@ -948,6 +952,7 @@ const REPOINT_TABLES: readonly string[] = [
   "backup_provider_devices",
   // Restore authorizations travel with their target device and snapshot.
   "backup_restore_authorizations",
+  "backup_seed_series",
   "backup_sla_configs",
   "backup_sla_events",
   // Snapshot attestations travel with their device and snapshot.
@@ -1012,6 +1017,12 @@ const REPOINT_TABLES: readonly string[] = [
   "deployments",
   "device_agent_health_latest",
   "device_boot_metrics",
+  // Third-party patch outcomes (#14129): plain repoint. The open-record unique key
+  // (device_id, source, package_id) is per device, so it cannot collide across orgs; the
+  // (opened_outcome_id, org_id) and (device_id, org_id) keys are DEFERRABLE INITIALLY
+  // IMMEDIATE for the merge's SET CONSTRAINTS ALL DEFERRED. The device-move trigger
+  // breeze_patch_broken_installs_device_moved stands down while the loser is merging.
+  "device_broken_installs",
   "device_change_log",
   "device_config_state",
   "device_connections",
@@ -1044,6 +1055,10 @@ const REPOINT_TABLES: readonly string[] = [
   "device_filesystem_cleanup_runs",
   "device_filesystem_scan_state",
   "device_filesystem_snapshots",
+  // #13824: repointed with their device and group, like memberships; the
+  // device-org trigger's merge fence keeps them, and the deferred owner check
+  // sees the group and the row in the survivor at COMMIT.
+  "device_group_admissions",
   "device_group_memberships",
   "device_groups",
   "device_hardware",
@@ -1263,6 +1278,8 @@ const REPOINT_TABLES: readonly string[] = [
   "partner_api_idempotency_keys",
   "partner_enrollment_key_idempotency",
   "patch_compliance_reports",
+  // Third-party patch outcomes (#14129): plain repoint. Its unique key leads with
+  // reported_by_command_id (one device's command), so it cannot collide across orgs.
   "patch_jobs",
   "pax8_company_mappings",
   "pax8_contract_line_links",
@@ -1316,6 +1333,9 @@ const REPOINT_TABLES: readonly string[] = [
   "report_runs",
   "report_schedule_recipients",
   // "reports" is SPECIAL (custom) — see its note there.
+  // BitLocker restart event receipts (#12321): plain repoint; the (device_id,
+  // org_id) composite FK re-resolves at commit under SET CONSTRAINTS ALL DEFERRED.
+  "restart_bitlocker_event_receipts",
   "restore_jobs",
   "roles",
   "s1_actions",
@@ -1364,6 +1384,12 @@ const REPOINT_TABLES: readonly string[] = [
   "software_policies",
   "software_policy_audit",
   "software_remediation_requests",
+  // #8959 W3a removal runs. Own org_id (shape 1); unique keys are the run id
+  // and (run_id, target_device_uuid), neither org-scoped, so a plain repoint
+  // cannot collide. The target's composite (run_id, org_id) FK is DEFERRABLE
+  // INITIALLY IMMEDIATE, so run and target repoint in separate statements.
+  "software_removal_run_targets",
+  "software_removal_runs",
   "software_upload_sessions",
   "sql_instances",
   "sso_providers",

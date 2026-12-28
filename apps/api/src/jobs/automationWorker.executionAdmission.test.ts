@@ -135,6 +135,10 @@ const { claimRunExecutionMock, closeUnexecutedRunMock } = vi.hoisted(() => ({
   claimRunExecutionMock: vi.fn(),
   closeUnexecutedRunMock: vi.fn(),
 }));
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/automationRunExecutionClaim', () => ({
   claimConfigPolicyRunExecution: (...a: unknown[]) => claimRunExecutionMock(...(a as [])),
   closeUnexecutedConfigPolicyRun: (...a: unknown[]) => closeUnexecutedRunMock(...(a as [])),
@@ -272,7 +276,7 @@ describe('execute-config-policy-run admits on database state', () => {
     expect(call[1]).toBe(POLICY);
     expect(call[2]).toEqual([WIN]);
     expect(call[3]).toBe('schedule:202612051000');
-    expect(call[4]).toEqual({ occurrenceKey: `${CPA}:schedule:202612051000` });
+    expect(call[4]).toEqual({ occurrenceKey: `${CPA}:schedule:202612051000`, trigger: null });
   });
 });
 

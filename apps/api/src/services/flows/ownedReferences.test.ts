@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const h = vi.hoisted(() => ({
   log: [] as string[],
-  systemRows: [] as Array<{ id: string; siteId?: string | null }>,
+  systemRows: [] as Array<{ id: string; siteId?: string | null; orgId?: string | null; partnerId?: string | null; orgPartnerId?: string | null }>,
 }));
 
 vi.mock('../../db', () => {
@@ -32,7 +32,14 @@ vi.mock('../../db', () => {
 });
 
 import type { AuthContext } from '../../middleware/auth';
-import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedScriptIds, restrictedReferenceReach } from './ownedReferences';
+import {
+  findOwnedDeviceGroupIds,
+  findOwnedDeviceIds,
+  findOwnedPartnerDeviceGroupIds,
+  findOwnedScriptIds,
+  findPartnerOrgDeviceGroupIds,
+  restrictedReferenceReach,
+} from './ownedReferences';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const PARTNER = '22222222-2222-4222-8222-222222222222';
@@ -116,6 +123,46 @@ describe('device and group lookups with a caller reach', () => {
 
   it('groups: an exact-device ceiling keeps no group', async () => {
     expect(await findOwnedDeviceGroupIds(ORG, [A, B, C], { reach: { allowedDeviceIds: [A] } })).toEqual(new Set());
+  });
+});
+
+describe('partner groups (#14682)', () => {
+  const OTHER_PARTNER = '88888888-8888-4888-8888-888888888888';
+  const OWN = '99999999-9999-4999-8999-999999999999';
+  const ORG_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const FOREIGN = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const FOREIGN_ORG_GROUP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const SITE = '55555555-5555-4555-8555-555555555555';
+
+  // Whatever the SQL predicate returned, each row carries its owner, and only the partner's own groups count.
+  beforeEach(() => {
+    h.systemRows = [
+      { id: OWN, orgId: null, partnerId: PARTNER, siteId: null, orgPartnerId: null },
+      { id: ORG_GROUP, orgId: ORG, partnerId: null, siteId: SITE, orgPartnerId: PARTNER },
+      { id: FOREIGN, orgId: null, partnerId: OTHER_PARTNER, siteId: null, orgPartnerId: null },
+      { id: FOREIGN_ORG_GROUP, orgId: '12121212-1212-4212-8212-121212121212', partnerId: null, siteId: null, orgPartnerId: OTHER_PARTNER },
+    ];
+  });
+
+  it('partner groups: own partner only, never an org group or another partner\'s; a site allowlist or device ceiling sees none', async () => {
+    expect(await findOwnedPartnerDeviceGroupIds(PARTNER, [OWN, ORG_GROUP, FOREIGN, FOREIGN_ORG_GROUP])).toEqual(new Set([OWN]));
+    expect(h.log).toEqual(['runOutsideDbContext', 'system:flowValidator.partnerDeviceGroups', 'db.select']);
+    // A partner group sits at no site: outside any allowlist, and inside no exact-device ceiling.
+    expect(await findOwnedPartnerDeviceGroupIds(PARTNER, [OWN], { reach: { allowedSiteIds: [SITE] } })).toEqual(new Set());
+    expect(await findOwnedPartnerDeviceGroupIds(PARTNER, [OWN], { reach: { allowedDeviceIds: [OWN] } })).toEqual(new Set());
+    // A reach with neither ceiling set keeps it.
+    expect(await findOwnedPartnerDeviceGroupIds(PARTNER, [OWN], { reach: {} })).toEqual(new Set([OWN]));
+  });
+
+  it('no well-formed id reads nothing', async () => {
+    expect(await findOwnedPartnerDeviceGroupIds(PARTNER, ['nope'])).toEqual(new Set());
+    expect(await findPartnerOrgDeviceGroupIds(PARTNER, ['nope'])).toEqual(new Set());
+    expect(h.log).toEqual([]);
+  });
+
+  it('organization groups of the partner\'s organizations only; never a partner group or another partner\'s organization group', async () => {
+    expect(await findPartnerOrgDeviceGroupIds(PARTNER, [OWN, ORG_GROUP, FOREIGN, FOREIGN_ORG_GROUP])).toEqual(new Set([ORG_GROUP]));
+    expect(h.log).toEqual(['runOutsideDbContext', 'system:flowValidator.partnerOrgDeviceGroups', 'db.select']);
   });
 });
 

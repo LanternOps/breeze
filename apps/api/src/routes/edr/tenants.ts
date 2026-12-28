@@ -11,6 +11,7 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { captureException } from '../../services/sentry';
 import { clearTenantInstallerMaterial } from '../../services/edrProviders/installerMaterial';
 import { listNameSuggestions, RemapEdrTenantError, remapEdrTenant } from '../../services/edrProviders/mapping';
+import { EdrTenantClaimedError } from '../../services/edrProviders/mappingGuard';
 import { enqueueEdrSync } from '../../jobs/edrProviderSync';
 import {
   EDR_TENANT_PUBLIC_SELECT,
@@ -108,7 +109,7 @@ edrTenantRoutes.put(
     let result;
     try {
       // A nested db.transaction is a SAVEPOINT inside the request transaction, so
-      // a RemapEdrTenantError rolls back only the remap. The advisory lock is the
+      // a RemapEdrTenantError or EdrTenantClaimedError rolls back only the remap. The advisory lock is the
       // one sync Phase 3 takes: the remap serializes with an in-flight sync and
       // is released when the request transaction commits.
       result = await db.transaction(async (tx) => {
@@ -129,6 +130,11 @@ edrTenantRoutes.put(
     } catch (error) {
       if (error instanceof RemapEdrTenantError) {
         return c.json({ error: error.message, code: error.code }, error.code === 'NOT_FOUND' ? 404 : 422);
+      }
+      if (error instanceof EdrTenantClaimedError) {
+        // The name lets the web app show this in the viewer's language. The caller
+        // administers every connection of this partner, so it reveals nothing new.
+        return c.json({ error: error.message, code: error.code, connectionName: error.other.connectionName }, 409);
       }
       throw error;
     }

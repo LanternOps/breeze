@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import RoleManager, {
   type Role,
@@ -14,6 +15,9 @@ import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
+import { PageHeader } from '../shared/PageHeader';
+import { hasPermission, usePermissions } from '@/lib/permissions';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 
 type ModalMode = 'closed' | 'create' | 'edit' | 'clone' | 'delete' | 'users';
 
@@ -24,8 +28,16 @@ type RoleUser = {
   status: string;
 };
 
+// What the open window shows as inherited. An unread list is not an empty one:
+// drawn as empty it would show permissions the role has as not granted.
+type InheritedRead = { permissions: EffectivePermission[]; loading: boolean; error: LoadError | null };
+const NOTHING_INHERITED: InheritedRead = { permissions: [], loading: false, error: null };
+
 export default function RolesPage() {
   const { t } = useTranslation('settings');
+  const { permissions: ownPermissions, can } = usePermissions();
+  const canWrite = can('users', 'write');
+  const canDelete = can('users', 'delete');
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -35,16 +47,25 @@ export default function RolesPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // What a clone lacks compared with its source; stays until it is dismissed.
+  const [cloneNotice, setCloneNotice] = useState<string | null>(null);
   const [roleUsers, setRoleUsers] = useState<RoleUser[]>([]);
+  const [roleUsersError, setRoleUsersError] = useState<LoadError | null>(null);
+  const roleUsersRequestSeq = useRef(0);
   const [loadingUsers, setLoadingUsers] = useState(false);
-  const [inheritedPermissions, setInheritedPermissions] = useState<EffectivePermission[]>([]);
+  const [inherited, setInherited] = useState<InheritedRead>(NOTHING_INHERITED);
 
-  const fetchRoles = useCallback(async () => {
+  // An older answer never replaces a newer one.
+  const rolesRequestSeq = useRef(0);
+  /** `background`: the list on screen stays, with its search and open row. */
+  const fetchRoles = useCallback(async (background = false) => {
+    const seq = ++rolesRequestSeq.current;
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
       setError(undefined);
       setForbidden(false);
       const response = await fetchWithAuth('/roles');
+      if (seq !== rolesRequestSeq.current) return;
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -57,11 +78,13 @@ export default function RolesPage() {
         throw new Error(t('rolesPage.failedToFetchRoles'));
       }
       const data = await response.json();
+      if (seq !== rolesRequestSeq.current) return;
       setRoles(data.data ?? []);
     } catch (err) {
+      if (seq !== rolesRequestSeq.current) return;
       setError(err instanceof Error ? err.message : t('rolesPage.anErrorOccurred'));
     } finally {
-      setLoading(false);
+      if (seq === rolesRequestSeq.current) setLoading(false);
     }
   }, []);
 
@@ -92,66 +115,75 @@ export default function RolesPage() {
   }, []);
 
   const fetchRoleUsers = useCallback(async (roleId: string) => {
+    // Only the latest request may write: an answer for a role whose window was
+    // closed must not appear under another role's name.
+    const seq = ++roleUsersRequestSeq.current;
+    let sessionEnded = false;
     try {
       setLoadingUsers(true);
       const response = await fetchWithAuth(`/roles/${roleId}/users`);
-      if (!response.ok) {
-        throw new Error(t('rolesPage.failedToFetchRoleUsers'));
-      }
-      const data = await response.json();
-      setRoleUsers(data.data ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('rolesPage.anErrorOccurred'));
-      setRoleUsers([]);
-    } finally {
-      setLoadingUsers(false);
-    }
-  }, []);
-
-  const fetchEffectivePermissions = useCallback(async (roleId: string): Promise<EffectivePermission[]> => {
-    try {
-      const response = await fetchWithAuth(`/roles/${roleId}/effective-permissions`);
-      if (!response.ok) {
-        return [];
-      }
-      const data = await response.json();
-      return (data.permissions ?? []).filter((p: EffectivePermission) => p.inherited);
-    } catch {
-      return [];
-    }
-  }, []);
-
-  // Picking a parent inside Create/Clone/Edit shows that parent's effective
-  // permissions as inherited (#9603). They are inherited by definition from the
-  // child's side, so every row is marked inherited.
-  const parentRequestSeq = useRef(0);
-  const handleParentChange = useCallback(async (parentRoleId: string | null) => {
-    // Only the latest pick may write state: a slower response for an earlier
-    // parent (or one landing after the dialog closed) must be dropped.
-    const seq = ++parentRequestSeq.current;
-    if (!parentRoleId) {
-      setInheritedPermissions([]);
-      return;
-    }
-    try {
-      const response = await fetchWithAuth(`/roles/${parentRoleId}/effective-permissions`);
-      if (seq !== parentRequestSeq.current) return;
-      if (!response.ok) {
-        console.error(`[RolesPage] could not load parent permissions (${response.status})`);
-        setInheritedPermissions([]);
+      const data = await response.json().catch(() => null);
+      if (seq !== roleUsersRequestSeq.current) return;
+      if (!response.ok || !Array.isArray(data?.data)) {
+        setRoleUsers([]);
+        const loadError = loadErrorFromStatus(response.ok ? 500 : response.status, data);
+        sessionEnded = loadError === null;
+        setRoleUsersError(loadError);
         return;
       }
-      const data = await response.json();
-      if (seq !== parentRequestSeq.current) return;
-      setInheritedPermissions(
-        (data.permissions ?? []).map((p: EffectivePermission) => ({ ...p, inherited: true }))
-      );
+      setRoleUsersError(null);
+      setRoleUsers(data.data);
     } catch (err) {
-      if (seq !== parentRequestSeq.current) return;
-      console.error('[RolesPage] could not load parent permissions', err);
-      setInheritedPermissions([]);
+      if (seq !== roleUsersRequestSeq.current) return;
+      setRoleUsers([]);
+      const loadError = loadErrorFromThrown(err);
+      sessionEnded = loadError === null;
+      setRoleUsersError(loadError);
+    } finally {
+      // An ended session keeps the loading state until the redirect: "no users" would be a guess.
+      if (seq === roleUsersRequestSeq.current && !sessionEnded) setLoadingUsers(false);
     }
   }, []);
+
+  // The permissions a role inherits, or (`asParent`) all that a picked parent
+  // grants: from the child's side each of those is inherited (#9603).
+  const inheritedRequestSeq = useRef(0);
+  const inheritedSource = useRef<{ roleId: string; asParent: boolean } | null>(null);
+  const loadInherited = useCallback(async (source: { roleId: string; asParent: boolean } | null) => {
+    // Only the latest request may write: a slower answer for an earlier parent,
+    // or one that lands after the window closed, must be dropped.
+    const seq = ++inheritedRequestSeq.current;
+    inheritedSource.current = source;
+    if (!source) {
+      setInherited(NOTHING_INHERITED);
+      return;
+    }
+    setInherited({ permissions: [], loading: true, error: null });
+    let error: LoadError | null;
+    try {
+      const response = await fetchWithAuth(`/roles/${source.roleId}/effective-permissions`);
+      const data = await response.json().catch(() => null);
+      if (seq !== inheritedRequestSeq.current) return;
+      if (response.ok && Array.isArray(data?.permissions)) {
+        const rows = data.permissions as EffectivePermission[];
+        setInherited({
+          ...NOTHING_INHERITED,
+          permissions: source.asParent ? rows.map((p) => ({ ...p, inherited: true })) : rows.filter((p) => p.inherited)
+        });
+        return;
+      }
+      error = loadErrorFromStatus(response.ok ? 500 : response.status, data);
+    } catch (err) {
+      if (seq !== inheritedRequestSeq.current) return;
+      error = loadErrorFromThrown(err);
+    }
+    // An ended session keeps the loading state until the redirect.
+    if (error) setInherited({ permissions: [], loading: false, error });
+  }, []);
+
+  const handleParentChange = useCallback((parentRoleId: string | null) => {
+    void loadInherited(parentRoleId ? { roleId: parentRoleId, asParent: true } : null);
+  }, [loadInherited]);
 
   // Compute available parent roles (system roles + custom roles, excluding descendants of selected role)
   const getAvailableParentRoles = useCallback(() => {
@@ -164,60 +196,81 @@ export default function RolesPage() {
     fetchRoles();
   }, [fetchRoles]);
 
+  // The role that was asked for last is the one that opens.
+  const openingRef = useRef(0);
+
   const handleCreateRole = () => {
+    openingRef.current++;
     setSelectedRole(null);
     setModalMode('create');
   };
 
   const handleEditRole = async (role: Role) => {
+    const opening = ++openingRef.current;
     // Fetch full role with permissions
     const fullRole = await fetchRoleWithPermissions(role.id);
+    if (opening !== openingRef.current) return;
     if (fullRole) {
       setSelectedRole(fullRole);
-      // Fetch inherited permissions if role has a parent
-      if (fullRole.parentRoleId) {
-        const inherited = await fetchEffectivePermissions(fullRole.id);
-        setInheritedPermissions(inherited);
-      } else {
-        setInheritedPermissions([]);
-      }
+      void loadInherited(fullRole.parentRoleId ? { roleId: fullRole.id, asParent: false } : null);
       setModalMode('edit');
     }
   };
 
+  // The server copies only permissions that a custom role may have and that the
+  // person holds. Ask before the form is filled in, not after.
+  const cloneRefusal = (role: Role): string | null => {
+    const granted = role.permissions ?? [];
+    if (granted.some((p) => p.resource === '*' || p.action === '*')) {
+      return t('rolesPage.cannotCloneWildcard', { name: role.name });
+    }
+    const missing = granted.filter(
+      (p) => !hasPermission(ownPermissions, p.resource as PermissionResource, p.action as PermissionAction),
+    );
+    return missing.length > 0
+      ? t('rolesPage.cannotCloneNotHeld', { name: role.name, permissions: missing.map((p) => `${p.resource}:${p.action}`).join(', ') })
+      : null;
+  };
+
   const handleCloneRole = async (role: Role) => {
+    const opening = ++openingRef.current;
     // Fetch full role with permissions
     const fullRole = await fetchRoleWithPermissions(role.id);
+    if (opening !== openingRef.current) return;
     if (fullRole) {
-      setSelectedRole(fullRole);
-      // Fetch inherited permissions if role has a parent
-      if (fullRole.parentRoleId) {
-        const inherited = await fetchEffectivePermissions(fullRole.id);
-        setInheritedPermissions(inherited);
-      } else {
-        setInheritedPermissions([]);
+      const refusal = cloneRefusal(fullRole);
+      if (refusal) {
+        showToast({ message: refusal, type: 'warning' });
+        return;
       }
+      setSelectedRole(fullRole);
+      void loadInherited(fullRole.parentRoleId ? { roleId: fullRole.id, asParent: false } : null);
       setModalMode('clone');
     }
   };
 
   const handleDeleteRole = (role: Role) => {
+    openingRef.current++;
     setSelectedRole(role);
     setModalMode('delete');
   };
 
   const handleViewUsers = async (role: Role) => {
+    openingRef.current++;
     setSelectedRole(role);
     setModalMode('users');
     await fetchRoleUsers(role.id);
   };
 
   const handleCloseModal = () => {
-    parentRequestSeq.current++;
+    inheritedRequestSeq.current++;
+    roleUsersRequestSeq.current++;
     setModalMode('closed');
     setSelectedRole(null);
     setRoleUsers([]);
-    setInheritedPermissions([]);
+    setRoleUsersError(null);
+    setLoadingUsers(false);
+    setInherited(NOTHING_INHERITED);
   };
 
   const handleCreateSubmit = async (data: RoleFormData) => {
@@ -236,7 +289,7 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleCreated', { name: data.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles();
+      await fetchRoles(true);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -264,7 +317,7 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleUpdated', { name: data.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles();
+      await fetchRoles(true);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -280,63 +333,84 @@ export default function RolesPage() {
 
   const handleCloneSubmit = async (data: RoleFormData) => {
     if (!selectedRole) return;
+    setCloneNotice(null);
 
     setSubmitting(true);
     try {
-      // Step 1: clone with the new name. Server returns the new role row.
-      const clonedRole = await runAction<Role>({
+      // Step 1: the copy, with its parent. An untouched parent is left out: the
+      // server then keeps it, or makes the copy without it and says what is lost.
+      const parentRoleChanged = (data.parentRoleId ?? null) !== (selectedRole.parentRoleId ?? null);
+      const clonedRole = await runAction<Role & {
+        parentRoleOmitted?: boolean;
+        missingPermissions?: Array<{ resource: string; action: string }>;
+      }>({
         request: () => fetchWithAuth(`/roles/${selectedRole.id}/clone`, {
           method: 'POST',
-          body: JSON.stringify({ name: data.name, description: data.description })
+          body: JSON.stringify({
+            name: data.name,
+            description: data.description,
+            ...(parentRoleChanged ? { parentRoleId: data.parentRoleId ?? null } : {})
+          })
         }),
         errorFallback: t('rolesPage.failedToCloneRole'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
 
       // Check if permissions were modified from original
-      const originalPermSet = new Set(
-        selectedRole.permissions?.map((p) => `${p.resource}:${p.action}`) || []
-      );
-      const newPermSet = new Set(data.permissions.map((p) => `${p.resource}:${p.action}`));
+      const keyOf = (p: { resource: string; action: string }) => `${p.resource}:${p.action}`;
+      const originalPermSet = new Set((selectedRole.permissions ?? []).map(keyOf));
+      const newPermSet = new Set(data.permissions.map(keyOf));
 
       const permissionsChanged =
         originalPermSet.size !== newPermSet.size ||
         [...originalPermSet].some((p) => !newPermSet.has(p));
 
-      const parentRoleChanged = data.parentRoleId !== selectedRole.parentRoleId;
       // The server copies force_mfa from the source role, so only a changed
       // toggle needs the follow-up PATCH (#5317).
       const forceMfaChanged = data.forceMfa !== (selectedRole.forceMfa === true);
 
-      // Step 2 (#822 issue #1): if the user edited permissions / description /
-      // parent, PATCH the new role with the changes. PREVIOUSLY this PATCH's
-      // response was unchecked — if the clone succeeded but the PATCH failed,
-      // the code reported success and the user thought they had a clone with
-      // their edited permissions but silently got the original ones. Now the
-      // PATCH goes through runAction so any failure surfaces as a clear toast
-      // and the modal does NOT close on partial-success.
-      if (
-        permissionsChanged ||
-        parentRoleChanged ||
-        forceMfaChanged
-      ) {
-        await runAction({
-          request: () => fetchWithAuth(`/roles/${clonedRole.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              description: data.description,
-              permissions: data.permissions,
-              parentRoleId: data.parentRoleId,
-              forceMfa: data.forceMfa
-            })
-          }),
-          errorFallback: t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'),
-          onUnauthorized: () => void navigateTo('/login', { replace: true })
-        });
+      // Step 2 (#822 issue #1): edited permissions or a changed toggle go to the
+      // copy in a second request. When that one fails the copy is there all the
+      // same: the list shows it and the page says what it lacks. The window
+      // closes, since submitting it again would make another copy.
+      let editsFailed = false;
+      if (permissionsChanged || forceMfaChanged) {
+        try {
+          await runAction({
+            request: () => fetchWithAuth(`/roles/${clonedRole.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                description: data.description,
+                permissions: data.permissions,
+                forceMfa: data.forceMfa
+              })
+            }),
+            errorFallback: t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'),
+            onUnauthorized: () => void navigateTo('/login', { replace: true })
+          });
+        } catch (err) {
+          // runAction has said why; anything else is not about this request.
+          if (!(err instanceof ActionError) || err.status === 401) throw err;
+          editsFailed = true;
+        }
       }
 
-      showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
-      await fetchRoles();
+      if (clonedRole.parentRoleOmitted) {
+        const kept = editsFailed ? originalPermSet : newPermSet;
+        // What the original has and the copy lacks: its parent's permissions
+        // and any of its own that were unticked here.
+        const missing = [...new Set([
+          ...originalPermSet,
+          ...(clonedRole.missingPermissions ?? []).map(keyOf)
+        ])].filter((key) => !kept.has(key));
+        setCloneNotice(missing.length > 0
+          ? t('rolesPage.roleClonedWithoutParent', { name: data.name, permissions: missing.join(', ') })
+          : t('rolesPage.roleClonedWithoutParentNothingMissing', { name: data.name }));
+      } else if (!editsFailed) {
+        showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
+      }
+      await fetchRoles(true);
+      if (editsFailed) setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -364,7 +438,7 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleDeleted', { name: deletedName }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles();
+      await fetchRoles(true);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -378,6 +452,8 @@ export default function RolesPage() {
     }
   };
 
+  const retryInherited = () => void loadInherited(inheritedSource.current);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -390,7 +466,7 @@ export default function RolesPage() {
   }
 
   if (forbidden) {
-    return <AccessDenied message="You don't have permission to manage roles." />;
+    return <AccessDenied message={t('rolesPage.accessDenied')} />;
   }
 
   if (error && roles.length === 0) {
@@ -399,7 +475,7 @@ export default function RolesPage() {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchRoles}
+          onClick={() => void fetchRoles()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('rolesPage.tryAgain')}</button>
@@ -409,11 +485,10 @@ export default function RolesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('rolesPage.roles')}</h1>
-        <p className="text-muted-foreground">
-          {t('rolesPage.manageUserRolesAndPermissionsSystemRolesCannotBeModified')}</p>
-      </div>
+      <PageHeader
+        title={t('rolesPage.roles')}
+        description={t('rolesPage.manageUserRolesAndPermissionsSystemRolesCannotBeModified')}
+      />
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -421,13 +496,29 @@ export default function RolesPage() {
         </div>
       )}
 
+      {cloneNotice && (
+        <div
+          role="status"
+          data-testid="role-clone-notice"
+          className="flex items-start justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+        >
+          <span className="min-w-0 break-words">{cloneNotice}</span>
+          <button
+            type="button"
+            onClick={() => setCloneNotice(null)}
+            className="shrink-0 text-xs font-medium underline-offset-2 hover:underline"
+          >
+            {t('common:actions.close')}
+          </button>
+        </div>
+      )}
+
       <RoleManager
         roles={roles}
-        availableParentRoles={getAvailableParentRoles()}
-        onCreateRole={handleCreateRole}
-        onEditRole={handleEditRole}
-        onDeleteRole={handleDeleteRole}
-        onCloneRole={handleCloneRole}
+        onCreateRole={canWrite ? handleCreateRole : undefined}
+        onEditRole={canWrite ? handleEditRole : undefined}
+        onDeleteRole={canDelete ? handleDeleteRole : undefined}
+        onCloneRole={canWrite ? handleCloneRole : undefined}
         onViewUsers={handleViewUsers}
       />
 
@@ -437,7 +528,10 @@ export default function RolesPage() {
         mode="create"
         role={null}
         availableParentRoles={getAvailableParentRoles()}
-        inheritedPermissions={inheritedPermissions}
+        inheritedPermissions={inherited.permissions}
+        inheritedLoading={inherited.loading}
+        inheritedError={inherited.error}
+        onInheritedRetry={retryInherited}
         onParentChange={handleParentChange}
         onSubmit={handleCreateSubmit}
         onCancel={handleCloseModal}
@@ -450,7 +544,10 @@ export default function RolesPage() {
         mode="edit"
         role={selectedRole}
         availableParentRoles={getAvailableParentRoles()}
-        inheritedPermissions={inheritedPermissions}
+        inheritedPermissions={inherited.permissions}
+        inheritedLoading={inherited.loading}
+        inheritedError={inherited.error}
+        onInheritedRetry={retryInherited}
         onParentChange={handleParentChange}
         onSubmit={handleEditSubmit}
         onCancel={handleCloseModal}
@@ -463,7 +560,10 @@ export default function RolesPage() {
         mode="clone"
         role={selectedRole}
         availableParentRoles={getAvailableParentRoles()}
-        inheritedPermissions={inheritedPermissions}
+        inheritedPermissions={inherited.permissions}
+        inheritedLoading={inherited.loading}
+        inheritedError={inherited.error}
+        onInheritedRetry={retryInherited}
         onParentChange={handleParentChange}
         onSubmit={handleCloneSubmit}
         onCancel={handleCloseModal}
@@ -486,6 +586,8 @@ export default function RolesPage() {
         users={roleUsers}
         onClose={handleCloseModal}
         loading={loadingUsers}
+        error={roleUsersError}
+        onRetry={() => { if (selectedRole) void fetchRoleUsers(selectedRole.id); }}
       />
     </div>
   );

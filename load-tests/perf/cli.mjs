@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // load-tests/perf/cli.mjs — build a KPI record / compare two (scaling W07, #8146).
-//   node load-tests/perf/cli.mjs build   --report <agentsim.json> --samples <csv> --idle <csv> [--contexts <csv>] --hardware <json> --stack <json> --git-sha <sha> --profile <name> --out <kpi.json>
+//   node load-tests/perf/cli.mjs build   --report <agentsim.json> --samples <csv> --idle <csv> [--contexts <csv>] [--redis <csv>] [--redis-commands <csv>] --hardware <json> --stack <json> --git-sha <sha> --profile <name> --out <kpi.json>
 //   node load-tests/perf/cli.mjs compare --baseline <kpi.json> --candidate <kpi.json> [--confirm <kpi.json>] [--expect regression]
 // Exit codes: 0 pass, 1 regression (after --confirm, only if confirmed), 2 invalid run, 64 usage.
 // With --expect regression the 0/1 codes swap and the regression must name both
@@ -14,12 +14,14 @@ import { InvalidRunError, buildKpiRecord, compare, confirm } from './kpi.mjs';
 
 export const SAMPLES_HEADER = 'ts,cpu_seconds,xact_commit,ws_connections,elu,lag_max,pool_waiting,scrape_ok';
 export const CONTEXTS_HEADER = 'ts,label,scope,count';
+export const REDIS_HEADER = 'ts,engine,cpu_seconds,used_memory,used_memory_rss,maxmemory,ok';
+export const REDIS_COMMANDS_HEADER = 'ts,command,calls,usec';
 const EXPECT_BOTH = ['agentCostCpuMsPerAgentMin', 'heartbeatP95Ms'];
 
 class UsageError extends Error {}
 
 const USAGE = `usage:
-  cli.mjs build   --report <agentsim.json> --samples <csv> --idle <csv> [--contexts <csv>] --hardware <json> --stack <json> --git-sha <sha> --profile <name> --out <kpi.json>
+  cli.mjs build   --report <agentsim.json> --samples <csv> --idle <csv> [--contexts <csv>] [--redis <csv>] [--redis-commands <csv>] --hardware <json> --stack <json> --git-sha <sha> --profile <name> --out <kpi.json>
   cli.mjs compare --baseline <kpi.json> --candidate <kpi.json> [--confirm <kpi.json>] [--expect regression]`;
 
 /** Strict samples-CSV reader; errors name the file and line. NaN is allowed only on scrape_ok=0 rows. */
@@ -68,6 +70,67 @@ export function parseContextsCsv(text, file) {
   });
 }
 
+const NUM = /^\d+(\.\d+)?([eE][-+]?\d+)?$/;
+
+/** Strict reader for the redis sidecar (#13655); NaN is allowed only on ok=0 rows. */
+export function parseRedisCsv(text, file) {
+  const lines = text.split(/\r?\n/);
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  const where = (n) => `${file}: line ${n}`;
+  if (lines[0] !== REDIS_HEADER) {
+    throw new InvalidRunError(`${where(1)}: unexpected header ${JSON.stringify(lines[0] ?? '')}; want ${REDIS_HEADER}`);
+  }
+  return lines.slice(1).map((line, i) => {
+    const n = i + 2;
+    const f = line.split(',');
+    if (f.length !== 7) throw new InvalidRunError(`${where(n)}: expected 7 fields, got ${f.length}`);
+    const ts = new Date(f[0]);
+    if (!/^\d{4}-\d\d-\d\dT/.test(f[0]) || Number.isNaN(ts.getTime())) throw new InvalidRunError(`${where(n)}: bad timestamp ${JSON.stringify(f[0])}`);
+    if (f[6] !== '0' && f[6] !== '1') throw new InvalidRunError(`${where(n)}: ok must be 0 or 1, got ${JSON.stringify(f[6])}`);
+    const scrapeOk = f[6] === '1';
+    const [cpuSeconds, usedMemory, usedMemoryRss, maxmemory] = f.slice(2, 6).map((v, j) => {
+      if (NUM.test(v)) return Number(v);
+      if (v === 'NaN' && !scrapeOk) return Number.NaN;
+      throw new InvalidRunError(`${where(n)}: field ${REDIS_HEADER.split(',')[j + 2]} is not numeric: ${JSON.stringify(v)}`);
+    });
+    return { ts, engine: f[1], cpuSeconds, usedMemory, usedMemoryRss, maxmemory, scrapeOk };
+  });
+}
+
+/** Strict reader for the redis commandstats sidecar (#13655); a header-only file is []. */
+export function parseRedisCommandsCsv(text, file) {
+  const lines = text.split(/\r?\n/);
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  const where = (n) => `${file}: line ${n}`;
+  if (lines[0] !== REDIS_COMMANDS_HEADER) {
+    throw new InvalidRunError(`${where(1)}: unexpected header ${JSON.stringify(lines[0] ?? '')}; want ${REDIS_COMMANDS_HEADER}`);
+  }
+  return lines.slice(1).map((line, i) => {
+    const n = i + 2;
+    const f = line.split(',');
+    if (f.length !== 4) throw new InvalidRunError(`${where(n)}: expected 4 fields, got ${f.length}`);
+    const ts = new Date(f[0]);
+    if (!/^\d{4}-\d\d-\d\dT/.test(f[0]) || Number.isNaN(ts.getTime())) throw new InvalidRunError(`${where(n)}: bad timestamp ${JSON.stringify(f[0])}`);
+    if (!NUM.test(f[2]) || !NUM.test(f[3])) throw new InvalidRunError(`${where(n)}: calls or usec is not numeric: ${JSON.stringify(f.slice(2).join(','))}`);
+    return { ts, command: f[1], calls: Number(f[2]), usec: Number(f[3]) };
+  });
+}
+
+/**
+ * An informational sidecar: { rows } when readable, { note } saying why not.
+ * Without the flag there is nothing to say.
+ */
+function readSidecar(file, parser) {
+  if (!file) return {};
+  if (!existsSync(file)) return { note: `${file} was not written (the sampler did not run or died)` };
+  try {
+    return { rows: parser(readFile(file), file) };
+  } catch (e) {
+    if (!(e instanceof InvalidRunError)) throw e;
+    return { note: e.message };
+  }
+}
+
 function readFile(file) {
   try {
     return readFileSync(file, 'utf8');
@@ -104,6 +167,8 @@ function cmdBuild(argv) {
     samples: { type: 'string' },
     idle: { type: 'string' },
     contexts: { type: 'string' },
+    redis: { type: 'string' },
+    'redis-commands': { type: 'string' },
     hardware: { type: 'string' },
     stack: { type: 'string' },
     'git-sha': { type: 'string' },
@@ -111,28 +176,21 @@ function cmdBuild(argv) {
     out: { type: 'string' },
   });
   need(v, ['report', 'samples', 'idle', 'hardware', 'stack', 'git-sha', 'profile', 'out']);
-  // The breakdown is informational: an unreadable sidecar becomes a note in the
-  // record, not an invalid run. Without --contexts there is nothing to say.
-  let contexts;
-  let contextsNote;
-  if (v.contexts) {
-    if (!existsSync(v.contexts)) {
-      contextsNote = `${v.contexts} was not written (the sampler did not run or died)`;
-    } else {
-      try {
-        contexts = parseContextsCsv(readFile(v.contexts), v.contexts);
-      } catch (e) {
-        if (!(e instanceof InvalidRunError)) throw e;
-        contextsNote = e.message;
-      }
-    }
-  }
+  // The sidecars are informational: an unreadable one becomes a note in the
+  // record, not an invalid run.
+  const contexts = readSidecar(v.contexts, parseContextsCsv);
+  const redis = readSidecar(v.redis, parseRedisCsv);
+  const redisCommands = readSidecar(v['redis-commands'], parseRedisCommandsCsv);
   const record = buildKpiRecord({
     report: readJson(v.report),
     samples: parseSamplesCsv(readFile(v.samples), v.samples),
     idle: parseSamplesCsv(readFile(v.idle), v.idle),
-    contexts,
-    contextsNote,
+    contexts: contexts.rows,
+    contextsNote: contexts.note,
+    redis: redis.rows,
+    redisNote: redis.note,
+    redisCommands: redisCommands.rows,
+    redisCommandsNote: redisCommands.note,
     hardware: readJson(v.hardware),
     stack: readJson(v.stack),
     gitSha: v['git-sha'],

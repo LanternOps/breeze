@@ -77,7 +77,7 @@ describe('CleanupPanel', () => {
 
     const dialog = await screen.findByTestId('cleanup-confirm-dialog');
     expect(within(dialog).getByText(/^Delete /)).toHaveTextContent('C:\\');
-    expect(within(dialog).getByText(/2 item\(s\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/2 items/)).toBeInTheDocument();
     expect(within(dialog).getByText(/2\.0 KB/)).toBeInTheDocument();
     expect(within(dialog).getByText('C:\\Windows\\Temp\\big')).toBeInTheDocument();
     // Nothing is deleted until Confirm is pressed.

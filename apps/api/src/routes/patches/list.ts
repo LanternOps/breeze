@@ -1,3 +1,4 @@
+import { neverAutoPrepare } from '../../db/autoPrepare';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, inArray, sql, asc, desc, type SQL, type Column } from 'drizzle-orm';
@@ -9,6 +10,7 @@ import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { patches, patchApprovals, devices, devicePatches } from '../../db/schema';
 import { listPatchDevicesSchema, listPatchesSchema, listSourcesSchema, patchIdParamSchema } from './schemas';
 import { getPagination, inferPatchOs, resolvePartnerIdForOrg } from './helpers';
+import { listedApprovals } from '../../services/patchManualDecisions';
 import { loadPatchInstallFailures } from '../../services/patchInstallFailures';
 import { catalogSeveritySource, loadCatalogReportedSeverities } from '../../services/patchSeveritySource';
 import {
@@ -356,9 +358,13 @@ listRoutes.get(
     // `deviceScope` already carries ?orgId= and the site restriction. System
     // scope can read every tenant's devices and keeps the whole catalog,
     // narrowed only by an explicit ?orgId=.
-    const catalogPage = auth.scope === 'system'
-      ? await loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })
-      : await loadScopedCatalogPage({ deviceScope, severity: query.severity, source: query.source, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset });
+    //
+    // #13913: never automatically prepared. These statements bind the caller's
+    // whole org list as one `ANY($n::uuid[])`, so a one-org caller and a large
+    // MSP share SQL text, and a generic plan cannot fit both.
+    const catalogPage = await neverAutoPrepare(() => auth.scope === 'system'
+      ? loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })
+      : loadScopedCatalogPage({ deviceScope, severity: query.severity, source: query.source, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset }));
     const { patchList, counts, total } = catalogPage;
 
     // Resolve approval statuses (optionally ring-scoped). Approvals are
@@ -372,7 +378,7 @@ listRoutes.get(
     // never widens tenant visibility. Without the no-orgId branch the all-orgs
     // list silently shows every patch as 'pending' on reload even though the
     // approval row exists (issue #2597).
-    let approvalStatuses: Record<string, string> = {};
+    let approvals = new Map<string, { status: string; deferUntil: string | null }>();
     const approvalPartnerId = query.orgId
       ? await resolvePartnerIdForOrg(query.orgId)
       : (auth.scope !== 'organization' ? auth.partnerId : null);
@@ -399,22 +405,21 @@ listRoutes.get(
       // second-connection system escape otherwise (#7663). The partner is
       // SERVER-DERIVED (from the access-checked org, or from the caller's own
       // token) and the query stays pinned to it.
-      const approvals = await readOwnPartnerAxisRows(approvalPartnerId, () =>
+      approvals = listedApprovals(await readOwnPartnerAxisRows(approvalPartnerId, () =>
         db
           .select({
             patchId: patchApprovals.patchId,
-            status: patchApprovals.status
+            status: patchApprovals.status,
+            ringId: patchApprovals.ringId,
+            updatedAt: patchApprovals.updatedAt,
+            deferUntil: patchApprovals.deferUntil
           })
           .from(patchApprovals)
           .where(and(...approvalConditions))
-      );
-
-      approvalStatuses = Object.fromEntries(
-        approvals.map(a => [a.patchId, a.status])
-      );
+      ));
     }
     // If approvalPartnerId is null (see the scope cases above) no approvals
-    // apply — leave approvalStatuses empty.
+    // apply — leave approvals empty.
 
     // Deployment axis (#4223): approval alone cannot say that the last install
     // attempt failed on a device (e.g. the agent's battery preflight), so the
@@ -447,7 +452,9 @@ listRoutes.get(
     const data = patchList.map(patch => ({
       ...patch,
       os: inferPatchOs(patch.osTypes, patch.source, patch.inferredOs),
-      approvalStatus: approvalStatuses[patch.id] || 'pending',
+      approvalStatus: approvals.get(patch.id)?.status || 'pending',
+      // When a running deferral ends; null without a date, or when not deferred.
+      deferUntil: approvals.get(patch.id)?.deferUntil ?? null,
       installFailure: installFailures.get(patch.id) ?? null,
       outstandingDeviceCount: outstandingCounts.get(patch.id) ?? 0,
       severitySource: catalogSeveritySource(patch.severity, reportedSeverities.get(patch.id))

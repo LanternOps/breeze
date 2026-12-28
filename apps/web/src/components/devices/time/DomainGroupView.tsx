@@ -1,19 +1,44 @@
 import { useTranslation } from 'react-i18next';
+import type { ListSelectionApi } from '../../shared/list/useListSelection';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
-import type { FleetTimeResult, FleetTimeRow } from './fleetTypes';
+import type { TimeSyncHealth } from '@breeze/shared';
+import { formatNumber } from '../../../lib/i18n/format';
+import { EntityLink } from '../../shared/EntityLink';
+import { MissingValue } from '../../shared/states/MissingValue';
+import type { FleetTimeDomainSummary, FleetTimeRow } from './fleetTypes';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 const colors = {
   healthy: 'bg-success/15 text-success border-success/30',
   warning: 'bg-warning/15 text-warning border-warning/30',
   critical: 'bg-destructive/15 text-destructive border-destructive/30',
   unknown: 'bg-muted text-muted-foreground border-border',
 };
-export function TimeRows({ rows }: { rows: FleetTimeRow[] }) {
+export function TimeRows({ rows, selection }: {
+  rows: FleetTimeRow[];
+  /** The ticked devices; absent for a reader who cannot act on them. */
+  selection?: ListSelectionApi<FleetTimeRow, unknown>;
+}) {
   const { t } = useTranslation('devices');
+  const pageState = selection?.pageState(rows);
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr>
+            {selection && (
+              <th scope="col" className="w-10 p-3">
+                <input
+                  type="checkbox"
+                  data-testid="time-select-page"
+                  aria-label={t('common:list.selection.selectPage')}
+                  checked={pageState === 'all'}
+                  ref={(input) => {
+                    if (input) input.indeterminate = pageState === 'some';
+                  }}
+                  onChange={() => selection.togglePage(rows)}
+                />
+              </th>
+            )}
             {[
               'device',
               'organization',
@@ -36,19 +61,32 @@ export function TimeRows({ rows }: { rows: FleetTimeRow[] }) {
               data-testid={`time-row-${r.deviceId}`}
               className="border-t border-border"
             >
+              {selection && (
+                <td className="p-3">
+                  <input
+                    type="checkbox"
+                    data-testid={`time-sync-select-${r.deviceId}`}
+                    aria-label={t('common:list.selection.selectRow', { name: r.hostname })}
+                    title={selection.selectableReason(r) ?? undefined}
+                    disabled={selection.selectableReason(r) !== null}
+                    checked={selection.isSelected(r.deviceId)}
+                    onChange={(event) => selection.toggleRow(r, {
+                      shiftKey: (event.nativeEvent as MouseEvent).shiftKey,
+                      pageRows: rows,
+                    })}
+                  />
+                </td>
+              )}
               <td className="p-3">
-                <a
-                  className="text-primary underline"
-                  href={`/devices/${r.deviceId}`}
-                >
-                  {r.hostname}
-                </a>
+                <EntityLink kind="device" id={r.deviceId} name={r.hostname} />
               </td>
               <td className="p-3">
-                {r.orgName}
-                <div className="text-xs text-muted-foreground">
-                  {r.siteName}
-                </div>
+                <EntityLink kind="org" id={r.orgId} name={r.orgName} tone="muted" />
+                {r.siteId && r.siteName && (
+                  <div className="text-xs">
+                    <EntityLink kind="site" id={r.siteId} name={r.siteName} tone="muted" />
+                  </div>
+                )}
               </td>
               <td className="p-3">
                 <span
@@ -94,64 +132,94 @@ export function TimeRows({ rows }: { rows: FleetTimeRow[] }) {
     </div>
   );
 }
+const HEALTH_COLUMNS = ['critical', 'warning', 'unknown', 'healthy'] as const;
+/** The domains of the report, each with its numbers over all of its devices. */
 export default function DomainGroupView({
-  result,
+  domains,
+  devicesHref,
 }: {
-  result: FleetTimeResult;
+  domains: FleetTimeDomainSummary[];
+  /** The list of exactly the devices that a number counts. */
+  devicesHref: (domain: FleetTimeDomainSummary, health?: TimeSyncHealth) => string;
 }) {
   const { t } = useTranslation('devices');
-  const groups = new Map<
-    string,
-    { orgId: string; dns: string | null; rows: FleetTimeRow[] }
-  >();
-  for (const row of result.data) {
-    const dns = row.view.domain?.domainDns ?? null,
-      key = `${row.orgId}:${dns ?? ''}`;
-    const group = groups.get(key) ?? { orgId: row.orgId, dns, rows: [] };
-    group.rows.push(row);
-    groups.set(key, group);
-  }
+  const th = 'p-3 text-xs font-medium text-muted-foreground';
+  const number = (domain: FleetTimeDomainSummary, count: number, name: string, health?: TimeSyncHealth) =>
+    count === 0 ? (
+      <span className="text-muted-foreground">0</span>
+    ) : (
+      <a
+        className="text-primary underline"
+        href={devicesHref(domain, health)}
+        onClick={(event) => claimSamePageHashClick(event)}
+        data-testid={`time-domain-${health ?? 'devices'}`}
+        aria-label={t('timeFleet.openDevices', {
+          domain: domain.domainDns ?? t('timeFleet.noDomain'),
+          name,
+          shown: formatNumber(count),
+        })}
+      >
+        {formatNumber(count)}
+      </a>
+    );
   return (
-    <div className="space-y-4">
-      {[...groups.entries()].map(([key, group]) => {
-        const domain = result.domains.find(
-          (d) => d.orgId === group.orgId && d.domainDns === group.dns,
-        );
-        const rows = domain?.pdc
-          ? [
-              domain.pdc,
-              ...group.rows.filter((r) => r.deviceId !== domain.pdc!.deviceId),
-            ]
-          : group.rows;
-        return (
-          <section
-            key={key}
-            className="rounded-md border border-border"
-            data-testid="time-domain-group"
-          >
-            <div className="border-b border-border p-3">
-              <h2 className="font-medium">
-                {group.dns ?? t('timeFleet.noDomain')} ·{' '}
-                {group.rows[0]!.orgName}
-              </h2>
-              {domain?.pdc && (
-                <p className="text-xs text-muted-foreground">
-                  {t('timeFleet.pdcContext')}
-                </p>
-              )}
-              {domain?.pdcExpected && !domain.pdcEnrolled && (
-                <p
-                  className="text-sm text-warning"
-                  data-testid="time-pdc-warning"
-                >
-                  {t('timeFleet.pdcMissing')}
-                </p>
-              )}
-            </div>
-            <TimeRows rows={rows} />
-          </section>
-        );
-      })}
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="bg-muted/40">
+          <tr>
+            {(['domain', 'organization', 'source'] as const).map((key) => (
+              <th key={key} scope="col" className={`${th} text-left`}>
+                {t(/* i18n-dynamic */ `timeFleet.${key}`)}
+              </th>
+            ))}
+            <th scope="col" className={`${th} text-right`}>{t('timeFleet.list')}</th>
+            {HEALTH_COLUMNS.map((health) => (
+              <th key={health} scope="col" className={`${th} text-right`}>
+                {t(/* i18n-dynamic */ `timeFleet.healthLabels.${health}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {domains.map((domain) => (
+            <tr
+              key={`${domain.orgId}:${domain.domainDns ?? ''}`}
+              data-testid="time-domain-row"
+              className="border-t border-border"
+            >
+              <td className="p-3 font-medium">{domain.domainDns ?? t('timeFleet.noDomain')}</td>
+              <td className="p-3"><EntityLink kind="org" id={domain.orgId} name={domain.orgName} tone="muted" /></td>
+              <td className="p-3" data-testid="time-domain-source">
+                {domain.pdc ? (
+                  <>
+                    {domain.pdc.view.status?.source ?? <MissingValue reason="notReported" />}
+                    <div className="text-xs text-muted-foreground">
+                      {t('timeFleet.readFromPdc')}{' '}
+                      <a className="text-primary underline" href={`/devices/${domain.pdc.deviceId}`}>
+                        {domain.pdc.hostname}
+                      </a>
+                    </div>
+                  </>
+                ) : domain.pdcExpected ? (
+                  <span className="text-warning" data-testid="time-pdc-warning">
+                    {t('timeFleet.pdcMissing')}
+                  </span>
+                ) : (
+                  <MissingValue reason={domain.domainDns === null ? 'notApplicable' : 'notReported'} />
+                )}
+              </td>
+              <td className="p-3 text-right tabular-nums">
+                {number(domain, domain.devices, t('timeFleet.list'))}
+              </td>
+              {HEALTH_COLUMNS.map((health) => (
+                <td key={health} className="p-3 text-right tabular-nums">
+                  {number(domain, domain.health[health], t(/* i18n-dynamic */ `timeFleet.healthLabels.${health}`), health)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

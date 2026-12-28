@@ -25,6 +25,21 @@ export class OrganizationRecordPage {
   ticketsNewButton = () => this.page.getByTestId('org-tickets-new');
   ticketsError = () => this.page.getByTestId('org-tickets-error');
 
+  usersTab = () => this.page.getByTestId('org-users-tab');
+  usersInviteButton = () => this.page.getByTestId('org-users-empty-invite').or(this.page.getByTestId('user-list-invite'));
+  inviteForm = () => this.page.getByTestId('invite-user-modal');
+  inviteError = () => this.page.getByTestId('invite-error');
+  userAction = (action: 'edit' | 'remove' | 'reset-mfa' | 'resend-invite', userId: string) =>
+    this.page.getByTestId(`user-${action}-${userId}`);
+
+  async inviteUser(user: { name: string; email: string; roleId: string }) {
+    await this.usersInviteButton().click();
+    await this.page.getByTestId('invite-name-input').fill(user.name);
+    await this.page.getByTestId('invite-email-input').fill(user.email);
+    await this.page.getByTestId('invite-role-select').selectOption(user.roleId);
+    await this.page.getByTestId('invite-submit').click();
+  }
+
   billingTab = () => this.page.getByTestId('org-billing-tab');
   billingSection = (id: 'contracts' | 'invoices' | 'quotes') => this.page.getByTestId(`org-billing-section-${id}`);
 

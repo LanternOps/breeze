@@ -441,6 +441,7 @@ describe('device ownership epochs — advance on org change', () => {
       'ai_operator_task_targets',
       'ai_operator_tasks',
       'ai_unattended_exposure',
+      'backup_seed_series',
       'backup_tree_checkpoints',
       'device_ownership_epoch_closures',
       'device_ownership_epochs',
@@ -450,6 +451,8 @@ describe('device ownership epochs — advance on org change', () => {
       'offline_transition_effects',
       'pam_actuation_results',
       'pam_actuations',
+      // Third-party install-outcome history stays with the source org (#14129).
+      'patch_install_outcomes',
     ]);
     // Sanity: discovery still works for an ordinary device child.
     expect(discovered.has('device_group_memberships')).toBe(true);

@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "Impossible de récupérer l’activité",
-      "generic": "Une erreur s’est produite"
+      "fetch": "Impossible de récupérer l’activité"
     },
     "allEvents": "Tous les événements",
     "events": {
@@ -36,8 +35,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Impossible de récupérer des stratégies",
-      "generic": "Une erreur s’est produite"
+      "fetch": "Impossible de récupérer des stratégies"
     },
     "allClasses": "Toutes les classes",
     "classes": {

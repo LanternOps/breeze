@@ -24,6 +24,11 @@
  * any selector; every other run keeps FLEET_MAX_TARGETS. It is applied while
  * the selection resolves, so it precedes both branches above.
  *
+ * A v2 document (#13824): devices another run of the flow has, or that a
+ * webhook delivery does not name, are then left out of the selection
+ * (deviceGate.ts), before either branch. The ceiling and the pre-approval's
+ * `maxTargets` are judged on the whole selection, not on what is left.
+ *
  * A selection with no device completes with `count: 0` (nothing to approve).
  */
 import { FLEET_MAX_TARGETS, type FlowFleetStepOutput, type FlowValue } from '@breeze/shared';
@@ -35,6 +40,7 @@ import { buildRunScriptSnapshot } from '../actionIntents/runScriptSnapshot';
 import { resolveDeviceIdsInRunOrg } from './builtins/fleetTargets';
 import { executeRunScriptOnTargets, fleetSelectorName, resolveFleetSelection, type FleetSelectorName, type RunScriptOnTargetsInput } from './builtins/runScriptOnTargets';
 import type { BuiltinContext } from './builtins/types';
+import { deviceGateFailure, gateRunDevices, releasingOnThrow, type GatedDevices } from './deviceGate';
 import {
   fleetScriptMaterialFromSnapshot,
   fleetSelectorGroupIds,
@@ -68,6 +74,8 @@ export interface FleetTargetSummary {
   selector: FleetSelectorName;
   /** At most FLEET_SAMPLE_SIZE, in hostname order. Device-reported text: render through `fleetTargetNote` only. */
   sampleHostnames: string[];
+  /** #13824: devices left out because another run of the flow has them. */
+  covered?: number;
 }
 
 const FLEET_SAMPLE_SIZE = 5;
@@ -94,7 +102,7 @@ function sampleName(hostname: string): string | null {
 /** The one sentence stored as the intent's `reason` and shown on the approval card. */
 export function fleetTargetNote(s: FleetTargetSummary): string {
   const names = s.sampleHostnames.map(sampleName).filter((n): n is string => n !== null);
-  const note = `Fleet step resolved ${s.count} device${s.count === 1 ? '' : 's'} via ${s.selector} (ids sha256 ${s.idsHash}); later membership changes do not change this run.${names.length ? ` Sample: ${names.join(', ')}.` : ''}`;
+  const note = `Fleet step resolved ${s.count} device${s.count === 1 ? '' : 's'} via ${s.selector} (ids sha256 ${s.idsHash}); later membership changes do not change this run.${s.covered ? ` ${s.covered} device${s.covered === 1 ? '' : 's'} left out: another run of this flow has ${s.covered === 1 ? 'it' : 'them'}.` : ''}${names.length ? ` Sample: ${names.join(', ')}.` : ''}`;
   return note.slice(0, NOTE_MAX_CHARS);
 }
 
@@ -139,6 +147,9 @@ function frozenInputOf(input: RunScriptOnTargetsInput, deviceIds: string[]): Rec
   return out;
 }
 
+/** Failures that are decided before the first dispatch. */
+const NOTHING_DISPATCHED: ReadonlySet<string> = new Set(['binding_drift', 'reference_not_owned', 'tool_blocked']);
+
 export async function executeFleetStep(
   i: StepExecutionInput,
   input: RunScriptOnTargetsInput,
@@ -168,21 +179,44 @@ export async function executeFleetStep(
     // A fleet step can only carry a fleet binding; anything else is not what was enabled.
     return policy('binding_drift', 'This step no longer matches its pre-approval.', meta);
   }
+  let gate: GatedDevices;
+  try {
+    gate = await gateRunDevices(i.run, i.version.definition, selection.requested, selection.found);
+  } catch (err) {
+    return { ...deviceGateFailure(err), ...meta };
+  }
   // No pre-approval lane for a fleetFilter: such a step parks whatever binding is stored.
   if (bound && !input.fleetFilter && honoursFleetPreApproval(i.run)) {
-    return executePreApprovedFleet(i, input, selection, bound, ctx, deps);
+    const out = await releasingOnThrow(gate, () => executePreApprovedFleet(i, input, selection, gate, bound, ctx, deps));
+    if (out.kind === 'failed' && NOTHING_DISPATCHED.has(out.code)) await gate.release();
+    return out;
   }
 
-  if (selection.requested.length === 0) {
-    return { kind: 'completed', output: emptyOutput(selection.warnings), truncated: false, ...meta };
+  if (gate.allowed.length === 0) {
+    return { kind: 'completed', output: emptyOutput([...selection.warnings, ...gate.warnings]), truncated: false, ...meta };
   }
-  return deps.park(frozenInputOf(input, selection.requested), await summarize(i, input, ctx, selection.requested));
+  const out = await releasingOnThrow(gate, async () => {
+    const summary = await summarize(i, input, ctx, gate.allowed);
+    return deps.park(frozenInputOf(input, gate.allowed), gate.covered > 0 ? { ...summary, covered: gate.covered } : summary);
+  });
+  // No approval request exists, so this run will never act on them.
+  if (out.kind === 'failed') await gate.release();
+  return out;
+}
+
+/** The gate's sentences join the step's recorded warnings. */
+function withWarnings(out: StepOutcome, warnings: string[]): StepOutcome {
+  if (warnings.length === 0 || (out.kind !== 'completed' && out.kind !== 'failed')) return out;
+  const output = out.output as { warnings?: unknown } | undefined;
+  if (!output || !Array.isArray(output.warnings)) return out;
+  return { ...out, output: { ...output, warnings: [...output.warnings, ...warnings] } as FlowValue };
 }
 
 async function executePreApprovedFleet(
   i: StepExecutionInput,
   input: RunScriptOnTargetsInput,
   selection: { requested: string[]; found: string[]; warnings: string[] },
+  gate: GatedDevices,
   binding: FleetBindingV1,
   ctx: BuiltinContext,
   deps: FleetStepDeps,
@@ -194,13 +228,15 @@ async function executePreApprovedFleet(
   if (selection.found.length !== selection.requested.length) {
     return policy('binding_drift', 'A device this step targets is not in the run\'s organization; the pre-approval does not cover it.', meta);
   }
-  if (selection.found.length === 0) {
-    return { kind: 'completed', output: emptyOutput(selection.warnings), truncated: false, ...meta };
+  // Everything named is in the run org (checked above), so this is what is left to run on.
+  const deviceIds = gate.allowed;
+  if (deviceIds.length === 0) {
+    return { kind: 'completed', output: emptyOutput([...selection.warnings, ...gate.warnings]), truncated: false, ...meta };
   }
 
   // ONE read: the binding comparison and the dispatch both come from this snapshot.
   const built = await runOutsideDbContext(() => withSystemDbAccessContext(
-    () => buildRunScriptSnapshot({ scriptId: binding.scriptId, deviceIds: selection.found }, db),
+    () => buildRunScriptSnapshot({ scriptId: binding.scriptId, deviceIds }, db),
     'flows.fleetStep.preApprovedSnapshot',
   ));
   if (built.kind !== 'snapshot') {
@@ -209,7 +245,7 @@ async function executePreApprovedFleet(
   if (built.snapshot.deviceOrgIds.length !== 1 || built.snapshot.deviceOrgIds[0] !== i.run.orgId) {
     return policy('reference_not_owned', 'A script, device group or device this step names is not available to this flow run.', meta);
   }
-  const groupDefinitions = await loadDynamicGroupDefinitions(i.run.orgId, fleetSelectorGroupIds(i.step.input));
+  const groupDefinitions = await loadDynamicGroupDefinitions({ orgId: i.run.orgId, partnerId: ctx.auth.partnerId ?? null }, fleetSelectorGroupIds(i.step.input));
   const check = revalidateFleetBinding(binding, {
     // The PUBLICATION's literal step, never the rendered input.
     material: fleetScriptMaterialFromSnapshot(built.snapshot, i.step.input),
@@ -221,8 +257,8 @@ async function executePreApprovedFleet(
   if (!check.ok) return policy('binding_drift', `This step no longer matches its pre-approval (${check.detail}).`, meta);
 
   const out = await deps.run(
-    () => executeRunScriptOnTargets(input, ctx, { script: built.scriptRow, deviceIds: selection.found, scope: built.scope }),
+    () => executeRunScriptOnTargets(input, ctx, { script: built.scriptRow, deviceIds, scope: built.scope }),
     meta,
   );
-  return out.kind === 'skipped' ? out : { ...out, ...meta };
+  return out.kind === 'skipped' ? out : { ...withWarnings(out, gate.warnings), ...meta };
 }

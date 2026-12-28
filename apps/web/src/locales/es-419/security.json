@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Nivel 1 — Lecturas"
+        "label": "Nivel 1 — Lecturas",
+        "description": "Operaciones de solo lectura que se ejecutan automáticamente, sin aprobación ni registro."
       },
       "tier2": {
-        "label": "Nivel 2 — Actúa y registra"
+        "label": "Nivel 2 — Actúa y registra",
+        "description": "Cambios de bajo riesgo y lecturas auditadas, siempre registrados en el registro de auditoría. Las lecturas se ejecutan automáticamente en todos los modos de aprobación; los cambios también, salvo con la aprobación por paso, que pide una confirmación rápida."
       },
       "tier3": {
-        "label": "Nivel 3 — Pregunta primero"
+        "label": "Nivel 3 — Pregunta primero",
+        "description": "Operaciones destructivas o que hacen cambios y requieren la aprobación explícita de un usuario antes de ejecutarse."
       },
       "tier4": {
-        "label": "Nivel 4 — Bloqueado"
+        "label": "Nivel 4 — Bloqueado",
+        "description": "Operaciones que nunca se permiten, como el acceso a datos de otras organizaciones o las herramientas desconocidas."
       }
+    },
+    "categories": {
+      "devices": "Dispositivos y hardware",
+      "network": "Red y DNS",
+      "security": "Seguridad y cumplimiento",
+      "alerts": "Alertas y notificaciones",
+      "files": "Archivos, disco y registro",
+      "logs": "Registros y auditoría",
+      "services": "Servicios y procesos",
+      "scripts": "Scripts y automatización",
+      "policies": "Políticas de configuración",
+      "fleet": "Operaciones de flota",
+      "backup": "Copias de seguridad y recuperación",
+      "monitoring": "Monitoreo y análisis",
+      "remote": "Acceso y control remotos",
+      "integrations": "Integraciones",
+      "ticketing": "Gestión de tickets",
+      "billing": "Facturación",
+      "aiGovernance": "Gobernanza de IA",
+      "other": "Otros"
+    },
+    "errors": {
+      "device_offline": "El dispositivo está sin conexión.",
+      "agent_update_required": "Primero hay que actualizar el agente del dispositivo.",
+      "approval_required": "Esta acción requiere una aprobación.",
+      "rate_limited": "Se alcanzó el límite de frecuencia.",
+      "invalid_input": "Los datos de entrada no eran válidos.",
+      "not_found": "No se encontró.",
+      "tool_returned_error": "La herramienta informó un error.",
+      "rbac_denied": "Falta un permiso.",
+      "agent_policy_denied": "La política del agente de IA no lo permite.",
+      "kill_switch_engaged": "Las acciones de IA están desactivadas.",
+      "external_tool_disabled": "La herramienta externa está desactivada."
     }
   },
   "aiRiskAiRiskDashboard": {
@@ -22,7 +59,6 @@
     "denials": "Denegaciones",
     "discovery": "Descubrimiento de herramientas",
     "proposals": "Propuestas de scripts",
-    "failedToLoadData": "No se pudieron cargar los datos",
     "failedToLoadToolExecutions": "No se pudieron cargar las ejecuciones de herramientas",
     "guardrails": "Protecciones",
     "rateLimits": "Límites de tarifas",
@@ -33,7 +69,13 @@
     "updated": "Actualizado {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Estas cifras y listas son de una sola organización. Elige una para ver qué hizo su IA.",
+    "newestOnly": "Se muestran los {{shown}} más recientes. Los más antiguos de este período no están en la lista; elige un período más corto o un estado para acotarla.",
+    "failedToLoadRequests": "No se pudieron cargar las solicitudes de acción",
+    "requestsScope": "Esta lista contiene las llamadas a herramientas hechas en una sesión y las solicitudes de acción que Aprobaciones de acciones le muestra. Las solicitudes que solo otras personas pueden ver no están en esta lista.",
+    "openApprovals": "Abrir Aprobaciones de acciones",
+    "openRequest": "Abrir solicitud"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Propuestas de scripts",
@@ -46,7 +88,9 @@
     "laneOpen": "Abierto (pausado tras fallos repetidos de verificación)",
     "laneClosed": "Cerrado",
     "laneNotConfigured": "No configurado para esta organización",
-    "noData": "No hay propuestas de scripts en este período"
+    "noData": "No hay propuestas de scripts en este período",
+    "loadFailed": "No se pudieron cargar las propuestas de scripts",
+    "featureOff": "La creación de scripts con IA está desactivada en este servidor."
   },
   "aiRiskToolDiscovery": {
     "title": "Descubrimiento de herramientas",
@@ -82,11 +126,12 @@
     "retry": "Reintentar"
   },
   "aiRiskApprovalHistoryFeed": {
+    "contentWithheld": "No se muestran los argumentos: esta acción la ejecutó el personal de su proveedor de servicios y puede referirse a otra organización.",
     "all2": "Todo",
     "approved": "Aprobado",
     "error": "Error",
     "exec": "Ejecución: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "No se encontraron ejecuciones de herramientas de nivel 3.",
+    "noTier3ToolExecutionsFound": "No hay acciones que requieran aprobación en este período entre las llamadas a herramientas y las solicitudes que usted puede ver.",
     "pending": "Pendiente",
     "rejected": "Denegado",
     "status": {
@@ -95,7 +140,9 @@
       "executing": "Ejecutando",
       "completed": "Completado",
       "failed": "Fallido",
-      "rejected": "Denegado"
+      "rejected": "Denegado",
+      "expired": "Caducada",
+      "cancelled": "Cancelada"
     },
     "session": "Sesión: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "La contraseña temporal ya fue revelada.",
@@ -107,7 +154,7 @@
     "tempPasswordRevealFailed": "No se pudo revelar la contraseña temporal",
     "tempPasswordShownOnce": "Guárdala ahora — no se volverá a mostrar. El usuario deberá cambiarla en su próximo inicio de sesión.",
     "tempPasswordTitle": "Contraseña temporal",
-    "tier3ApprovalHistory": "Historial de aprobación de nivel 3",
+    "tier3ApprovalHistory": "Acciones que necesitan aprobación",
     "toolInput": "Entrada de herramienta",
     "wait": "Esperar: {{duration}}"
   },
@@ -134,7 +181,7 @@
     "denied": "Bloqueado",
     "error": "Error",
     "failed": "Fallido",
-    "noRejectionsOrDenialsFound": "No se encontraron acciones denegadas, bloqueadas ni fallidas.",
+    "noRejectionsOrDenialsFound": "No se encontraron acciones denegadas, bloqueadas o fallidas entre las llamadas y solicitudes que usted puede ver.",
     "rejected": "Denegado",
     "rejectionsAndDenials": "Denegados y bloqueados",
     "stopped": "Detenido",
@@ -174,10 +221,11 @@
     "defaultAccts": "Cuentas predeterminadas",
     "device": "Dispositivo",
     "enabled": "Activado",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
     "issues": "Incidencias",
     "lastLogin": "Último inicio de sesión",
     "linux": "Linux",
+    "loadFailed": "No se pudieron cargar las cuentas de administrador",
+    "countsFailed": "No se pudieron cargar los recuentos.",
     "macos": "macOS",
     "next": "Siguiente",
     "no": "No",
@@ -197,8 +245,8 @@
     "totalDevices": "Dispositivos totales",
     "type": "Tipo",
     "username": "Nombre de usuario",
-    "weakPassword": "Contraseña débil",
-    "weakPasswords": "Contraseñas débiles",
+    "weakPassword": "Contraseña de más de 180 días",
+    "weakPasswords": "Contraseñas de más de 180 días",
     "windows": "Windows",
     "withIssues": "Con problemas",
     "yes": "Sí",
@@ -207,35 +255,26 @@
   },
   "securityAntivirusPage": {
     "active": "Activo",
-    "allOS": "Todo OS",
-    "allStatuses": "Todos los estados",
     "antivirusCoverage": "Cobertura antivirus",
-    "atRisk": "En riesgo",
     "coverage": "Cobertura",
-    "device": "Dispositivo",
     "endpointProtectionStatusAcrossAllDevices": "Estado de protección de endpoints en todos los dispositivos",
     "inactive": "Inactivo",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
     "linux": "Linux",
     "macos": "macOS",
-    "next": "Siguiente",
     "noDevicesFound": "No se encontraron dispositivos.",
     "offline": "Desconectado",
-    "os": "OS",
-    "pageOf": "Página {{page}} de {{totalPages}}",
-    "previous": "Anterior",
     "protected": "Protegido",
     "provider": "Proveedor",
     "providerDistribution": "Distribución de proveedores",
+    "providersFailed": "No se pudo cargar la distribución de proveedores.",
     "realTime": "En tiempo real",
-    "searchDevices": "Buscar dispositivos...",
     "status": "Estado",
+    "statusUnknown": "Desconocido",
     "totalDevices": "Dispositivos totales",
     "unknown": "Desconocido",
     "unprotected": "Desprotegido",
-    "windows": "Windows",
-    "statusFilterLabel": "Estado de protección",
-    "osFilterLabel": "Sistema operativo"
+    "updating": "Actualizando",
+    "windows": "Windows"
   },
   "securityDeviceSecurityStatus": {
     "agentDefinitions": "Agente/Definiciones",
@@ -249,6 +288,7 @@
     "guardianGatekeeper": "Protección (Gatekeeper)",
     "lastScan": "Último escaneo",
     "loadingSecurityStatus": "Cargando estado de seguridad...",
+    "loadFailed": "No se pudo cargar el estado de seguridad de este dispositivo",
     "noDeviceSecurityDataAvailable": "No hay datos de seguridad del dispositivo disponibles.",
     "policyEnforced": "Política aplicada",
     "quickScan": "Escaneo rápido",
@@ -260,8 +300,18 @@
     "unknownVendor": "Proveedor desconocido",
     "unknown": "Desconocido"
   },
+  "securityDeviceList": {
+    "notReported": "No reportado",
+    "detailsNotListed": "Este dispositivo no está en la página de la lista que abre este enlace.",
+    "openDevice": "Abrir el dispositivo",
+    "securityReport": "Informe de seguridad recibido",
+    "totalsFailed": "No se pudieron cargar los totales."
+  },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Detección y respuesta de terminales",
+    "connectProvider": "Conectar {{provider}}",
+    "notConnectedTitle": "{{provider}} no está conectado",
+    "notConnectedDescription": "Conecte {{provider}} en Integraciones para ver aquí sus detecciones.",
     "huntressIncidents": "Huntress Incidentes",
     "sentineloneThreats": "SentinelOne Amenazas",
     "threatsAndIncidentsAcrossYourFleetFrom": "Amenazas e incidentes en toda su flota desde SentinelOne y Huntress.",
@@ -272,6 +322,7 @@
     "statusError": "No se pudo comprobar si hay otros proveedores de EDR.",
     "title": "Detecciones de otros EDR",
     "loading": "Cargando detecciones...",
+    "loadFailed": "No se pudieron cargar las detecciones",
     "showing": "Mostrando {{from}}-{{to}} de {{total}}",
     "refresh": "Actualizar",
     "filters": {
@@ -339,88 +390,80 @@
     "next": "Siguiente"
   },
   "securityEdrSummaryPanel": {
-    "edrStatusUnavailable": "No se pudo cargar el estado de EDR. Actualice para intentarlo de nuevo.",
+    "edrStatusUnavailable": "No se pudo cargar el estado de EDR",
+    "providerFailed": "No se pudo cargar el estado de {{provider}}.",
+    "providerDenied": "No tiene acceso al estado de {{provider}}.",
+    "coverageFailed": "No se pudo cargar la cobertura de los agentes de seguridad.",
+    "coverageDenied": "No tiene acceso a la cobertura de los agentes de seguridad.",
     "endpointDetectionAndAmpResponse": "Detección y respuesta de terminales",
     "huntressAgents": "Agentes Huntress",
     "huntressOpenIncidents": "Huntress Incidentes abiertos",
     "loadingEDRPosture": "Cargando postura EDR...",
     "sentineloneActiveThreats": "SentinelOne Amenazas activas",
-    "sentineloneAgents": "Agentes SentinelOne"
+    "sentineloneAgents": "Agentes SentinelOne",
+    "openProvider": "Abrir {{provider}} en la página de EDR",
+    "highOrCriticalCount_one": "{{count}} alta/crítica",
+    "highOrCriticalCount_other": "{{count}} altas/críticas",
+    "infectedCount_one": "{{count}} infectado",
+    "infectedCount_other": "{{count}} infectados",
+    "offlineCount_one": "{{count}} sin conexión",
+    "offlineCount_other": "{{count}} sin conexión",
+    "unmappedCount_one": "{{count}} sin asignar",
+    "unmappedCount_other": "{{count}} sin asignar"
   },
   "securityEncryptionPage": {
-    "allEscrowStates": "Todos los estados de custodia",
-    "allOS": "Todo OS",
-    "allStatuses": "Todos los estados",
     "bitlocker": "BitLocker",
-    "device": "Dispositivo",
     "diskEncryptionAcrossAllDevices": "Cifrado de disco en todos los dispositivos",
     "encrypted": "cifrado",
     "encryptionStatus": "Estado de cifrado",
     "escrowed": "En depósito en garantía",
     "filevault": "FileVault",
     "fullyEncrypted": "Totalmente cifrado",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
+    "fullyDecrypted": "Totalmente descifrado",
+    "encryptionInProgress": "Cifrado en curso",
+    "decryptionInProgress": "Descifrado en curso",
+    "encryptionPaused": "Cifrado en pausa",
+    "decryptionPaused": "Descifrado en pausa",
+    "wipeInProgress": "Totalmente cifrado, borrando el espacio libre",
+    "wipePaused": "Totalmente cifrado, borrado del espacio libre en pausa",
     "keyEscrowed": "Clave custodiada",
     "keyMissing": "Falta la llave",
     "linux": "Linux",
     "luks": "LUKS",
+    "zfs": "ZFS",
+    "other": "Otros",
     "macos": "macOS",
     "method": "Método",
     "missing": "Faltante",
-    "next": "Siguiente",
     "no": "No",
     "noDevicesFound": "No se encontraron dispositivos.",
+    "noVolumesReported": "Este dispositivo no informó sus volúmenes.",
     "none": "Ninguno",
     "unknown": "Desconocido",
-    "tpmNotReported": "No informado por el agente",
-    "os": "OS",
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "partial": "Parcial",
-    "previous": "Anterior",
     "recoveryKey": "Clave de recuperación",
-    "searchDevices": "Buscar dispositivos...",
     "status": "Estado",
     "totalDevices": "Dispositivos totales",
-    "tpm": "TPM",
     "unencrypted": "Sin cifrar",
     "volume": "Volumen",
     "windows": "Windows",
     "yes": "Sí",
-    "statusFilterLabel": "Estado de cifrado",
-    "osFilterLabel": "Sistema operativo",
-    "escrowFilterLabel": "Custodia de claves"
+    "details": "Detalles"
   },
   "securityFirewallPage": {
-    "active": "Activo",
-    "allOS": "Todo OS",
-    "allStatuses": "Todos los estados",
     "coverage": "Cobertura",
-    "device": "Dispositivo",
     "disabled": "Desactivado",
+    "unknown": "Desconocido",
+    "unknownFilterChip": "Cortafuegos es Desconocido",
     "enabled": "Activado",
     "firewall": "Cortafuegos",
     "firewallStatus": "Estado del cortafuegos",
-    "inactive": "Inactivo",
-    "inbound": "Entrante",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
     "linux": "Linux",
     "macos": "macOS",
     "networkProtectionAcrossAllDevices": "Protección de red en todos los dispositivos",
-    "next": "Siguiente",
     "noDevicesFound": "No se encontraron dispositivos.",
-    "os": "OS",
-    "outbound": "saliente",
-    "pageOf": "Página {{page}} de {{totalPages}}",
-    "previous": "Anterior",
-    "profile": "Perfil",
-    "rules": "Reglas",
-    "searchDevices": "Buscar dispositivos...",
-    "status": "Estado",
     "totalDevices": "Dispositivos totales",
-    "windows": "Windows",
-    "statusFilterLabel": "Estado del firewall",
-    "osFilterLabel": "Sistema operativo",
-    "unknown": "Desconocido"
+    "windows": "Windows"
   },
   "securityHuntressIncidentList": {
     "disconnectedIntegration": "Integración desconectada",
@@ -455,36 +498,47 @@
   },
   "securityPasswordPolicyPage": {
     "adminAccts": "Cuentas de administrador",
-    "all": "Todo",
-    "allOS": "Todo OS",
     "commonFailures": "Fallos comunes",
+    "commonFailuresFailed": "No se pudieron cargar los fallos comunes",
+    "commonFailuresDenied": "No tiene acceso a los fallos comunes.",
     "compliance": "Cumplimiento",
     "compliant": "Conforme",
     "current": "Actual",
-    "device": "Dispositivo",
     "fail": "No cumple",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
+    "failingDevices_one": "{{countLabel}} dispositivo",
+    "failingDevices_other": "{{countLabel}} dispositivos",
     "linux": "Linux",
     "localAccts": "Cuentas Locales",
     "macos": "macOS",
-    "next": "Siguiente",
     "noDevicesFound": "No se encontraron dispositivos.",
     "nonCompliant": "No conforme",
-    "os": "OS",
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "pass": "Cumple",
     "passwordComplianceAcrossAllDevices": "Cumplimiento de contraseñas en todos los dispositivos",
     "passwordPolicy": "Política de contraseñas",
-    "previous": "Anterior",
     "required": "Requerido",
     "result": "Resultado",
     "rule": "Regla",
-    "searchDevices": "Buscar dispositivos...",
+    "ruleMinLength": "Longitud mínima (12+)",
+    "ruleComplexity": "Complejidad obligatoria",
+    "ruleMaxAge": "Antigüedad máxima (90 días)",
+    "ruleLockout": "Bloqueo de cuenta (5 intentos)",
+    "ruleHistory": "Historial de contraseñas (5)",
+    "valueEnabled": "Activado",
+    "valueDisabled": "Desactivado",
+    "valueNeverExpires": "Nunca caduca",
+    "valueOneToFiveAttempts": "De 1 a 5 intentos",
+    "valueChars_one": "{{count}} carácter",
+    "valueChars_other": "{{count}} caracteres",
+    "valueDays_one": "{{count}} día",
+    "valueDays_other": "{{count}} días",
+    "valueAttempts_one": "{{count}} intento",
+    "valueAttempts_other": "{{count}} intentos",
     "status": "Estado",
     "totalDevices": "Dispositivos totales",
     "windows": "Windows",
-    "complianceFilterLabel": "Cumplimiento",
-    "osFilterLabel": "Sistema operativo"
+    "details": "Detalles",
+    "unknown": "Desconocido",
+    "unknownFilterChip": "Cumplimiento es Desconocido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "No se pudo actualizar la recomendación.",
@@ -495,10 +549,12 @@
     "allStatuses": "Todos los estados",
     "antivirus": "antivirus",
     "completed": "Terminado",
+    "completeDone": "«{{title}}» marcada como completada para {{org}}. Se vuelve a abrir si una lectura posterior aún muestra el problema.",
     "critical": "Crítico",
-    "criticalHigh": "Crítico + Alto",
+    "criticalHigh": "Abiertas críticas + altas",
     "devices": "Dispositivos: {{value}}",
     "dismiss": "Descartar",
+    "dismissDone": "«{{title}}» descartada para {{org}}.",
     "dismissed": "Descartado",
     "effort": "Esfuerzo: {{value}}",
     "encryption": "Cifrado",
@@ -506,14 +562,21 @@
     "hideSteps": "Ocultar pasos",
     "high": "Alto",
     "impact": "Impacto: {{value}}",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
     "low": "Bajo",
     "markComplete": "Marcar completo",
     "reopen": "Reabrir",
+    "reopenDone": "«{{title}}» está abierta de nuevo para {{org}}.",
+    "reopensOnReading": "Una recomendación completada se vuelve a abrir cuando una lectura posterior aún muestra el problema. Una descartada sigue así hasta que la reabra.",
     "medium": "Medio",
     "next": "Siguiente",
-    "noRecommendationsMatchYourFilters": "Ninguna recomendación coincide con sus filtros.",
+    "loadFailed": "No se pudieron cargar las recomendaciones",
+    "urgentCountFailed": "No se pudieron contar las recomendaciones abiertas críticas y altas.",
+    "notMeasuredTitle": "Aún no hay datos",
+    "notMeasuredDescription": "Ningún dispositivo ha enviado datos de seguridad. Las recomendaciones aparecen después de la primera lectura.",
+    "nothingToFixTitle": "Nada que corregir",
+    "nothingToFixDescription": "No hay ninguna recomendación para los dispositivos medidos.",
     "open": "Abierto",
+    "openPage": "Abrir {{page}}",
     "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordPolicy": "Política de contraseñas",
     "patchCompliance": "Cumplimiento de parches",
@@ -526,7 +589,10 @@
     "categoryFilterLabel": "Categoría",
     "statusFilterLabel": "Estado de la recomendación",
     "remediationSteps_one": "{{count}} paso de corrección",
-    "remediationSteps_other": "{{count}} pasos de corrección"
+    "remediationSteps_other": "{{count}} pasos de corrección",
+    "noData": "Sin datos: {{value}}",
+    "noDataByCategory": "Dispositivos sin datos, por categoría: {{list}}",
+    "noDataDevices": "Dispositivos sin datos"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Se generará y custodiará una nueva contraseña de recuperación de BitLocker; la antigua se retira una vez colocada la nueva.",
@@ -547,6 +613,8 @@
     "keyRotationQueuedTheNewKeyWill": "Rotación de claves en cola: la nueva clave se guardará en custodia cuando el agente la complete",
     "macosOnlyRevealsTheFileVaultPersonalRecovery": "macOS solo revela la clave de recuperación personal de FileVault cuando se rota, y la rotación debe ser autorizada por un usuario habilitado para FileVault (o la clave de recuperación actual). Las credenciales se utilizan una vez y no se almacenan.",
     "noRecoveryKeysEscrowed": "No hay claves de recuperación guardadas en custodia.",
+    "loadFailed": "No se pudieron cargar las claves de recuperación",
+    "refreshFailed": "No se pudieron volver a leer las claves de recuperación. La lista y los accesos recientes de abajo pueden estar desactualizados.",
     "or": "- o -",
     "password": "Contraseña",
     "recentAccess": "Acceso reciente",
@@ -555,8 +623,12 @@
     "reveal": "Revelar",
     "rotate": "Rotar",
     "rotateKey": "Rotar clave",
+    "rotateNeedsEscrowedKey": "La rotación funciona cuando hay aquí una clave de recuperación activa de este dispositivo. Use primero la recopilación.",
+    "rotateNeedsCredentials": "Escriba el usuario y la contraseña de FileVault, o la clave de recuperación actual.",
     "rotateRecoveryKey": "Rotar clave de recuperación",
     "rotateVolume": "Volumen",
+    "statusActive": "Activa",
+    "statusSuperseded": "Reemplazada",
     "thisAccessHasBeenRecordedInThe": "Este acceso ha quedado registrado en el registro de auditoría."
   },
   "securityS1ThreatList": {
@@ -606,19 +678,20 @@
     "c2": "C+",
     "c3": "C-",
     "category": "Categoría",
-    "dataMayBeOutdated": "Los datos pueden estar desactualizados — {{error}}",
     "devicesAudited": "Dispositivos auditados",
     "grade": "Calificación",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
     "overallScore": "Puntuación general",
-    "retry": "Reintentar",
     "score": "Puntaje",
     "scoreBreakdownByCategory": "Desglose de puntuación por categoría",
     "securityScore": "Puntuación de seguridad",
     "status": "Estado",
     "unableToLoadScoreData": "No se pueden cargar los datos de puntuación.",
+    "notMeasuredTitle": "Aún no se ha medido ningún dispositivo",
+    "notMeasuredDescription": "La puntuación aparece cuando un dispositivo ha enviado sus datos de seguridad.",
     "weight": "Peso",
-    "weighted": "Ponderado"
+    "weighted": "Ponderado",
+    "noData_one": "{{countLabel}} dispositivo no envió datos",
+    "noData_other": "{{countLabel}} dispositivos no enviaron datos"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "En todos los activos",
@@ -626,14 +699,10 @@
     "actionsPrioritized_other": "{{countLabel}} acciones priorizadas",
     "adminAccountAudit": "Auditoría de cuenta de administrador",
     "antivirusCoverage": "Cobertura antivirus",
-    "bitlockerEnabled": "BitLocker habilitado",
-    "complianceRate": "Tasa de cumplimiento",
-    "compliant": "conforme",
     "critical": "Crítico",
     "dataUnavailable": "Datos no disponibles",
     "defaultAdmins": "Administradores predeterminados",
     "devicesAudited": "Dispositivos {{count}} auditados",
-    "devicesFlagged": "Dispositivos {{count}} marcados",
     "devicesReviewed_one": "{{countLabel}} dispositivo revisado",
     "devicesReviewed_other": "{{countLabel}} dispositivos revisados",
     "devicesTracked": "Dispositivos {{count}} rastreados",
@@ -642,7 +711,7 @@
     "elevated": "Elevado",
     "enabled": "Activado",
     "encryptionStatus": "Estado de cifrado",
-    "filevaultEnabled": "FileVault habilitado",
+    "encryptedShare": "{{percent}} % cifrado",
     "firewallStatus": "Estado del cortafuegos",
     "goToDevices": "Ir a dispositivos",
     "high": "Alto",
@@ -651,13 +720,13 @@
     "medium": "Medio",
     "moreDevices": "+{{count}} más",
     "networkDefense": "Defensa de la red",
-    "noDataAvailable": "No hay datos disponibles",
     "noDevicesReportingYet": "Aún no hay informes de dispositivos",
     "noRecommendationsRightNowKeepMonitoringFor": "No hay recomendaciones en este momento. Siga monitoreando para obtener nuevas orientaciones.",
     "noWeakAdminAccountsDetected": "No se detectaron cuentas de administrador débiles.",
     "openItems_one": "{{countLabel}} elemento abierto",
     "openItems_other": "{{countLabel}} elementos abiertos",
     "overallPosture": "Postura general",
+    "postureCapped": "La puntuación y las recomendaciones abarcan como máximo {{limit}} dispositivos.",
     "passwordPolicy": "Política de contraseñas",
     "policyAdherence": "Cumplimiento de la política",
     "privilegedAccess": "Acceso privilegiado",
@@ -681,17 +750,31 @@
     "updated": "Actualizado {{time}}",
     "viewDetails": "Ver detalles",
     "vulnerabilities": "Vulnerabilidades",
-    "weakAdmins": "Administradores débiles",
+    "weakAdmins": "Contraseñas de más de 180 días",
     "accessDeniedMessage": "No tienes permiso para ver los datos de seguridad de esta organización.",
     "someSecurityDataPermissionDenied": "Algunos datos de seguridad no son visibles para ti. Consulta a un administrador si necesitas acceso.",
     "unknown": "Desconocido",
-    "bitlockerPartial": "BitLocker parcial",
-    "filevaultPartial": "FileVault parcial",
-    "refreshTooltip": "Vuelve a cargar la última instantánea de seguridad. Las puntuaciones se recalculan según un calendario, no al hacer clic."
+    "refreshTooltip": "Vuelve a cargar la última instantánea de seguridad. Las puntuaciones se recalculan según un calendario, no al hacer clic.",
+    "devicesFlagged_one": "{{countLabel}} dispositivo marcado",
+    "devicesFlagged_other": "{{countLabel}} dispositivos marcados",
+    "devicesFlaggedAtLeast_one": "Al menos {{countLabel}} dispositivo marcado",
+    "devicesFlaggedAtLeast_other": "Al menos {{countLabel}} dispositivos marcados",
+    "viewAllFlagged": "Ver todos los dispositivos marcados",
+    "adminReportingUnknown": "No se sabe cuántos dispositivos han informado sus cuentas de administrador.",
+    "adminNotReported_one": "{{countLabel}} dispositivo no ha informado sus cuentas de administrador.",
+    "adminNotReported_other": "{{countLabel}} dispositivos no han informado sus cuentas de administrador.",
+    "adminNoDevices": "No hay dispositivos.",
+    "compliantDevices": "Dispositivos conformes",
+    "passwordCompliantOf_one": "{{compliant}} de {{measured}} dispositivo medido",
+    "passwordCompliantOf_other": "{{compliant}} de {{measured}} dispositivos medidos",
+    "passwordNoData": "Ningún dispositivo ha enviado aún datos de la política de contraseñas.",
+    "passwordNotReported_one": "{{countLabel}} dispositivo no envió datos",
+    "passwordNotReported_other": "{{countLabel}} dispositivos no enviaron datos",
+    "passwordUnknown_one": "{{countLabel}} dispositivo con una política de contraseñas ilegible",
+    "passwordUnknown_other": "{{countLabel}} dispositivos con una política de contraseñas ilegible"
   },
   "securitySecurityPageHeader": {
-    "refresh": "Actualizar",
-    "security": "Seguridad"
+    "refresh": "Actualizar"
   },
   "securitySecurityPolicyEditor": {
     "actions": "Acciones",
@@ -755,18 +838,16 @@
     "devicesSelected": "dispositivos {{count}} seleccionados",
     "devicesSelected_one": "dispositivo {{count}} seleccionado",
     "devicesSelected_other": "dispositivos {{count}} seleccionados",
+    "devicesShown": "Se muestran {{shown}} de {{total}} dispositivos. Busque para encontrar los demás.",
     "duration": "Duración",
     "failed": "Fallido",
     "fullScan": "escaneo completo",
-    "historyShowsTheLatestCompletedAndFailed": "El historial muestra los últimos análisis completados y fallidos.",
-    "loadingDevices": "Cargando dispositivos...",
     "multiSelect": "Selección múltiple",
     "noActiveScans": "No hay escaneos activos.",
     "noScanHistoryYet": "Aún no hay historial de escaneo.",
     "quickScan": "Escaneo rápido",
     "scanClean": "Limpio",
     "scanHistory": "Historial de escaneo",
-    "scanHistoryPartiallyUnavailable": "No se pudo cargar el historial de escaneos de {{failed}} de {{total}} dispositivos: esta lista está incompleta.",
     "scanHistoryUnavailable": "No se pudo cargar el historial de escaneos.",
     "scanRequestFailed": "La solicitud de escaneo falló",
     "scanThreatsFound_one": "{{count}} amenaza encontrada",
@@ -789,7 +870,81 @@
     "startedColumn": "Iniciado",
     "status": "Estado: {{status}}",
     "status2": "Estado",
-    "type": "Tipo"
+    "type": "Tipo",
+    "submittingScans_one": "Enviando el análisis a {{count}} dispositivo...",
+    "submittingScans_other": "Enviando análisis a {{count}} dispositivos...",
+    "activeScansUnavailable": "No se pudieron cargar los escaneos activos.",
+    "allDevices": "Todos los dispositivos",
+    "clearDevice": "Mostrar los escaneos de todos los dispositivos",
+    "filterDevice": "Filtrar por dispositivo: {{device}}",
+    "filterState": "Filtrar por estado",
+    "historyAsOf": "Escaneos hasta {{time}}. Los más recientes están en la primera página.",
+    "noActiveScansOnDevice": "No hay escaneos activos en este dispositivo.",
+    "noScanHistoryOnDevice": "No hay escaneos finalizados en este dispositivo.",
+    "oneDevice": "Un dispositivo",
+    "stateActive": "En cola o en ejecución",
+    "stateAll": "Todos los escaneos",
+    "stateEnded": "Finalizados"
+  },
+  "threatFilters": {
+    "search": "Buscar amenazas",
+    "deviceIs": "El dispositivo es {{name}}",
+    "refused": {
+      "nested": "Las condiciones sobre amenazas solo se pueden unir con Y, fuera de un grupo",
+      "twice": "La lista acepta una sola condición para este campo",
+      "notHere": "Las listas de amenazas no se pueden filtrar por esto",
+      "days": "El primer día es posterior al último"
+    }
+  },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Detener",
+      "title": "¿Detener la amenaza en {{device}}?",
+      "message": "SentinelOne detiene el proceso en ejecución de la amenaza. El trabajo no guardado en ese proceso se pierde."
+    },
+    "rollback": {
+      "label": "Revertir",
+      "title": "¿Revertir los cambios de la amenaza en {{device}}?",
+      "message": "SentinelOne restaura copias anteriores de los archivos que la amenaza cambió. Los cambios hechos en esos archivos desde entonces pueden perderse."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne mueve el archivo a cuarentena. Nadie puede abrirlo allí, y un programa que necesite el archivo deja de funcionar."
+    },
+    "quarantine": {
+      "label": "Poner en cuarentena",
+      "title": "¿Poner en cuarentena la amenaza en {{device}}?",
+      "titleMany_one": "¿Poner {{count}} amenaza en cuarentena?",
+      "titleMany_other": "¿Poner {{count}} amenazas en cuarentena?",
+      "message_one": "Cuando el dispositivo recibe la solicitud, mueve el archivo a cuarentena. Nadie puede abrirlo allí, y un programa que necesite el archivo deja de funcionar.",
+      "message_other": "Cuando un dispositivo recibe su solicitud, mueve el archivo a cuarentena. Nadie puede abrir los archivos allí, y los programas que los necesiten dejan de funcionar."
+    },
+    "remove": {
+      "label": "Eliminar",
+      "title": "¿Eliminar la amenaza en {{device}}?",
+      "titleMany_one": "¿Eliminar {{count}} amenaza?",
+      "titleMany_other": "¿Eliminar {{count}} amenazas?",
+      "message_one": "Cuando el dispositivo recibe la solicitud, borra el archivo de su disco. Breeze no puede recuperarlo.",
+      "message_other": "Cuando un dispositivo recibe su solicitud, borra el archivo de su disco. Breeze no puede recuperar los archivos."
+    },
+    "restore": {
+      "label": "Restaurar",
+      "title": "¿Restaurar el archivo en {{device}}?",
+      "message": "Breeze le pide al dispositivo que devuelva el archivo al lugar donde se encontró. Si el dispositivo puede hacerlo, el archivo se podrá abrir y volver a ejecutar allí, aunque sea dañino. Si no puede, el archivo permanece en cuarentena."
+    },
+    "target": "“{{threat}}” en {{device}}",
+    "targetInOrganization": "“{{threat}}” en {{device}}, organización {{organization}}",
+    "more_one": "y {{count}} más",
+    "more_other": "y {{count}} más",
+    "devices_one": "En {{count}} dispositivo.",
+    "devices_other": "En {{count}} dispositivos.",
+    "unknownDevice": "Dispositivo desconocido",
+    "unknownThreat": "Amenaza desconocida",
+    "deviceInFlight": "Todavía se está enviando una solicitud para este dispositivo",
+    "threatInFlight": "Todavía se está enviando una solicitud para esta amenaza",
+    "s1Requested": "{{action}}: solicitud enviada a SentinelOne",
+    "s1RequestedWithWarning": "{{action}}: solicitud enviada a SentinelOne, con una advertencia",
+    "s1Failed": "{{action}}: la solicitud falló",
+    "onlyActive": "Solo se puede poner en cuarentena o eliminar una amenaza activa"
   },
   "securityThreatDetail": {
     "actionFailed": "La acción falló",
@@ -804,18 +959,21 @@
     "otherDetectionsOnThisDevice": "Otras detecciones en este dispositivo.",
     "provider": "Proveedor",
     "providerUnknown": "Desconocido",
-    "quarantine": "Cuarentena",
     "quarantineQueued": "Cuarentena en cola. El dispositivo informará el resultado.",
     "relatedThreats": "Amenazas relacionadas",
-    "remove": "Eliminar",
     "removeQueued": "Eliminación en cola. El dispositivo informará el resultado.",
-    "restore": "Restaurar",
     "restoreQueued": "Restauración en cola. El dispositivo informará el resultado.",
+    "quarantineFailed": "El dispositivo no pudo poner este archivo en cuarentena.",
+    "removeFailed": "El dispositivo no pudo eliminar este archivo.",
+    "restoreFailed": "El dispositivo no pudo restaurar este archivo.",
+    "failedWithoutReason": "El dispositivo no indicó el motivo.",
     "severity": "Gravedad",
     "status": "Estado",
     "threatDetail": "Detalle de la amenaza",
     "threatDetected": "Amenaza detectada",
     "threatFileWasRemovedFromEndpointStorage": "El archivo de amenaza se eliminó del almacenamiento del terminal.",
+    "fileRestored": "Archivo restaurado",
+    "fileWasPutBack": "El archivo se devolvió al lugar donde se encontró la amenaza.",
     "threatID": "Amenaza ID",
     "threatQuarantined": "Amenaza en cuarentena",
     "threatRemoved": "Amenaza eliminada",
@@ -841,20 +999,18 @@
       "copy": "Copiar SHA-256",
       "quarantinedTo": "En cuarentena en (al momento del escaneo)",
       "quarantineFailed": "Falló la cuarentena automática"
-    }
+    },
+    "noneAmongThreatsRead": "No se encontró otra amenaza entre las amenazas de este dispositivo que se revisaron. Puede haber más.",
+    "moreRelatedPossible": "Este dispositivo puede tener más amenazas que las mostradas.",
+    "relatedShownOfTotal": "Se muestran {{shown}} de {{total}} otras amenazas en este dispositivo."
   },
   "securityThreatList": {
     "active": "Activo",
-    "all": "todo",
-    "allDevices": "Todos los dispositivos",
-    "allSeverities": "Todas las gravedades",
-    "allStatuses": "Todos los estados",
     "clearSelection": "Borrar selección",
     "critical": "Crítico",
     "detected": "Detectado",
     "device": "Dispositivo",
     "high": "Alto",
-    "loadingThreats": "Cargando amenazas...",
     "low": "Bajo",
     "medium": "Medio",
     "noThreatsFound": "No se encontraron amenazas.",
@@ -863,7 +1019,6 @@
     "refresh": "Actualizar",
     "removeSelected": "Eliminar seleccionado",
     "removed": "Eliminado",
-    "searchByThreatName": "Buscar por nombre de amenaza",
     "selectedCount": "{{count}} seleccionado",
     "severity": "Gravedad",
     "status": "Estado",
@@ -883,19 +1038,18 @@
     "antivirus": "antivirus",
     "change": "Cambiar",
     "currentScore": "Puntuación actual",
-    "dataMayBeOutdated": "Los datos pueden estar desactualizados — {{error}}",
     "encryption": "Cifrado",
     "firewall": "Cortafuegos",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
     "overall": "En general",
     "passwordPolicy": "Política de contraseñas",
     "patchCompliance": "Cumplimiento de parches",
     "previousScore": "Puntuación anterior",
-    "retry": "Reintentar",
     "scoreMovementOverTime": "Movimiento de puntuación a lo largo del tiempo",
     "securityTrends": "Tendencias de seguridad",
     "trend": "Tendencia",
     "unableToLoadTrendsData": "No se pueden cargar datos de tendencias.",
+    "notMeasuredTitle": "No se midió ningún dispositivo en este período",
+    "notMeasuredDescription": "La puntuación aparece cuando un dispositivo ha enviado sus datos de seguridad.",
     "value30Days": "30 dias",
     "value7Days": "7 dias",
     "value90Days": "90 días",
@@ -909,25 +1063,44 @@
     "failedToLoadUserRiskEvaluation": "No se pudo cargar la evaluación de riesgos del usuario",
     "failedToLoadUserRiskScores": "No se pudieron cargar las puntuaciones de riesgo del usuario",
     "falsePositive": "falso positivo",
-    "falsePositiveLabelSaved": "Etiqueta de falso positivo guardada",
+    "falsePositiveLabelSaved": "Etiqueta de falso positivo guardada para {{name}}",
     "labels": "Etiquetas",
     "loadingEvidence": "Cargando evidencia",
     "noRecentEvidenceFoundForThisScore": "No se ha encontrado evidencia reciente para esta puntuación.",
     "noUsersAreAboveTheCurrentRisk": "Ningún usuario supera el umbral de riesgo actual.",
+    "noUsersMatch": "Ningún usuario coincide con la búsqueda y la puntuación elegida.",
+    "clearFilters": "Borrar búsqueda y puntuación",
     "precision": "Precisión",
     "recentEvidence": "Evidencia reciente",
+    "eventsShown": "Se muestran {{shown}} de {{total}} eventos.",
+    "eventsShownOfLatest": "Se muestran {{shown}} de los últimos {{total}} eventos. Los más antiguos no aparecen.",
+    "showAllEvents": "Mostrar todos",
+    "events": {
+      "failedSignIns": "Muchos inicios de sesión fallidos",
+      "remoteSessions": "Muchas sesiones remotas",
+      "elevations": "Muchas solicitudes de elevación",
+      "offHoursScripts": "Script en muchos dispositivos fuera de horario",
+      "newCountry": "Inicio de sesión desde un país nuevo",
+      "trainingAssigned": "Formación asignada",
+      "trainingCompleted": "Formación completada"
+    },
     "refresh": "Actualizar",
     "refreshing": "Actualizando",
     "repeatSignalUsers": "Usuarios repetidos de señal",
     "retry": "Reintentar",
     "reviewUserRiskScoresEvidenceAnd": "Revise las puntuaciones de riesgo de los usuarios, la evidencia que las respalda y sus etiquetas de evaluación.",
     "scoreImpact": "impacto {{value}}",
+    "scoreBand": "Puntuación de {{from}} a {{to}}",
+    "scoreFilterLabel": "Puntuación",
+    "searchUsers": "Buscar usuarios",
+    "scoringQuality_one": "Calidad de la puntuación, último {{count}} día",
+    "scoringQuality_other": "Calidad de la puntuación, últimos {{count}} días",
     "scoresEvidenceAndLabelsWillAppearHere": "Las puntuaciones, la evidencia y las etiquetas aparecerán aquí cuando el productor v0 de riesgo de usuario esté habilitado.",
     "selectAUserToInspectRiskEvidence": "Seleccione un usuario para inspeccionar la evidencia de riesgo.",
     "topDrivers": "Mejores conductores",
     "trainingCompletion": "Finalización de la formación",
     "truePositive": "Verdadero positivo",
-    "truePositiveLabelSaved": "Etiqueta positiva verdadera guardada",
+    "truePositiveLabelSaved": "Etiqueta de verdadero positivo guardada para {{name}}",
     "userRisk": "Riesgo del usuario",
     "userRiskScoringIsDisabledForThis": "La puntuación de riesgo del usuario está deshabilitada para esta organización.",
     "factors": {
@@ -967,31 +1140,22 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Activo",
-    "allCategories": "Todas las categorias",
-    "allSeverities": "Todas las gravedades",
-    "allStatuses": "Todos los estados",
     "category": "Categoría",
     "clear": "Limpiar",
     "critical": "Crítico",
     "detected": "Detectado",
     "detectedThreatsAcrossAllDevices": "Amenazas detectadas en todos los dispositivos",
     "device": "Dispositivo",
-    "high": "Alto",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
-    "low": "Bajo",
+    "loadFailed": "No se pudieron cargar las amenazas",
     "malware": "malware",
-    "medium": "Medio",
     "next": "Siguiente",
     "noThreatsFound": "No se encontraron amenazas.",
     "pageOfTotal": "Página {{page}} de {{totalPages}} ({{total}} total)",
     "previous": "Anterior",
     "pup": "PUP",
-    "quarantine": "Cuarentena",
     "quarantined": "En cuarentena",
     "ransomware": "ransomware",
-    "remove": "Eliminar",
-    "removed": "Eliminado",
-    "searchThreats": "Buscar amenazas...",
+    "refreshFailed": "No se pudieron actualizar las amenazas. La lista muestra la última respuesta.",
     "selectAllThreats": "Seleccionar todas las amenazas",
     "selectThreat": "Seleccionar amenaza {{name}}",
     "selectedCount": "{{count}} seleccionado",
@@ -1002,9 +1166,15 @@
     "total": "Total",
     "trojan": "troyano",
     "vulnerabilities": "Amenazas",
-    "severityFilterLabel": "Gravedad",
-    "statusFilterLabel": "Estado de la amenaza",
-    "categoryFilterLabel": "Categoría"
+    "quarantineSent": "Cuarentena enviada, aún sin confirmar por el dispositivo",
+    "removalSent": "Eliminación enviada, aún sin confirmar por el dispositivo",
+    "quarantineSentCount_one": "Cuarentena enviada para {{count}} amenaza. Queda a la espera del dispositivo.",
+    "quarantineSentCount_other": "Cuarentena enviada para {{count}} amenazas. Cada una queda a la espera de su dispositivo.",
+    "removalSentCount_one": "Eliminación enviada para {{count}} amenaza. Queda a la espera del dispositivo.",
+    "removalSentCount_other": "Eliminación enviada para {{count}} amenazas. Cada una queda a la espera de su dispositivo.",
+    "requestFailed": "No se pudo enviar la solicitud",
+    "requestsFailed_one": "{{count}} solicitud falló y su amenaza sigue seleccionada. Motivo: {{reason}}",
+    "requestsFailed_other": "{{count}} solicitudes fallaron y sus amenazas siguen seleccionadas. Último motivo: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Rechazada: el registro de decisión del dispositivo no está disponible",
@@ -1021,7 +1191,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "No se pudo cargar el historial de auditoría (HTTP {{status}})",
       "load": "No se pudo cargar el historial de auditoría",
       "exportWithStatus": "Error al exportar (HTTP {{status}})",
       "export": "Exportación fallida"
@@ -1038,11 +1207,6 @@
       "exporting": "Exportando…",
       "exportCsv": "Exportar CSV"
     },
-    "loading": "Cargando historial de auditoría…",
-    "empty": {
-      "title": "No hay historial coincidente",
-      "description": "Ajuste los filtros para ver el historial de solicitudes de elevación."
-    },
     "table": {
       "requested": "Solicitado",
       "device": "Dispositivo",
@@ -1055,6 +1219,10 @@
     "pagination": {
       "previous": "Anterior",
       "pageOf": "Página {{page}} de {{totalPages}}"
+    },
+    "export": {
+      "limit": "Una exportación contiene las {{limit}} solicitudes más recientes de estas {{total}}. Restrinja los filtros para exportar el resto.",
+      "partial": "Se exportaron {{exported}} de {{total}} solicitudes. Las más antiguas no están en el archivo."
     }
   },
   "pamPamOverviewTab": {
@@ -1091,7 +1259,9 @@
     },
     "recent": {
       "title": "Decisiones recientes",
-      "empty": "Aún no hay solicitudes decididas."
+      "empty": "Aún no hay solicitudes decididas.",
+      "newest": "{{count}} decisiones recientes, la última primero",
+      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes."
     },
     "expires": {
       "expired": "venció"
@@ -1114,7 +1284,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "No se pudieron cargar las solicitudes (HTTP {{status}})",
       "load": "No se pudieron cargar las solicitudes"
     },
     "filters": {
@@ -1128,11 +1297,9 @@
       "requestCount_one": "solicitud {{count}}",
       "requestCount_other": "solicitudes {{count}}"
     },
-    "loading": "Cargando solicitudes…",
     "empty": {
       "title": "No hay solicitudes de elevación",
       "pendingDescription": "Nada esperándote. Aquí se ponen en cola nuevas indicaciones de UAC, solicitudes de administrador de JIT y acciones de la herramienta AI.",
-      "filteredDescription": "Las solicitudes que coincidan con los filtros actuales aparecerán aquí.",
       "policyPrefix": "¿No ves las solicitudes esperadas? La captura UAC se controla por dispositivo mediante",
       "policyLink": "Políticas de configuración → Acceso privilegiado"
     },
@@ -1257,6 +1424,14 @@
       "toolIgnoreVerdict": "Las reglas de acción de herramienta no pueden utilizar el veredicto Ignorar.",
       "updateRule": "No se pudo actualizar la regla",
       "createRule": "No se pudo crear la regla",
+      "organizationsFailed": "No se pudieron cargar las organizaciones.",
+      "organizationsDenied": "No tiene acceso a la lista de organizaciones.",
+      "sitesFailed": "No se pudieron cargar los sitios.",
+      "sitesDenied": "No tiene acceso a los sitios de esta organización.",
+      "sitesDeniedWaits": "Sin ellos, una regla nueva abarcaría toda la organización, por lo que no se puede crear aquí.",
+      "signerGroupsFailed": "No se pudieron cargar los grupos de firmantes.",
+      "signerGroupsDenied": "No tiene acceso a los grupos de firmantes.",
+      "saveWaits": "La regla se podrá crear cuando se hayan cargado.",
       "network": "error de red"
     },
     "sections": {
@@ -1287,7 +1462,8 @@
       "none": "- ninguno -",
       "daysNoneEveryDay": "Días (ninguno = todos los días)",
       "timezoneOptional": "Zona horaria (opcional)",
-      "enabled": "Activado"
+      "enabled": "Activado",
+      "chooseOrganization": "Elija una organización"
     },
     "fields": {
       "signer": "Firmante",
@@ -1336,11 +1512,11 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "No se pudo actualizar el veredicto predeterminado",
-      "loadWithStatus": "No se pudieron cargar las reglas (HTTP {{status}})",
       "load": "No se pudieron cargar las reglas",
       "updateRule": "No se pudo actualizar la regla",
       "deleteRule": "No se pudo eliminar la regla",
-      "reapproveRule": "No se pudo volver a aprobar la regla"
+      "reapproveRule": "No se pudo volver a aprobar la regla",
+      "loadDefaultVerdict": "No se pudo cargar el veredicto predeterminado"
     },
     "toasts": {
       "defaultVerdictSet": "Veredicto predeterminado establecido en {{verdict}}",
@@ -1361,9 +1537,9 @@
       "label": "Veredicto predeterminado",
       "requireApproval": "Requerir aprobación",
       "autoDeny": "Denegación automática",
-      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla."
+      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla.",
+      "orgRequired": "El veredicto predeterminado se define por organización. Selecciona una para verlo y cambiarlo."
     },
-    "loading": "Cargando reglas…",
     "empty": {
       "title": "Aún no hay reglas PAM",
       "description": "Sin reglas, cada solicitud de elevación espera una decisión manual."
@@ -1394,7 +1570,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "No se pudieron cargar los grupos de firmantes (HTTP {{status}})",
       "load": "No se pudieron cargar los grupos de firmantes",
       "deleteGroup": "No se pudo eliminar el grupo de firmantes"
     },
@@ -1405,7 +1580,6 @@
     "actions": {
       "addSignerGroup": "Agregar grupo de firmantes"
     },
-    "loading": "Cargando grupos de firmantes…",
     "empty": {
       "title": "Aún no hay grupos de firmantes",
       "description": "Cree uno para reutilizar una lista de editores de confianza en varias reglas."
@@ -1452,6 +1626,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "No se pudo crear el escaneo",
+      "policiesLoadFailed": "No se pudieron cargar las políticas.",
+      "policiesDenied": "No tiene acceso a las políticas de escaneo.",
       "devicesRequired": "Selecciona al menos un dispositivo",
       "devicesNotReady": "La lista de dispositivos aún se está cargando o está incompleta. Espera a que termine e inténtalo de nuevo.",
       "devicesLoadFailed": "No se pudo cargar la lista de dispositivos. Usa Reintentar en la lista de dispositivos e inténtalo de nuevo."
@@ -1474,8 +1650,7 @@
       "noDataYet": "Aún no hay datos"
     },
     "errors": {
-      "fetchDashboard": "No se pudo recuperar el panel",
-      "generic": "Se produjo un error"
+      "fetchDashboard": "No se pudo recuperar el panel"
     },
     "stats": {
       "totalFindings": "Hallazgos totales",
@@ -1491,7 +1666,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "No se han podido recuperar los resultados",
-      "generic": "Se produjo un error",
       "updateFinding": "No se pudo actualizar el hallazgo",
       "actionFailed": "La acción falló"
     },
@@ -1520,7 +1694,14 @@
       "actions": "Acciones"
     },
     "empty": {
-      "noFilterMatches": "Ningún resultado coincide con los filtros actuales.",
+      "neverScannedTitle": "Aún no se ha escaneado nada",
+      "neverScannedDescription": "Inicie un escaneo para buscar datos confidenciales en sus dispositivos.",
+      "unfinishedTitle": "Aún no ha terminado ningún escaneo",
+      "unfinishedDescription": "Los hallazgos aparecen cuando termina un escaneo. La pestaña de escaneos muestra lo que está en curso y lo que falló.",
+      "cleanTitle": "No se encontraron datos confidenciales",
+      "cleanDescription": "Los escaneos terminados no encontraron nada que coincida con sus clases de detección.",
+      "scansUnknown": "No hay hallazgos y Breeze no pudo comprobar si se ha ejecutado un escaneo",
+      "goToScans": "Ir a los escaneos",
       "noSearchMatches": "Ningún resultado en esta página coincide con su búsqueda."
     },
     "pagination": {
@@ -1536,7 +1717,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "No se pudieron recuperar las políticas",
-      "generic": "Se produjo un error",
       "savePolicy": "No se pudo guardar la política",
       "saveFailed": "Error al guardar",
       "deletePolicy": "No se pudo eliminar la política",
@@ -1630,16 +1810,17 @@
       "placeholder": "Ingrese el segundo token de aprobación"
     },
     "result": {
+      "failedList": "Con error:",
+      "nothingQueued": "No se puso nada en cola.",
+      "partial": "Solo se inició una parte de la corrección.",
+      "queuedOf": "En cola: {{queued}} de {{total}}",
       "success": "La corrección se inició correctamente.",
-      "updated": "Hallazgos {{count}} actualizados",
-      "queued": "Comando(s) {{count}} en cola",
-      "failed": "{{count}} falló"
+      "updated": "Hallazgos {{count}} actualizados"
     }
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "No se pudieron recuperar los escaneos",
-      "generic": "Se produjo un error"
+      "fetchScans": "No se pudieron recuperar los escaneos"
     },
     "duration": {
       "running": "En ejecución..."
@@ -1770,8 +1951,8 @@
       "createPolicy": "Crear política"
     },
     "messages": {
-      "loadIntegrationsHttpError": "No se pudieron cargar las integraciones (HTTP {{status}})",
       "loadIntegrationsFailed": "No se pudieron cargar las integraciones",
+      "integrationsDenied": "No tiene acceso a las integraciones de DNS.",
       "pickIntegrationFirst": "Elija una integración primero",
       "createFailed": "No se pudo crear la política",
       "createSuccess": "Política \"{{name}}\" creada",
@@ -1790,7 +1971,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "No se pudo cargar la descripción general"
+      "countsFailed": "No se pudieron cargar los recuentos de consultas.",
+      "loadFailed": "No se pudo cargar la descripción general",
+      "topBlockedFailed": "No se pudieron cargar los principales dominios bloqueados."
     },
     "stats": {
       "totalQueries": "Consultas totales",
@@ -1827,7 +2010,6 @@
       "editRetention": "Datos almacenados"
     },
     "messages": {
-      "loadHttpError": "No se pudieron cargar las integraciones (HTTP {{status}})",
       "loadFailed": "No se pudieron cargar las integraciones",
       "syncFailed": "No se pudo activar la sincronización para {{name}}",
       "syncQueued": "Sincronización en cola para {{name}}",
@@ -1898,12 +2080,10 @@
       "add": "Agregar"
     },
     "messages": {
-      "loadHttpError": "No se pudieron cargar las políticas (HTTP {{status}})",
       "loadFailed": "No se pudieron cargar las políticas",
       "updateDomainsFailed": "No se pudieron actualizar los dominios",
       "domainsUpdated": "Dominios actualizados"
     },
-    "loading": "Cargando políticas…",
     "empty": {
       "title": "No hay políticas DNS configuradas",
       "description": "Cree una lista de bloqueo o lista de permitidos vinculada a una de sus integraciones DNS."
@@ -1922,13 +2102,23 @@
     "addDomainsHelp": "(uno por línea, separado por comas o pegue una lista)",
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
+    },
+    "sync": {
+      "synced": "Sincronizada",
+      "syncedAt": "Sincronizada el {{time}}",
+      "pending": "A la espera de sincronización",
+      "failed": "Error de sincronización",
+      "unknown": "Estado de sincronización desconocido",
+      "lastSynced": "Última sincronización: {{time}}",
+      "never": "Nunca sincronizada",
+      "reason": "Motivo: {{reason}}"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "eventos de consulta DNS",
     "messages": {
-      "loadHttpError": "No se pudieron cargar eventos (HTTP {{status}})",
-      "loadFailed": "No se pudieron cargar eventos"
+      "loadFailed": "No se pudieron cargar eventos",
+      "loadMoreFailed": "No se pudieron cargar más eventos."
     },
     "loading": "Cargando…",
     "eventCount_one": "{{shown}} de {{total}} evento",
@@ -1952,7 +2142,6 @@
       "blocked": "bloqueado",
       "redirected": "redirigido"
     },
-    "loadingEvents": "Cargando eventos…",
     "empty": {
       "allTitle": "No se registraron eventos DNS",
       "blockedTitle": "No hay eventos DNS bloqueados",
@@ -1989,7 +2178,10 @@
     "failingDevices": "Dispositivos defectuosos",
     "activeBaselines": "Líneas de base activas",
     "pendingRemediations": "Remediaciones pendientes",
-    "pendingRemediationsTooltip": "Correcciones automatizadas en espera de aprobación. Revise antes de aplicar: algunos cambios pueden afectar el comportamiento del sistema."
+    "pendingRemediationsTooltip": "Correcciones automatizadas en espera de aprobación. Revise antes de aplicar: algunos cambios pueden afectar el comportamiento del sistema.",
+    "notScannedYet": "Aún no se ha escaneado nada",
+    "scanFailed_one": "El análisis falló en {{count}} dispositivo",
+    "scanFailed_other": "El análisis falló en {{count}} dispositivos"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Buscar nombre de host o línea de base...",
@@ -2018,10 +2210,14 @@
       "high": "alto",
       "critical": "crítico"
     },
-    "noFailedFindings": "No hay resultados fallidos."
+    "noFailedFindings": "No hay resultados fallidos.",
+    "scanFailed": "El análisis falló",
+    "nothingEvaluated": "El análisis no evaluó ninguna comprobación.",
+    "noReason": "El dispositivo no indicó ningún motivo."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Líneas de base",
+    "searchPlaceholder": "Buscar nombre de línea de base...",
     "actions": {
       "newBaseline": "Nueva línea de base",
       "edit": "Editar",
@@ -2029,7 +2225,12 @@
     },
     "messages": {
       "triggerScanFailed": "No se pudo activar el escaneo",
-      "triggerScanQueued": "Escaneo en cola para {{name}}"
+      "triggerScanQueued": "Escaneo en cola para {{name}}",
+      "triggerScanQueuedDevices": "Escaneo en cola para {{name}} en {{count}} dispositivos",
+      "triggerScanQueuedDevices_one": "Escaneo en cola para {{name}} en {{count}} dispositivo",
+      "triggerScanQueuedDevices_other": "Escaneo en cola para {{name}} en {{count}} dispositivos",
+      "scanNoneEligible": "No se inició ningún escaneo para {{name}}: ningún dispositivo es apto para esta línea base.",
+      "scanUnknown": "La respuesta no indica si se puso en cola un escaneo para {{name}}."
     },
     "table": {
       "name": "Nombre",
@@ -2117,6 +2318,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediaciones",
+    "searchPlaceholder": "Buscar comprobación, dispositivo o línea de base...",
     "tooltip": "Correcciones automatizadas para comprobaciones fallidas de CIS. Cada uno debe aprobarse antes de su ejecución en el dispositivo de destino.",
     "filters": {
       "allStatuses": "Todos los estados",
@@ -2181,7 +2383,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Líneas base de auditoría",
+    "title": "Líneas base de cumplimiento",
     "description": "Defina líneas de base de cumplimiento, evalúe la desviación de dispositivos y corrija con flujos de trabajo controlados por aprobación.",
     "tabs": {
       "dashboard": "Panel",
@@ -2197,6 +2399,8 @@
     "messages": {
       "invalidJson": "JSON no válido en la configuración",
       "saveFailed": "No se pudo guardar la línea base",
+      "saved": "Se guardó la línea base “{{name}}”.",
+      "chooseOrg": "Elija la organización para la que es esta línea base.",
       "genericError": "Se produjo un error"
     },
     "fields": {
@@ -2223,6 +2427,12 @@
     },
     "activeHelp": "(Solo puede estar activa una línea base por tipo OS)",
     "templateDefaultsHelp": "Déjelo vacío para usar los valores predeterminados de la plantilla.",
+    "changeOs": {
+      "title": "¿Cambiar a {{next}}?",
+      "message": "La configuración que escribió es para {{current}}. {{next}} necesita la suya: el campo de configuración se restablece y se elimina lo que escribió.",
+      "confirm": "Cambiar a {{next}}",
+      "keep": "Mantener {{current}}"
+    },
     "actions": {
       "cancel": "Cancelar",
       "update": "Actualizar",
@@ -2232,18 +2442,20 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "No se pudieron recuperar las líneas de base",
-      "deleteFailed": "No se pudo eliminar la línea base",
       "toggleFailed": "No se pudo alternar la línea base",
-      "genericError": "Se produjo un error"
+      "activated": "“{{name}}” está activa ahora.",
+      "deactivated": "“{{name}}” ya no está activa.",
+      "noPermission": "No tiene permiso para cambiar las líneas base."
     },
     "loading": "Cargando líneas base...",
     "actions": {
-      "tryAgain": "Intentar otra vez",
       "newBaseline": "Nueva línea de base",
-      "edit": "Editar",
-      "delete": "Eliminar",
-      "cancel": "Cancelar",
-      "deleting": "Eliminando..."
+      "edit": "Editar"
+    },
+    "activate": {
+      "title": "¿Hacer que “{{name}}” sea la línea base activa?",
+      "message": "Esto desactiva {{others}}: una organización tiene una línea base activa por sistema operativo.",
+      "confirm": "Activar"
     },
     "baselineCount": "líneas base {{count}}",
     "baselineCount_one": "línea base {{count}}",
@@ -2256,7 +2468,7 @@
       "updated": "Actualizado",
       "actions": "Acciones"
     },
-    "empty": "No se encontraron líneas de base. Cree uno para comenzar.",
+    "emptyHint": "Cree una línea de base para comparar los dispositivos con ella y aplicarla.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2270,11 +2482,6 @@
     "status": {
       "active": "Activo",
       "inactive": "Inactivo"
-    },
-    "deleteModal": {
-      "title": "Eliminar línea base",
-      "confirmPrefix": "¿Está seguro de que desea eliminar?",
-      "confirmSuffix": "? Esto también eliminará todos los resultados de cumplimiento. Esta acción no se puede deshacer."
     }
   },
   "auditBaselinesBaselineDetailPage": {
@@ -2284,23 +2491,14 @@
       "apply": "Aplicar"
     },
     "messages": {
-      "fetchFailed": "No se pudo recuperar la línea de base",
-      "notFound": "Línea base no encontrada",
-      "genericError": "Se produjo un error"
+      "fetchFailed": "No se pudo recuperar la línea de base"
     },
-    "loading": "Cargando línea base...",
-    "backToAuditBaselines": "Volver a las líneas base de auditoría",
-    "actions": {
-      "tryAgain": "Intentar otra vez"
-    },
-    "breadcrumbs": {
-      "auditBaselines": "Líneas base de auditoría",
-      "baseline": "Base"
-    },
+    "backToAuditBaselines": "Volver a las líneas base de cumplimiento",
     "status": {
       "active": "Activo",
       "inactive": "Inactivo"
-    }
+    },
+    "object": "línea base"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Detalles de referencia",
@@ -2360,19 +2558,16 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "No se pudo recuperar el resumen de cumplimiento",
-      "genericError": "Se produjo un error"
-    },
-    "loading": "Cargando datos de cumplimiento...",
-    "actions": {
-      "tryAgain": "Intentar otra vez"
+      "fetchFailed": "No se pudo recuperar el resumen de cumplimiento"
     },
     "empty": {
       "title": "Aún no hay datos de cumplimiento",
-      "description": "Active una línea de base y espere el siguiente ciclo de evaluación de deriva para ver los resultados aquí."
+      "description": "Active una línea de base y espere el siguiente ciclo de evaluación de deriva para ver los resultados aquí.",
+      "action": "Crear o aplicar una línea de base"
     },
     "cards": {
-      "devicesEvaluated": "Dispositivos evaluados",
+      "results": "Resultados",
+      "resultsHint": "Uno por dispositivo y línea base",
       "compliant": "Conforme",
       "nonCompliant": "No conforme",
       "averageScore": "Puntuación promedio"
@@ -2405,9 +2600,15 @@
       "fetchDevicesFailed": "No se pudieron recuperar los dispositivos",
       "dryRunFailed": "Error en el ensayo",
       "createApprovalFailed": "No se pudo crear la solicitud de aprobación",
+      "requested": "Aprobación solicitada.",
       "processDecisionFailed": "No se pudo procesar la decisión",
       "applyFailed": "No se pudo aplicar la línea de base",
-      "genericError": "Se produjo un error"
+      "genericError": "Se produjo un error",
+      "approved": "La solicitud está aprobada.",
+      "rejected": "La solicitud está rechazada.",
+      "executed": "Dispositivos a los que se pidió aplicar la línea base: {{asked}}. Omitidos: {{leftOut}}. Con error: {{failed}}.",
+      "executedNone": "No se solicitó a ningún dispositivo aplicar la línea base. Omitidos: {{leftOut}}. Con error: {{failed}}.",
+      "executedUnknown": "El servidor aceptó la solicitud, pero su respuesta no indica a cuántos dispositivos se les pidió."
     },
     "steps": {
       "select": "1. Seleccionar dispositivos",
@@ -2420,6 +2621,8 @@
       "os": "OS",
       "status": "Estado"
     },
+    "windowsOnlyNotice": "Aplicar solo está disponible para líneas base de Windows, por lo que Vista previa de cambios está desactivada para esta línea base.",
+    "noPermission": "No tiene permiso para aplicar una línea base a los dispositivos.",
     "selectedDevices": "{{selected}} de dispositivos {{total}} seleccionados",
     "actions": {
       "previewChanges": "Vista previa de cambios",
@@ -2450,7 +2653,8 @@
       "devices": "Dispositivos",
       "created": "Creado",
       "expires": "Vence",
-      "actions": "Acciones"
+      "actions": "Acciones",
+      "requestedBy": "Solicitado por"
     },
     "baselineState": {
       "changed": "La línea base cambió desde que se hizo esta solicitud. Envíe una nueva solicitud para aplicar la configuración actual.",
@@ -2459,6 +2663,20 @@
     "recordedSettings": {
       "summary": "Configuración registrada ({{count}})",
       "target": "Sistema operativo: {{osType}} · Perfil: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Solicitado por: {{name}}",
+      "you": "Usted",
+      "requesterLoading": "Cargando el nombre...",
+      "requesterUnnamed": "Otro usuario (nombre no disponible)",
+      "namesLoading": "Cargando los nombres de los dispositivos...",
+      "unnamedDevices_one": "{{count}} dispositivo más cuyo nombre no se puede mostrar",
+      "unnamedDevices_other": "{{count}} dispositivos más cuyos nombres no se pueden mostrar"
+    },
+    "executeQuestion": {
+      "title_one": "¿Cambiar la configuración de seguridad de {{count}} dispositivo?",
+      "title_other": "¿Cambiar la configuración de seguridad de {{count}} dispositivos?",
+      "message": "Breeze aplica ahora la línea base “{{baseline}}” a estos dispositivos:"
     }
   },
   "securityScansPage": {
@@ -2667,6 +2885,7 @@
     "subtitle": "Conjuntos de reglas para escaneos de IOC y búsqueda de amenazas. Cada cambio se verifica en el servidor antes de que los dispositivos lo reciban.",
     "listHelp": "Adjunte conjuntos de reglas en la pestaña Seguridad de una política de configuración para usarlos en los escaneos de IOC.",
     "newRuleSet": "Nuevo conjunto de reglas",
+    "ruleSet": "conjunto de reglas",
     "back": "Volver a los conjuntos de reglas",
     "loadFailed": "No se pudieron cargar los conjuntos de reglas.",
     "empty": "Todavía no hay conjuntos de reglas.",
@@ -2922,5 +3141,40 @@
     "secretHidden": "oculto (secreto)",
     "variableWithheld": "definido por su variable del inquilino",
     "stale": "Esta solicitud ya no coincide con la sugerencia, su script o un valor que lee. Aprobarla no permitirá que se ejecute; pida una nueva solicitud."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Puertos abiertos",
+      "osCurrency": "Versión del sistema operativo"
+    },
+    "threatStatus": {
+      "restored": "Restaurada"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Adware"
+    },
+    "scoreStatus": {
+      "good": "Bueno",
+      "warning": "Advertencia",
+      "critical": "Crítico",
+      "noData": "Sin datos"
+    },
+    "trend": {
+      "improving": "En mejora",
+      "stable": "Estable",
+      "declining": "En descenso"
+    },
+    "scanStatus": {
+      "queued": "En cola",
+      "waitingForDevice": "Esperando al dispositivo"
+    }
+  },
+  "securityPromotion": {
+    "title": "¿Crear un incidente de seguridad?",
+    "message": "Breeze crea un incidente de seguridad en Respuesta de seguridad a partir de este hallazgo. Nada cambia en el dispositivo.",
+    "confirm": "Crear incidente",
+    "created": "Se creó el incidente de seguridad.",
+    "open": "Abrir incidente"
   }
 }

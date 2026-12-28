@@ -28,6 +28,7 @@ const otherSuites = new Map([
 // These existing Compose/setup guards use arbitrary bash (including eval and generated
 // scripts). Only their reviewed bodies are leaves. Changes go through the resolver.
 const reviewedShell = new Map([
+  ['scripts/check-guided-setup-compose-files.sh', 'b0718855d3083d787c5b2c4877ddeba7c6caa537fb0628e286f7a45db5878da5'],
   ['scripts/check-guided-setup-compose-rewrites.sh', '9185b3c04de96b0f483c5064b091cfadb9ef85f91bbe1b62736517e1a42a3150'],
   ['scripts/check-guided-setup-default-project.sh', '36a63f0adc109df95bffa058f6f4b7498a8e07f6617556be1e7a06cc4771c85c'],
   ['scripts/check-selfhost-db-urls.sh', 'eae5ca738bebc4a147186cba2a2935ce5273fce6a644ef3935d3136d2788049f'],
@@ -35,11 +36,12 @@ const reviewedShell = new Map([
   ['scripts/check-guided-setup-key-id.sh', '63281d98ca5e4f3ee530db5a5b74766d8de20deace7c4b3df9e1f191126a6a14'],
   ['scripts/check-guided-setup-local-certs-backfill.sh', 'bc66848a30fbc6f5c54bf4074d0cac2fd4ee9bc7774a0f7de6d94bd5aa52cbeb'],
   ['scripts/check-guided-setup-placeholders.sh', '7ee2de94a1b06c91f7fcf04a9b5bf19195dd3230831fa3e36966cc3bb5c39b5d'],
-  ['scripts/check-guided-setup-systemd-unit.sh', 'd86300049d83bf4d9dd6b719cbe055d1ce46de7a678bf39da53a1abd16d1053d'],
+  ['scripts/check-guided-setup-systemd-unit.sh', '0544751764115f8b8c4282a2e40a797540584be646dd5f0fa2521cf0f0f0c82c'],
   ['scripts/check-guided-setup-signed-image-floor.sh', '1ec653bf1220a44d3c60894deb21ab5a938ad9c025c9bd22280faffa2aec0da6'],
   ['scripts/check-guided-setup-upgrade.sh', '92a02965efc6622b934a33e83922cf5a7fe3b0de19366bf0a10b4ed42bf2ebbb'],
   ['scripts/check-caddyfile-local-certs.sh', '5bdc5a3388e4b3d842dbfd4332a595536d9c2c5cb61e40cfe94ca9aec7c0e6a8'],
   ['scripts/check-tunnel-site-routing.sh', 'e4a6d0e158e5ee1082c13d09197279c09fb9225115cb7160a14d606880a0a397'],
+  ['scripts/check-api-slot-routing.sh', '7a8a4927ccc1a500be1d185600fb20047f4055f6e80cb99e6d139373760c9111'],
   ['scripts/security/check-env-example-version-pin.sh', '9e6564206b07061b183d236130c13ee3b0266f11950f334e6b2518b46666e2a8'],
 ]);
 

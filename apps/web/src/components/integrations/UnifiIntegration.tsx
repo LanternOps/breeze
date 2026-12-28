@@ -10,6 +10,7 @@ import SiteMappingCard from "./unifi/SiteMappingCard";
 import TelemetryCollectorsCard from "./unifi/TelemetryCollectorsCard";
 import TelemetryViewerCard from "./unifi/TelemetryViewerCard";
 import SyncHistoryCard from "./unifi/SyncHistoryCard";
+import ApiKeysCard from "./unifi/ApiKeysCard";
 
 export default function UnifiIntegration() {
   const { t } = useTranslation("integrations");
@@ -30,6 +31,13 @@ export default function UnifiIntegration() {
     hosts,
     hostsLoading,
     hostsError,
+    hostsRejectedKeys,
+    hostsComplete,
+    hostKeys,
+    savedMappings,
+    mappingsState,
+    loadDetails,
+    handleKeysChanged,
     selection,
     setSelection,
     savingMappings,
@@ -40,6 +48,7 @@ export default function UnifiIntegration() {
     translateDeviceStatus,
     collectorDrafts,
     savingCollector,
+    removingCollector,
     selfHostedCollectors,
     controllerSites,
     controllerDraft,
@@ -64,6 +73,7 @@ export default function UnifiIntegration() {
     handleRegisterController,
     handleSaveControllerMappings,
     handleSaveCollector,
+    handleRemoveCollector,
     handleLoadTelemetry,
     handleConnect,
     handleConnectSelfHosted,
@@ -202,8 +212,20 @@ export default function UnifiIntegration() {
           setSelection={setSelection}
           sitesByOrg={sitesByOrg}
           savingControllerMappings={savingControllerMappings}
+          mappingsState={mappingsState}
+          onRetryMappings={() => void loadSelfHosted()}
           onRefresh={loadSelfHosted}
           onSave={handleSaveControllerMappings}
+        />
+      )}
+
+      {isCloud && (
+        <ApiKeysCard
+          keys={status?.keys ?? []}
+          hosts={hosts ?? []}
+          mappings={savedMappings}
+          hostsComplete={hostsComplete && hosts !== null}
+          onChanged={() => void handleKeysChanged()}
         />
       )}
 
@@ -213,10 +235,15 @@ export default function UnifiIntegration() {
           hosts={hosts}
           hostsLoading={hostsLoading}
           hostsError={hostsError}
+          hostsRejectedKeys={hostsRejectedKeys}
+          hostsComplete={hostsComplete}
+          hostKeys={hostKeys}
           selection={selection}
           setSelection={setSelection}
           sitesByOrg={sitesByOrg}
           savingMappings={savingMappings}
+          mappingsState={mappingsState}
+          onRetryMappings={() => void loadDetails()}
           onRefresh={loadHosts}
           onSave={handleSaveMappings}
         />
@@ -234,6 +261,8 @@ export default function UnifiIntegration() {
           savingCollector={savingCollector}
           updateDraft={updateDraft}
           onSaveCollector={handleSaveCollector}
+          removingCollector={removingCollector}
+          onRemoveCollector={handleRemoveCollector}
         />
       )}
 

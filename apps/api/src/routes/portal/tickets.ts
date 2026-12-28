@@ -1,3 +1,5 @@
+import { startedBy, starterNameSql } from '../../services/assistRequests/startedBy';
+import { commentAuthorRoleSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
@@ -22,8 +24,9 @@ import {
   validatePortalCookieCsrfRequest,
   writePortalAudit,
 } from './helpers';
+import { portalTicketOwnership } from './ticketOwnership';
 import { portalTicketReadAccess } from './ticketReadAccess';
-import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment } from '../../services/ticketService';
+import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment, writeRequesterRepliedOutbox } from '../../services/ticketService';
 import { listTicketFormsForOrg } from '../../services/ticketFormService';
 import { customerTicketNumber, editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
 import type { TicketAttachmentMeta } from '@breeze/shared';
@@ -41,6 +44,7 @@ import { Readable } from 'node:stream';
 import { ticketSla } from '../../services/portal/ticketReadModel';
 import { supportUsageForOrg } from '../../services/portal/supportUsage';
 import { lockTicketForWrite } from '../../services/ticketRowLock';
+import { touchTicketForPublicReply } from '../../services/ticketReplyActivity';
 import { isMergedTombstone } from '../../services/ticketMerge/errors';
 
 export const ticketRoutes = new Hono();
@@ -367,6 +371,21 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
   return c.json({ ticket }, 201);
 });
 
+/**
+ * The resolution note the requester may read: only on a ticket that is resolved
+ * or closed now, and only a note stored as visible in the portal. The flag is
+ * false for every note written before it existed, for imports and for merges.
+ */
+function portalResolutionNote(ticket: {
+  status: string;
+  resolutionNote: string | null;
+  resolutionNotePortalVisible: boolean;
+}): string | null {
+  if (ticket.status !== 'resolved' && ticket.status !== 'closed') return null;
+  if (!ticket.resolutionNotePortalVisible) return null;
+  return ticket.resolutionNote?.trim() ? ticket.resolutionNote : null;
+}
+
 ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (c) => {
   const auth = c.get('portalAuth');
   const { id } = c.req.valid('param');
@@ -376,6 +395,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const [ticket] = await db
     .select({
       id: tickets.id,
+      starterName: starterNameSql(portalTicketReadAccess(auth.user)),
       ticketNumber: tickets.ticketNumber,
       internalNumber: tickets.internalNumber,
       subject: tickets.subject,
@@ -388,6 +408,8 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       statusName: ticketStatuses.name,
       mergedIntoTicketId: tickets.mergedIntoTicketId,
       mergedAt: tickets.mergedAt,
+      resolutionNote: tickets.resolutionNote,
+      resolutionNotePortalVisible: tickets.resolutionNotePortalVisible,
       ...PORTAL_TICKET_SLA_COLUMNS,
     })
     .from(tickets)
@@ -438,6 +460,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       id: ticketComments.id,
       authorName: ticketComments.authorName,
       authorType: ticketComments.authorType,
+      authorRole: commentAuthorRoleSql(ticketComments, tickets),
       // authorType 'email' alone does NOT mean "the customer wrote this": a
       // technician's own reply linked through the Outlook add-in is stored the
       // same way (routes/officeAddin/tickets.ts -> insertEmailAuthoredComment,
@@ -458,6 +481,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       isAiReply: sql<boolean>`${ticketComments.originPrincipalKind} = 'ai_agent' AND ${ticketComments.replyIntentId} IS NOT NULL`
     })
     .from(ticketComments)
+    .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
     .where(and(
       eq(ticketComments.ticketId, ticket.id),
       eq(ticketComments.isPublic, true),
@@ -504,10 +528,12 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
     updatedAt: ticket.updatedAt,
     statusName: ticket.statusName,
     sla: ticketSla(ticket, new Date()),
+    resolutionNote: portalResolutionNote(ticket),
   };
   const payload = {
     ticket: {
       ...ticketDto,
+      startedBy: startedBy(ticket.starterName),
       comments: commentsWithAttachments,
     },
   };
@@ -578,6 +604,8 @@ ticketRoutes.post(
     const [comment] = await db
       .insert(ticketComments)
       .values({
+        channel: 'portal', authorRole: sql`(select case when ${portalTicketOwnership(auth.user)} then 'requester' else 'participant' end
+          from ${tickets} where ${tickets.id} = ${ticket.id})`,
         ticketId: ticket.id,
         portalUserId: auth.user.id,
         authorName: auth.user.name ?? auth.user.email,
@@ -611,6 +639,7 @@ ticketRoutes.post(
       });
       return c.json({ error: 'Failed to create ticket comment' }, 500);
     }
+    await touchTicketForPublicReply(db, ticket.id);
 
     // #4176 W02: the customer's reply raises the signals an emailed reply
     // raises — the queue event marked inbound (the notify worker never mails
@@ -631,6 +660,10 @@ ticketRoutes.post(
       commentId: comment.id,
       originPrincipalKind: 'user',
       originPrincipalId: null,
+    });
+    await writeRequesterRepliedOutbox({
+      orgId: locked.orgId, ticketId: ticket.id, commentId: comment.id,
+      previousTicketId: null, channel: 'portal', liveUserId: null,
     });
 
     writePortalAudit(c, {

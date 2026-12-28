@@ -280,6 +280,8 @@ function assessmentCtx(): AssessmentRunContext {
 
 const hooks: Hooks = {};
 let lastQuery: { prompt: unknown; options: Record<string, unknown> } | undefined;
+/** Every pre-hook verdict of the current run, in call order. */
+const preVerdicts: Array<{ allowed: boolean; error?: string }> = [];
 
 /**
  * `viaHandler` runs the registered tool's REAL handler after an allowed pre
@@ -295,6 +297,7 @@ function scriptQuery(
     const generator = (async function* () {
       for (const call of toolCalls) {
         const verdict = await hooks.pre!(call.tool, call.input);
+        preVerdicts.push(verdict);
         if (verdict.allowed && call.viaHandler) {
           const handler = hooks.extraTools?.find((t) => t.name === call.tool)?.handler;
           if (!handler) throw new Error(`no registered handler for ${call.tool}`);
@@ -329,6 +332,7 @@ beforeEach(() => {
   dbMockState.rowQueues = {};
   dbMockState.lastRow = {};
   lastQuery = undefined;
+  preVerdicts.length = 0;
   transitionRunStatus.mockResolvedValue(true);
   createAgentRunSession.mockResolvedValue('session-1');
   let n = 0;
@@ -430,6 +434,49 @@ describe('assessment run-loop wiring (Wisp W05b)', () => {
     expect(outcome.assessmentSkipped).toBeUndefined();
     expect(upsertConcern).toHaveBeenCalledTimes(1);
     expect(upsertConcern).toHaveBeenCalledWith(expect.objectContaining({ subject: { kind: 'org', id: ORG_ID } }));
+  });
+
+  // #14490: a proposed call is checked against its tool's full input schema
+  // when the model submits it, so one that could only fail after approval
+  // never becomes a proposal; the model reads why and can correct it.
+  it('a propose_action whose input fails the tool schema is refused to the model and never reaches the finalizer', async () => {
+    seedRows({ profile: 'assessment', grant: true });
+    const deviceId = '00000000-0000-4000-8000-0000000000e1';
+    scriptQuery([
+      {
+        tool: 'propose_action',
+        input: {
+          toolName: 'disk_cleanup',
+          input: { action: 'execute', deviceId, categories: ['trash'] },
+          reason: 'The disk is nearly full.',
+        },
+        viaHandler: true,
+      },
+      {
+        tool: 'propose_action',
+        input: {
+          toolName: 'disk_cleanup',
+          input: { action: 'execute', deviceId, paths: ['/tmp/old.log'] },
+          reason: 'The disk is nearly full.',
+        },
+        viaHandler: true,
+      },
+    ]);
+    await executeAgentRun(RUN_ID);
+    const final = finalTransition()!;
+    expect(final.to).toBe('completed');
+    const outcome = final.patch.outcome as {
+      assessment: { proposedActions: Array<{ toolName: string; input: Record<string, unknown> }> };
+      deniedActions: Array<{ tool: string; reason: string }>;
+    };
+    expect(outcome.deniedActions).toEqual([{
+      tool: 'propose_action', reason: expect.stringMatching(/^disk_cleanup: Invalid input: .*paths are required for execute action/),
+    }]);
+    expect(outcome.assessment.proposedActions).toEqual([
+      expect.objectContaining({ toolName: 'disk_cleanup', input: expect.objectContaining({ paths: ['/tmp/old.log'] }) }),
+    ]);
+    expect(preVerdicts.map((v) => v.allowed)).toEqual([false, true]);
+    expect(preVerdicts[0]!.error).toContain('paths are required for execute action');
   });
 
   it('an assessment whose grant is inactive (null context) is skipped grant_inactive with no model call', async () => {

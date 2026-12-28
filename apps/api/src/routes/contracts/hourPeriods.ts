@@ -4,7 +4,8 @@ import { zValidator } from '../../lib/validation';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { listContractHourPeriods } from '../../services/contractHourPeriodsRead';
-import { contractActorFrom, handleContractError } from './contracts';
+import { withOverageInvoiceNames } from '../../services/contractRecordNames';
+import { contractActorFrom, handleContractError, recordNameReaderFrom } from './contracts';
 
 export const contractHourPeriodRoutes = new Hono();
 const scopes = requireScope('partner', 'system');
@@ -18,6 +19,8 @@ const querySchema = z.object({
 contractHourPeriodRoutes.get('/:id/hour-periods', scopes, readPerm,
   zValidator('param', idParam), zValidator('query', querySchema), async (c) => {
   try {
-    return c.json({ data: await listContractHourPeriods(c.req.valid('param').id, c.req.valid('query'), contractActorFrom(c)) });
+    const { id } = c.req.valid('param');
+    const page = await listContractHourPeriods(id, c.req.valid('query'), contractActorFrom(c));
+    return c.json({ data: { ...page, items: await withOverageInvoiceNames(id, page.items, recordNameReaderFrom(c)) } });
   } catch (err) { return handleContractError(c, err); }
 });

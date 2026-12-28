@@ -845,7 +845,7 @@ describe('analytics routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data.periodType).toBe('monthly');
-      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0, byStatus: { online: 2, offline: 1 } });
       expect(body.data.highlights).toEqual([]);
     });
 
@@ -1252,12 +1252,26 @@ describe('analytics routes', () => {
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
         }]);
         mockSelectOnce([online('d1'), offline('d2')]);
-        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => ({ active: id === 'd2' }));
+        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => ({ active: id === 'd2', source: 'config_policy' }));
 
         const body = await (await getCompliance()).json();
         expect(body.liveUptime).toBe(100);
         expect(body.exclusions.maintenanceWindows).toBe('applied');
         expect(body.exclusions.excludedDevices).toBe(1);
+      });
+
+      it('does not exclude a device that is only in a standalone window (#15483)', async () => {
+        mockSelectOnce([
+          { id: 'sla-1', orgId: ORG_ID, name: 'Uptime', uptimeTarget: 40, measurementWindow: 'monthly', excludeMaintenanceWindows: true }
+        ]);
+        mockSelectOnce([online('d1'), offline('d2'), offline('d3')]);
+        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => (
+          id === 'd1' ? { active: false, source: 'none' } : { active: true, source: id === 'd2' ? 'standalone' : 'config_policy' }
+        ));
+
+        const body = await (await getCompliance()).json();
+        expect(body.exclusions).toMatchObject({ maintenanceWindows: 'applied', excludedDevices: 1 });
+        expect(body.liveUptime).toBe(50); // d1 online of d1 + d2
       });
 
       it('checks every device against one group-check scan for the request, and a fresh one per request', async () => {
@@ -1276,10 +1290,10 @@ describe('analytics routes', () => {
         const calls = isDeviceInMaintenanceMock.mock.calls as Array<[string, { scan?: unknown }?]>;
         expect(calls.map(([id]) => id)).toEqual([...devices, ...devices.slice(0, 2)].map((d) => d.id));
         const first = calls[0]![1]?.scan;
-        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map) });
+        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
         expect(calls.slice(0, 23).every(([, opts]) => opts?.scan === first)).toBe(true);
         const second = calls[23]![1]?.scan;
-        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map) });
+        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
         expect(second).not.toBe(first);
         expect(calls[24]![1]?.scan).toBe(second);
       });
@@ -1481,8 +1495,10 @@ describe('analytics routes', () => {
         headers: { Authorization: 'Bearer token' }
       });
       expect(live.status).toBe(200);
+      // metricsStore takes resolved org ids (#14216): the selection intersected
+      // with the token's reach, so only the selected org, and never the rest.
       expect(whereOf(1)).toContain(selectedOrg(ORG_A, 'metricRollups.orgId'));
-      expect(whereOf(1)).toContain(tokenReach('metricRollups.orgId'));
+      expect(whereOf(1)).not.toContain(tokenReach('metricRollups.orgId'));
 
       vi.mocked(db.select).mockClear();
       mockSelectOnce([]); // no stored predictions
@@ -1989,7 +2005,7 @@ describe('analytics routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect((await res.json()).data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0 });
+        expect((await res.json()).data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
         expect(db.select).toHaveBeenCalledTimes(2);
         expect(whereOf(0)).toContain(SITE_PREDICATE);
         expect(whereOf(1)).toContain(SITE_PREDICATE);
@@ -2026,7 +2042,7 @@ describe('analytics routes', () => {
         expect(summary.status).toBe(200);
         expect((await summary.json()).data).toEqual({
           periodType: 'weekly',
-          devices: { total: 0, online: 0, offline: 0, pending: 0 },
+          devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
           totalDevices: 0,
           onlineDevices: 0,
           offlineDevices: 0,

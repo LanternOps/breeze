@@ -1055,6 +1055,20 @@ export interface AiAgentDto {
   /** What this API build will accept for `mode` on a write. */
   supportedModes: readonly AiAgentMode[];
   toolAllowlist: string[];
+  /**
+   * Agent tool grants W2 (#13236): capability ids the operator chose in full
+   * in the picker (`ai_agents.tool_capabilities_chosen`), sorted. A picker
+   * record with NO effect on authority: `toolAllowlist` is the grant.
+   */
+  toolCapabilitiesChosen: string[];
+  /**
+   * How many in-ceiling operations of the chosen capabilities this row does
+   * not hold (the agents-list "N ungranted operations to review" badge).
+   * Optional/nullable on the same terms as `lastRunAt` below: only the list
+   * route computes it. `null` = not computed (an organization row whose
+   * partner has no live baseline for this kind).
+   */
+  ungrantedOperationCount?: number | null;
   protectedResources: Partial<AiAgentProtectedResources>;
   limits: Partial<AiAgentLimits>;
   triggers: Partial<AiAgentTriggers>;

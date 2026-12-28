@@ -41,6 +41,19 @@ export interface NavGate {
    */
   requiresPartnerWideAdmin?: boolean;
   /**
+   * The page refuses a partner user who is limited to some organizations, so
+   * the entry is hidden from one (`canManagePartnerWide` false). A user of an
+   * organization opens it; unknown counts as shown, the server's answer decides.
+   */
+  refusesLimitedPartnerUser?: boolean;
+  /**
+   * The holding area (#8318 §9): shown to a full partner admin with
+   * `organizations:write` (the pre-assignment gates), or to a technician
+   * while the partner's technician triage is on (`holdingAreaTriage`, from
+   * `GET /pre-assignment/access`). Unknown counts as hidden.
+   */
+  requiresHoldingArea?: boolean;
+  /**
    * Shown only when the named runtime extension is loaded for this user, i.e.
    * its registry entry contributes navigation under `/extensions/<name>/`
    * (`useExtensionNavigation`). Surfaces that don't read the registry leave
@@ -63,14 +76,18 @@ export interface NavGateContext {
   toolSourcesEnabled: boolean;
   /** Only consulted for `requiresFlows` entries; unknown ⇒ hidden. */
   flowsEnabled?: boolean;
+  /** Only consulted by the header search for the AI tasks page; unknown ⇒ hidden. */
+  aiOperatorTasksEnabled?: boolean;
   /** Only consulted for `requiresPreAssignment` entries; unknown ⇒ hidden. */
   preAssignmentEnabled?: boolean;
   aiForOfficeEnabled: boolean;
   /** Only consulted for `requiresWisp` entries; unknown ⇒ hidden. */
   wispEnabled?: boolean;
   serviceManagementMode: string | null | undefined;
-  /** From the auth store; only consulted for `requiresPartnerWideAdmin` entries. */
+  /** From the auth store; only consulted for `requiresPartnerWideAdmin` and `refusesLimitedPartnerUser` entries. */
   canManagePartnerWide?: boolean;
+  /** Only consulted for `requiresHoldingArea` entries; unknown ⇒ hidden for a technician. */
+  holdingAreaTriage?: boolean;
   /** Extension names with loaded navigation; only consulted for `requiresExtension` entries; unknown ⇒ hidden. */
   loadedExtensions?: readonly string[];
   /** `previewFeatures` from /config (featuresStore). Absent counts as [], so every hidden feature stays hidden. */
@@ -102,6 +119,11 @@ export function isNavGateVisible(gate: NavGate, ctx: NavGateContext): boolean {
   if (gate.requiresExtension && !ctx.loadedExtensions?.includes(gate.requiresExtension)) return false;
   if (gate.platformAdminOnly && !ctx.isPlatformAdmin) return false;
   if (gate.requiresPartnerWideAdmin && ctx.canManagePartnerWide !== true) return false;
+  if (gate.refusesLimitedPartnerUser && ctx.canManagePartnerWide === false && ctx.getScope() === 'partner') return false;
+  if (gate.requiresHoldingArea) {
+    const fullAdmin = ctx.canManagePartnerWide === true && hasPermission(ctx.permissions, 'organizations', 'write');
+    if (!fullAdmin && ctx.holdingAreaTriage !== true) return false;
+  }
   if (gate.partnerScopeOnly) {
     const scope = ctx.getScope();
     if (scope !== null && scope !== 'partner') return false;

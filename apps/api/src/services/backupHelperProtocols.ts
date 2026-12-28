@@ -78,6 +78,24 @@ export function hypervCheckpointProtocolColumnWrite(reported: unknown): 0 | 1 | 
   return normalizeHypervCheckpointProtocolVersion(reported);
 }
 
+/** An absent field means an older helper. A failed probe clears any positive report. */
+export function manifestProtocolColumnWrite(reported: unknown): 0 | 1 | null {
+  if (reported === null) return null;
+  return reported === 1 ? 1 : 0;
+}
+
+/** Only version 1 can seed. A failed probe must clear a prior positive report. */
+export function backupSeedProtocolColumnWrite(reported: unknown, autoSlice?: unknown): 0 | 1 | 2 | null {
+  if (reported === null) return null;
+  if (reported !== 1) return 0;
+  // 2 is a stored capability. The helper still speaks protocol 1.
+  return autoSlice === true ? 2 : 1;
+}
+
+export function supportsBackupSeed(capability: number | null | undefined): capability is 1 | 2 {
+  return capability === 1 || capability === 2;
+}
+
 /**
  * First breeze-backup helper release implementing each protocol's version 1,
  * by heartbeat field. A helper older than this does not implement it.

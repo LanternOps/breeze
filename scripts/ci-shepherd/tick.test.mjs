@@ -893,3 +893,26 @@ test('weekly metrics: posted once through the real tick wiring, in act mode only
   assert.equal(env.writesOf('issue_create').length, 1);
   assert.equal(posts().length, 1);
 });
+
+test('the reviewed queue pilot uses the tick’s shared call budget and read-only mode', async () => {
+  const env = setup({ mode: 'shadow' });
+  writeFileSync(join(env.stateDir, 'reviewed-mode'), 'apply\n');
+  const graphql = env.gh.graphql;
+  env.gh.graphql = async (query, variables) => {
+    if (!query.startsWith('query ReviewedCandidates')) return graphql(query, variables);
+    assert.equal(env.gh.budget - env.gh.calls, 40);
+    env.gh.calls++;
+    return {
+      viewer: { id: 'operator' }, repository: {
+        nameWithOwner: REPO, viewerPermission: 'ADMIN',
+        pullRequests: { nodes: [], pageInfo: { hasNextPage: false } },
+      },
+    };
+  };
+  const summary = await env.run();
+  assert.equal(summary.status, 'ok', JSON.stringify(summary.errors));
+  assert.equal(readJsonl(join(env.stateDir, 'reviewed.log'))[0].mode, 'pilot');
+  assert.equal(env.state().calls.at(-1).n, env.gh.calls);
+  assert.equal(env.gh.budget, summary.budget);
+  assert.deepEqual(env.world.writeCalls(), []);
+});

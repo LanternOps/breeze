@@ -12,6 +12,9 @@
  *    rows, filtered on the compiled join (status, the policy itself, the
  *    feature list) the way the SQL filters them;
  *  - devices: the final device read over the reach.
+ * The reached devices' groups come from the shared execution member reader
+ * (`storedGroupIdsForDevices`, `admittedGroupIdsForDevices`), faked from
+ * `state.storedGroups` / `state.admittedGroups`.
  * The real SQL, RLS and parity with resolveEffectiveConfig are exercised by
  * configPolicyPrecedence.integration.test.ts against Postgres.
  */
@@ -37,7 +40,7 @@ type Competitor = Row & {
   features: string[];
 };
 
-const { state, expandMock, resolveSafeMock } = vi.hoisted(() => ({
+const { state, expandMock, resolveSafeMock, storedGroupsMock, admittedGroupsMock } = vi.hoisted(() => ({
   state: {
     policy: null as null | { id: string; orgId: string | null; partnerId: string | null },
     features: [] as string[],
@@ -48,11 +51,17 @@ const { state, expandMock, resolveSafeMock } = vi.hoisted(() => ({
     devices: [] as Array<{ id: string; orgId: string; siteId: string | null; orgType?: string }>,
     refusedGroups: [] as string[],
     competitorLimit: undefined as number | undefined,
+    competitorWhere: undefined as unknown,
     expandedTargets: [] as string[],
     groupNames: new Map<string, string>(),
+    /** device id -> groups it is a stored member of / admitted to */
+    storedGroups: new Map<string, string[]>(),
+    admittedGroups: new Map<string, string[]>(),
   },
   expandMock: vi.fn(),
   resolveSafeMock: vi.fn(),
+  storedGroupsMock: vi.fn(),
+  admittedGroupsMock: vi.fn(),
 }));
 
 vi.mock('../db', () => ({ db: { select: (cols: unknown) => chain(cols), selectDistinct: (cols: unknown) => chain(cols) } }));
@@ -61,6 +70,11 @@ vi.mock('./configurationPolicy', () => ({ policyAccessCondition: () => undefined
 
 vi.mock('./executionTargetGating', () => ({
   resolveExecutionSafeGroupIds: (ids: string[]) => resolveSafeMock(ids),
+}));
+
+vi.mock('./executionGroupMembers', () => ({
+  storedGroupIdsForDevices: (...args: unknown[]) => storedGroupsMock(...args),
+  admittedGroupIdsForDevices: (...args: unknown[]) => admittedGroupsMock(...args),
 }));
 
 vi.mock('./configPolicyReach', async (importOriginal) => ({
@@ -113,6 +127,7 @@ function answer(cols: Record<string, unknown>, table: unknown, where: unknown, j
   if (table === configPolicyAssignments && !('featureTypes' in cols)) return state.own;
   if (table === configPolicyAssignments) {
     state.competitorLimit = limit;
+    state.competitorWhere = where;
     const joinParams = joins.flatMap((j) => compile(j).params);
     const joinSql = joins.map((j) => compile(j).sql).join(' ');
     const rows = state.competitors
@@ -158,6 +173,11 @@ expandMock.mockImplementation(async (
   }
   return { deviceIds, complete };
 });
+
+const groupsOf = (byDevice: Map<string, string[]>) => async (deviceIds: string[]) =>
+  new Map(deviceIds.map((id) => [id, byDevice.get(id) ?? []]));
+storedGroupsMock.mockImplementation((deviceIds: string[]) => groupsOf(state.storedGroups)(deviceIds));
+admittedGroupsMock.mockImplementation((deviceIds: string[]) => groupsOf(state.admittedGroups)(deviceIds));
 
 resolveSafeMock.mockImplementation(async (ids: string[]) => ({
   allowedGroupIds: ids.filter((id) => !state.refusedGroups.includes(id)),
@@ -229,8 +249,13 @@ afterEach(() => {
   state.groupNames = new Map();
   state.competitorLimit = undefined;
   state.expandedTargets = [];
+  state.storedGroups = new Map();
+  state.admittedGroups = new Map();
+  state.competitorWhere = undefined;
   expandMock.mockClear();
   resolveSafeMock.mockClear();
+  storedGroupsMock.mockClear();
+  admittedGroupsMock.mockClear();
 });
 
 describe('computePolicyPrecedence', () => {
@@ -682,6 +707,51 @@ describe('computePolicyPrecedence', () => {
         capped: false,
         features: { automation: { reached: 1, outranked: 0 } },
       });
+    });
+  });
+
+  describe('the competitor read reaches device groups through the shared member reader', () => {
+    it('precedence: competitor rows are read for the reached devices\' stored groups (restrictive) and admitted groups (capability), as the resolver matches them', async () => {
+      base(['patch', 'automation']);
+      seedDevices('d1', 'd2');
+      own('organization', ORG, ['d1', 'd2']);
+      state.storedGroups.set('d1', ['group-a', 'group-b']);
+      state.storedGroups.set('d2', ['group-b']);
+      state.admittedGroups.set('d2', ['group-reviewed']);
+
+      await computePolicyPrecedence(auth, POLICY);
+
+      expect(storedGroupsMock).toHaveBeenCalledTimes(1);
+      expect(storedGroupsMock).toHaveBeenCalledWith(['d1', 'd2']);
+      expect(admittedGroupsMock).toHaveBeenCalledTimes(1);
+      expect(admittedGroupsMock).toHaveBeenCalledWith(['d1', 'd2']);
+      const { sql: text, params } = compile(state.competitorWhere);
+      expect(text).not.toContain('device_group_memberships');
+      expect(text).toMatch(/"config_policy_assignments"\."target_id" = ANY\(\$\d+::uuid\[\]\)/);
+      expect(params).toContainEqual(['group-a', 'group-b', 'group-reviewed']);
+    });
+
+    it('reads the groups only of devices inside the caller ceiling', async () => {
+      base();
+      seedDevices('d1', 'd2');
+      own('organization', ORG, ['d1', 'd2']);
+      const pinned = { ...auth, allowedDeviceIds: ['d2'] } as unknown as AuthContext;
+
+      await computePolicyPrecedence(pinned, POLICY);
+
+      expect(storedGroupsMock).toHaveBeenCalledWith(['d2']);
+      expect(admittedGroupsMock).toHaveBeenCalledWith(['d2']);
+    });
+
+    it('with no group on any reached device, no device_group row is read', async () => {
+      base();
+      seedDevices('d1');
+      own('organization', ORG, ['d1']);
+
+      await computePolicyPrecedence(auth, POLICY);
+
+      const { sql: text } = compile(state.competitorWhere);
+      expect(text).not.toContain('device_group');
     });
   });
 });

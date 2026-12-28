@@ -2,14 +2,17 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, sql, desc, and, isNull } from 'drizzle-orm';
+import { eq, gt, sql, desc, and, isNull, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db, runAfterDbContextCommit } from '../../db';
 import { deviceCommands, devices } from '../../db/schema';
 import { authMiddleware, requireInteractiveSession, requireMfa, requireScope, requirePermission, withAuthDbAccessContext, dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
+import { lockOfflinePolicy, lockRefusal, type LockRefusalCode } from '../../services/deviceLock';
+import type { LockSkipReason } from '@breeze/shared';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { getPagination, getDeviceWithOrgCheck, canAccessDeviceSite, projectPublicDeviceForCaller } from './helpers';
 import { deviceCommandsInCurrentOrg } from './commandOrgScope';
+import { refuseBitLockerChoiceMisuse } from './bitLockerChoiceGuard';
 import { createCommandSchema, bulkCommandSchema, maintenanceModeSchema, bulkMaintenanceSchema } from './schemas';
 import {
   MAINTENANCE_ENTRY_ALLOWED_STATUSES,
@@ -56,6 +59,32 @@ const LISTABLE_COMMAND_STATUSES = ['pending', 'sent', 'completed', 'failed', 'ca
 type ListableCommandStatus = (typeof LISTABLE_COMMAND_STATUSES)[number];
 const COMMAND_WAKE_ON_LAN = 'wake_on_lan';
 
+/**
+ * A reboot of the device that is still waiting to be handed over (#14905).
+ * Queued reboots each run when the device checks in, so a second one would
+ * restart it twice. A row past its delivery deadline, or one queued before the
+ * device came to its organization, is never handed over and does not count.
+ */
+async function findWaitingReboot(device: { id: string; orgId: string }): Promise<{ id: string } | undefined> {
+  const [waiting] = await db
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(
+      and(
+        eq(deviceCommands.deviceId, device.id),
+        eq(deviceCommands.type, 'reboot'),
+        eq(deviceCommands.status, 'pending'),
+        or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, new Date())),
+        or(
+          eq(deviceCommands.submittedOrgId, device.orgId),
+          and(isNull(deviceCommands.submittedOrgId), isNull(deviceCommands.deliverBy)),
+        ),
+      ),
+    )
+    .limit(1);
+  return waiting;
+}
+
 // Run before schema validation too: release_containment is deliberately absent from the
 // generic schemas, but must receive the same actionable refusal as isolation starts.
 const refuseIsolationCommand: MiddlewareHandler = async (c, next) => {
@@ -77,6 +106,7 @@ commandsRoutes.post(
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
   refuseIsolationCommand,
+  refuseBitLockerChoiceMisuse('restart-route'),
   zValidator('json', bulkCommandSchema),
   async (c) => {
     const auth = c.get('auth');
@@ -103,6 +133,7 @@ commandsRoutes.post(
         relayDeviceId: string;
         relayHostname: string;
         broadcast: string;
+        delivery?: 'unconfirmed';
       }> = [];
       const failed: Array<{
         deviceId: string;
@@ -165,6 +196,7 @@ commandsRoutes.post(
               relayDeviceId: result.relayDeviceId,
               relayHostname: result.relayHostname,
               broadcast: result.broadcast,
+              ...(result.delivery ? { delivery: result.delivery } : {}),
             });
           } else {
             failed.push({ deviceId, code: result.code, message: result.message });
@@ -195,6 +227,13 @@ commandsRoutes.post(
       | 'CANCELLED'
       // #12321: the payload carried the server-only BitLocker-suspend key.
       | 'BITLOCKER_SUSPEND_NOT_ALLOWED'
+      // #13202: the patch policy suspends BitLocker before restarts and the
+      // agent is too old to; the restart was not sent.
+      | 'AGENT_UPGRADE_REQUIRED'
+      // #13202: the same policy, and the restart carried a delay.
+      | 'BITLOCKER_SUSPEND_DELAY'
+      // #13203: the BitLocker choice was sent for something that is not an operator restart.
+      | 'BITLOCKER_CHOICE_NOT_APPLICABLE'
       | TrustDenyCode;
     type BulkFailure = { deviceId: string; code: BulkFailureCode; message: string };
     const { prepared, skipped } = await withAuthDbAccessContext(auth, async () => {
@@ -203,10 +242,16 @@ commandsRoutes.post(
         | { deviceId: string; orgId: string; res: Awaited<ReturnType<typeof dispatchDeviceCommand>> }
       > = [];
       // Devices that completed successfully on a prior call and would queue
-      // a duplicate now (currently only the refresh_inventory dedup path).
+      // a duplicate now (the refresh_inventory and reboot dedup paths).
       // Surfaced separately from `failed` so the caller can say "N queued,
       // M already pending" without misreporting deduped devices as failures.
-      const skipped: Array<{ deviceId: string; code: 'ALREADY_PENDING'; commandId: string }> = [];
+      //
+      // #14375: a device whose agent cannot lock its session is also
+      // skipped, with the reason, rather than sent a `lock` that could not work.
+      const skipped: Array<
+        | { deviceId: string; code: 'ALREADY_PENDING'; commandId: string }
+        | { deviceId: string; code: LockRefusalCode; reason: LockSkipReason; message: string; minAgentVersion?: string }
+      > = [];
 
       for (const deviceId of deviceIds) {
         const device = await getDeviceWithOrgCheck(deviceId, auth);
@@ -235,6 +280,20 @@ commandsRoutes.post(
           continue;
         }
 
+        if (data.type === 'lock') {
+          const refusal = lockRefusal(device);
+          if (refusal) {
+            skipped.push({
+              deviceId,
+              code: refusal.code,
+              reason: refusal.skipReason,
+              message: refusal.message,
+              ...(refusal.minAgentVersion ? { minAgentVersion: refusal.minAgentVersion } : {}),
+            });
+            continue;
+          }
+        }
+
         // Same dedup #856 added to /:id/commands. The bulk path was missed
         // — caught by @xxiaoxiong on #831. Record into `skipped` (not
         // `failed`) so the caller can show an accurate "N queued, M already
@@ -256,12 +315,22 @@ commandsRoutes.post(
             continue;
           }
         }
+        if (data.type === 'reboot') {
+          const waiting = await findWaitingReboot(device);
+          if (waiting) {
+            skipped.push({ deviceId, code: 'ALREADY_PENDING', commandId: waiting.id });
+            continue;
+          }
+        }
 
         // Persist through the shared enqueue seam, leaving the claim and push
         // for after commit. Keep failures in selection order with preparations.
         try {
           const res = await dispatchDeviceCommand({
             deviceId, type: data.type, payload: data.payload || {}, userId: auth.user.id, deferDelivery: true,
+            // #14375: a lock waits at most 15 minutes for an offline device.
+            ...(data.type === 'lock' ? { offlinePolicy: lockOfflinePolicy() } : {}),
+            bitLockerChoice: data.bitLockerChoice,
           });
           prepared.push({ deviceId, orgId: device.orgId, res });
         } catch (err) {
@@ -301,6 +370,12 @@ commandsRoutes.post(
             failed.push({ deviceId, code: res.error as TrustDenyCode, message: res.trust.reason });
           } else if (res.code === 'bitlocker_suspend_not_allowed') {
             failed.push({ deviceId, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED', message: res.error });
+          } else if (res.code === 'bitlocker_agent_too_old') {
+            failed.push({ deviceId, code: 'AGENT_UPGRADE_REQUIRED', message: res.error });
+          } else if (res.code === 'bitlocker_suspend_delay') {
+            failed.push({ deviceId, code: 'BITLOCKER_SUSPEND_DELAY', message: res.error });
+          } else if (res.code === 'bitlocker_choice_not_applicable') {
+            failed.push({ deviceId, code: 'BITLOCKER_CHOICE_NOT_APPLICABLE', message: res.error });
           } else if (isTenantInactiveRefusal(res)) {
             failed.push({ deviceId, code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE, message: res.error });
           } else {
@@ -349,11 +424,18 @@ commandsRoutes.post(
           ...commandAuditDetails(command.id, data.type, data.payload || {}),
           bulk: true,
           delivery,
+          ...(data.bitLockerChoice === 'none' ? { bitLockerChoice: 'none' } : {}),
         }
       });
     }
 
-    return c.json({ commands: commandList, failed, skipped, queuedOffline }, 201);
+    return c.json({
+      commands: commandList,
+      failed,
+      skipped,
+      queuedOffline,
+      ...(data.bitLockerChoice ? { bitLockerChoice: data.bitLockerChoice } : {}),
+    }, 201);
   }
 );
 
@@ -540,6 +622,7 @@ commandsRoutes.post(
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
   refuseIsolationCommand,
+  refuseBitLockerChoiceMisuse('restart-route'),
   zValidator('json', createCommandSchema),
   async (c) => {
     const auth = c.get('auth');
@@ -583,13 +666,28 @@ commandsRoutes.post(
         }, false), 403);
       }
 
+      // #14375: never send `lock` to a device whose agent cannot lock its
+      // session (macOS, or an agent older than the helper-based lock).
+      if (data.type === 'lock') {
+        const refusal = lockRefusal(device);
+        if (refusal) {
+          return c.json({
+            error: refusal.message,
+            code: refusal.code,
+            reason: refusal.skipReason,
+            ...(refusal.minAgentVersion
+              ? { agentVersion: device.agentVersion, minAgentVersion: refusal.minAgentVersion }
+              : {}),
+          }, 409);
+        }
+      }
+
       // Dedup refresh_inventory: each click fans out ~12 collectors on the
       // agent, and the API returns 201 as soon as the row is inserted, so a
       // fast clicker could queue an unbounded backlog. Reject when a pending
-      // refresh_inventory already exists for this device. Other commands
-      // are self-limiting (reboot/shutdown — the device goes away) or rare
-      // (containment, evidence collection) so this guard is scoped narrowly.
-      // (#830)
+      // refresh_inventory already exists for this device. Reboot has the same
+      // guard below: it is not self-limiting while it waits for a device that
+      // is away. The other commands have none. (#830)
       if (data.type === 'refresh_inventory') {
         const [existingPending] = await db
           .select({ id: deviceCommands.id })
@@ -608,6 +706,19 @@ commandsRoutes.post(
               error: 'An inventory refresh is already pending for this device',
               code: 'ALREADY_PENDING',
               commandId: existingPending.id,
+            },
+            409,
+          );
+        }
+      }
+      if (data.type === 'reboot') {
+        const waiting = await findWaitingReboot(device);
+        if (waiting) {
+          return c.json(
+            {
+              error: 'A reboot is already waiting for this device',
+              code: 'ALREADY_PENDING',
+              commandId: waiting.id,
             },
             409,
           );
@@ -637,6 +748,9 @@ commandsRoutes.post(
         payload: data.payload || {},
         userId: auth.user.id,
         deferDelivery: true,
+        // #14375: a lock waits at most 15 minutes for an offline device.
+        ...(data.type === 'lock' ? { offlinePolicy: lockOfflinePolicy() } : {}),
+        bitLockerChoice: data.bitLockerChoice,
       });
       return { res, orgId: device.orgId };
     });
@@ -664,6 +778,21 @@ commandsRoutes.post(
         if (res.code === 'bitlocker_suspend_not_allowed') {
           return c.json({ error: res.error, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED' }, 400);
         }
+        // #13202: the device's patch policy suspends BitLocker before restarts.
+        if (res.code === 'bitlocker_agent_too_old') {
+          return c.json({
+            error: res.error,
+            code: 'AGENT_UPGRADE_REQUIRED',
+            agentVersion: res.agentVersion,
+            minAgentVersion: res.minAgentVersion,
+          }, 409);
+        }
+        if (res.code === 'bitlocker_suspend_delay') {
+          return c.json({ error: res.error, code: 'BITLOCKER_SUSPEND_DELAY' }, 400);
+        }
+        if (res.code === 'bitlocker_choice_not_applicable') {
+          return c.json({ error: res.error, code: 'BITLOCKER_CHOICE_NOT_APPLICABLE' }, 400);
+        }
         if (isTenantInactiveRefusal(res)) return tenantInactiveRefusalResponse(c);
         return c.json({ error: res.error }, 500);
       }
@@ -680,6 +809,7 @@ commandsRoutes.post(
           ...commandAuditDetails(command.id, data.type, data.payload || {}),
           delivery: res.delivery,
           ...(res.cancelReason ? { cancelReason: res.cancelReason } : {}),
+          ...(data.bitLockerChoice === 'none' ? { bitLockerChoice: 'none' } : {}),
         }
       });
 
@@ -696,6 +826,7 @@ commandsRoutes.post(
         delivery: res.delivery,
         deliverBy: res.deliverBy,
         ...(res.cancelReason ? { cancelReason: res.cancelReason } : {}),
+        ...(data.bitLockerChoice ? { bitLockerChoice: data.bitLockerChoice } : {}),
       }, 201);
     }
 
@@ -713,6 +844,9 @@ commandsRoutes.post(
       network: delivered.network,
       broadcast: delivered.broadcast,
       macs: delivered.macs,
+      // Present only when the send could not be confirmed (it may have been
+      // made): the attempt is still open. See services/wakeOnLan.ts.
+      ...(delivered.delivery ? { delivery: delivered.delivery } : {}),
     }, 202);
   }
 );

@@ -321,20 +321,57 @@ type TestContext = Context & {
 const VALID_TOKEN = 'brz_test_token';
 const VALID_HASH = sha(VALID_TOKEN);
 
-function buildSelectMock(result: unknown[]) {
-  // #4673 W02 — the device auth select is now
-  // `.from(devices).innerJoin(organizations, ...).where(...).limit(1)`.
-  // `innerJoin` returns the same terminal shape so callers that do NOT join
-  // (the certificate-binding lookups) keep working against this mock.
-  const terminal = {
+/**
+ * #13884 — every device auth lookup's `.prepare(name)` call, across the mocks
+ * below. Cleared with the other mocks by each block's `vi.clearAllMocks()`.
+ */
+const deviceLookupPrepared = vi.fn();
+/** Every device auth lookup that actually ran (its prepared query executed). */
+const deviceLookupExecuted = vi.fn();
+
+/**
+ * The device auth select's chain after `innerJoin`:
+ * `.where(...).limit(1).prepare(name).execute()` (#4673 W02, #13884). Its
+ * `.limit()` returns no promise, so a lookup that skipped `.prepare` throws
+ * instead of quietly resolving: a test cannot pass on a lookup that was not
+ * sent as a prepared statement.
+ */
+function deviceLookupTerminal(rows: unknown[]) {
+  return {
     where: vi.fn().mockReturnValue({
-      limit: vi.fn().mockResolvedValue(result),
+      limit: vi.fn().mockReturnValue({
+        prepare: vi.fn((name: string) => {
+          deviceLookupPrepared(name);
+          return {
+            execute: vi.fn(async () => {
+              deviceLookupExecuted();
+              return rows;
+            }),
+          };
+        }),
+      }),
     }),
   };
+}
+
+/** The un-joined `.where(...).limit(n)` reads (the certificate-binding lookups). */
+function plainSelectTerminal(rows: unknown[]) {
+  return {
+    where: vi.fn().mockReturnValue({
+      limit: vi.fn().mockResolvedValue(rows),
+    }),
+  };
+}
+
+function buildSelectMock(result: unknown[]) {
+  // #4673 W02 — the device auth select is
+  // `.from(devices).innerJoin(organizations, ...).where(...).limit(1)`, then
+  // prepared (#13884). Callers that do NOT join (the certificate-binding
+  // lookups) get the plain terminal and keep working against this mock.
   vi.mocked(db.select).mockReturnValue({
     from: vi.fn().mockReturnValue({
-      innerJoin: vi.fn().mockReturnValue(terminal),
-      ...terminal,
+      innerJoin: vi.fn().mockReturnValue(deviceLookupTerminal(result)),
+      ...plainSelectTerminal(result),
     }),
   } as any);
 }
@@ -434,12 +471,7 @@ describe('agentAuthMiddleware - per-source budget before the device lookup', () 
       return { refusal: null, refund: sourceChargeRefund };
     });
     buildSelectMock([makeDevice()]);
-    vi.mocked(db.select).mockImplementationOnce(((...args: unknown[]) => {
-      order.push('lookup');
-      const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeDevice()]) }) };
-      void args;
-      return { from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal), ...terminal }) };
-    }) as never);
+    deviceLookupExecuted.mockImplementationOnce(() => { order.push('lookup'); });
 
     const c = createContext({ token: VALID_TOKEN });
     const next = vi.fn().mockResolvedValue(undefined);
@@ -452,6 +484,18 @@ describe('agentAuthMiddleware - per-source budget before the device lookup', () 
     // An authenticated request gives the source slot back: only failed
     // lookups spend the budget agents behind one address share.
     expect(sourceChargeRefund).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the device lookup as a named prepared statement, executed once (#13884)', async () => {
+    buildSelectMock([makeDevice()]);
+    const c = createContext({ token: VALID_TOKEN });
+    const next = vi.fn().mockResolvedValue(undefined);
+    await agentAuthMiddleware(c, next);
+
+    expect(deviceLookupPrepared).toHaveBeenCalledTimes(1);
+    expect(deviceLookupPrepared).toHaveBeenCalledWith('agent_auth_device_lookup');
+    expect(deviceLookupExecuted).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 
   it('a token that does not match keeps its source charge', async () => {
@@ -475,10 +519,9 @@ describe('agentAuthMiddleware - per-source budget before the device lookup', () 
   it('a request the binding gate refuses keeps its source charge', async () => {
     process.env.AGENT_MTLS_BINDING_MODE = 'enforce';
     try {
-      const terminal = (rows: unknown[]) => ({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) });
       vi.mocked(db.select)
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal([makeDevice()])), ...terminal([makeDevice()]) }) } as any)
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue(terminal([{ serialNumber: 'AA01', state: 'active' }])) } as any);
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(deviceLookupTerminal([makeDevice()])) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue(plainSelectTerminal([{ serialNumber: 'AA01', state: 'active' }])) } as any);
       const c = createContext({ token: VALID_TOKEN });
       await expect(agentAuthMiddleware(c, vi.fn())).rejects.toMatchObject({ status: 401 });
       expect(sourceChargeRefund).not.toHaveBeenCalled();
@@ -808,9 +851,9 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
-  // #13612 — the agent report routes open ONE short org-scoped context of
-  // their own around their database work (routes/agents/reportRoutesDbContext.test.ts
-  // pins the handler side), so the middleware must not also hold a pooled
+  // #13612, #13958 — these agent ingest routes open short org-scoped contexts
+  // of their own around their database work (routes/agents/reportRoutesDbContext.test.ts
+  // and ingestRoutesDbContext.test.ts pin the handler side), so the middleware must not also hold a pooled
   // connection across their parsing, publishing and response building.
   const SHORT_TRANSACTION_REPORT_ACTIONS = [
     'process-sample',
@@ -823,9 +866,15 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
     'config-state',
     'registry-state',
     'management/posture',
+    'hardware',
+    'changes',
+    'patches',
+    'patches/pending',
+    'patches/installed',
+    'peripherals/events',
   ];
 
-  it('every #13612 report action is registered as self-managed', () => {
+  it('every #13612 / #13958 report action is registered as self-managed', () => {
     for (const action of SHORT_TRANSACTION_REPORT_ACTIONS) {
       const segments = action.split('/');
       if (segments.length === 1) {
@@ -861,7 +910,12 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
     '/api/v1/agents/agent-1/security',
     '/api/v1/agents/agent-1/sessions/extra',
     '/api/v1/agents/agent-1/management/posture/extra',
-    '/api/v1/agents/agent-1/hardware',
+    '/api/v1/agents/agent-1/hardware-health',
+    '/api/v1/agents/agent-1/patches/other',
+    '/api/v1/agents/agent-1/patches/pending/extra',
+    '/api/v1/agents/agent-1/peripherals',
+    '/api/v1/agents/agent-1/changes/extra',
+    '/api/v1/ext/acme/agent/agent-1/agents/agent-1/hardware',
     '/api/v1/ext/acme/agent/agent-1/agents/agent-1/software',
   ])('keeps the request-long org wrap for %s', async (path) => {
     buildSelectMock([makeDevice()]);
@@ -1138,8 +1192,9 @@ const ACTIVE_SERIAL = 'AABBCCDDEEFF00112233';
 const OTHER_SERIAL = '00112233AABBCCDDEEFF';
 
 function queueSelectOnce(rows: unknown[]) {
-  // See buildSelectMock — `.innerJoin(...)` must be chainable for the device
-  // auth select (#4673 W02) without disturbing the un-joined lookups.
+  // See buildSelectMock — `.innerJoin(...)` must be chainable (and prepared)
+  // for the device auth select (#4673 W02, #13884) without disturbing the
+  // un-joined lookups.
   const terminal = {
     where: vi.fn().mockReturnValue({
       limit: vi.fn().mockResolvedValue(rows),
@@ -1148,7 +1203,7 @@ function queueSelectOnce(rows: unknown[]) {
   };
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
-      innerJoin: vi.fn().mockReturnValue(terminal),
+      innerJoin: vi.fn().mockReturnValue(deviceLookupTerminal(rows)),
       ...terminal,
     }),
   } as any);
@@ -1638,7 +1693,7 @@ describe('agentAuthMiddleware - pre-assignment (holding org) admission', () => {
   it('leaves a device in a regular org unchanged: not pre-assignment, unrestricted claims, full surface', async () => {
     buildSelectMock([makeDevice({ status: 'online', organizationType: 'customer' })]);
 
-    const c = createContext({ token: VALID_TOKEN, path: '/api/v1/agents/agent-1/hardware' });
+    const c = createContext({ token: VALID_TOKEN, path: '/api/v1/agents/agent-1/hardware-health' });
     const next = vi.fn().mockResolvedValue(undefined);
 
     await agentAuthMiddleware(c, next);

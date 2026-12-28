@@ -26,6 +26,12 @@ export interface FeaturePrecedence {
   restricting?: number;
   /** This policy's own groups that do it. */
   restrictingGroups?: Array<{ id: string; name: string | null }>;
+  /**
+   * Peripheral control only (#14069): of the `restricting` devices, those not
+   * admitted to the reviewed group yet. The policy applies to them in full
+   * once they are.
+   */
+  awaitingAdmission?: number;
 }
 
 export type PolicyPrecedence =
@@ -38,7 +44,7 @@ const isFeatureType = (key: string): key is FeatureType => Object.prototype.hasO
 
 function parseFeaturePrecedence(raw: unknown): FeaturePrecedence | null {
   if (!isRecord(raw)) return null;
-  const { reached, outranked, restricting, restrictingGroups } = raw;
+  const { reached, outranked, restricting, restrictingGroups, awaitingAdmission } = raw;
   if (!isCount(reached) || !isCount(outranked) || outranked > reached) return null;
   const parsed: FeaturePrecedence = { reached, outranked };
   if (isCount(restricting) && restricting <= reached) {
@@ -49,6 +55,7 @@ function parseFeaturePrecedence(raw: unknown): FeaturePrecedence | null {
             ? [{ id: g.id, name: g.name }]
             : [])
       : [];
+    if (isCount(awaitingAdmission) && awaitingAdmission <= restricting) parsed.awaitingAdmission = awaitingAdmission;
   }
   return parsed;
 }
@@ -111,9 +118,9 @@ export function restrictingFor(
   precedence: PolicyPrecedence | null,
   featureType: FeatureType,
   state: FeatureState,
-): { count: number; groups: Array<{ id: string; name: string | null }> } | null {
+): { count: number; groups: Array<{ id: string; name: string | null }>; awaitingAdmission: number } | null {
   if (!precedence || precedence.capped || !featureInEffect(state)) return null;
   const entry = precedence.features[featureType];
   if (!entry?.restricting) return null;
-  return { count: entry.restricting, groups: entry.restrictingGroups ?? [] };
+  return { count: entry.restricting, groups: entry.restrictingGroups ?? [], awaitingAdmission: entry.awaitingAdmission ?? 0 };
 }

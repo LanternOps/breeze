@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ENTITLEMENTS, ENTITLEMENT_KEYS } from '@breeze/shared';
 import { useEntitlements, type UseEntitlementsResult } from '../../hooks/useEntitlement';
 import type { ClientEntitlement } from '../../lib/entitlementsCache';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -89,9 +90,32 @@ describe('PlanAndFeaturesPage', () => {
     expect(screen.getByTestId('entitlement-state-wisp')).toHaveTextContent('Included');
     expect(screen.getByTestId('entitlement-source-wisp')).toHaveTextContent('Plan default');
     const row = screen.getByTestId('entitlement-row-wisp');
-    // Limits are rendered as key: value pairs, never a raw JSON dump.
-    expect(within(row).getByText('maxGrants: 25')).toBeInTheDocument();
+    // Limits are rendered as name: value pairs, never a raw JSON dump.
+    expect(within(row).getByText('Number of Wisps: 25')).toBeInTheDocument();
+    expect(within(row).getByText('Highest daily budget: $10.00')).toBeInTheDocument();
     expect(row.textContent).not.toContain('{');
+  });
+
+  it('names every limit of the registry, never by its key, and an unknown one in readable words', () => {
+    mockResult({
+      snapshot: {
+        plan: 'pro',
+        entitlements: ENTITLEMENT_KEYS.map((key) => ent({ key, limits: ENTITLEMENTS[key].defaultLimits?.pro })),
+      },
+    });
+    const { unmount } = render(<PlanAndFeaturesPage />);
+    for (const key of ENTITLEMENT_KEYS) {
+      const row = screen.getByTestId(`entitlement-row-${key}`);
+      for (const limit of Object.keys(ENTITLEMENTS[key].defaultLimits?.pro ?? {})) {
+        expect(row.textContent).not.toContain(limit);
+      }
+    }
+    expect(screen.getByText('Checks per run: 6')).toBeInTheDocument();
+    unmount();
+
+    mockResult({ snapshot: { plan: 'pro', entitlements: [ent({ key: 'wisp', limits: { maxNewThings: 1200 } })] } });
+    render(<PlanAndFeaturesPage />);
+    expect(screen.getByText('Max new things: 1,200')).toBeInTheDocument();
   });
 
   it('a null limit value (no cap) renders the placeholder, not an empty value', () => {
@@ -103,7 +127,7 @@ describe('PlanAndFeaturesPage', () => {
     });
     render(<PlanAndFeaturesPage />);
 
-    expect(within(screen.getByTestId('entitlement-row-verified_library')).getByText('maxVerifiedPackages: —')).toBeInTheDocument();
+    expect(within(screen.getByTestId('entitlement-row-verified_library')).getByText('Verified packages: —')).toBeInTheDocument();
   });
 
   it('locked row shows Locked and the why line', () => {

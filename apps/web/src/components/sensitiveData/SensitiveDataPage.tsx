@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useEffect } from 'react';
 import { useHashState } from '@/lib/useHashState';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
@@ -21,6 +22,7 @@ const TABS: { id: Tab; label: string }[] = [
 const isTab = (hash: string): hash is Tab => TABS.some((tab) => tab.id === hash);
 
 export default function SensitiveDataPage() {
+  usePageHistory();
   const { t } = useTranslation('security');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<Tab>('dashboard', (h) => (isTab(h) ? h : undefined));

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -82,6 +82,41 @@ describe('AiModels admin page', () => {
     fetchWithAuth.mockResolvedValue(jsonRes({ error: 'forbidden' }, 403));
     render(<AiModels />);
     expect(await screen.findByTestId('ai-models-requires-platform-admin')).toBeTruthy();
+  });
+
+  it('a failed read is an error whose Retry reads the list again, not "no models yet"', async () => {
+    let fail = true;
+    mockApi({ 'GET /admin/ai-models': () => (fail ? jsonRes({ error: 'Service unavailable' }, 503) : jsonRes(LIST)) });
+    render(<AiModels />);
+    expect(await screen.findByTestId('ai-models-error')).toHaveTextContent('Service unavailable');
+    expect(screen.queryByTestId('ai-models-empty')).toBeNull();
+
+    fail = false;
+    fireEvent.click(screen.getByTestId('ai-models-error-retry'));
+    expect(await screen.findByTestId('ai-models-row-id-opus')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-models-error')).toBeNull();
+    // Retry reads; it does not start a new discovery.
+    expect(fetchWithAuth.mock.calls.every(([, opts]) => !(opts as RequestInit | undefined)?.method)).toBe(true);
+  });
+
+  it('an answer without a list of models is a failed read', async () => {
+    mockApi({ 'GET /admin/ai-models': () => jsonRes({}) });
+    render(<AiModels />);
+    expect(await screen.findByTestId('ai-models-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-models-empty')).toBeNull();
+  });
+
+  it('keeps the models when the read after a save fails', async () => {
+    let reads = 0;
+    mockApi({
+      'GET /admin/ai-models': () => (++reads === 1 ? jsonRes(LIST) : jsonRes({}, 500)),
+      'PATCH /admin/ai-models/id-opus': () => jsonRes({ model: OPUS }),
+    });
+    render(<AiModels />);
+    fireEvent.click(await screen.findByTestId('ai-models-row-id-opus-edit'));
+    fireEvent.click(await screen.findByTestId('ai-models-save'));
+    expect(await screen.findByTestId('ai-models-error')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-models-row-id-opus')).toBeInTheDocument();
   });
 
   it('saves a priced, offered model through the row drawer with PATCH', async () => {

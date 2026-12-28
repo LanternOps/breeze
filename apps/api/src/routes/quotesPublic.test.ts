@@ -341,6 +341,44 @@ describe('quotesPublic GET /:token', () => {
 // #2875: the public decline/accept mutations consume the durable response
 // capability (2026-08-06-c columns) and honor it as a replay backstop that
 // holds even when the Redis jti-revocation marker has been lost.
+// #13926: a link scanner that sends HEAD must not mark the proposal viewed.
+// Hono runs the GET handler for HEAD.
+describe('quotesPublic HEAD /:token', () => {
+  const sentQuote = {
+    id: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, status: 'sent',
+    quoteNumber: 'Q-1', currencyCode: 'USD', taxRate: null,
+    depositType: 'none', depositPercent: null,
+  };
+  const queueView = () => {
+    dbResults.push([sentQuote], [], [], [{ name: 'Lantern IT' }], []);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbResults.length = 0;
+    vi.mocked(verifyQuoteAcceptToken).mockResolvedValue({
+      quoteId: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, jti: 'jti-1',
+    } as never);
+    vi.mocked(isQuoteAcceptJtiRevoked).mockResolvedValue(false);
+    vi.mocked(markQuoteViewed).mockResolvedValue(undefined);
+  });
+
+  it('answers like GET, without a body and without stamping the view', async () => {
+    queueView();
+    const head = await app().request(`/quotes/public/${TOKEN}`, { method: 'HEAD' });
+    expect(markQuoteViewed).not.toHaveBeenCalled();
+    expect(await head.text()).toBe('');
+
+    queueView();
+    const get = await app().request(`/quotes/public/${TOKEN}`);
+    expect(head.status).toBe(200);
+    expect(head.status).toBe(get.status);
+    expect([...head.headers]).toEqual([...get.headers]);
+    expect(markQuoteViewed).toHaveBeenCalledTimes(1);
+    expect(markQuoteViewed).toHaveBeenCalledWith(QUOTE_ID, ORG_ID);
+  });
+});
+
 describe('quotesPublic POST /:token/decline + durable response capability', () => {
   const JTI = 'jti-1';
   beforeEach(() => {

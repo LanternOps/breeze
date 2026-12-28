@@ -6,6 +6,8 @@
  * `softwarePolicyExecutableRulesAuthorization.ts`.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 export type SoftwarePolicyExecutableGovernanceStored = {
   mode: string | null | undefined;
   /** Normalized `rules.executable[]` as currently stored, if any. */
@@ -30,11 +32,12 @@ export type SoftwarePolicyExecutableGovernancePatch = {
   isActive?: boolean | undefined;
 };
 
+/** Same rules in the same order. The key order inside a rule means nothing: jsonb returns keys in its own. */
 function executableRulesEqual(
   a: readonly unknown[] | undefined,
   b: readonly unknown[] | undefined
 ): boolean {
-  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+  return isDeepStrictEqual(a ?? [], b ?? []);
 }
 
 /**

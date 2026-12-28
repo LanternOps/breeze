@@ -27,7 +27,7 @@ You must be a partner admin with access to all organizations and the billing man
 
 <Steps>
 
-1. Open **Partner Settings → AI Providers & Models** and click **Add connection** in the **Connections** card.
+1. Open **Settings → Partner → AI Providers & Models** and click **Add connection** in the **Connections** card.
 
 2. Choose **Anthropic API key**, give the connection a name, and paste the key into the write-only field.
 
@@ -83,7 +83,7 @@ Connect any server that speaks the OpenAI `chat/completions` API with function c
 
 <Steps>
 
-1. Open **Partner Settings → AI Providers & Models → Connections** and click **Add connection → OpenAI-compatible endpoint**.
+1. Open **Settings → Partner → AI Providers & Models → Connections** and click **Add connection → OpenAI-compatible endpoint**.
 
 2. Enter a **name**, the **base URL** (it ends at the API root, for example `https://llm.example.com/v1`), and optionally an **API key** (at least 8 characters). The key is write-only.
 
@@ -98,6 +98,8 @@ Connect any server that speaks the OpenAI `chat/completions` API with function c
 </Steps>
 
 Until a model is verified it has no tool calling and cannot be used for chat, the helper, the script builder, AI agents, or Office chat. If you change a connection's base URL, its models are marked **Re-verify: endpoint changed** and must be verified again. Rotating the API key does not require re-verification.
+
+Breeze limits response length with the `max_tokens` field. If an endpoint refuses `max_tokens` for a model, Breeze retries that request once with `max_completion_tokens` and remembers, per model, which field the endpoint accepts, so later requests (including verification) use it straight away (v0.133.0). What it remembers is kept with the model, so it survives a restart, and Breeze learns it again after the connection's settings change. Endpoints that accept `max_tokens` see no change.
 
 <Aside type="caution">
   These models do not support thinking or effort controls, documents and PDFs in chat, or server tools such as web search. A partner with **Require data residency** switched on cannot use them, because Breeze cannot attest where your endpoint processes data.
@@ -143,7 +145,7 @@ Every change requires MFA. The **AI Providers & Models** settings and the **LLM 
 
 ## AI Providers & Models
 
-**Partner Settings → AI Providers & Models** is the single home for where AI requests are sent, which models are available, and which model each feature uses. It requires the billing management permission. The sections below describe each card. Per-model spend by feature, technician, and organization is under **Settings → AI Usage**.
+**Settings → Partner → AI Providers & Models** is the single home for where AI requests are sent, which models are available, and which model each feature uses. It requires the billing management permission. The sections below describe each card. Per-model spend by feature, technician, and organization is under **Settings → AI Usage**.
 
 ### Connections and residency
 
@@ -181,7 +183,7 @@ A feature can still end up below its floor without such a save: you assign the m
 
 ### Defaults by feature (and org overrides)
 
-The **Defaults by feature** card sets the default model, effort, and speed for each AI feature (chat, helper, script builder, script reviewer, and so on), which models are permitted, and whether users may choose their own. Changing the script reviewer's model requires the approvals decide permission. Each organization can narrow these under **Settings → Organizations → (organization) → Model defaults**: leave a field on **Inherit** to follow the partner default, or override it. An organization can only narrow what its partner allows, and the partner can lock user choice. The script-authoring and client-AI policy pages link here instead of holding their own model fields.
+The **Defaults by feature** card sets the default model, effort, and speed for each AI feature (chat, helper, script builder, script reviewer, and so on), which models are permitted, and whether users may choose their own. Changing the script reviewer's model requires the approvals decide permission. Each organization can narrow these under **Organizations → (organization) → Settings → AI → Model defaults**: leave a field on **Inherit** to follow the partner default, or override it. An organization can only narrow what its partner allows, and the partner can lock user choice. The script-authoring and client-AI policy pages link here instead of holding their own model fields.
 
 ## Self-hosted: configure an instance-wide provider
 

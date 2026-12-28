@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ScansTab from './ScansTab';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 vi.mock('./CreateScanModal', () => ({ default: () => null }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -44,14 +44,14 @@ describe('ScansTab access state (#9697)', () => {
     expect(screen.queryByText('stale-host-name')).not.toBeInTheDocument();
   });
 
-  it('drops previous rows when a refresh fails with a server error', async () => {
+  it('keeps previous rows under a notice when a refresh fails with a server error', async () => {
     fetchMock.mockResolvedValueOnce(res({ data: [SCAN] }));
     render(<ScansTab />);
     expect(await screen.findByText('stale-host-name')).toBeInTheDocument();
 
     fetchMock.mockResolvedValueOnce(res({ error: 'boom' }, 500));
     fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
-    expect(await screen.findByText('Failed to fetch scans')).toBeInTheDocument();
-    expect(screen.queryByText('stale-host-name')).not.toBeInTheDocument();
+    expect(await screen.findByText(/could not be refreshed/)).toBeInTheDocument();
+    expect(screen.getByText('stale-host-name')).toBeInTheDocument();
   });
 });

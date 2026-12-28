@@ -13,6 +13,7 @@ import { managedOrgRefusalForType } from '../services/unassignedPool/protectedOr
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from '../services/apiKeyAuthorization';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
+import { withPoolLane } from './poolLane';
 
 export interface ApiKeyContext {
   apiKey: {
@@ -125,6 +126,10 @@ export function isApiKeyCreatorEpochStale(
  * 7. Sets the API key context for route handlers
  */
 export async function apiKeyAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => apiKeyAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function apiKeyAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   const apiKeyHeader = c.req.header('X-API-Key');
 
   if (!apiKeyHeader) {

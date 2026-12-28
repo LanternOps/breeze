@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,7 +57,7 @@ const mfaAtImport = h.mfa;
 function app() {
   const a = new Hono();
   a.use('*', async (c, next) => {
-    c.set('auth' as never, { principal: h.principal, user: { id: 'u1', email: 'tech@example.test', name: 'Sam' } } as never);
+    c.set('auth' as never, { principal: h.principal, orgCondition: () => undefined, user: { id: 'u1', email: 'tech@example.test', name: 'Sam' } } as never);
     await next();
   });
   a.route('/endpoint-messages/conversations', conversationRoutes);
@@ -126,6 +128,7 @@ describe('endpoint chat routes (#8743)', () => {
 
   it.each([
     [404, 'device_not_found'],
+    [409, 'chat_retired'],
     [409, 'platform_unsupported'],
     [409, 'agent_unsupported'],
     [409, 'device_offline'],
@@ -201,6 +204,38 @@ describe('endpoint chat routes (#8743)', () => {
     expect(res.status).toBe(200);
     expect(h.read.mock.calls[0]![1]).toEqual(new Date('2026-12-30T10:00:00.000Z'));
     expect((await get(`/${CONV}?since=yesterday`)).status).toBe(400);
+  });
+
+  it('lists retained and cleared conversations without loading messages per row', async () => {
+    const { listDeviceConversations } = await vi.importActual<typeof import('../../services/endpointMessaging/chatReads')>(
+      '../../services/endpointMessaging/chatReads',
+    );
+    const { db } = await import('../../db');
+    const row = { ...conversation, createdAt: new Date(), lastActivityAt: new Date() };
+    const rows = [
+      { conversation: row, hasText: true },
+      { conversation: { ...row, id: MSG }, hasText: false },
+    ];
+    const query = {
+      from: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), leftJoin: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue(rows),
+    };
+    const select = vi.spyOn(db, 'select').mockReturnValue(query as never);
+    try {
+      h.list.mockImplementationOnce(listDeviceConversations);
+      const res = await get(`?deviceId=${DEV}`);
+      expect(await res.json()).toMatchObject({ conversations: [{ id: CONV, hasText: true }, { id: MSG, hasText: false }] });
+      expect(select).toHaveBeenCalledTimes(1);
+      const projection = select.mock.calls[0]![0] as { hasText: SQL };
+      const { sql } = new PgDialect().sqlToQuery(projection.hasText);
+      expect(sql).toMatch(/exists\s*\(\s*select 1 from "endpoint_conversation_messages"/i);
+      expect(sql).toContain('"endpoint_conversation_messages"."conversation_id" = "endpoint_conversations"."id"');
+      expect(sql).toMatch(/"body" is not null/i);
+      expect(sql).toContain(`"body" <> ''`);
+      expect(h.read).not.toHaveBeenCalled();
+    } finally {
+      select.mockRestore();
+    }
   });
 
   it('GET / requires a device id', async () => {

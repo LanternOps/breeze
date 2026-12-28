@@ -1,10 +1,11 @@
+import type { PresignBatch } from './backupStoragePresign';
 import { pipeline } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { createGuardedS3Client } from './guardedS3Client';
 import { openApiLocalBackupObject } from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
+import { checkpointRestoreRefusal, coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
 import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { backupSnapshotOrigins, backupSnapshots, recoveryTokens } from '../db/schema';
@@ -182,21 +183,8 @@ function buildS3Client(config: {
   });
 }
 
-/**
- * Presigned GET for ONE exact object key of an S3 backup destination, built
- * with the same tenant-configuration client as the recovery download path.
- * The key is used verbatim: it is the PHYSICAL key, which the caller composes
- * from the snapshot's recorded key root (#7081, backupKeyLayout.ts
- * physicalKeyFor); this function never applies the destination's prefix. The
- * caller is responsible for authorizing the key and for bounding
- * `expiresInSeconds` (clamped here to 1..300).
- */
-export async function presignSnapshotObjectGet(args: {
-  providerConfig: Record<string, unknown>;
-  key: string;
-  expiresInSeconds: number;
-}): Promise<string> {
-  const providerConfig = asRecord(args.providerConfig);
+function snapshotGetClient(config: Record<string, unknown>) {
+  const providerConfig = asRecord(config);
   const bucket = getStringValue(providerConfig, 'bucket') || getStringValue(providerConfig, 'bucketName');
   const region =
     getStringValue(providerConfig, 'region')?.trim() ||
@@ -211,6 +199,26 @@ export async function presignSnapshotObjectGet(args: {
     secretAccessKey: getStringValue(providerConfig, 'secretKey') || getStringValue(providerConfig, 'secretAccessKey') || undefined,
     sessionToken: getStringValue(providerConfig, 'sessionToken') ?? undefined,
   });
+  return { bucket, client };
+}
+
+/**
+ * Presigned GET for ONE exact object key of an S3 backup destination, built
+ * with the same tenant-configuration client as the recovery download path.
+ * The key is used verbatim: it is the PHYSICAL key, which the caller composes
+ * from the snapshot's recorded key root (#7081, backupKeyLayout.ts
+ * physicalKeyFor); this function never applies the destination's prefix. The
+ * caller is responsible for authorizing the key and for bounding
+ * `expiresInSeconds` (clamped here to 1..300).
+ */
+export async function presignSnapshotObjectGet(args: {
+  providerConfig: Record<string, unknown>;
+  batch?: PresignBatch;
+  key: string;
+  expiresInSeconds: number;
+}): Promise<string> {
+  const { client, bucket } = args.batch?.forConfig(args.providerConfig, snapshotGetClient)
+    ?? snapshotGetClient(args.providerConfig);
   const expiresIn = Math.max(1, Math.min(300, Math.floor(args.expiresInSeconds)));
   return (getSignedUrl as any)(client, new GetObjectCommand({ Bucket: bucket, Key: args.key }), { expiresIn });
 }
@@ -295,6 +303,7 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     .select({
       orgId: backupSnapshots.orgId,
       deviceId: backupSnapshots.deviceId,
+      coverageKind: backupSnapshots.coverageKind,
       keyLayout: backupSnapshots.keyLayout,
       keyPrefix: backupSnapshots.keyPrefix,
     })
@@ -306,6 +315,9 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     .limit(1);
   if (!lineage || lineage.orgId !== tokenRow.orgId || lineage.deviceId !== tokenRow.deviceId) {
     return { unavailable: true, reason: 'Recovery snapshot lineage is unavailable.' } as const;
+  }
+  if (lineage.coverageKind === 'seed_checkpoint') {
+    return { unavailable: true, reason: checkpointRestoreRefusal(lineage, 'full').code } as const;
   }
   // Object keys are derived from the snapshot's recorded key root (#7081);
   // one this server does not understand is refused rather than guessed.

@@ -7,7 +7,7 @@
 
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
-import { devices, deviceMetrics, organizations } from '../db/schema';
+import { devices, organizations } from '../db/schema';
 import { eq, and, gte, gt, desc, asc, inArray } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import {

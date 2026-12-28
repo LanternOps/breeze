@@ -150,7 +150,7 @@ describe('managed automation event-target binding (#3824)', () => {
     vi.clearAllMocks();
     getJobMock.mockResolvedValue(null);
     addMock.mockResolvedValue({ id: 'queue-job-1' });
-    targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [] });
     createAutomationRunRecordMock.mockResolvedValue({
       run: { id: 'run-1' },
       targetDeviceIds: ['configured-device-1', 'configured-device-2'],

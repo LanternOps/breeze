@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -102,6 +102,19 @@ describe('TdSynnexSftpPanel', () => {
     expect(derived.querySelectorAll('input, select, textarea')).toHaveLength(0);
   });
 
+  it('does not send back a field that another administrator changed while the form was open', async () => {
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    statusResponse = jsonResponse({ data: { ...statusPayload.data, enabled: false, accountNumber: '999999' } });
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-test'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/status'))).toHaveLength(2));
+    fireEvent.change(screen.getByTestId('td-synnex-sftp-password'), { target: { value: 'new-password' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => String(url).endsWith('/config'))).toBe(true));
+    const [, init] = fetchWithAuth.mock.calls.find(([url]) => String(url).endsWith('/config'))!;
+    expect(JSON.parse(init.body)).toEqual({ region: 'US', password: 'new-password' });
+  });
+
   it('keeps the password input empty when a secret is stored (never echoes the mask)', async () => {
     render(<TdSynnexSftpPanel />);
     await screen.findByTestId('td-synnex-sftp-panel');
@@ -130,7 +143,8 @@ describe('TdSynnexSftpPanel', () => {
 
     const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex-sftp/config');
     const body = JSON.parse(call![1].body as string);
-    expect(body).toEqual({ enabled: true, region: 'CA', accountNumber: '654321' });
+    // `enabled` was not changed, so it is not sent.
+    expect(body).toEqual({ region: 'CA', accountNumber: '654321' });
     expect(body).not.toHaveProperty('password'); // the mask is never sent back
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
@@ -287,13 +301,87 @@ describe('TdSynnexSftpPanel', () => {
     expect(String(searchCall![0])).toContain('q=SNX');
   });
 
-  it('shows an empty state when the search returns no rows', async () => {
+  const search = (term: string) => {
+    fireEvent.change(screen.getByTestId('td-synnex-sftp-search'), { target: { value: term } });
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-search-button'));
+  };
+  const productCalls = () => fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/td-synnex-sftp/products'));
+
+  it('names the search that found nothing when the price file is loaded, and does not ask for a sync', async () => {
     render(<TdSynnexSftpPanel />);
     await screen.findByTestId('td-synnex-sftp-panel');
-    fireEvent.click(screen.getByTestId('td-synnex-sftp-search-button'));
+    search('  no-such-part ');
 
-    expect(await screen.findByTestId('td-synnex-sftp-products-empty')).toBeTruthy();
+    const empty = await screen.findByTestId('td-synnex-sftp-products-empty');
+    expect(empty).toHaveTextContent('No product in the price file matches “no-such-part”.');
+    expect(empty).not.toHaveTextContent(/sync/i);
     expect(screen.queryByTestId('td-synnex-sftp-products')).toBeNull();
+  });
+
+  it('asks for a sync only while no price file was loaded', async () => {
+    statusResponse = jsonResponse({ data: { ...statusPayload.data, lastSyncStatus: null, lastSyncAt: null, lastRowCount: null } });
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    search('SNX');
+
+    expect(await screen.findByTestId('td-synnex-sftp-products-empty')).toHaveTextContent(/No price rows yet/);
+  });
+
+  it('does not say the file is missing when the sync finished after the page was opened', async () => {
+    statusResponse = jsonResponse({ data: { ...statusPayload.data, lastSyncStatus: null, lastSyncAt: null, lastRowCount: null } });
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    statusResponse = jsonResponse(statusPayload);
+    search('SNX');
+
+    expect(await screen.findByTestId('td-synnex-sftp-products-empty')).toHaveTextContent(/matches “SNX”/);
+  });
+
+  it('asks for a search text instead of answering an empty search', async () => {
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    search('  ');
+
+    expect(await screen.findByTestId('td-synnex-sftp-products-empty')).toHaveTextContent('Type a SKU, part number or name to search the price file.');
+    expect(productCalls()).toHaveLength(0);
+  });
+
+  it('says that only the first 50 matches are shown when there are more', async () => {
+    const rows = (n: number) => jsonResponse({ data: Array.from({ length: n }, (_, i) => ({ ...product, id: `r${i}`, synnexSku: `SNX-${i}` })) });
+    productsResponse = rows(51);
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    search('SNX');
+
+    expect(await screen.findByTestId('td-synnex-sftp-products-more')).toHaveTextContent('Only the first 50 matches are shown. Narrow the search to see the others.');
+    expect(screen.getAllByTestId(/^td-synnex-sftp-product-SNX-/)).toHaveLength(50);
+
+    productsResponse = rows(50);
+    search('SNX-');
+    await waitFor(() => expect(screen.queryByTestId('td-synnex-sftp-products-more')).toBeNull());
+    expect(screen.getAllByTestId(/^td-synnex-sftp-product-SNX-/)).toHaveLength(50);
+  });
+
+  it('keeps the answer to the newest search when an older one arrives late', async () => {
+    let answerFirst: (r: Response) => void = () => undefined;
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('q=old')) return new Promise<Response>((resolve) => { answerFirst = resolve; });
+      return base(url);
+    });
+    productsResponse = jsonResponse({ data: [product] });
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    const box = screen.getByTestId('td-synnex-sftp-search');
+    fireEvent.change(box, { target: { value: 'old' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.change(box, { target: { value: 'SNX' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await screen.findByTestId('td-synnex-sftp-product-SNX-1');
+    await act(async () => answerFirst(jsonResponse({ data: [{ ...product, synnexSku: 'OLD-1' }] })));
+
+    expect(screen.getByTestId('td-synnex-sftp-product-SNX-1')).toBeTruthy();
+    expect(screen.queryByTestId('td-synnex-sftp-product-OLD-1')).toBeNull();
   });
 
   it('toasts (does not silently render empty) when the product search fails', async () => {
@@ -301,7 +389,7 @@ describe('TdSynnexSftpPanel', () => {
 
     render(<TdSynnexSftpPanel />);
     await screen.findByTestId('td-synnex-sftp-panel');
-    fireEvent.click(screen.getByTestId('td-synnex-sftp-search-button'));
+    search('SNX');
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'boom' }))
@@ -371,5 +459,52 @@ describe('TdSynnexSftpPanel server host key', () => {
     });
     await waitFor(() => expect(screen.queryByTestId('td-synnex-sftp-host-key-changed')).toBeNull());
     expect(screen.getByTestId('td-synnex-sftp-host-key').textContent).toContain(FP_B);
+  });
+});
+
+describe('TdSynnexSftpPanel: settings that were not read', () => {
+  const puts = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+  let status: Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    status = jsonResponse({ error: 'Boom' }, 500);
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('/config')) return Promise.resolve(jsonResponse(statusPayload));
+      if (url.includes('/test')) return Promise.resolve(jsonResponse({ data: { success: true, fileFound: true } }));
+      return Promise.resolve(status);
+    });
+  });
+
+  it('shows the error with Retry and no form, and Retry brings the stored values', async () => {
+    render(<TdSynnexSftpPanel />);
+    expect(await screen.findByTestId('td-synnex-sftp-load-error')).toHaveTextContent('Boom');
+    expect(screen.queryByTestId('td-synnex-sftp-save')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-sftp-account-number')).toBeNull();
+
+    status = jsonResponse(statusPayload);
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-load-error-retry'));
+    expect(await screen.findByTestId('td-synnex-sftp-account-number')).toHaveValue('123456');
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('sends only what was changed', async () => {
+    status = jsonResponse(statusPayload);
+    render(<TdSynnexSftpPanel />);
+    fireEvent.click(await screen.findByTestId('td-synnex-sftp-enabled'));
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-save'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    // The region is always sent: the server falls back to US without it.
+    expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ region: 'US', enabled: false });
+  });
+
+  it('keeps unsaved edits through a connection test', async () => {
+    status = jsonResponse(statusPayload);
+    render(<TdSynnexSftpPanel />);
+    fireEvent.change(await screen.findByTestId('td-synnex-sftp-account-number'), { target: { value: '999' } });
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-test'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/status'))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('td-synnex-sftp-test')).toBeEnabled());
+    expect(screen.getByTestId('td-synnex-sftp-account-number')).toHaveValue('999');
   });
 });

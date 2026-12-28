@@ -3,7 +3,7 @@ import { db } from '../../../db';
 import { devices, networkMonitorResults, networkMonitors } from '../../../db/schema';
 import type { ConditionHandler } from '../registry';
 import type { ConditionResult, NetworkCheckCondition } from '../types';
-import { resolveNetworkCheckAlertDeviceForMonitor } from '../../monitors/networkCheckAlertDevice';
+import { resolveNetworkCheckAlertDeviceForMonitor, sweepAlertDeviceFor } from '../../monitors/networkCheckAlertDevice';
 
 /**
  * #6353 — runtime capability the alerting-consolidation W05e converter gates
@@ -85,8 +85,9 @@ export const networkCheckHandler: ConditionHandler = {
     // breaching", never a duplicate alert. The only callers today are the
     // network_check sweep (always the alert device) and auto-resolve (the
     // alert's device, which may legitimately have stopped being the alert
-    // device — then the alert resolves, which is the right outcome).
-    const alertDeviceId = await resolveNetworkCheckAlertDeviceForMonitor({
+    // device — then the alert resolves, which is the right outcome). The sweep
+    // passes down the device it chose; auto-resolve has none, so it is chosen here.
+    const alertDeviceId = sweepAlertDeviceFor(device.orgId, cond.monitorId) ?? await resolveNetworkCheckAlertDeviceForMonitor({
       orgId: device.orgId,
       assetId: managed.assetId,
       monitorId: cond.monitorId,

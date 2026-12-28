@@ -25,7 +25,9 @@ import {
 } from '../../services/configurationPolicy';
 import { checkHpCmslWriteAllowed, policyStartsHpCmslCollection } from './hpCmslGate';
 import { checkExecutableRulesArmAllowed, policyBringsExecutableRules } from './executableRulesGate';
+import { checkAutomaticUninstallArmAllowed, policyBringsAutomaticUninstall } from './automaticUninstallGate';
 import { checkOemUpdatesArmAllowed, policyArmsOemUpdates } from './oemUpdatesGate';
+import { checkPatchBitLockerArmAllowed, policyArmsPatchBitLocker } from './patchBitLockerGate';
 import { checkSecurityAgentsArmAllowed, policyArmsSecurityAgents } from './securityAgentsGate';
 import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
 import { checkAutomationReachAllowed, policyRunsDeviceActingAutomation } from './automationExecuteGate';
@@ -81,6 +83,9 @@ export function checkAddLevel(policy: LoadedPolicy, level: ConfigAssignmentLevel
  *   unresolvable parent fails CLOSED: "can't tell" must not read as "no parent".
  * - #11070, vendor updates: an armed oem_updates link (own, else inherited
  *   whole) needs devices.execute + MFA. Unresolvable parent fails closed.
+ * - #13202, BitLocker suspension before restarts: a patch link (own, else
+ *   inherited whole) with rebootSuspendBitLocker on needs devices.execute +
+ *   MFA, the same as vendor updates. Unresolvable parent fails closed.
  * - #13622 (Strix, round 2), automations: an enabled automation that runs a
  *   script or command or deploys software (own link, else inherited whole)
  *   needs devices:execute + MFA. Unresolvable parent fails closed.
@@ -91,6 +96,10 @@ export function checkAddLevel(policy: LoadedPolicy, level: ConfigAssignmentLevel
  *   software policy whose executable allow/deny rules are in force needs
  *   pam.manage_policy + MFA (`executableRulesGate.ts`). Unresolvable parent
  *   fails closed.
+ * - Automatic uninstall: a software_policy link (own, else inherited whole) to
+ *   a software policy that uninstalls software by itself needs devices.execute
+ *   + MFA, the same as arming it (`automaticUninstallGate.ts`). Unresolvable
+ *   parent fails closed.
  * - PAM: a `pam` link (own, else inherited whole), whichever way it is set,
  *   decides elevation capture on every device reached, so it needs
  *   pam.manage_policy + MFA (`pamLinkGate.ts`). Unresolvable parent fails
@@ -109,23 +118,33 @@ export type GatedFeaturePolicyLike = {
 
 /**
  * True when assigning this policy would put any feature `checkAddArming` gates
- * into force: the same six readings, with no caller to judge. For doors with
+ * into force: the same eight readings, with no caller to judge. For doors with
  * no person behind them (setup flows), which then do not assign the policy.
  * Keep the two lists the same.
  */
 export async function policyArmsGatedFeature(policy: GatedFeaturePolicyLike): Promise<boolean> {
-  return policyStartsHpCmslCollection(policy)
-    || policyArmsOemUpdates(policy)
-    || policyArmsSecurityAgents(policy)
+  return policyArmsPersonOnlyFeature(policy)
     || (await policyBringsExecutableRules(policy))
+    || (await policyBringsAutomaticUninstall(policy))
     || policyCarriesPamLink(policy)
     || policyRunsDeviceActingAutomation(policy);
+}
+
+/**
+ * The gated features the assistant never puts into effect, whatever the user
+ * behind it holds: it refuses to assign a policy that arms one of these.
+ */
+export function policyArmsPersonOnlyFeature(policy: GatedFeaturePolicyLike): boolean {
+  return policyStartsHpCmslCollection(policy)
+    || policyArmsOemUpdates(policy)
+    || policyArmsPatchBitLocker(policy)
+    || policyArmsSecurityAgents(policy);
 }
 
 export async function checkAddArming(
   auth: AuthContext,
   permissions: UserPermissions | undefined,
-  policy: LoadedPolicy,
+  policy: GatedFeaturePolicyLike,
 ): Promise<AssignmentGateResult> {
   if (policyStartsHpCmslCollection(policy)) {
     const gate = checkHpCmslWriteAllowed(auth, permissions);
@@ -137,6 +156,11 @@ export async function checkAddArming(
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
 
+  if (policyArmsPatchBitLocker(policy)) {
+    const gate = checkPatchBitLockerArmAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
   if (policyArmsSecurityAgents(policy)) {
     const gate = checkSecurityAgentsArmAllowed(auth, permissions);
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
@@ -144,6 +168,11 @@ export async function checkAddArming(
 
   if (await policyBringsExecutableRules(policy)) {
     const gate = checkExecutableRulesArmAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
+  if (await policyBringsAutomaticUninstall(policy)) {
+    const gate = checkAutomaticUninstallArmAllowed(auth, permissions);
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
 

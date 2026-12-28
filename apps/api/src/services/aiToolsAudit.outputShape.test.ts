@@ -155,6 +155,14 @@ describe('query_audit_log output shape (A-W05 keyset)', () => {
     expect(out.entries[0]!.details).toEqual({ scriptId: 'sc-1', exitCode: 0, durationMs: 842 });
   });
 
+  it('includeDetails shows a startup item the way the startup item tools do', async () => {
+    const payload = { itemName: 'Sync', itemType: 'service', itemPath: 'C:\\App\\sync.exe -p example', itemId: 'service|c:/app/sync.exe -p example', action: 'disable' };
+    dbMock.setRows([auditRow(0, { action: 'agent.command.manage_startup_item', details: { commandId: 'c-1', payload } })]);
+    const raw = await tool.handler({ includeDetails: true }, auth());
+    expect((JSON.parse(raw) as { entries: Array<{ details?: unknown }> }).entries[0]!.details)
+      .toEqual({ commandId: 'c-1', payload: { itemName: 'Sync', itemType: 'service', itemPath: 'C:\\App\\sync.exe', action: 'disable' } });
+  });
+
   it('a nextCursor carries the exact microsecond-precision timestamp text and turns into a (timestamp, id) < (t, i) predicate on the next call', async () => {
     const rows = Array.from({ length: 26 }, (_, i) => auditRow(i));
     dbMock.setRows(rows);
@@ -248,6 +256,24 @@ describe('query_change_log output shape (A-W05 keyset)', () => {
     const out = JSON.parse(raw) as { changes: Array<{ beforeValue?: unknown; afterValue?: unknown }> };
     expect(out.changes[0]!.beforeValue).toEqual({ version: '138.0.7204' });
     expect(out.changes[0]!.afterValue).toEqual({ version: '139.0.7258', installedAt: '2026-09-20T10:00:00Z' });
+  });
+
+  it('tells the model that a command is shortened', () => {
+    expect(tool.definition.description).toMatch(/commandShortened means part of the command was left out/);
+    // Off and on again days apart is not a change of the command.
+    const props = (tool.definition.input_schema as { properties: Record<string, { description: string }> }).properties;
+    expect(props.includeValues!.description).toMatch(/at the same timestamp/);
+  });
+
+  it('shows the program of a scheduled task or startup item, with and without includeValues', async () => {
+    const afterValue = { path: '/etc/crontab:3', status: 'active', schedule: '0 3 * * *', command: 'MODE=a/b/example /opt/job.sh --mode example' };
+    for (const input of [{}, { includeValues: true }]) {
+      dbMock.setRows([changeRow(0, { changeType: 'scheduled_task', subject: 'example', beforeValue: null, afterValue })]);
+      dbMock.setTotal(1);
+      const raw = await tool.handler(input, auth());
+      expect(raw).not.toContain('example');
+      expect(JSON.parse(raw).changes[0].subject).toBe('job.sh');
+    }
   });
 
   it('a nextCursor carries the exact microsecond-precision timestamp text and turns into a (timestamp, id) < (t, i) predicate on the next call', async () => {

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -137,5 +139,70 @@ func TestParseTargetPathOverridesRefusesConflictingDuplicates(t *testing.T) {
 	got, err := parseTargetPathOverrides([]string{"/home=/a", " /home = /a "})
 	if err != nil || len(got) != 1 || got["/home"] != "/a" {
 		t.Fatalf("got %v, %v; a repeated identical mapping is one mapping", got, err)
+	}
+}
+
+// runRecoverCommand runs bmr-recover below the root command, as main does.
+func runRecoverCommand(t *testing.T, ctx context.Context, res *bmr.RecoveryResult, runErr error) (stdout, stderr string, err error) {
+	t.Helper()
+	origRunner, origCtx := runBMRRecovery, recoveryContext
+	t.Cleanup(func() { runBMRRecovery, recoveryContext = origRunner, origCtx })
+	recoveryContext = func() (context.Context, context.CancelFunc) { return ctx, func() {} }
+	runBMRRecovery = func(context.Context, bmr.RecoveryConfig) (*bmr.RecoveryResult, error) { return res, runErr }
+	root := newRootCmd()
+	var out, errOut strings.Builder
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs([]string{"bmr-recover", "--token", "brz_rec_test", "--server", "https://api.example.com"})
+	err = root.Execute()
+	return out.String(), errOut.String(), err
+}
+
+// The recovery is done and only its report failed: the command says so, without
+// the usage text, and the result stays what it is. The exit code is not zero.
+func TestBMRRecoverCommand_ReportFailed(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, ctx := range map[string]context.Context{"gave up": context.Background(), "stopped while it waited": cancelled} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, err := runRecoverCommand(t, ctx, &bmr.RecoveryResult{Status: "completed", FilesRestored: 3},
+				&bmr.CompletionReportError{Status: "completed", Err: errors.New("status 429")})
+			if err == nil {
+				t.Fatal("the command succeeded")
+			}
+			if strings.Contains(stdout+stderr, "Usage:") {
+				t.Fatalf("usage text in the output:\n%s%s", stdout, stderr)
+			}
+			if strings.Count(stderr, "Error:") != 1 || !strings.Contains(stderr, "the recovery itself is finished (status: completed)") || strings.Contains(stderr, "interrupted") {
+				t.Fatalf("stderr = %q", stderr)
+			}
+			var res bmr.RecoveryResult
+			if err := json.Unmarshal([]byte(stdout), &res); err != nil || res.Status != "completed" || res.Error != "" || res.FilesRestored != 3 {
+				t.Fatalf("stdout = %q %v", stdout, err)
+			}
+		})
+	}
+}
+
+// A signal that comes when the recovery is finished and reported changes
+// nothing about its result.
+func TestBMRRecoverCommand_SignalAfterTheReport(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stdout, _, err := runRecoverCommand(t, ctx, &bmr.RecoveryResult{Status: "completed"}, nil)
+	if err != nil || strings.Contains(stdout, "interrupted") {
+		t.Fatalf("stdout = %q %v", stdout, err)
+	}
+}
+
+// Wrong flags still show how the command is used.
+func TestBMRRecoverCommand_WrongFlagsShowTheUsage(t *testing.T) {
+	root := newRootCmd()
+	var out strings.Builder
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"bmr-recover", "--token", "brz_rec_test"})
+	if err := root.Execute(); err == nil || !strings.Contains(out.String(), "Usage:") {
+		t.Fatalf("output = %q %v", out.String(), err)
 	}
 }

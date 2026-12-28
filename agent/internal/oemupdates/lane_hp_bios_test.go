@@ -239,8 +239,10 @@ func TestHpBiosHoldsFlashGuard(t *testing.T) {
 	if !pendingDuring || !markerDuring {
 		t.Fatalf("not durable before the flash: pending=%v marker=%v", pendingDuring, markerDuring)
 	}
-	if _, active := rf.guard.Active(); active {
-		t.Fatal("section still open after the run")
+	// The BIOS is staged for the restart (exit 3010): the section stays as a
+	// restart hold until then (#14541).
+	if s, active := rf.guard.Active(); !active || !s.AwaitingRestart {
+		t.Fatalf("section after the run = %+v, %v; want a restart hold", s, active)
 	}
 	if r.Outcome != OutcomeSuccessRebootRequired || !r.RebootRequired {
 		t.Fatalf("%+v", r)

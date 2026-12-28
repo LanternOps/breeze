@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "No se pudo recuperar la actividad",
-      "generic": "Se produjo un error"
+      "fetch": "No se pudo recuperar la actividad"
     },
     "allEvents": "Todos los eventos",
     "events": {
@@ -36,8 +35,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "No se pudieron recuperar las políticas",
-      "generic": "Se produjo un error"
+      "fetch": "No se pudieron recuperar las políticas"
     },
     "allClasses": "Todas las clases",
     "classes": {

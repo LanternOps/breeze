@@ -9,6 +9,7 @@ import { devicePatches, devices, patchComplianceReports, patches, patchSourceEnu
 import { getBullMQConnection, isRedisAvailable } from '../services/redis';
 import { EFFECTIVE_PATCH_SEVERITY_SQL } from '../services/patchSeverityOverlay';
 import { csvRow } from '../services/spreadsheetExport';
+import { countPatchScannedDevices } from '../services/patchScanEvidence';
 import { patchReportStorageDir } from '../services/patchReportFiles';
 import { errnoCode } from '../utils/fsErrno';
 import {
@@ -72,7 +73,11 @@ type ComplianceSummary = {
   failed: number;
   missing: number;
   skipped: number;
-  compliancePercent: number;
+  /** Null when no device sent a patch scan and no image was checked: nothing was measured. */
+  compliancePercent: number | null;
+  scannedDevices: number;
+  /** Devices the percentage does not speak about. */
+  notScannedDevices: number;
   /** W06: present only when the org has container images to count (and the report is unfiltered). */
   containerImages?: ContainerImageComplianceTerms;
 };
@@ -82,7 +87,8 @@ let patchComplianceReportWorker: Worker<PatchComplianceReportJobData> | null = n
 
 function buildSummaryFromRows(
   rows: Array<{ status: string; count: number }>,
-  imageTerms: ContainerImageComplianceTerms | null = null,
+  imageTerms: ContainerImageComplianceTerms | null,
+  devicesByScan: { scanned: number; notScanned: number },
 ): ComplianceSummary {
   const summary = {
     total: 0,
@@ -105,11 +111,16 @@ function buildSummaryFromRows(
   // W06 (#8195): a stale image is one more pending item, a current image one
   // more installed item; unknowns never enter the ratio. `total` and the
   // status counts stay OS-patch counts (rowCount is derived from them).
-  const compliancePercent = compliancePercentWithImageTerm(summary.installed, summary.total, imageTerms);
+  const measuredItems = devicesByScan.scanned + (imageTerms ? imageTerms.stale + imageTerms.current : 0);
+  const compliancePercent = measuredItems > 0
+    ? compliancePercentWithImageTerm(summary.installed, summary.total, imageTerms)
+    : null;
 
   return {
     ...summary,
     compliancePercent,
+    scannedDevices: devicesByScan.scanned,
+    notScannedDevices: devicesByScan.notScanned,
     ...(imageTerms ? { containerImages: imageTerms } : {})
   };
 }
@@ -126,14 +137,11 @@ export async function generateComplianceSummary(
   // per-partner 'quick_support' org, which stays inside technicians'
   // accessibleOrgIds for RLS reasons, so it is NOT filtered for us — a borrowed
   // home PC must never skew an MSP's patch-compliance reporting.
-  const complianceConditions = [
-    eq(devicePatches.orgId, orgId),
-    eq(devices.orgId, orgId),
-    ...techFacingDeviceConditions(),
-  ];
+  const population = [eq(devices.orgId, orgId), ...techFacingDeviceConditions()];
   if (scope.kind === 'restricted') {
-    complianceConditions.push(inArray(devices.siteId, scope.siteIds));
+    population.push(inArray(devices.siteId, scope.siteIds));
   }
+  const complianceConditions = [eq(devicePatches.orgId, orgId), ...population];
   if (source) {
     complianceConditions.push(eq(patches.source, source));
   }
@@ -176,12 +184,15 @@ export async function generateComplianceSummary(
       })).values())
     : null;
 
+  const devicesByScan = await countPatchScannedDevices(population);
+
   return buildSummaryFromRows(
     statusCounts.map((row) => ({
       status: row.status,
       count: Number(row.count)
     })),
-    imageTerms
+    imageTerms,
+    devicesByScan
   );
 }
 
@@ -199,7 +210,10 @@ export function formatComplianceCsv(reportId: string, orgId: string, source: Pat
     ['failed', summary.failed],
     ['missing', summary.missing],
     ['skipped', summary.skipped],
-    ['compliance_percent', summary.compliancePercent]
+    ['scanned_devices', summary.scannedDevices],
+    ['not_scanned_devices', summary.notScannedDevices],
+    // Empty when nothing was scanned: no percentage, not 0 or 100.
+    ['compliance_percent', summary.compliancePercent ?? '']
   ];
   if (summary.containerImages) {
     rows.push(

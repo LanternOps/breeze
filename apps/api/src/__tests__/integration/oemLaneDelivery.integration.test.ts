@@ -41,7 +41,10 @@ import { getTestDb } from './setup';
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 const SCHEDULE = { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours: 4 } as const;
-const NO_RING = { ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0 };
+const NO_RING = {
+  ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0,
+  holdFailingVersions: true, restorePreviousOnMissing: true,
+};
 
 function armedSettings(over: Record<string, unknown> = {}) {
   return {
@@ -153,16 +156,15 @@ async function seedDeliveringStatus(
 async function scan(orgId: string, device: { id: string; agentId: string }, reported: Array<Record<string, unknown>>) {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('agent', { orgId, agentId: device.agentId, role: 'agent' } as never);
+    c.set('agent', { orgId, agentId: device.agentId, partnerId: null, role: 'agent' } as never);
     await next();
   });
   app.route('/agents', patchesRoutes);
-  return withDbAccessContext(agentContext(orgId), async () =>
-    app.request(`/agents/${device.agentId}/patches/pending`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'microsoft', patches: reported }),
-    }));
+  return app.request(`/agents/${device.agentId}/patches/pending`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: 'microsoft', patches: reported }),
+  });
 }
 
 async function devicePatchRow(deviceId: string, externalId: string) {
@@ -363,14 +365,18 @@ describe('the predicate and the evaluator together (real Postgres)', () => {
     expect(await approvedIds(device.id, org.id)).toEqual([patchId]);
   });
 
-  runDb('a policy that never reboots leaves firmware with Windows Update and drivers with the lane', async () => {
+  // #14673: a policy that never restarts sends no Dell run at all (every Dell category
+  // needs a restart Breeze controls), so a Dell lane delivers neither class and both stay
+  // with Windows Update, whatever an earlier run delivered. Another lane keeps its drivers
+  // under `never` (laneDelivery.test.ts).
+  runDb('a policy that never reboots leaves a Dell device\'s firmware and drivers with Windows Update', async () => {
     const firmware = await deliveringFixture(armedSettings({ reboot: 'never' }), 'firmware', 'driver');
     await seedDeliveringStatus(firmware.device.id, firmware.org.id);
     expect(await approvedIds(firmware.device.id, firmware.org.id)).toEqual([firmware.patchId]);
 
     const driver = await deliveringFixture(armedSettings({ reboot: 'never' }));
     await seedDeliveringStatus(driver.device.id, driver.org.id);
-    expect(await approvedIds(driver.device.id, driver.org.id)).toEqual([]);
+    expect(await approvedIds(driver.device.id, driver.org.id)).toEqual([driver.patchId]);
   });
 
   runDb('RLS: an org context reads its own device, and nothing for another org\'s', async () => {

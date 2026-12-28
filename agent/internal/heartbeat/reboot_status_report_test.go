@@ -293,3 +293,21 @@ func TestRebootStatusForHeartbeatReportsRestartNowAfterTheOSHandOff(t *testing.T
 		t.Fatalf("heartbeat report after Restart now = %+v, want the restart_now decision", report)
 	}
 }
+
+// #12833: a restart the restore dropped goes out on every beat for as long
+// as the server would still audit it (atUnixMs is its dedupe key), then stops.
+func TestBuildRebootDroppedReport(t *testing.T) {
+	if buildRebootDroppedReport(nil) != nil {
+		t.Fatal("reported a drop that did not happen")
+	}
+	scheduledAt := time.Now().Add(-25 * time.Hour)
+	at := time.Now().Add(-time.Minute)
+	got := buildRebootDroppedReport(&patching.DroppedRestart{Reason: patching.DroppedRestartExpired, ScheduledAt: scheduledAt, At: at})
+	if got == nil || got.Reason != "expired" || got.AtUnixMs != at.UnixMilli() || !got.ScheduledAt.Equal(scheduledAt) {
+		t.Fatalf("report = %+v", got)
+	}
+	stale := &patching.DroppedRestart{Reason: patching.DroppedRestartExpired, ScheduledAt: scheduledAt, At: time.Now().Add(-lastUserActionMaxAge - time.Minute)}
+	if buildRebootDroppedReport(stale) != nil {
+		t.Fatal("a drop past the server's audit window is still reported")
+	}
+}

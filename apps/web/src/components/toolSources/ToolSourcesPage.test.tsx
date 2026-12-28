@@ -30,6 +30,7 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: true, defaultOwnerScope: 'partner' }),
 }));
 
+import { ActionError } from '@/lib/runAction';
 import ToolSourcesPage from './ToolSourcesPage';
 
 function source(overrides: Record<string, unknown> = {}) {
@@ -86,6 +87,18 @@ describe('ToolSourcesPage', () => {
     render(<ToolSourcesPage />);
     expect(await screen.findByTestId('tool-sources-error')).toBeTruthy();
     expect(screen.queryByTestId('tool-sources-empty')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+
+    api.listToolSources.mockResolvedValue([source()]);
+    await userEvent.setup().click(screen.getByTestId('tool-sources-error-retry'));
+    expect((await screen.findAllByText('Hudu')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('tool-sources-error')).toBeNull();
+  });
+
+  it('says that access is missing when the list is refused', async () => {
+    api.listToolSources.mockRejectedValue(new ActionError('HTTP 403', 403));
+    render(<ToolSourcesPage />);
+    expect(await screen.findByTestId('tool-sources-error')).toHaveTextContent('Access denied');
   });
 
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {

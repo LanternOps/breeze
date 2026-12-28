@@ -21,8 +21,8 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import {
   coerceFlowInputs,
-  flowDocumentV1Schema,
-  type FlowDocumentV1,
+  flowDocumentSchema,
+  type FlowDocument,
   type FlowManualRunRequest,
   type FlowRunDetailDto,
   type FlowRunStatus,
@@ -48,6 +48,7 @@ import { MAX_FLOW_CHAIN_DEPTH } from './flowExecutionContext';
 import { chargeFlowRun, lockFlowRunAdmission, recordAdmissionRefusal } from './budgets';
 import { assertFlowRunAdmission, type FlowRunAdmissionRefusal } from './runAdmission';
 import { runBodiesRestricted } from './runBodyAccess';
+import { createdAtKey, encodeFlowRunsCursor, runsFromCursor, type FlowRunsCursor } from './runsCursor';
 import { TERMINAL_FLOW_RUN_STATUSES } from './runStore';
 import type { FlowTriggerScope } from './triggerScope';
 import { clampToCallerCredential, triggererPermissions, triggererPermsCleared } from './triggererAccess';
@@ -186,6 +187,22 @@ export interface ListFlowRunsFilter {
   status?: FlowRunStatus;
   limit?: number;
   offset?: number;
+  /** Where the page starts, in place of `offset`. */
+  cursor?: FlowRunsCursor;
+  /** Leaves `total` and `newer` out (null): the count reads every run that matches. */
+  skipCount?: boolean;
+}
+
+export interface FlowRunsPage {
+  runs: FlowRunSummaryDto[];
+  /** Every run the filter matches, on whichever page; null when `skipCount` left it out. */
+  total: number | null;
+  /** How many of them stand before this page; null like `total`. */
+  newer: number | null;
+  /** Reads this page again from its own first run; null when it is empty. */
+  startCursor: string | null;
+  /** Reads the page after this one; null on the last page. */
+  nextCursor: string | null;
 }
 
 /** What `get_flow_run` (A11) inlines per step: the output capped for the model. */
@@ -413,7 +430,7 @@ export async function createFlowRun(
         .limit(1);
       if (!publication) return { created: false, reason: 'not_enabled' };
       // Validated at enable; one that no longer parses is refused, never run on guessed limits.
-      const doc = flowDocumentV1Schema.safeParse(publication.definition);
+      const doc = flowDocumentSchema.safeParse(publication.definition);
       if (!doc.success) return { created: false, reason: 'not_enabled' };
 
       const existing = await findDedupedRun(flow.id, i.orgId, i.dedupeKey);
@@ -583,7 +600,7 @@ export async function authorizeRunTriggerer(
   auth: AuthContext,
   orgId: string,
   orgPartnerId: string,
-  doc: FlowDocumentV1,
+  doc: FlowDocument,
   pins: FlowStepPin[],
 ): Promise<AuthorizeRunTriggererResult> {
   if (!auth.user?.id) return { ok: false, error: 'org_forbidden' };
@@ -616,7 +633,8 @@ export function parsePins(raw: unknown): FlowStepPin[] | null {
  *     as the key's creator (`auth.user.id`, buildAuthFromApiKey), like every
  *     other user-RBAC gate.
  *  2. the flow is visible in the CALLER's context and enabled; its LIVE
- *     publication is a manual flow;
+ *     publication is a manual flow, or a v2 document (Run now is available
+ *     whatever its triggers);
  *  3. the run org: an org flow's own org; a partner-wide flow needs
  *     `orgId`, reachable by the caller and under the flow's partner;
  *  4. the triggerer's own permissions in the run org exist, reach it, and —
@@ -673,11 +691,12 @@ export async function startManualRun(
       .limit(1),
     'flows.runService.livePublication',
   );
-  const parsedDoc = publication ? flowDocumentV1Schema.safeParse(publication.definition) : null;
+  const parsedDoc = publication ? flowDocumentSchema.safeParse(publication.definition) : null;
   const pins = publication ? parsePins(publication.stepPins) : null;
   if (!parsedDoc?.success || !pins) return { ok: false, error: 'not_enabled' };
   const doc = parsedDoc.data;
-  if (doc.trigger.type !== 'manual') return { ok: false, error: 'not_manual' };
+  // A v1 flow runs on demand only when that is its trigger; a v2 flow always can (#13824, spec §4.B.2).
+  if (doc.version === 1 && doc.trigger.type !== 'manual') return { ok: false, error: 'not_manual' };
 
   let orgId: string;
   if (flow.orgId) {
@@ -938,9 +957,9 @@ async function loadPublications(refs: Array<{ flowVersionId: string; flowId: str
   }));
 }
 
-export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Promise<{ runs: FlowRunSummaryDto[]; total: number }> {
+export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Promise<FlowRunsPage> {
   const limit = Math.min(Math.max(1, Math.trunc(f.limit ?? FLOW_RUN_LIST_DEFAULT_LIMIT)), FLOW_RUN_LIST_MAX_LIMIT);
-  const offset = Math.max(0, Math.trunc(f.offset ?? 0));
+  const offset = f.cursor ? 0 : Math.max(0, Math.trunc(f.offset ?? 0));
   const conditions: SQL[] = [];
   const reach = auth.orgCondition?.(flowRuns.orgId);
   if (reach) conditions.push(reach);
@@ -948,19 +967,40 @@ export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Pr
   if (f.orgId) conditions.push(eq(flowRuns.orgId, f.orgId));
   if (f.status) conditions.push(eq(flowRuns.status, f.status));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const onward = f.cursor ? runsFromCursor(f.cursor) : undefined;
 
-  const rows = await db
-    .select(SUMMARY_COLUMNS)
+  const read = await db
+    .select({ ...SUMMARY_COLUMNS, createdAtKey })
     .from(flowRuns)
-    .where(where)
+    .where(and(where, onward))
     .orderBy(desc(flowRuns.createdAt), desc(flowRuns.id))
-    .limit(limit)
+    .limit(limit + 1) // the one after the page says that there is a next page
     .offset(offset);
-  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(flowRuns).where(where);
+  const rows = read.slice(0, limit);
+  let total: number | null = null;
+  let newer: number | null = null;
+  if (!f.skipCount) {
+    const [count] = await db
+      .select({
+        n: sql<number>`count(*)::int`,
+        ...(onward ? { newer: sql<number>`(count(*) filter (where not (${onward})))::int` } : {}),
+      })
+      .from(flowRuns)
+      .where(where);
+    const counted = Number(count?.n ?? 0);
+    newer = onward ? Number((count as { newer?: number } | undefined)?.newer ?? 0) : Math.min(offset, counted);
+    // The count is a second read: never less than what the first one found.
+    total = Math.max(counted, newer + read.length);
+  }
   const pubs = await loadPublications(rows, false);
+  const first = rows[0];
+  const last = rows[rows.length - 1];
   return {
     runs: rows.map((r) => toRunSummaryDto(r, pubs.get(r.flowVersionId)?.name ?? '')),
-    total: Number(count?.n ?? 0),
+    total,
+    newer,
+    startCursor: first ? encodeFlowRunsCursor({ t: first.createdAtKey, id: first.id, from: true }) : null,
+    nextCursor: last && read.length > limit ? encodeFlowRunsCursor({ t: last.createdAtKey, id: last.id }) : null,
   };
 }
 
@@ -1016,7 +1056,7 @@ export async function getFlowRun(
     bodiesPrunedAt: iso(run.bodiesPrunedAt),
     aiTokensUsed: run.aiTokensUsed,
     parentAgentRunId: run.parentAgentRunId ?? null,
-    definition: (pub?.definition ?? null) as FlowDocumentV1,
+    definition: (pub?.definition ?? null) as FlowDocument,
     steps: steps.map((s) => {
       const summary = toStepSummaryDto(s, pruned);
       return capped ? { ...summary, output: capFlowRunToolOutput((s as { output?: unknown }).output) } : summary;

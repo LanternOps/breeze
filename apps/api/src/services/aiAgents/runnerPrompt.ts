@@ -45,7 +45,7 @@ import { withheldSensitiveGates } from '../aiToolsExportPermissions';
 import type { AiAgentRunStagedInputs, AiRunExportGrants } from '../../db/schema/aiAgents';
 import type {
   AiAgentKind, AiAgentMode, AiAgentRunProfile, AiAgentTriggerKind,
-  AiAlertVerdictClassification, AiSweepKind, AiSweepSeverity,
+  AiAlertVerdictClassification, AiSweepKind, AiSweepSeverity, TicketAuthorRole,
 } from '@breeze/shared';
 // Type-only, same "erased at compile time, keeps the module graph acyclic"
 // reasoning as `SweepEvidence`/`NarrativeContext` above — `designEvidence.ts`
@@ -185,10 +185,10 @@ export interface AgentRunTicketPromptContext {
   tags: string[];
   dueDate: string | null;
   /** Oldest first — see `ticketContext.ts`'s `assembleTicketContext`.
-   *  `authorType` is a non-identifying role label ('portal'/'email'/
-   *  'internal'/...), never the commenter's name — see
+   *  `authorRole` is the non-identifying role from the shared author
+   *  projection (#14028), never the commenter's name — see
    *  `ticketContext.ts`'s `TicketContextComment` for why. */
-  comments: Array<{ authorType: string | null; content: string; createdAt: string }>;
+  comments: Array<{ authorRole: TicketAuthorRole; content: string; createdAt: string }>;
   /** P2-4 (#4191) Task 7 — `null` when the ticket has no linked device or the
    *  signal could not be loaded; `linkedDeviceUnavailable` (below) tells the
    *  two apart. See `ticketContext.ts`'s header. */
@@ -2140,20 +2140,30 @@ export function buildAgentRunTaskPrompt(ctx: AgentRunPromptContext): string {
 }
 
 /**
+ * Non-identifying label for a comment's author role — never the commenter's
+ * own name. The role comes from the shared author projection
+ * (`commentAuthorRoleSql`, #14028), the same one the console, the portal and
+ * Breeze Assist read, so a second contact copied on the email is a
+ * participant, not the requester.
+ */
+const COMMENT_AUTHOR_LABELS: Record<TicketAuthorRole, string> = {
+  requester: 'Requester',
+  participant: 'Participant',
+  technician: 'Technician',
+  ai_assistant: 'AI assistant',
+  system: 'System',
+};
+
+function commentAuthorLabel(authorRole: TicketAuthorRole): string {
+  return COMMENT_AUTHOR_LABELS[authorRole];
+}
+
+/**
  * The ticket portion of the task turn: structured fields, then the
  * (already HTML-stripped, already size-bounded) description and comment
  * history `ticketContext.ts` assembled. Comments are oldest-first — see
  * `AgentRunTicketPromptContext`'s docstring.
  */
-/**
- * Non-identifying role label for a comment, from `ticket_comments.author_type`
- * ('portal' | 'email' | 'internal' | ...) — never the commenter's own name.
- * Customer replies from Assist, the portal and email share the requester label.
- */
-function commentAuthorLabel(authorType: string | null): string {
-  return authorType === 'assist' || authorType === 'portal' || authorType === 'email' ? 'Requester' : 'Technician';
-}
-
 function ticketPromptLines(ticket: AgentRunTicketPromptContext): string[] {
   const lines: string[] = [''];
   lines.push(`Ticket: ${ticket.subject}`);
@@ -2169,7 +2179,7 @@ function ticketPromptLines(ticket: AgentRunTicketPromptContext): string[] {
     lines.push('');
     lines.push('Comment history (oldest first):');
     for (const comment of ticket.comments) {
-      lines.push(`- [${comment.createdAt}] ${commentAuthorLabel(comment.authorType)}: ${comment.content}`);
+      lines.push(`- [${comment.createdAt}] ${commentAuthorLabel(comment.authorRole)}: ${comment.content}`);
     }
   }
 

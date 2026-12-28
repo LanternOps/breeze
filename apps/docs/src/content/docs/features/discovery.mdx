@@ -107,6 +107,8 @@ Port scanning does not require elevated privileges and works on all platforms.
 
 **Default ports** (when no `portRanges` are specified): `22, 80, 443, 445, 3389, 161, 139, 135, 5985, 5986, 9100`
 
+**Web check.** After the port scan, a current agent asks each open port where a web page is usual for its start page, so that you can see which ports have one. It tries HTTP and HTTPS, does not sign in or follow redirects, and also notes whether the certificate is trusted. Only these ports are asked, and only when the scan found them open: `80, 81, 443, 4443, 5000, 5001, 7443, 8000, 8006, 8080, 8081, 8443, 8888, 9443, 10000`. Nothing is sent to other ports, so a printer port such as 9100 prints nothing. Without `portRanges`, the scan then also covers `8080, 8443, 9443, 8006, 10000`; a profile with its own port list is scanned as written.
+
 ### SNMP Discovery
 
 SNMP discovery queries each target on UDP port 161 (or the port set in the profile's SNMP settings) using the profile's SNMP credentials. It fetches three system OIDs:
@@ -354,7 +356,8 @@ A manually-added asset is a real discovered-asset row (`source: manual`) — it 
 
 **A later scan updates it in place.** If a scan or the UniFi controller later finds the same IP, the existing row is updated — not duplicated — rather than creating a second, conflicting asset. A network scan never overwrites the hostname, manufacturer, or model you typed in on a manually-added row; MAC address and liveness fields (last-seen time, online status) always update from what the scan finds. A UniFi-adopted device that matches by MAC or IP is enriched the normal UniFi way and can update those same fields, since UniFi sync doesn't distinguish a manually-added row. A `website`/`service` asset, having no IP, is never touched by either path.
 
-**Monitoring hand-off.** After creating a `website` or `service` asset, the form offers to add an HTTP check right away, pre-targeted at the URL you entered — see [Network Monitors](#network-monitors) below for what HTTP checks report. You can always add monitoring later from the asset's detail page instead.
+**Monitoring hand-off.** After creating a `website` or `service` asset, the form offers to add an HTTP check right away, pre-targeted at the URL you entered — see [Results and Response Times](/features/network-monitors/#results-and-response-times) for what HTTP checks report. You can always add monitoring later from the asset's detail page instead.
+
 
 ### Network Device Detail Page
 
@@ -399,13 +402,15 @@ Content-Type: application/json
 
 The discovery asset list also supports filtering by linked device (`linkedDeviceId`).
 
+In the console, the **Assets** tab can be searched by name, IP address or MAC address. A click on an asset opens its page; **View details** in the row menu opens a short read-only view instead.
+
 Scan jobs and discovered assets show the details of the discovery profile that produced them (its name, and its schedule for reachability) only while that profile belongs to the same organization and site as the job or asset. The suggested bridge device on an asset's detail view must likewise be in the asset's site. If a profile or a scanning device is later moved to another site, older jobs and assets stop showing its details instead of showing details from the other site.
 
 A scan that is still queued when its profile is moved to another site is not sent. The job fails with a message saying the profile moved; run the scan again to scan from the new site. Scans run from managed devices only: a Quick Support session machine cannot be chosen as the scan agent.
 
 ### Connecting to a discovered device's web UI
 
-Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
+Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. The same button is on each row with an address in the discovered assets list, in **Fleet → Network → Assets** and in the printer list. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
 
 ### Approving and Dismissing Assets
 
@@ -419,7 +424,7 @@ PATCH /discovery/assets/:id/approve
 PATCH /discovery/assets/:id/dismiss
 ```
 
-Both record who made the change and when. Selecting multiple rows in the discovered assets list enables bulk **Approve** and **Dismiss** buttons, backed by:
+Both record who made the change and when. To approve or dismiss one asset, use the menu on its row; the menu also opens the asset's page, its details and its monitoring settings. Selecting multiple rows in the discovered assets list enables bulk **Approve** and **Dismiss** buttons, backed by:
 
 ```bash
 POST /discovery/assets/bulk-approve
@@ -473,7 +478,7 @@ Network alerting is off by default. In the profile's create/edit form, open the 
 
 ### Viewing detected changes
 
-Open **Network Discovery** in the sidebar and switch to the **Changes** tab to see detected changes across your organization. Each row shows the event type, the device's identity (IP/hostname/MAC), and when it was detected. Filter by site, discovery profile, event type, or acknowledgment status.
+Open **Fleet → Network Discovery** and switch to the **Changes** tab to see detected changes across your organization. Each row shows the event type, the device's identity (IP/hostname/MAC), and when it was detected. Filter by site, discovery profile, event type, or acknowledgment status.
 
 Click a row to see its detail, where you can link the change to an enrolled device. Use **Acknowledge** -- on a single row, or in bulk after selecting several with the row checkboxes -- to mark changes as reviewed; acknowledged changes stay in the list but drop out of the default unacknowledged view.
 
@@ -568,7 +573,7 @@ Instead of configuring passive collection and diagnostic targets one site at a t
 
 ---
 
-Discovered assets can be attached to network monitors for ongoing health checking. Monitors are managed from **Fleet Management → Network Monitor** (`/monitoring`) and support four check types:
+Discovered assets can be attached to network monitors for ongoing health checking. Monitors are managed from **Fleet → Network** (`/monitoring`) and support four check types:
 
 | Monitor Type | Description |
 |--------------|-------------|

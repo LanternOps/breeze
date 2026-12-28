@@ -62,7 +62,7 @@
  * guarantees hold, but absolute times move.)
  */
 
-import { isStructurallyValidCron } from '@breeze/shared';
+import { CRON_FIELD_RANGES, isStructurallyValidCron, readCronItem } from '@breeze/shared';
 import { captureException } from '../services/sentry';
 
 /** A repeatable interval at or above this is epoch-aligned enough to matter. */
@@ -157,6 +157,9 @@ export const JOB_SCHEDULES = {
   'patch-report-retention': '33 10 * * *',
   'vulnerability-kev-epss-sync': '3 11 * * *',
   'vulnerability-sofa-sync': '3 12 * * *',
+  // Second contract billing run: contracts the 05:08 run held back because the
+  // partner's billing day had not begun. After 12:00 UTC it has begun in every zone.
+  'contract-billing-held-back': '13 12 * * *',
   // Portal registration W8 (#11385, plan D10) — daily Google Workspace
   // directory pass: fans out one google-org job per org with an active Google
   // connection and an enabled Google identity. Hour 12 held :03 and :08 in
@@ -245,6 +248,9 @@ export const JOB_SCHEDULES = {
   // Sub-hourly, so outside the coarse collision grid; :13/:28/:43/:58 avoid
   // the unmanaged 0 (mod 5) ticks.
   'wisp-nudge-digest': '13,28,43,58 * * * *',
+  // #11990: every 15 minutes, off the unmanaged 0 (mod 5) ticks. Returns at once
+  // while its partner list is empty.
+  'ai-action-review-shadow': '9,24,39,54 * * * *',
   // Disk Cleanup v2 W03 (spec §5.2) — daily sweep of device_filesystem_cleanup_runs:
   // abandoned previews at 7 days, the pinned candidate blob at 90 days, and
   // file runs stuck in `running` at 24 hours. Hour 22 held only the sub-daily
@@ -319,6 +325,10 @@ export const JOB_SCHEDULES = {
   // least one hour, so this takes :21, free in every hour and outside the
   // ≡0 (mod 5) minutes the fine-grained ticks land on.
   'parked-device-expiry': '21 * * * *',
+  // Patch advisory feed (#14137, spec §10.3): hourly GET of a signed manifest, scheduled only
+  // when a feed URL and key are configured. The ≡2 (mod 5) lane is full; :46 is free in every
+  // hour and outside the ≡0 (mod 5) ticks.
+  'patch-advisory-feed-sync': '46 * * * *',
   // Autopay collection: :26 is free in every hour; the mod-5 sub-daily lane is full.
   'autopay-collection-run': '26 * * * *',
   // Connection health W3 (#8847) — hourly daily-digest pass; each partner is due
@@ -351,7 +361,7 @@ export const JOB_SCHEDULES = {
   // fewest coarse neighbours.
   'device-group-time-relative-sweep': '12,27,42,57 * * * *',
   // Device groups absorb saved filters W2a (#13184 C7): hourly saved filter
-  // conversion run (report by default; SAVED_FILTER_CONVERSION_MODE). :22 is
+  // conversion run (enforce by default; SAVED_FILTER_CONVERSION_MODE). :22 is
   // the free hourly minute in the ≡ 2 (mod 5) lane.
   'saved-filter-conversion': '22 * * * *',
   // Portal registration W5 (#11382) — hourly re-check of verified customer
@@ -395,6 +405,14 @@ export function jobSchedule(key: JobScheduleKey): string {
   return JOB_SCHEDULES[key];
 }
 
+/** When a once-a-day slot falls on the UTC day of `at`. */
+export function dailySlotOn(key: JobScheduleKey, at: Date): Date {
+  const [minute, hour] = jobSchedule(key).split(' ').map(Number);
+  const slot = new Date(at);
+  slot.setUTCHours(hour!, minute!, 0, 0);
+  return slot;
+}
+
 // ---------------------------------------------------------------------------
 // Operator overrides
 // ---------------------------------------------------------------------------
@@ -418,10 +436,40 @@ export function jobSchedule(key: JobScheduleKey): string {
 export { isStructurallyValidCron };
 
 /**
+ * The same schedule with no value listed twice in a field. cron-parser 5 throws
+ * on `0,7` (Sunday twice) or `0-30/10,30`; version 4 accepted them. A field
+ * without a repeat stays as written.
+ */
+function withoutRepeatedCronValues(pattern: string): string {
+  const fields = pattern.trim().split(/\s+/);
+  return fields.map((field, index) => {
+    if (!field.includes(',')) return field;
+    // The optional leading seconds field reads like the minutes.
+    const position = Math.max(index - (fields.length - 5), 0);
+    const values: number[] = [];
+    for (const listItem of field.split(',')) {
+      const item = readCronItem(listItem, position);
+      if (!item) return field;
+      for (let value = item.from; value <= item.to; value += item.step) {
+        // 7 and 0 are both Sunday.
+        values.push(position === 4 ? value % 7 : value);
+      }
+    }
+    const unique = [...new Set(values)].sort((a, b) => a - b);
+    if (unique.length === values.length) return field;
+    // A day of month that lists every day is no restriction, like `*`. A day of
+    // the week that does so stays a list (0-6 never fills the range 0-7): with a
+    // day of month set too, cron runs on a match of either field.
+    const [min, max] = CRON_FIELD_RANGES[position]!;
+    return unique.length === max - min + 1 ? '*' : unique.join(',');
+  }).join(' ');
+}
+
+/**
  * Read an operator cron override, falling back LOUDLY to the allocated slot.
  *
- * Why the fallback rather than a throw: BullMQ's `getNextMillis` calls
- * `parseExpression` outside its try/catch, so an invalid pattern rejects
+ * Why the fallback rather than a throw: BullMQ's `getNextMillis` parses
+ * the pattern outside its try/catch, so an invalid pattern rejects
  * `queue.add`, which propagates to the initializer catch in `index.ts` — and
  * that pins `/ready` to not-ready for the process lifetime. A self-hoster
  * typo'ing a two-field `USER_RISK_SCAN_CRON` would boot an API that serves 503s to
@@ -461,5 +509,5 @@ export function cronFromEnv(
     return fallback;
   }
 
-  return override;
+  return withoutRepeatedCronValues(override);
 }

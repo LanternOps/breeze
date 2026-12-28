@@ -1323,7 +1323,7 @@ describe('manage_software_policies update refuses a generated (security_agents) 
 
   it('still updates an ordinary policy', async () => {
     mockSelectReturns({ id: 'policy-1', orgId: ORG_ID, partnerId: null, name: 'Ordinary', managedByLinkId: null });
-    updateMock.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) });
+    updateMock.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'policy-1' }]) }) }) });
     const output = await getToolByName('manage_software_policies').handler(
       { action: 'update', policyId: 'policy-1', name: 'Renamed' },
       makeOrgAuth(),

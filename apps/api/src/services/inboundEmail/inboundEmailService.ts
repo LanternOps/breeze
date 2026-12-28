@@ -20,7 +20,7 @@ import { normalizeMailgunForm } from './mailgun';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { maybeSendAutoresponse } from './autoresponder';
 import { applyDefaultInboundAssignee } from './defaultAssignee';
-import { insertEmailAuthoredComment } from './emailComments';
+import { emailAuthorRole, insertEmailAuthoredComment } from './emailComments';
 import { matchContactByEmail } from '../contacts/crud';
 import { hasStoredAttachments, persistInboundAttachments, withInboundAttachmentNote } from './inboundAttachments';
 import { captureException, captureMessage } from '../sentry';
@@ -39,8 +39,10 @@ import {
 function isPolledProvider(p: string): p is PolledMailboxProvider {
   return (POLLED_MAILBOX_PROVIDERS as readonly string[]).includes(p);
 }
-import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type SenderResolver } from './threadMatcher';
+import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type MatchedTicket, type SenderResolver } from './threadMatcher';
 import { claimMessageLink, findLinkByMessageId, normalizeMessageId } from '../ticketEmailLinks';
+import { isTransientInboundFailure } from './transientFailure';
+import { isSubmitterReply } from './submitterReply';
 import { ownOutboundReason, ticketCreationLoopReason } from './loopPrevention';
 import { loopFactsOf } from './loopFacts';
 import { TicketMergedError } from '../ticketMerge/errors';
@@ -198,6 +200,69 @@ export interface ProcessInboundEmailDependencies {
   afterMailboxGenerationLock?: () => Promise<void>;
   /** Test-only observation point after a subject-token matcher pins the ticket. */
   afterTicketMatchLock?: (ticketId: string) => Promise<void>;
+  /**
+   * Set by the intake pass for mail that waited too long (./intakeRun.ts). Every
+   * check and all routing run as usual, so the message is dropped or quarantined
+   * exactly as it would have been. Where a ticket or a comment would be written, it
+   * is recorded as `failed` with this reason instead.
+   */
+  tooLateReason?: string;
+  /**
+   * The partner a stored message was accepted for (ticket_email_intake.partner_id),
+   * set for every message that comes from there. When the message's mailbox connection
+   * was switched off or replaced in the meantime, the message goes to this partner's
+   * review queue the same way. A job of an earlier release has no such row and is
+   * dropped in that case, as it always was.
+   */
+  storedForPartnerId?: string | null;
+}
+
+/** Shown to staff in the review queue. */
+const MAILBOX_CHANGED = 'Its mailbox was disconnected or connected again before this email was processed. Convert it to a ticket or dismiss it.';
+
+/** Files are not fetched for mail that is left to staff, so say where they are. The
+ *  ticket address keeps no copy, so only mail read from a mailbox gets the sentence. */
+function withFilesNote(reason: string, n: NormalizedInboundEmail): string {
+  const hasFiles = isPolledProvider(n.provider) && (n.hasAttachments === true || n.attachments.length > 0);
+  return hasFiles ? `${reason} Its attachments are still in the mailbox.` : reason;
+}
+
+/**
+ * Whether mail of a mailbox connection that is no longer live may still be shown to
+ * the partner it was stored for. The connection row must exist and be that partner's:
+ * its partner never changes, and a missing row means the mailbox was erased with its
+ * organization. Another partner that connects the same address has another row.
+ */
+async function mailboxIsOf(partnerId: string | null | undefined, generation: MailboxGenerationContext): Promise<boolean> {
+  if (!partnerId) return false;
+  const [connection] = await db.select({ id: ticketMailboxConnections.id }).from(ticketMailboxConnections)
+    .where(and(eq(ticketMailboxConnections.id, generation.connectionId), eq(ticketMailboxConnections.partnerId, partnerId)))
+    .limit(1);
+  return connection !== undefined;
+}
+
+function logMailboxMailDropped(n: NormalizedInboundEmail, generation: MailboxGenerationContext): void {
+  console.info('[InboundEmail] message dropped: its mailbox connection is gone', {
+    connectionId: generation.connectionId, providerMessageId: n.providerMessageId,
+  });
+}
+
+/**
+ * The last way out for a stored message (./intakeRun.ts): one `failed` row for the
+ * partner it was stored for, with no check and no matching. Resolves true when the
+ * message is dealt with, false when it could not be written.
+ */
+export async function recordStoredEmailForStaff(
+  n: NormalizedInboundEmail,
+  generation: MailboxGenerationContext | undefined,
+  storedForPartnerId: string | null,
+  reason: string,
+): Promise<boolean> {
+  if (generation && !await runOutsideDbContext(() => withSystemDbAccessContext(() => mailboxIsOf(storedForPartnerId, generation)))) {
+    logMailboxMailDropped(n, generation);
+    return true;
+  }
+  return logInboundFailedDurable(n, storedForPartnerId, new Error(withFilesNote(reason, n)));
 }
 
 export async function processInboundEmail(
@@ -211,6 +276,8 @@ export async function processInboundEmail(
   // partnerId is tracked outside the try so the durable-failed log records whatever
   // tenant was resolved before the failure (may be null if resolution itself failed).
   let partnerId: string | null = null;
+  // Set when the message may no longer become a ticket or a comment: what staff read.
+  let leftToStaff = dependencies.tooLateReason ? withFilesNote(dependencies.tooLateReason, queued) : null;
   // Backward-compat: a mailbox generation enqueued BEFORE the `provider` field
   // existed is definitionally m365 (Gmail post-dates that field). Default it so a
   // legacy in-flight BullMQ job is not silently dropped at the provider-equality
@@ -238,11 +305,16 @@ export async function processInboundEmail(
       // AND match the generation's provider (the lock then verifies that against
       // the live connection). This stops a job of one provider being validated
       // against another provider's connection.
-      if (
-        !isPolledProvider(n.provider)
-        || n.provider !== generation.provider
-        || !await lockActiveMailboxGeneration(generation)
-      ) return;
+      const sameProvider = isPolledProvider(n.provider) && n.provider === generation.provider;
+      if (!sameProvider || !await lockActiveMailboxGeneration(generation)) {
+        // Never a ticket or a comment from here on. A stored message was accepted
+        // while the connection was live, so its partner's staff still get it.
+        if (!sameProvider || !await mailboxIsOf(dependencies.storedForPartnerId, generation)) {
+          logMailboxMailDropped(n, generation);
+          return;
+        }
+        leftToStaff = withFilesNote(MAILBOX_CHANGED, n);
+      }
       await dependencies.afterMailboxGenerationLock?.();
       partnerId = generation.partnerId;
     } else {
@@ -481,6 +553,15 @@ export async function processInboundEmail(
       return;
     }
 
+    // Everything below that writes a ticket or a comment goes through these two.
+    const stopIfLeftToStaff = () => {
+      if (leftToStaff) throw new InboundEmailLeftToStaffError(leftToStaff);
+    };
+    const createTicketFromEmail = async (...args: Parameters<typeof createFromEmail>) => {
+      stopIfLeftToStaff();
+      return createFromEmail(...args);
+    };
+
     // Resolve sender identity lazily so token binding and unmatched fallthrough
     // reuse the same partner-scoped lookups.
     const senderResolver = createSenderResolver(n.from, partnerId);
@@ -495,8 +576,9 @@ export async function processInboundEmail(
         throw new Error(`cross-partner match: ticket ${matched.id} (partner ${matched.partnerId}) for resolved partner ${partnerId}`);
       }
 
+      stopIfLeftToStaff();
       // Append a public inbound comment, then reopen if resolved.
-      const commentId = await appendInboundComment(matched.id, matched.orgId, n, partnerId, senderResolver);
+      const commentId = await appendInboundComment(matched, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
       if (matched.status === 'resolved') {
         await reopenResolvedTicket(matched.id, partnerId);
@@ -542,7 +624,7 @@ export async function processInboundEmail(
       await dependencies.afterTicketMatchLock?.(closedOriginal.id);
       // No requester and NO acknowledgement: a reply to a closed ticket spawns a
       // linked ticket, it is not a fresh submission (spec §5).
-      const t = await createFromEmail(n, partnerId, closedOriginal.orgId, closedOriginal.emailThreadKey, closedOriginal.internalNumber, null, false, policy.defaultAssigneeUserId, closedOriginal.id);
+      const t = await createTicketFromEmail(n, partnerId, closedOriginal.orgId, closedOriginal.emailThreadKey, closedOriginal.internalNumber, null, false, policy.defaultAssigneeUserId, closedOriginal.id);
       await logCreated(n, partnerId, t);
       return;
     }
@@ -582,7 +664,7 @@ export async function processInboundEmail(
       if (staffAccess) {
         const fwdOrg = await resolveOrgBySenderDomain(forwardedFrom, partnerId);
         if (fwdOrg && await staffCanReachOrg(staffAccess, fwdOrg.orgId, partnerId)) {
-          const t = await createFromEmail(n, partnerId, fwdOrg.orgId, null, null, null, false, policy.defaultAssigneeUserId);
+          const t = await createTicketFromEmail(n, partnerId, fwdOrg.orgId, null, null, null, false, policy.defaultAssigneeUserId);
           await logCreated(n, partnerId, t, `staff-forward: filed by original sender domain ${fwdDomain}`);
           return;
         }
@@ -596,7 +678,7 @@ export async function processInboundEmail(
     if (sender) {
       // A portal LOGIN. createTicket derives the person from its contact_id —
       // the inbound path must not resolve a second candidate by address.
-      const t = await createFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id, hasContact: Boolean(sender.contactId) }, true, policy.defaultAssigneeUserId);
+      const t = await createTicketFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id, hasContact: Boolean(sender.contactId) }, true, policy.defaultAssigneeUserId);
       // A login with no contact_id yields a ticket attributed to nobody. Not an
       // error (the ticket is right, the login's data is incomplete) — a note,
       // so the gap is visible instead of only showing up as a customer who
@@ -634,7 +716,7 @@ export async function processInboundEmail(
           requesterNote = unlinkedRequesterNote(resolved.reason, n.from);
         }
       }
-      const t = await createFromEmail(n, partnerId, domainMatch.orgId, null, null, requester, autoresponse, policy.defaultAssigneeUserId);
+      const t = await createTicketFromEmail(n, partnerId, domainMatch.orgId, null, null, requester, autoresponse, policy.defaultAssigneeUserId);
       await logCreated(n, partnerId, t, requesterNote);
       return;
     }
@@ -657,7 +739,7 @@ export async function processInboundEmail(
     if (policy.unknownSenderMode === 'triage' && policy.defaultTriageOrgId) {
       // Unknown sender: no requester and no acknowledgement (we would be
       // replying to an address the partner never vetted).
-      const t = await createFromEmail(n, partnerId, policy.defaultTriageOrgId, null, null, null, false, policy.defaultAssigneeUserId);
+      const t = await createTicketFromEmail(n, partnerId, policy.defaultTriageOrgId, null, null, null, false, policy.defaultAssigneeUserId);
       await logCreated(n, partnerId, t);
       return;
     }
@@ -670,6 +752,9 @@ export async function processInboundEmail(
     // transaction rolls back and BullMQ retries — the re-run matches through
     // merged_into_ticket_id and lands the reply on the survivor.
     if (err instanceof TicketMergedError) throw err;
+    // The database was away or busy: that says nothing about this message, and a
+    // `failed` row is final. Roll back and let the message be tried again.
+    if (isTransientInboundFailure(err)) throw err;
     // (9) Any guard/error after partner resolution -> failed, logged under the
     // RESOLVED partner. Never a cross-tenant write.
     //
@@ -678,7 +763,7 @@ export async function processInboundEmail(
     // survives the rollback. Then RETURN (swallow) so the outer tx rolls back its partial
     // writes and BullMQ does NOT retry — the durable `failed` row is the terminal record
     // surfaced by the review queue.
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    if (!(err instanceof InboundEmailLeftToStaffError)) captureException(err instanceof Error ? err : new Error(String(err)));
     // A failure BEFORE the partner was resolved (e.g. a transient error inside
     // recipient resolution) has no review queue to land in: every queue is
     // partner-scoped, so a partner_id NULL `failed` row is invisible to operators.
@@ -705,6 +790,9 @@ export async function processInboundEmail(
     throw new InboundEmailProcessingRecorded(err);
   }
 }
+
+/** The message may not become a ticket or a comment any more. Its text is what the review queue shows. */
+class InboundEmailLeftToStaffError extends Error {}
 
 /**
  * Thrown by processInboundEmail AFTER a terminal `failed` row has been durably
@@ -1018,6 +1106,7 @@ async function createFromEmail(
   if (hasStoredAttachments(n)) {
     const { commentId } = await insertEmailAuthoredComment({
       ticketId: ticket.id,
+      authorRole: 'requester',
       senderPortalUserId: requester?.kind === 'portal' ? requester.portalUserId : null,
       authorName: n.fromName ?? n.from,
       content: 'Attachments from the original email.',
@@ -1121,12 +1210,12 @@ function warnLostClaim(
 /**
  * #4176 W05 (#12388): does this message's verdict NAME its sender, so the From
  * address may be attributed to a person? The one predicate every reply
- * attribution rests on (the contact stamp and the portal-login attribution), so
- * the two cannot drift. Needs a `verified` verdict (the caller is already past
- * the R4 gate; this re-checks it so attribution never rides on an
- * unauthenticated From; intake also records it as `sender_verified` on every
- * row, the AI reply release gate's requester evidence) whose provenance shows the receiving system
- * authenticated the From domain (`senderAuthNamesSender`, the same rule the
+ * attribution rests on (the contact stamp, the portal-login attribution and the
+ * submitter-address match), so they cannot drift. Needs a `verified` verdict
+ * (the caller is already past the R4 gate; this re-checks it so attribution
+ * never rides on an unauthenticated From; intake also records it as
+ * `sender_verified` on every row, the AI reply release gate's requester
+ * evidence) whose provenance shows the receiving system authenticated the From domain (`senderAuthNamesSender`, the same rule the
  * ticket's requester verification applies). An `exchange-internal` or
  * `mailbox-domain-stamp` verdict passes the R4 gate (it proves where the mail
  * came from, not who sent it) but names nobody; unknown provenance fails closed.
@@ -1149,8 +1238,7 @@ async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string
 }
 
 async function appendInboundComment(
-  ticketId: string,
-  ticketOrgId: string,
+  ticket: MatchedTicket,
   n: NormalizedInboundEmail,
   partnerId: string,
   senderResolver: SenderResolver
@@ -1162,10 +1250,23 @@ async function appendInboundComment(
   // who is not a known portal user.
   const sender = verdictNamesSender(n) ? await senderResolver.portalUser() : null;
   const authorName = sender?.name ?? n.fromName ?? n.from;
-  const senderContactId = await senderContactIdFor(n, ticketOrgId);
+  const ticketId = ticket.id;
+  const senderContactId = await senderContactIdFor(n, ticket.orgId);
+  const senderPortalUserId = sender?.id ?? null;
+  const staff = await loadPartnerStaffAccess(n.from, partnerId);
+  let role = emailAuthorRole({
+    ticket, senderPortalUserId, senderContactId,
+    ...(staff ? { fromEmail: n.from, technicianEmail: n.from } : {}),
+  });
+  // #14084: the ticket may name nobody and still record who asked. After the
+  // staff check, because a staff-forwarded ticket records the staff address.
+  if (role === 'participant' && verdictNamesSender(n)
+    && await isSubmitterReply(n.from, ticket, partnerId)) role = 'requester';
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
-    senderPortalUserId: sender?.id ?? null,
+    authorRole: role,
+    announceRequesterReply: role !== 'technician',
+    senderPortalUserId,
     senderContactId,
     authorName,
     content: withInboundAttachmentNote(n.text, n)

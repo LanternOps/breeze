@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import {
   ClipboardList,
   Eye,
@@ -23,6 +24,7 @@ import DRPlanEditor from './DRPlanEditor';
 import MaturityBadge from '../shared/MaturityBadge';
 import { MATURITY_BANNER_CLASS, MATURITY_BANNER_TEXT_CLASS } from '../shared/maturityBadgeStyles';
 import { useTranslation } from 'react-i18next';
+import { drGroupsWithoutRehearsal } from '@breeze/shared';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -115,12 +117,15 @@ const EXECUTE_ERROR_KEYS: Record<string, string> = {
 };
 
 function DRDashboardInner() {
+  usePageHistory();
   const { t } = useTranslation('backup');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<DRTab>('plans', (h) => (h === 'executions' ? 'executions' : undefined));
   const [plans, setPlans] = useState<DRPlan[]>([]);
   const [executions, setExecutions] = useState<DRExecution[]>([]);
   const [groupCounts, setGroupCounts] = useState<Record<string, number>>({});
+  /** Per plan, the names of the groups a rehearsal cannot run. Unknown plans are left to the server. */
+  const [rehearsalBlockers, setRehearsalBlockers] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
@@ -140,11 +145,18 @@ function DRDashboardInner() {
     const details = await Promise.allSettled(
       (Array.isArray(nextPlans) ? nextPlans : []).map(async (plan) => {
         const detailResponse = await fetchWithAuth(`/dr/plans/${plan.id}`);
-        if (!detailResponse.ok) return [plan.id, 0] as const;
+        if (!detailResponse.ok) return [plan.id, 0, [] as string[]] as const;
         const detailPayload = await detailResponse.json();
         const groups = detailPayload?.data?.groups ?? detailPayload?.groups ?? [];
-        return [plan.id, Array.isArray(groups) ? groups.length : 0] as const;
+        const list = (Array.isArray(groups) ? groups : []) as Array<{ name: string; restoreConfig?: unknown }>;
+        return [plan.id, list.length, drGroupsWithoutRehearsal(list).map((group) => group.name)] as const;
       })
+    );
+
+    setRehearsalBlockers(
+      Object.fromEntries(details.flatMap((result) =>
+        result.status === 'fulfilled' ? [[result.value[0], result.value[2]] as const] : []
+      ))
     );
 
     setGroupCounts(
@@ -208,6 +220,15 @@ function DRDashboardInner() {
     { id: 'plans', label: 'Plans', icon: ClipboardList },
     { id: 'executions', label: 'Executions', icon: TimerReset },
   ];
+
+  const rehearsalBlockedText = (groups: string[]) =>
+    [
+      t('dRDashboard.rehearsalBlocked'),
+      ...(groups.length > 0 ? [t('dRDashboard.rehearsalBlockedGroups', { groups: groups.join(', ') })] : []),
+      t('dRDashboard.rehearsalBlockedNext'),
+    ].join(' ');
+  const blockers = (executionPlan && rehearsalBlockers[executionPlan.id]) || [];
+  const rehearsalBlocked = executionType === 'rehearsal' && blockers.length > 0;
 
   if (loading) {
     return (
@@ -474,6 +495,16 @@ function DRDashboardInner() {
           ))}
         </div>
 
+        {rehearsalBlocked && (
+          <p
+            role="note"
+            data-testid="dr-rehearsal-blocked"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+          >
+            {rehearsalBlockedText(blockers)}
+          </p>
+        )}
+
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
@@ -498,7 +529,10 @@ function DRDashboardInner() {
                   errorFallback: t('dRDashboard.executeErrorFallback'),
                   // #6382: name the missing prerequisite rather than echoing the
                   // server's machine token at the operator.
-                  friendly: (code) => {
+                  friendly: (code, _message, body) => {
+                    if (code === 'rehearsal_not_supported') {
+                      return rehearsalBlockedText(asList<string>((body as { groups?: unknown }).groups ?? []));
+                    }
                     const key = EXECUTE_ERROR_KEYS[code];
                     return key ? t(/* i18n-dynamic */ key) : undefined;
                   },
@@ -520,7 +554,7 @@ function DRDashboardInner() {
                 setStartingExecution(false);
               }
             }}
-            disabled={startingExecution}
+            disabled={startingExecution || rehearsalBlocked}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             {startingExecution ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}

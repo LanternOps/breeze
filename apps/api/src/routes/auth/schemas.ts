@@ -180,6 +180,7 @@ const STEP_UP_OPERATIONS = [
   'parked_device_assign',
   'parked_device_assign_bulk',
   'pre_assignment_enable',
+  'holding_area_technician_access_enable',
   'deploy_key_mint',
   'deploy_key_rotate',
   'ai_script_lane_grant',
@@ -199,6 +200,7 @@ const STEP_UP_OPERATIONS = [
   'wisp_acknowledge_failures',
   'recovery_key_reveal',
   'recovery_credential_mint',
+  'user_move_org',
 ] as const satisfies readonly Exclude<
   StepUpOperation,
   'enroll_first_factor' | 'sso_reauth_manage_factor' | 'approval_decide'
@@ -273,6 +275,12 @@ export const deviceTpmBaselineAcceptStepUpResource = z.object({
 // Turning ON deploy-key enrollment for a partner: bound to the partner, and
 // only ever to enabled=true (turning it off needs no step-up).
 export const preAssignmentEnableStepUpResource = z.object({
+  partnerId: z.string().uuid(),
+  enabled: z.literal(true),
+});
+// Turning ON holding-area triage by technicians (#8318 §9, wave H): bound to
+// the partner, and only ever to enabled=true (turning it off needs no step-up).
+export const holdingAreaTechnicianAccessEnableStepUpResource = z.object({
   partnerId: z.string().uuid(),
   enabled: z.literal(true),
 });
@@ -443,7 +451,17 @@ export const recoveryCredentialMintStepUpResource = z.discriminatedUnion('kind',
   z.object({ kind: z.literal('bmr_recovery'), snapshotId: z.string().uuid() }).strict(),
   z.object({ kind: z.literal('bmr_recovery_code'), recoveryId: z.string().uuid() }).strict(),
 ]);
-const stepUpResource = z.union([recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource, wispAcknowledgeFailuresStepUpResource, deployKeyMintStepUpResource, deployKeyRotateStepUpResource, deviceTpmBaselineAcceptStepUpResource, deviceReattachStepUpResource, wispGrantStepUpResource, callerVerificationAdministrativeStepUpResource, rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, partnerMcpProposalCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, unattestedRestoreStepUpResource, autopayChargeNowStepUpResource, partnerPaymentSettingsStepUpResource, autopayRequestRecipientStepUpResource, orgPaymentSettingsStepUpResource, forceRebootStepUpResource]);
+// #12683 member move into an organization (spec D2). `.strict()` and FIRST in
+// `stepUpResource`, like the Wisp resources: a looser member must not match
+// first and strip `roleId` or `siteIds` before the digest. Mirrors the move
+// route's body: `siteIds` omitted or null is every site, `[]` is refused.
+export const userMoveOrgStepUpResource = z.object({
+  userId: z.string().uuid(),
+  orgId: z.string().uuid(),
+  roleId: z.string().uuid(),
+  siteIds: z.array(z.string().uuid()).min(1).nullable().optional(),
+}).strict();
+const stepUpResource = z.union([userMoveOrgStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource, wispAcknowledgeFailuresStepUpResource, deployKeyMintStepUpResource, deployKeyRotateStepUpResource, deviceTpmBaselineAcceptStepUpResource, deviceReattachStepUpResource, wispGrantStepUpResource, callerVerificationAdministrativeStepUpResource, rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, partnerMcpProposalCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, holdingAreaTechnicianAccessEnableStepUpResource, unattestedRestoreStepUpResource, autopayChargeNowStepUpResource, partnerPaymentSettingsStepUpResource, autopayRequestRecipientStepUpResource, orgPaymentSettingsStepUpResource, forceRebootStepUpResource]);
 export const mfaStepUpSchema = z.discriminatedUnion('method', [
   z.object({
     method: z.literal('totp'),

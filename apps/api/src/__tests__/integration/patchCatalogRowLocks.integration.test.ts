@@ -103,7 +103,7 @@ async function insertDevice(
 function mountRoutes(orgId: string, agentId: string): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('agent', { orgId, agentId, role: 'agent' } as never);
+    c.set('agent', { orgId, agentId, partnerId: null, role: 'agent' } as never);
     await next();
   });
   app.route('/agents', patchesRoutes);
@@ -118,10 +118,10 @@ function request(app: Hono, path: string, body: unknown): Promise<Response> {
   }));
 }
 
-/** One agent request in its own request transaction, as agentAuthMiddleware runs it. */
+/** One agent report, as agentAuthMiddleware passes it on: the route opens its own contexts (#13958). */
 function report(orgId: string, agentId: string, path: string, body: unknown): Promise<Response> {
   const app = mountRoutes(orgId, agentId);
-  return withDbAccessContext(agentRequestContext(orgId), () => request(app, `/agents/${agentId}${path}`, body));
+  return request(app, `/agents/${agentId}${path}`, body);
 }
 
 function uniqueKey(label: string): string {
@@ -254,9 +254,9 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     const before = await catalogRow(key);
     expect(before).not.toBeNull();
 
-    // The second device reports the same, unchanged patch. Its request
-    // transaction is held open after the handler returns, as the agent request
-    // transaction is until the whole request commits.
+    // The second device reports the same, unchanged patch. An outer context,
+    // which the route's own context joins, keeps the report's transaction open
+    // after the handler returns, so the probe runs while it is uncommitted.
     let finishRequest!: () => void;
     const held = new Promise<void>((resolve) => { finishRequest = resolve; });
     let handlerDone!: (res: Response) => void;
@@ -282,6 +282,36 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     expect(after?.xmin).toBe(before!.xmin);
     expect(after?.updated_at).toBe(before!.updated_at);
     expect(await deviceIsLinked(second.id, key)).toBe(true);
+  });
+
+  it('a report that fails part way leaves the device and the catalog as they were, sweep included (#13958)', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const orgId = env.organization.id;
+    const dev = await insertDevice(orgId, env.site.id);
+    const [held, added, failing] = [uniqueKey('a-held'), uniqueKey('b-added'), uniqueKey('c-failing')];
+    const patch = (key: string) => ({ name: key, source: 'third_party', externalId: key, packageId: key, version: '1.0.0' });
+    expect((await report(orgId, dev.agentId, '/patches/pending', { source: 'third_party', patches: [patch(held)] })).status).toBe(200);
+
+    // The next full scan no longer lists `held`, so its sweep marks it
+    // missing; it stores `added`, then fails on the last entry.
+    let reached = false;
+    gate.current = async (input) => {
+      if (input.title !== failing) return;
+      reached = true;
+      throw new Error('ingest failed');
+    };
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await report(orgId, dev.agentId, '/patches/pending', { full: true, source: 'third_party', patches: [patch(added), patch(failing)] });
+    gate.current = null;
+    errors.mockRestore();
+
+    expect(res.status).toBe(500);
+    expect(reached).toBe(true);
+    const rows = await getTestDb().select({ key: patches.externalId, status: devicePatches.status })
+      .from(devicePatches).innerJoin(patches, eq(devicePatches.patchId, patches.id))
+      .where(eq(devicePatches.deviceId, dev.id));
+    expect(rows).toEqual([{ key: held, status: 'pending' }]);
+    expect(await catalogRow(added)).toBeNull();
   });
 
   it.each([

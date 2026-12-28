@@ -17,6 +17,8 @@ import {
 } from './runnerPrompt';
 import { ASSESSMENT_ANOMALIES_NOT_READ_LINE, ASSESSMENT_NO_ANOMALIES_LINE, CHECK_IN_INSTRUCTION_LEAD } from './assessmentPrompt';
 import { assessmentToolAllowlist } from './assessmentProfile';
+import { UNTRUSTED_TRUNCATION_MARKER } from '../aiInputSanitizer';
+import { outputEvidence } from '../wisp/checkInEvidence';
 
 const ORG_ID = '00000000-0000-4000-8000-0000000000a1';
 const CONCERN_ID = '00000000-0000-4000-8000-0000000000a2';
@@ -410,10 +412,66 @@ describe('buildAssessmentTaskPrompt (Wisp W05b)', () => {
       expect(p).not.toContain('check_in_evidence');
     });
 
+    describe('a script or command result', () => {
+      const EXEC = '00000000-0000-4000-8000-0000000000d5';
+      const evidenceOf = (over: Record<string, unknown>) => ({ kind: 'script_finished', status: 'completed', at: '2026-10-21T08:00:00.000Z', exitCode: 0, ...over });
+      const fenceOf = (p: string) => /<untrusted_data[^>]*check_in_evidence[^>]*>[\s\S]*?<\/untrusted_data>/.exec(p)?.[0] ?? '';
+
+      it('renders both ends, what lies between, stderr and the recorded error, all inside the fence', () => {
+        const p = buildAssessmentTaskPrompt(ctx(checkIn({
+          subject: { kind: 'script_finished', id: EXEC },
+          evidence: evidenceOf({ outputHead: 'Pre-flight passed', outputTail: 'RESULT: APPLIED OK', outputOmitted: 41_230, errorOutput: 'a warning', error: 'late' }),
+        })));
+        const fence = fenceOf(p);
+        const order = ['error Breeze recorded: late', 'error output (stderr):\na warning', 'output (first part):\nPre-flight passed', '[about 41,230 characters left out here]', 'output (last part):\nRESULT: APPLIED OK'];
+        const at = order.map((part) => fence.indexOf(part));
+        expect(at.every((i) => i >= 0), `${at}`).toBe(true);
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+        expect(p.replace(fence, '')).not.toMatch(/RESULT: APPLIED OK|a warning/);
+        // The line that names the subject says how to get what was left out.
+        expect(p).toContain(`script execution ${EXEC}`);
+        expect(p).toMatch(/what that leaves out[^.]*get_script_execution/);
+      });
+
+      it('a full-size evidence block reaches the run with its last line (the fence cuts from the end)', () => {
+        const wide = '\u{1F525}';
+        const evidence = outputEvidence({
+          stdout: { head: wide.repeat(16_000), tail: `${wide.repeat(10_000)}\nRESULT: OK`, chars: 900_000 },
+          stderr: { head: 'e'.repeat(20_000), tail: '\nlast error', chars: 20_011 },
+          error: 'x'.repeat(2_000),
+        });
+        const fence = fenceOf(buildAssessmentTaskPrompt(ctx(checkIn({ evidence: evidenceOf(evidence) }))));
+        expect(fence).toContain('RESULT: OK');
+        expect(fence).toContain('last error');
+        expect(fence).not.toContain(UNTRUSTED_TRUNCATION_MARKER);
+      });
+
+      it('tells the run to answer from it, and what to say when it holds no answer; the ready sentence stays in the fence', () => {
+        const p = buildAssessmentTaskPrompt(ctx(checkIn({ evidence: evidenceOf({ outputHead: 'step 1\nRESULT: ABORTED' }) })));
+        expect(fenceOf(p)).toContain('in one sentence: The script finished with exit code 0; the last line it printed was "RESULT: ABORTED".');
+        const rule = p.split('\n').find((l) => l.startsWith('Answer from that evidence.')) ?? '';
+        expect(rule).toMatch(/never answer only that you could not read/i);
+        expect(rule).toMatch(/in one sentence/);
+        expect(rule).not.toContain('RESULT: ABORTED');
+      });
+
+      it('says nothing was printed rather than leaving the run to guess', () => {
+        expect(fenceOf(buildAssessmentTaskPrompt(ctx(checkIn({ evidence: evidenceOf({}) }))))).toContain('it printed nothing');
+        const omitted = fenceOf(buildAssessmentTaskPrompt(ctx(checkIn({ evidence: evidenceOf({ kind: 'command_finished', outputOmitted: 5_120 }) }))));
+        expect(omitted).toContain('[about 5,120 characters left out here]');
+      });
+
+      it('adds none of this to a device check-in', () => {
+        const p = buildAssessmentTaskPrompt(ctx(checkIn({ evidence: { kind: 'device_online', status: 'online', at: '2026-10-21T08:00:00.000Z', lastSeenAt: null } })));
+        expect(p).not.toContain('Answer from that evidence.');
+        expect(p).not.toContain('in one sentence:');
+      });
+    });
+
     // #11978: a check-in on an AI agent run told the run neither which run nor how to read it.
     describe('trigger subject (#11978)', () => {
       const SUBJECT_ID = '00000000-0000-4000-8000-0000000000d4';
-      const subjectLine = (p: string) => p.split('\n').find((l) => l.startsWith('What the check-in waits on:'));
+      const subjectLine = (p: string) => p.split('\n').find((l) => l.startsWith('What the check-in is about:'));
 
       it('a run_settled check-in names the run and the tool that reads it', () => {
         const p = buildAssessmentTaskPrompt(ctx(checkIn({ evidence: null, subject: { kind: 'run_settled', id: SUBJECT_ID } })));
@@ -422,11 +480,11 @@ describe('buildAssessmentTaskPrompt (Wisp W05b)', () => {
         expect(line).toContain('get_ai_agent_run');
         // The subject line (a trusted uuid) follows the fenced, unreviewed
         // instruction and sits outside its fence.
-        expect(p.indexOf(CHECK_IN_INSTRUCTION_LEAD)).toBeLessThan(p.indexOf('What the check-in waits on:'));
+        expect(p.indexOf(CHECK_IN_INSTRUCTION_LEAD)).toBeLessThan(p.indexOf('What the check-in is about:'));
         const fence = /<untrusted_data[^>]*check_in_instruction[^>]*>[\s\S]*?<\/untrusted_data>/.exec(p);
         expect(fence).not.toBeNull();
-        expect(fence![0]).not.toContain('What the check-in waits on:');
-        expect(p.indexOf('What the check-in waits on:')).toBeGreaterThan(fence!.index + fence![0].length - 1);
+        expect(fence![0]).not.toContain('What the check-in is about:');
+        expect(p.indexOf('What the check-in is about:')).toBeGreaterThan(fence!.index + fence![0].length - 1);
         expect(p).not.toContain('Follow-up the user asked for');
       });
 

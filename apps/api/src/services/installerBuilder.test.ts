@@ -441,12 +441,16 @@ describe('startRegularMsiCacheWarmer', () => {
     const firstRoundCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/breeze-agent.msi')).length;
     expect(firstRoundCalls).toBe(1);
 
+    const manifestCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/release-artifact-manifest.json')).length;
+    const firstRoundManifestCalls = manifestCalls();
+
     // Advance past a full 5-minute cache TTL — a background refresh must have
-    // fired well before the entry would have gone stale.
+    // fired well before the entry would have gone stale. A refresh always
+    // re-verifies the signed manifest; since #13938 it skips the MSI body when
+    // the signed identity is unchanged, so the manifest fetch is what counts.
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
 
-    const secondRoundCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/breeze-agent.msi')).length;
-    expect(secondRoundCalls).toBeGreaterThan(firstRoundCalls);
+    expect(manifestCalls()).toBeGreaterThan(firstRoundManifestCalls);
   });
 
   it('is idempotent — calling it twice does not double the refresh rate', () => {

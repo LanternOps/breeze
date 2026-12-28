@@ -365,14 +365,7 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 
 		session := h.helperSessionForTarget(targetSession)
 		if session == nil {
-			// Carry lastError: on the retry pass the reason the FIRST helper
-			// went away is the actionable half of this failure, and it would
-			// otherwise survive only in a log line.
-			if lastError != "" {
-				return tools.NewErrorResult(
-					fmt.Errorf("no capable helper available after spawn attempt (previous attempt failed: %s)", lastError), 0)
-			}
-			return tools.NewErrorResult(fmt.Errorf("no capable helper available after spawn attempt"), 0)
+			return tools.NewErrorResult(noHelperAfterSpawnError(lastError), 0)
 		}
 
 		result, helperDied := h.startDesktopOnSession(session, sessionID, req)
@@ -393,6 +386,27 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 	// failures that had nothing to do with a crash (#3107).
 	return tools.NewErrorResult(
 		fmt.Errorf("desktop start failed after %d attempts (helper session dropped each time): %s", maxAttempts, lastError), 0)
+}
+
+// noHelperAfterSpawnError is the always-on start's failure when
+// findOrSpawnHelper found no capable helper. The technician reads it (it
+// becomes the session's error message). One common cause is a start retried
+// right after a desktop session ended, while that session's helper is still
+// reconnecting (#12792): a helper whose healthy connection dropped is back in
+// a second or two the first time, and in 30s or more after repeated drops
+// (userhelper.UserHelperReconnectPolicy). Other causes (a helper that cannot
+// capture, a failed spawn) are not helped by a retry, and this function
+// cannot tell them apart, so the hint is conditional rather than a promise.
+//
+// A non-empty lastError is carried: on the retry pass the reason the FIRST
+// helper went away is the actionable half of this failure, and it would
+// otherwise survive only in a log line.
+func noHelperAfterSpawnError(lastError string) error {
+	const retryHint = "if a desktop session on this device just ended, its helper may still be reconnecting: retry in a few seconds, and wait a minute if it fails again"
+	if lastError != "" {
+		return fmt.Errorf("no capable helper available after spawn attempt (previous attempt failed: %s); %s", lastError, retryHint)
+	}
+	return fmt.Errorf("no capable helper available after spawn attempt; %s", retryHint)
 }
 
 // waitBeforeDesktopRetry sleeps desktopStartRetryBackoff between desktop-start

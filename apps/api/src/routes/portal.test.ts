@@ -140,6 +140,7 @@ vi.mock('../services/portal/timezone', () => ({
 vi.mock('../services/ticketService', () => ({
   createTicket: createTicketMock,
   announceCustomerComment: announceCustomerCommentMock,
+  writeRequesterRepliedOutbox: vi.fn(),
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
     constructor(message: string, status = 400) {

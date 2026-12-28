@@ -5,6 +5,7 @@ import { dispatchCommandToAgent, dispatchDisposition } from './agentCommandRelay
 import { evictAgentSockets, type EvictOutcome } from './agentCommandRelayEvict';
 import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { requestDeviceGroupReevaluationAfterCommit } from '../jobs/deviceGroupJobs';
+import { auditEndedAdmissions, deleteDeviceAdmissions } from './deviceGroupAdmissionEnd';
 
 export type SupportSessionEndReason = 'tech' | 'end_user' | 'expired' | 'error';
 
@@ -99,6 +100,10 @@ export async function endSupportSession(
         .returning({ id: supportSessions.id, deviceId: supportSessions.deviceId });
       if (!won) return null;
       if (!won.deviceId) return { agentId: null };
+
+      // The decommission below ends the device's group admissions (#13824):
+      // deleted here first so the end is audited, as deviceDecommission.ts does.
+      auditEndedAdmissions(await deleteDeviceAdmissions(db, won.deviceId), 'device_decommissioned');
 
       // own-device-row-allowlisted: support-session-end-decommission
       const [decommissioned] = await db.update(devices).set({

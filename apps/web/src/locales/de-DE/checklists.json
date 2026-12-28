@@ -35,6 +35,11 @@
     "confirm": "Trotzdem lösen",
     "cancel": "Zurück"
   },
+  "deleteConfirm": {
+    "title": "Schritt löschen?",
+    "message": "„{{step}}“ wird dauerhaft aus der Checkliste entfernt. Das kann nicht rückgängig gemacht werden.",
+    "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Schritt gelöscht wurde. Die Checkliste wird neu geladen."
+  },
   "errors": {
     "loadFailed": "Checkliste konnte nicht geladen werden.",
     "saveFailed": "Checklisten-Schritt konnte nicht gespeichert werden.",
@@ -54,6 +59,7 @@
     "instructions": "Interne Anweisungen",
     "instructionsHint": "Intern — wird dem Kunden nie angezeigt.",
     "isActive": "Aktiv",
+    "inactive": "Inaktiv",
     "inactiveHint": "Inaktive Vorlagen bleiben dort verknüpft, wo sie bereits verwendet werden, erscheinen aber nicht mehr in Auswahllisten.",
     "steps": "Schritte",
     "addStep": "Schritt hinzufügen",
@@ -63,6 +69,9 @@
     "save": "Speichern",
     "cancel": "Abbrechen",
     "delete": "Löschen",
+    "deleteTitle": "Checklistenvorlage löschen?",
+    "deleteMessage": "„{{name}}“ und die zugehörigen Schritte werden gelöscht. Checklisten in Tickets bleiben. Das kann nicht rückgängig gemacht werden.",
+    "deleteStepMessage": "„{{step}}“ wird aus der Vorlage „{{template}}“ entfernt. Checklisten in Tickets behalten den Schritt. Das kann nicht rückgängig gemacht werden.",
     "apply": "Vorlage anwenden",
     "applyCta": "Anwenden",
     "choosePlaceholder": "Vorlage auswählen",
@@ -73,6 +82,9 @@
     "errors": {
       "loadFailed": "Checklisten-Vorlagen konnten nicht geladen werden.",
       "saveFailed": "Checklisten-Vorlage konnte nicht gespeichert werden.",
+      "stepsChanged": "Das wurde nicht ausgeführt: Die Schritte von „{{name}}“ haben sich inzwischen geändert. Die Liste zeigt den aktuellen Stand.",
+      "stepGone": "Der Schritt „{{name}}“ wurde inzwischen gelöscht. Ihr Text steht jetzt im Feld für einen neuen Schritt.",
+      "templateGone": "Die Vorlage „{{name}}“ ist nicht mehr vorhanden.",
       "applyFailed": "Checklisten-Vorlage konnte nicht angewendet werden.",
       "operatorStepWaiting": "Eine KI-Aufgabe wartet auf einen nicht erledigten Schritt dieses Tickets – die Vorlage kann die Schritte daher nicht ersetzen. Wählen Sie stattdessen „Diese Schritte zur bestehenden Checkliste hinzufügen“, haken Sie den Schritt ab, wenn die Arbeit erledigt ist, oder stoppen Sie zuerst die Aufgabe.",
       "saveAsFailed": "Die Checkliste konnte nicht als Vorlage gespeichert werden.",
@@ -81,6 +93,15 @@
     },
     "duplicate": "Duplizieren",
     "duplicateSuccess": "Als „{{name}}“ dupliziert.",
+    "toast": {
+      "created": "Vorlage erstellt",
+      "saved": "Vorlage gespeichert",
+      "deleted": "Vorlage gelöscht",
+      "stepAdded": "Schritt hinzugefügt",
+      "stepSaved": "Schritt gespeichert",
+      "stepDeleted": "Schritt gelöscht",
+      "orderSaved": "Reihenfolge gespeichert"
+    },
     "saveAs": {
       "cta": "Als Vorlage speichern",
       "name": "Name der Vorlage",

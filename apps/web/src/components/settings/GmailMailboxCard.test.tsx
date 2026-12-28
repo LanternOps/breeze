@@ -53,6 +53,7 @@ vi.mock('../../lib/runAction', () => {
 });
 
 import GmailMailboxCard from './GmailMailboxCard';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 function jsonRes(body: any, ok = true, status = 200) {
   return { ok, status, json: async () => body };
@@ -234,6 +235,9 @@ describe('GmailMailboxCard', () => {
 
     render(<GmailMailboxCard />);
     fireEvent.click(await screen.findByRole('button', { name: /disconnect/i }));
+    expect(screen.getByTestId('gmail-disconnect-dialog')).toHaveTextContent('Email sent to help@client.example no longer becomes tickets');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
 
     await waitFor(() => {
       const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/tickets/mailbox/connections/g1');
@@ -308,5 +312,22 @@ describe('GmailMailboxCard', () => {
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
       expect(screen.getByTestId('gmail-handling-form')).toBeInTheDocument();
     });
+  });
+});
+
+describe('GmailMailboxCard: leaving the page', () => {
+  it('asks while the label of a mailbox is changed, and not once it is put back', async () => {
+    fetchAllOrganizationsFrom.mockReset().mockResolvedValue([{ id: 'org-1', name: 'Acme' }]);
+    fetchWithAuth.mockReset().mockResolvedValue(
+      jsonRes({ connections: [{ ...GROW, gmailHandling: { label: 'Tickets', archive: true, error: null } }] }),
+    );
+    render(<PageWithGuard><GmailMailboxCard /></PageWithGuard>);
+    fireEvent.click(await screen.findByTestId('gmail-handling-edit'));
+    expect(asksBeforeLeaving()).toBe(false);
+    const label = screen.getByTestId('gmail-handling-label');
+    fireEvent.change(label, { target: { value: 'Support' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(label, { target: { value: 'Tickets' } });
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

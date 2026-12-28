@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { authMiddleware, requireScope } from '../../middleware/auth';
-import { executeCommand, CommandTypes } from '../../services/commandQueue';
-import { createAuditLog } from '../../services/auditService';
+import { authMiddleware, dbAccessContextFromAuth, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
+import { executeCommandWithCallerPrecheck, CommandTypes } from '../../services/commandQueue';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { auditWriteOutcome, executeWrite } from './deviceWrite';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED, getPagination } from './helpers';
 import { deviceIdParamSchema, pidParamSchema, paginationQuerySchema } from './schemas';
 import {
@@ -19,6 +19,9 @@ const processListQuerySchema = z.object({
   search: z.string().max(500).optional(),
 });
 
+// Registered in middleware/selfManagedDbContextRoutes.ts: these handlers hold no
+// request transaction. The checks run in a short context of the caller, the
+// command is written and awaited with none held, and the audit entry has its own.
 export const processesRoutes = new Hono();
 
 // GET /devices/:deviceId/processes - List all processes
@@ -32,7 +35,7 @@ processesRoutes.get(
     const { deviceId } = c.req.valid('param');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -44,11 +47,11 @@ processesRoutes.get(
     const { page, limit } = getPagination(query, 500);
     const search = query.search || '';
 
-    const result = await executeCommand(deviceId, CommandTypes.LIST_PROCESSES, {
+    const result = await executeCommandWithCallerPrecheck(deviceId, CommandTypes.LIST_PROCESSES, {
       page,
       limit,
       search
-    }, { userId: auth.user?.id, timeoutMs: 60000 });
+    }, dbAccessContextFromAuth(auth), { userId: auth.user?.id, timeoutMs: 60000, expectedOrgId: device.orgId });
 
     if (isCommandFailure(result)) {
       const failure = buildCommandFailureResponse(result, 'Failed to get processes');
@@ -85,7 +88,7 @@ processesRoutes.get(
     const { deviceId, pid } = c.req.valid('param');
     const auth = c.get('auth');
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -93,9 +96,9 @@ processesRoutes.get(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.GET_PROCESS, {
+    const result = await executeCommandWithCallerPrecheck(deviceId, CommandTypes.GET_PROCESS, {
       pid
-    }, { userId: auth.user?.id, timeoutMs: 30000 });
+    }, dbAccessContextFromAuth(auth), { userId: auth.user?.id, timeoutMs: 30000, expectedOrgId: device.orgId });
 
     if (isCommandFailure(result)) {
       const failure = buildCommandFailureResponse(result, 'Failed to get process details');
@@ -128,7 +131,7 @@ processesRoutes.post(
     const auth = c.get('auth');
     const force = c.req.valid('query').force === 'true';
 
-    const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
+    const device = await withAuthDbAccessContext(auth, () => getDeviceWithOrgAndSiteCheck(c, deviceId, auth));
     if (device === SITE_ACCESS_DENIED) {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
@@ -136,12 +139,15 @@ processesRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.KILL_PROCESS, {
+    const result = await executeWrite(deviceId, CommandTypes.KILL_PROCESS, {
       pid,
       force
-    }, { userId: auth.user?.id, timeoutMs: 15000 });
+    }, { userId: auth.user?.id, timeoutMs: 15000, expectedOrgId: device.orgId }, dbAccessContextFromAuth(auth));
+    const failure = isCommandFailure(result)
+      ? buildCommandFailureResponse(result, 'Failed to kill process', { mutating: true })
+      : null;
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -152,17 +158,15 @@ processesRoutes.post(
       details: {
         pid,
         force,
-        result: result.status
+        result: result.status,
+        unverified: failure?.body.unverified
       },
       ipAddress: getTrustedClientIpOrUndefined(c),
-      result: isCommandFailure(result) ? 'failure' : 'success',
+      result: failure ? 'failure' : 'success',
       errorMessage: auditErrorMessage(result)
     });
 
-    if (isCommandFailure(result)) {
-      const failure = buildCommandFailureResponse(result, 'Failed to kill process', { mutating: true });
-      return c.json(failure.body, failure.status);
-    }
+    if (failure) return c.json(failure.body, failure.status);
 
     try {
       const data = JSON.parse(result.stdout || '{}');

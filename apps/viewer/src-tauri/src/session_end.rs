@@ -125,6 +125,11 @@ impl SessionEndState {
         self.lock().closing.remove(label);
     }
 
+    /// API URL of the session armed in `label`: the server that window talks to.
+    pub fn armed_api_url(&self, label: &str) -> Option<String> {
+        self.lock().armed.get(label).map(|t| t.api_url.clone())
+    }
+
     /// The window is gone; drop everything held for it, including the token.
     pub fn forget(&self, label: &str) {
         let mut inner = self.lock();
@@ -136,24 +141,35 @@ impl SessionEndState {
 /// `POST {api_url}/api/v1/desktop-ws/{session_id}/viewer/end`, built the way
 /// `buildApiUrl` in `src/lib/api.ts` builds it: any base path is kept, the
 /// query and fragment are dropped, and the session id is one encoded segment.
-pub fn end_url(api_url: &str, session_id: &str) -> Result<Url, String> {
+fn api_route(api_url: &str, segments: &[&str]) -> Result<Url, String> {
     let mut url = Url::parse(api_url).map_err(|e| format!("invalid API URL: {e}"))?;
     if url.scheme() != "https" && url.scheme() != "http" {
         return Err(format!("unsupported API URL scheme: {}", url.scheme()));
     }
-    if session_id.is_empty() {
-        return Err("empty session id".to_string());
-    }
     url.set_query(None);
     url.set_fragment(None);
     {
-        let mut segments = url
+        let mut path = url
             .path_segments_mut()
             .map_err(|_| "API URL cannot have a path".to_string())?;
-        segments.pop_if_empty();
-        segments.extend(["api", "v1", "desktop-ws", session_id, "viewer", "end"]);
+        path.pop_if_empty();
+        path.extend(segments);
     }
     Ok(url)
+}
+
+pub fn end_url(api_url: &str, session_id: &str) -> Result<Url, String> {
+    if session_id.is_empty() {
+        return Err("empty session id".to_string());
+    }
+    api_route(
+        api_url,
+        &["api", "v1", "desktop-ws", session_id, "viewer", "end"],
+    )
+}
+
+fn exchange_url(api_url: &str) -> Result<Url, String> {
+    api_route(api_url, &["api", "v1", "desktop-ws", "connect", "exchange"])
 }
 
 /// How the native End went, for the log line.
@@ -173,25 +189,29 @@ pub fn classify_status(status: u16) -> EndOutcome {
     }
 }
 
-/// Sends End. Bounded by `END_TIMEOUT` and never fails: the caller destroys
-/// the window whatever this returns.
-pub async fn send_end(target: &EndTarget) -> EndOutcome {
-    let url = match end_url(&target.api_url, &target.session_id) {
-        Ok(url) => url,
-        Err(err) => {
-            eprintln!("Not ending the session on close: {err}");
-            return EndOutcome::Failed;
-        }
-    };
+fn http_client() -> Result<reqwest::Client, String> {
     // Same TLS stack as the updater (rustls + ring); install the provider if
     // nothing has yet.
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    let client = match reqwest::Client::builder().timeout(END_TIMEOUT).build() {
-        Ok(client) => client,
+    // No redirects: these requests go only to the API the window registered.
+    reqwest::Client::builder()
+        .timeout(END_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|err| format!("could not build an HTTP client: {err}"))
+}
+
+/// Sends End. Bounded by `END_TIMEOUT` and never fails: the caller destroys
+/// the window whatever this returns.
+pub async fn send_end(target: &EndTarget) -> EndOutcome {
+    let (url, client) = match end_url(&target.api_url, &target.session_id)
+        .and_then(|url| Ok((url, http_client()?)))
+    {
+        Ok(ready) => ready,
         Err(err) => {
-            eprintln!("Not ending the session on close: could not build an HTTP client: {err}");
+            eprintln!("Not ending the session on close: {err}");
             return EndOutcome::Failed;
         }
     };
@@ -217,6 +237,76 @@ pub async fn send_end(target: &EndTarget) -> EndOutcome {
         eprintln!("End session request was refused on close (HTTP {status}); the session will end when the connection closes");
     }
     outcome
+}
+
+/// #12217: a connect link the viewer discarded because a window already shows
+/// that device. The console created its session, but no window will open it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct UnopenedSession {
+    pub api_url: String,
+    pub session_id: String,
+    pub code: String,
+}
+
+// Hand-written so the connect code can never reach a log through `{:?}`.
+impl std::fmt::Debug for UnopenedSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnopenedSession")
+            .field("api_url", &self.api_url)
+            .field("session_id", &self.session_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Ends an unopened session so it does not sit `pending` until it times out:
+/// exchanges its one-time connect code for a viewer token, then sends End.
+/// Best effort and bounded like [`send_end`]. A code a window has already
+/// exchanged is refused, so this can never end a session that window shows.
+pub async fn end_unopened(session: &UnopenedSession) -> EndOutcome {
+    let (url, client) =
+        match exchange_url(&session.api_url).and_then(|url| Ok((url, http_client()?))) {
+            Ok(ready) => ready,
+            Err(err) => {
+                eprintln!("Not ending the duplicate session: {err}");
+                return EndOutcome::Failed;
+            }
+        };
+    let body = serde_json::json!({ "sessionId": session.session_id, "code": session.code });
+    let request = client
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.to_string())
+        .send();
+    let resp = match tokio::time::timeout(END_TIMEOUT, request).await {
+        Ok(Ok(resp)) if resp.status().is_success() => resp,
+        Ok(Ok(resp)) => {
+            eprintln!(
+                "Duplicate session's connect code was refused (HTTP {}); it will time out",
+                resp.status().as_u16()
+            );
+            return EndOutcome::Refused(resp.status().as_u16());
+        }
+        _ => {
+            eprintln!("Could not exchange the duplicate session's connect code; it will time out");
+            return EndOutcome::Failed;
+        }
+    };
+    let token = match tokio::time::timeout(END_TIMEOUT, resp.bytes()).await {
+        Ok(Ok(bytes)) => serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("accessToken")?.as_str().map(str::to_string)),
+        _ => None,
+    };
+    let Some(access_token) = token else {
+        eprintln!("Duplicate session's code exchange returned no token; it will time out");
+        return EndOutcome::Failed;
+    };
+    send_end(&EndTarget {
+        api_url: session.api_url.clone(),
+        access_token,
+        session_id: session.session_id.clone(),
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -375,6 +465,107 @@ mod tests {
         assert!(end_url("not a url", "s1").is_err());
         assert!(end_url("file:///etc/passwd", "s1").is_err());
         assert!(end_url("https://example.com", "").is_err());
+    }
+
+    /// A localhost HTTP server answering one request per entry in `replies`.
+    fn serve(replies: Vec<&'static str>) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = vec![0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).to_string());
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        (format!("http://{addr}"), rx)
+    }
+
+    fn unopened(api_url: String) -> UnopenedSession {
+        UnopenedSession {
+            api_url,
+            session_id: "s2".to_string(),
+            code: "c2".to_string(),
+        }
+    }
+
+    #[test]
+    fn end_unopened_exchanges_the_code_then_ends_the_session() {
+        let token = r#"{"accessToken":"dup-tok","expiresInSeconds":60}"#;
+        let exchange: &'static str = Box::leak(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{token}",
+            token.len()
+        ).into_boxed_str());
+        let (api_url, requests) = serve(vec![
+            exchange,
+            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        ]);
+        let outcome = tauri::async_runtime::block_on(end_unopened(&unopened(api_url)));
+        assert_eq!(outcome, EndOutcome::Ended);
+        let first = requests.recv().unwrap();
+        assert!(
+            first.starts_with("POST /api/v1/desktop-ws/connect/exchange HTTP/1.1\r\n"),
+            "{first}"
+        );
+        assert!(
+            first.ends_with(r#"{"code":"c2","sessionId":"s2"}"#),
+            "{first}"
+        );
+        let second = requests.recv().unwrap();
+        assert!(
+            second.starts_with("POST /api/v1/desktop-ws/s2/viewer/end HTTP/1.1\r\n"),
+            "{second}"
+        );
+        assert!(
+            second
+                .to_ascii_lowercase()
+                .contains("authorization: bearer dup-tok\r\n"),
+            "{second}"
+        );
+    }
+
+    #[test]
+    fn end_unopened_stops_when_the_code_is_refused() {
+        // An already-used code: the window that exchanged it keeps its session.
+        let (api_url, requests) = serve(vec![
+            "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        ]);
+        let outcome = tauri::async_runtime::block_on(end_unopened(&unopened(api_url)));
+        assert_eq!(outcome, EndOutcome::Refused(401));
+        assert!(requests.recv().unwrap().contains("/connect/exchange"));
+        assert!(
+            requests.recv_timeout(Duration::from_millis(300)).is_err(),
+            "no End after a refused code"
+        );
+    }
+
+    #[test]
+    fn end_unopened_does_not_follow_a_redirect() {
+        let (elsewhere, followed) = serve(vec![
+            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        ]);
+        let redirect: &'static str = Box::leak(
+            format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: {elsewhere}/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .into_boxed_str(),
+        );
+        let (api_url, requests) = serve(vec![redirect]);
+        let outcome = tauri::async_runtime::block_on(end_unopened(&unopened(api_url)));
+        assert_eq!(outcome, EndOutcome::Refused(307));
+        assert!(requests.recv().unwrap().contains("/connect/exchange"));
+        assert!(
+            followed.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the redirect was followed"
+        );
+    }
+
+    #[test]
+    fn unopened_session_debug_never_contains_the_code() {
+        let dbg = format!("{:?}", unopened("https://api.example.com".to_string()));
+        assert!(!dbg.contains("c2"), "{dbg}");
     }
 
     /// A one-request HTTP server on localhost. `reply` None = never answer.

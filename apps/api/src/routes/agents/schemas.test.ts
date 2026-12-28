@@ -80,6 +80,27 @@ describe('CHANGE_INGEST_MAX_ITEMS resolver — env validation', () => {
   });
 });
 
+// #12321 — the agent's BitLocker restart events: items are validated one by
+// one in the service, so the schema keeps any item and only bounds the array.
+describe('heartbeatSchema — BitLocker restart events', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const item = { id: 'a'.repeat(32), outcome: 'suspended', atUnixMs: 1 };
+
+  it('keeps up to 20 items, malformed ones included', () => {
+    const parsed = heartbeatSchema.safeParse({ ...minimal, restartBitLockerEvents: [item, { id: 'x' }] });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.restartBitLockerEvents).toEqual([item, { id: 'x' }]);
+  });
+
+  it('drops an over-long array or a non-array without failing the beat', () => {
+    for (const value of [Array.from({ length: 21 }, () => item), 'events', { 0: item }]) {
+      const parsed = heartbeatSchema.safeParse({ ...minimal, restartBitLockerEvents: value });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) expect(parsed.data.restartBitLockerEvents).toBeUndefined();
+    }
+  });
+});
+
 describe('heartbeatSchema — PAM reconciliation telemetry', () => {
   const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
 

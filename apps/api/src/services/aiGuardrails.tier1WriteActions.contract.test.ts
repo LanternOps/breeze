@@ -56,3 +56,13 @@ describe('tier-1 multiplexers: every write action is escalated (spec 2026-09-23 
     expect(wrong).toEqual([]);
   });
 });
+
+describe('manage_groups review_state (#13824 A5)', () => {
+  it('it is a Tier 1 read: declared as one, auto-executed, read-only to agents', () => {
+    expect(TIER1_READ_ACTIONS.manage_groups).toContain('review_state');
+    const check = checkGuardrails('manage_groups', { action: 'review_state', groupId: '0b9a1c2d-0000-4000-8000-000000000001' });
+    expect(check.tier).toBe(1);
+    expect(check.allowed).toBe(true);
+    expect(isReadOnlyResolution('manage_groups', check)).toBe(true);
+  });
+});

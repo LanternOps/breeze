@@ -1,11 +1,13 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw, Search } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { formatNumber } from '@/lib/i18n/format';
@@ -99,6 +101,9 @@ function configFromStatus(status: SftpStatus | null): ConfigForm {
   };
 }
 
+/** Rows drawn for one search. */
+const SHOWN_PRODUCTS = 50;
+
 function toNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined || value === '') return null;
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -109,7 +114,15 @@ function TdSynnexSftpPanel() {
   const { t } = useTranslation('settings');
   const [status, setStatus] = useState<SftpStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
+  // The values the form was filled with. `status` may be refreshed since.
+  const [filled, setFilled] = useState<ConfigForm>(EMPTY_CONFIG);
+  const fillForm = useCallback((from: SftpStatus) => {
+    setConfig(configFromStatus(from));
+    setFilled(configFromStatus(from));
+  }, []);
   const [loading, setLoading] = useState(true);
+  // Set while the stored settings were not read: no form then, only Retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -118,10 +131,15 @@ function TdSynnexSftpPanel() {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [products, setProducts] = useState<SftpProduct[]>([]);
-  const [searched, setSearched] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  // The text the shown answer is for; null until the first search.
+  const [searchedTerm, setSearchedTerm] = useState<string | null>(null);
+  const searchSeq = useRef(0);
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
+  // `quiet` refreshes only the status beside a form that is already filled: it
+  // keeps unsaved edits, and a failure leaves what was read before.
+  const loadStatus = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await fetchWithAuth('/catalog/distributors/td-synnex-sftp/status');
       if (res.status === 401) {
@@ -130,17 +148,19 @@ function TdSynnexSftpPanel() {
       }
       if (!res.ok) {
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(errBody?.error ?? t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'));
+        throw new Error(errBody?.error ?? '');
       }
-      const body = (await res.json()) as { data: SftpStatus };
+      const body = (await res.json()) as { data?: SftpStatus } | null;
+      if (!body?.data) throw new Error('');
       setStatus(body.data);
-      setConfig(configFromStatus(body.data));
+      if (!quiet) fillForm(body.data);
+      setLoadError(null);
     } catch (err) {
       console.error('[td-synnex-sftp] status load failed', err);
-      showToast({
-        message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'),
-        type: 'error',
-      });
+      // The server's own reason, or nothing: the title already says what failed.
+      const message = err instanceof Error ? err.message : '';
+      if (quiet) showToast({ message: message || t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'), type: 'error' });
+      else setLoadError(message);
     } finally {
       setLoading(false);
     }
@@ -148,11 +168,21 @@ function TdSynnexSftpPanel() {
 
   useEffect(() => { void loadStatus(); }, [loadStatus]);
 
-  const loadProducts = useCallback(async (term: string) => {
+  const loadProducts = useCallback(async (rawTerm: string) => {
+    const seq = ++searchSeq.current;
+    const term = rawTerm.trim();
+    if (!term) {
+      // The server answers an empty search with no rows: say what to type.
+      setProducts([]);
+      setHasMore(false);
+      setSearchedTerm('');
+      setSearching(false);
+      return;
+    }
     setSearching(true);
     try {
-      const params = new URLSearchParams({ limit: '50', offset: '0' });
-      if (term.trim()) params.set('q', term.trim());
+      // One row more than is shown: the answer has no total.
+      const params = new URLSearchParams({ limit: String(SHOWN_PRODUCTS + 1), offset: '0', q: term });
       const res = await fetchWithAuth(`/catalog/distributors/td-synnex-sftp/products?${params.toString()}`);
       if (res.status === 401) {
         UNAUTHORIZED();
@@ -167,17 +197,23 @@ function TdSynnexSftpPanel() {
       if (isApiFailure(body, res.status)) {
         throw new Error(extractApiError(body, t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed')));
       }
-      setProducts(body?.data ?? []);
-      setSearched(true);
+      const rows = body.data ?? [];
+      // Nothing found: a sync may have loaded the file since the page was opened.
+      if (rows.length === 0) await loadStatus(true);
+      if (seq !== searchSeq.current) return;
+      setProducts(rows.slice(0, SHOWN_PRODUCTS));
+      setHasMore(rows.length > SHOWN_PRODUCTS);
+      setSearchedTerm(term);
     } catch (err) {
+      if (seq !== searchSeq.current) return;
       showToast({
         message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed'),
         type: 'error',
       });
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
-  }, []);
+  }, [loadStatus]);
 
   const connectionLabel = useMemo(() => {
     // The service persists 'ok' / 'error' (not the EC panel's 'success'/'failed').
@@ -197,9 +233,14 @@ function TdSynnexSftpPanel() {
         request: () => fetchWithAuth('/catalog/distributors/td-synnex-sftp/config', {
           method: 'PUT',
           body: JSON.stringify({
-            enabled: config.enabled,
+            // Always sent: the server falls back to US without it.
             region: config.region,
-            accountNumber: config.accountNumber.trim() || null,
+            // Only what differs from what was read. An emptied account number
+            // is sent as null, which is how the user removes it.
+            ...(config.enabled !== filled.enabled ? { enabled: config.enabled } : {}),
+            ...(config.accountNumber !== filled.accountNumber
+              ? { accountNumber: config.accountNumber.trim() || null }
+              : {}),
             // Omit entirely when blank (or when it somehow still holds the mask)
             // so an unchanged password is never overwritten.
             ...(password && password !== MASKED ? { password } : {}),
@@ -210,13 +251,13 @@ function TdSynnexSftpPanel() {
         onUnauthorized: UNAUTHORIZED,
       });
       setStatus(result.data);
-      setConfig(configFromStatus(result.data));
+      fillForm(result.data);
     } catch (err) {
       handleActionError(err, 'TD SYNNEX price file settings failed to save.');
     } finally {
       setSaving(false);
     }
-  }, [config]);
+  }, [config, filled, fillForm]);
 
   const testConnection = useCallback(async () => {
     setTesting(true);
@@ -251,7 +292,7 @@ function TdSynnexSftpPanel() {
       setTesting(false);
       // Refresh lastTestStatus / lastTestAt / lastTestError, which the test route
       // persists but does not return.
-      void loadStatus();
+      void loadStatus(true);
     }
   }, [loadStatus]);
 
@@ -292,17 +333,29 @@ function TdSynnexSftpPanel() {
     }
   }, []);
 
-  if (loading) {
+  if (loading || loadError !== null) {
     return (
-      <p className="text-sm text-muted-foreground" data-testid="td-synnex-sftp-loading">
-        {t('tdSynnexSftpPanel.loadingTDSYNNEXPriceFile')}
-      </p>
+      <StateRegion key="region" label={t('tdSynnexSftpPanel.tDSYNNEXPriceFile')}>
+        {loading ? (
+          <p className="text-sm text-muted-foreground" data-testid="td-synnex-sftp-loading" data-state-loading="">
+            {t('tdSynnexSftpPanel.loadingTDSYNNEXPriceFile')}
+          </p>
+        ) : (
+          <ErrorState
+            title={t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad')}
+            message={loadError || undefined}
+            onRetry={() => void loadStatus()}
+            testId="td-synnex-sftp-load-error"
+          />
+        )}
+      </StateRegion>
     );
   }
 
   const passwordConfigured = status?.credentials?.password === MASKED;
 
   return (
+    <StateRegion key="region" label={t('tdSynnexSftpPanel.tDSYNNEXPriceFile')}>
     <section className="space-y-4 border-t pt-6" data-testid="td-synnex-sftp-panel">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -571,16 +624,26 @@ function TdSynnexSftpPanel() {
                 })}
               </tbody>
             </table>
+            {hasMore && (
+              <p className="px-2 py-2 text-xs text-muted-foreground" data-testid="td-synnex-sftp-products-more">
+                {t('tdSynnexSftpPanel.onlyFirstMatchesShown', { limit: SHOWN_PRODUCTS })}
+              </p>
+            )}
           </div>
         ) : (
-          searched && !searching && (
-            <p className="text-sm text-muted-foreground" data-testid="td-synnex-sftp-products-empty">
-              {t('tdSynnexSftpPanel.noPriceRowsYetRunASyncOnceTDSYNNEXHasGeneratedTheFile')}
+          searchedTerm !== null && !searching && (
+            <p className="break-words text-sm text-muted-foreground" data-testid="td-synnex-sftp-products-empty">
+              {searchedTerm === ''
+                ? t('tdSynnexSftpPanel.typeToSearchThePriceFile')
+                : (status?.lastRowCount ?? 0) > 0
+                  ? t('tdSynnexSftpPanel.noProductMatches', { term: searchedTerm })
+                  : t('tdSynnexSftpPanel.noPriceRowsYetRunASyncOnceTDSYNNEXHasGeneratedTheFile')}
             </p>
           )
         )}
       </div>
     </section>
+    </StateRegion>
   );
 }
 

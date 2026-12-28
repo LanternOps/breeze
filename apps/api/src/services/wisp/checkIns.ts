@@ -68,12 +68,13 @@ import { wispCheckIns, type WispCheckInRow } from '../../db/schema/wispCheckIns'
 import { wispThreads } from '../../db/schema/wispThreads';
 import type { BreezeEvent } from '../eventBus';
 import { captureException } from '../sentry';
+import type { CheckInEvidence } from './checkInEvidence';
 import {
+  evidenceWithin,
   isTriggerEvent,
   loadTriggerSubject,
   triggerConditionOf,
   triggerSubjectScope,
-  type CheckInEvidence,
   type TriggerGoneReason,
 } from './checkInTriggers';
 import { checkInNotifyPost, checkInPost, checkInRunInstruction, displayText } from './checkInPost';
@@ -452,7 +453,7 @@ async function decideEventFire(read: FireRead, path: CheckInFirePath, now: Date)
   const gone = triggerSubjectScope(subject, ceiling);
   if (gone) return { kind: 'cancel', reason: gone };
   // W07: what the state showed, for a run check-in's assessment (null when it did not hold).
-  const evidence = condition.met ? condition.evidence : null;
+  const evidence = condition.met ? evidenceWithin(ceiling, subject, condition.evidence) : null;
   // #11675: the post's title names the subject, read here inside the live ceiling.
   const subjectName = subject.name;
   if (claimed !== null) return { kind: 'fire', reason: claimed, evidence, subjectName };

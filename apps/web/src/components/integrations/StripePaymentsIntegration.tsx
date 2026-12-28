@@ -3,6 +3,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { navigateTo } from "@/lib/navigation";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 
@@ -60,6 +61,7 @@ export default function StripePaymentsIntegration() {
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<ConnectState>({ status: "disconnected" });
   const [apiKey, setApiKey] = useState("");
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -177,7 +179,7 @@ export default function StripePaymentsIntegration() {
       </button>
       <button
         type="button"
-        onClick={() => void disconnect()}
+        onClick={() => setConfirmingDisconnect(true)}
         disabled={busy}
         data-testid="stripe-disconnect-button"
         className="inline-flex items-center justify-center rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
@@ -186,6 +188,18 @@ export default function StripePaymentsIntegration() {
           ? t("stripePaymentsIntegration.working")
           : t("stripePaymentsIntegration.disconnect")}
       </button>
+      <ConfirmDialog
+        open={confirmingDisconnect}
+        onClose={() => setConfirmingDisconnect(false)}
+        onConfirm={() => {
+          setConfirmingDisconnect(false);
+          void disconnect();
+        }}
+        title={t("stripePaymentsIntegration.disconnectConfirm.title")}
+        message={t("stripePaymentsIntegration.disconnectConfirm.message")}
+        confirmLabel={t("stripePaymentsIntegration.disconnect")}
+        confirmTestId="stripe-disconnect-confirm"
+      />
     </div>
   );
 

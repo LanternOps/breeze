@@ -30,6 +30,7 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     createConfigPolicy: createConfigPolicyMock,
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
     parentPolicyRunsDeviceActingAutomation: parentPolicyRunsDeviceActingAutomationMock,
     // The security-agents and PAM doors run on the same create (crud.securityAgents.test.ts covers them).
     parentPolicyArmsSecurityAgents: vi.fn(async () => false),
@@ -58,6 +59,11 @@ vi.mock('../../middleware/auth', () => ({
   // pass-through here makes the no-MFA cases prove the gate's own MFA check.
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
+}));
+
+vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
 }));
 
 import { crudRoutes } from './crud';

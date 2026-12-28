@@ -64,7 +64,7 @@
  *     axis), `profile: 'triage'`, `ticketContext`, and the event's dedupe
  *     key — all via the shared `admitTriageRun` helper.
  */
-import { and, desc, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
 import { captureException } from '../sentry';
 import * as dbModule from '../../db';
 import { aiAgentRuns, ticketComments, ticketDrafts, tickets } from '../../db/schema';
@@ -106,9 +106,30 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
  * ('ai_agent', 'system', 'unknown') is treated as suspect and skips
  * admission — a narrowing allowlist, not a denylist, so a future
  * origin_principal_kind value added to the CHECK constraint fails closed by
- * default rather than silently being treated as human.
+ * default rather than silently being treated as human. The loop guard makes
+ * one named exception: a run-less 'system' note is not agent activity (see
+ * `SYSTEM_ORIGIN_KIND`), but it still never admits a run.
  */
 const HUMAN_ORIGIN_KIND = 'user';
+
+/**
+ * #13952 — Breeze's own bookkeeping notes: every comment a Breeze code path
+ * writes directly with `origin_principal_kind = 'system'` and no
+ * `agent_run_id` (for example the routing-rule audit note `createTicket`
+ * writes, and the deliverable sweep's instructions and evidence notes). They
+ * are not agent activity: no agent spoke, so they must not make the loop guard
+ * refuse a ticket. Before #13952 they counted as agent activity, and because
+ * the created lane compares against the epoch, every ticket created with such
+ * a note (a routing-rule match, a deliverable-sweep ticket with instructions)
+ * was refused triage.
+ *
+ * Only a RUN-LESS system note is exempt: the loop guard's `agent_run_id IS
+ * NOT NULL` arm still catches any comment an agent run wrote, whatever its
+ * origin kind. This exemption is local to the loop guard. A system note still
+ * never ADMITS a run on its own: `loadVerifiedHumanComment` requires
+ * `HUMAN_ORIGIN_KIND`.
+ */
+const SYSTEM_ORIGIN_KIND = 'system';
 
 /**
  * #4212 — the loop guard, ordered rather than latching.
@@ -141,7 +162,10 @@ async function humanCommentIsNewerThanAgentActivity(
       .where(
         and(
           eq(ticketComments.ticketId, ticketId),
-          or(ne(ticketComments.originPrincipalKind, HUMAN_ORIGIN_KIND), isNotNull(ticketComments.agentRunId)),
+          or(
+            notInArray(ticketComments.originPrincipalKind, [HUMAN_ORIGIN_KIND, SYSTEM_ORIGIN_KIND]),
+            isNotNull(ticketComments.agentRunId),
+          ),
         ),
       )
       .orderBy(desc(ticketComments.createdAt))

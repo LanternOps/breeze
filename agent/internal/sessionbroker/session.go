@@ -17,6 +17,7 @@ import (
 var log = logging.L("sessionbroker")
 
 type pendingResponse struct {
+	restore      *restoreWait // updated under s.mu by matching progress
 	ch           chan *ipc.Envelope
 	expectedType string
 	validate     func(*ipc.Envelope) error
@@ -121,6 +122,11 @@ type Session struct {
 	// of its exit, that it is stopping on a shutdown signal (#13804; see
 	// backupHelperStoppingType). Read when its session ends.
 	backupHelperStopSignalled atomic.Bool
+
+	// Retired seeds still belong to this session until its final frames and
+	// disconnect have been processed, even if a replacement has connected.
+	// Protected by backupHelper.mu.
+	retiredSeeds map[string]*backupRun
 
 	broker      *Broker
 	peerProcess *ownedPeerProcessRef
@@ -267,6 +273,10 @@ func (s *Session) SendCommand(id, cmdType string, payload any, timeout time.Dura
 // returned wait must be called exactly once: it is what removes the pending
 // entry. On error nothing is left registered.
 func (s *Session) startCommand(id, cmdType string, payload any) (func(timeout time.Duration) (*ipc.Envelope, error), error) {
+	return s.startCommandWithRestore(id, cmdType, payload, nil)
+}
+
+func (s *Session) startCommandWithRestore(id, cmdType string, payload any, restore *restoreWait) (func(time.Duration) (*ipc.Envelope, error), error) {
 	ch := make(chan *ipc.Envelope, 1)
 	s.mu.Lock()
 	if s.closed {
@@ -278,6 +288,7 @@ func (s *Session) startCommand(id, cmdType string, payload any) (func(timeout ti
 		return nil, fmt.Errorf("%w: %q (session %q)", ErrDuplicateCommand, id, s.SessionID)
 	}
 	s.pending[id] = pendingResponse{
+		restore:      restore,
 		ch:           ch,
 		expectedType: expectedResponseType(cmdType),
 		validate:     responseValidator(cmdType, payload),
@@ -286,20 +297,17 @@ func (s *Session) startCommand(id, cmdType string, payload any) (func(timeout ti
 	done := s.done
 	s.mu.Unlock()
 
-	unregister := func() {
-		s.mu.Lock()
-		delete(s.pending, id)
-		s.mu.Unlock()
-	}
-
 	s.noteLinuxDesktopCommand(cmdType, payload)
 	if err := s.conn.SendTyped(id, cmdType, payload); err != nil {
-		unregister()
+		s.releasePending(id, ch)
 		return nil, err
 	}
 
 	return func(timeout time.Duration) (*ipc.Envelope, error) {
-		defer unregister()
+		defer s.releasePending(id, ch)
+		if restore != nil {
+			return s.awaitRestore(id, ch, done, timeout, restore)
+		}
 		return awaitResponse(ch, done, timeout)
 	}, nil
 }
@@ -780,6 +788,17 @@ func (s *Session) RecvLoop(onMessage func(*Session, *ipc.Envelope)) {
 		}
 		s.Touch()
 
+		// Restore progress travels with its command ID in the payload.
+		// Keep forwarding it to the server as unsolicited progress.
+		if env.Type == backupipc.TypeBackupProgress {
+			if p, err := UnmarshalPayload[backupipc.BackupProgress](env); err == nil && p.CommandID != "" && p.Phase != "" {
+				s.mu.Lock()
+				if w := s.pending[p.CommandID].restore; w != nil {
+					w.observe(p)
+				}
+				s.mu.Unlock()
+			}
+		}
 		// Try to match to a pending command response first
 		if s.HandleResponse(env) {
 			continue
@@ -829,8 +848,6 @@ func expectedResponseType(cmdType string) string {
 		return ipc.TypeCallerVerifyResponse
 	case ipc.TypeMessageShow:
 		return ipc.TypeMessagePresented
-	case ipc.TypeChatOpen, ipc.TypeChatMessage:
-		return ipc.TypeChatPresented
 	default:
 		return ""
 	}

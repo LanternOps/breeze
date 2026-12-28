@@ -17,50 +17,40 @@
 // - "Saved filters" lists the saved filters the conversion left unconverted,
 //   and applies their conditions. Nothing here creates or changes them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, FolderTree, Globe, Loader2, Pencil, Plus, Star } from 'lucide-react';
+import { Check, ExternalLink, FolderTree, Globe, LayoutDashboard, Loader2, Pencil, Plus, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { MAX_DASHBOARD_GROUPS, type FilterConditionGroup } from '@breeze/shared';
+import { useDashboardGroups } from '../../lib/dashboardGroups';
 import '../../lib/i18n';
+import type { SetListFilter } from '../shared/filter/types';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { AllOrgsBadge } from './PartnerGroupDetails';
 import { GroupEvaluationStatus, useGroupRefresh } from './GroupEvaluationStatus';
 import { partnerGroupFilterHasRefusedField, usePartnerGroupCapabilities } from './partnerGroups';
-import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { usePermissions } from '../../lib/permissions';
 import { DeviceGroupMenuConfirm, type GroupMenuConfirmation } from './DeviceGroupMenuConfirm';
-import { groupReference, referencedGroupId, sameFilter, type MenuGroup } from './deviceGroupMenuData';
-import { useMenuGroups } from './useMenuGroups';
-
-const DEFAULT_GROUP_KEY = 'breeze.devices.defaultView';
-
-function readDefaultGroupId(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(DEFAULT_GROUP_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeDefaultGroupId(id: string | null) {
-  try {
-    if (id) window.localStorage.setItem(DEFAULT_GROUP_KEY, id);
-    else window.localStorage.removeItem(DEFAULT_GROUP_KEY);
-  } catch {
-    // localStorage can throw in private mode or when full; the default group
-    // is a convenience and never blocks the menu.
-  }
-}
+import { groupReference, sameFilter, type MenuGroup } from './deviceGroupMenuData';
+import { useDeviceGroupMenuState, type DeviceGroupMenuState } from './useDeviceGroupMenuState';
 
 export interface DeviceGroupMenuProps {
   /** The list's current filter. */
   value: FilterConditionGroup | null;
   /** Replace the list's filter (a group reference, a rule, or null). */
-  onApply(filter: FilterConditionGroup | null): void;
+  onApply: SetListFilter;
   /** Save as group: opens the shared group dialog with the current filter. */
   onSaveAsGroup?(): void;
+  /** What Save as group says on a list where `value` is only the device part of the filter. */
+  saveAsGroupText?: { label: string; title: string };
+  /** What narrows the list and is no part of `value`: Update group says that it is left out. */
+  notSaved?: readonly string[];
+  /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
+  ruleBlockedReason?: string;
+  /** The list's filter cannot be read: `value` is null, which is not "no filter". */
+  unreadable?: boolean;
   /** Bumped by the toolbar after it saves a group, so the menu re-reads the list. */
   reloadKey?: number;
+  /** The menu's state, when its owner keeps it (the filter bar, whose drawer unmounts the menu). */
+  state?: DeviceGroupMenuState;
 }
 
 /** A group whose rule can be copied into the list filter. */
@@ -68,7 +58,41 @@ function hasEditableRule(group: MenuGroup): boolean {
   return !group.redacted && group.type === 'dynamic' && group.filterConditions !== null;
 }
 
-export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }: DeviceGroupMenuProps) {
+/**
+ * "Show on dashboard" for the chosen group (#13139). Mounted only while the
+ * menu shows a chosen group, so the dashboard groups are read when the menu
+ * opens, not by every list that mounts the menu.
+ */
+function GroupDashboardToggle({ groupId }: { groupId: string }) {
+  const { t } = useTranslation('devices');
+  const dashboard = useDashboardGroups();
+  if (dashboard.unavailable || dashboard.groupIds === null) return null;
+  const shown = dashboard.isShown(groupId);
+  const blocked = !shown && dashboard.atLimit;
+  return (
+    <button
+      type="button"
+      data-testid="group-menu-dashboard-toggle"
+      onClick={() => void dashboard.toggle(groupId)}
+      disabled={blocked || dashboard.pendingId === groupId}
+      title={blocked ? t('deviceGroupsPage.dashboard.limit', { count: MAX_DASHBOARD_GROUPS }) : undefined}
+      className="mt-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <LayoutDashboard className="h-3 w-3" aria-hidden="true" />
+      {shown ? t('deviceGroupMenu.dashboard.remove') : t('deviceGroupMenu.dashboard.show')}
+    </button>
+  );
+}
+
+export function DeviceGroupMenu({ state, ...props }: DeviceGroupMenuProps) {
+  return state ? <GroupMenu {...props} state={state} /> : <StandaloneGroupMenu {...props} />;
+}
+
+function StandaloneGroupMenu(props: Omit<DeviceGroupMenuProps, 'state'>) {
+  return <GroupMenu {...props} state={useDeviceGroupMenuState(props)} />;
+}
+
+function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, ruleBlockedReason, state }: DeviceGroupMenuProps & { state: DeviceGroupMenuState }) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   // The group routes' write check (devices.write): create, update, Refresh and
@@ -76,20 +100,14 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const { can } = usePermissions();
   const canWriteDevices = can('devices', 'write');
   const saveAsGroup = canWriteDevices ? onSaveAsGroup : undefined;
-  const orgScope = useOrgScope();
+  const { orgScope, listOrgId, groups, status, legacyFilters, reload, usesDefaultGroup, defaultId, toggleDefault, activeId, activeGroup, editing, setEditing } = state;
   const [confirmation, setConfirmation] = useState<GroupMenuConfirmation | null>(null);
-  // Keyed on the organization switcher, as the Devices list is: the menu re-reads
-  // its groups when the list does.
-  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey, orgScopeKey(orgScope));
   const { refresh, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reload(true));
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [defaultId, setDefaultId] = useState<string | null>(() => readDefaultGroupId());
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const autoAppliedRef = useRef(false);
-  const rereadForIdRef = useRef<string | null>(null);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -102,36 +120,13 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   }, [open]);
 
   const hasFilter = value !== null && value.conditions.length > 0;
-  const activeId = referencedGroupId(value);
-  const activeGroup = activeId ? groups.find((group) => group.id === activeId) ?? null : null;
-
-  // The group whose rule "Edit rule" copied into the list filter, with the rule
-  // as it was then (Update group compares it with the stored rule). Kept while
-  // the list shows a rule (changed or not); a group reference or no filter
-  // ends it.
-  const [editing, setEditing] = useState<{ id: string; rule: FilterConditionGroup } | null>(null);
-  useEffect(() => {
-    if (value === null || activeId !== null) setEditing(null);
-  }, [value, activeId]);
   const editingGroup = editing && value && !activeId ? groups.find((group) => group.id === editing.id) ?? null : null;
   const ruleChanged = editingGroup !== null && !sameFilter(value, editingGroup.filterConditions);
 
-  // A group the list refers to but the menu has not read yet (saved in another
-  // tab, or just created): read the list again, once per id.
+  // An update that waits to be confirmed is of the filter it was opened with.
   useEffect(() => {
-    if (status !== 'ready' || !activeId || activeGroup || rereadForIdRef.current === activeId) return;
-    rereadForIdRef.current = activeId;
-    void reload(true);
-  }, [status, activeId, activeGroup, reload]);
-
-  // Apply the default group once, and only when no filter is active (a shared
-  // link or the hash may already have set one).
-  useEffect(() => {
-    if (autoAppliedRef.current || status !== 'ready') return;
-    autoAppliedRef.current = true;
-    if (value !== null || !defaultId) return;
-    if (groups.some((group) => group.id === defaultId)) onApply(groupReference(defaultId));
-  }, [status, groups, defaultId, value, onApply]);
+    setConfirmation((open) => (open?.kind === 'update' && !sameFilter(value, open.filter) ? null : open));
+  }, [value]);
 
   const needle = query.trim().toLocaleLowerCase();
   const visible = useMemo(
@@ -158,6 +153,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   // and a partner group has no site, so the copy would match every site of
   // every organization.
   const canMakePartnerWide = (group: MenuGroup) =>
+    listOrgId === null &&
     orgScope.scope === 'all' &&
     canWriteDevices &&
     canCreatePartnerGroup &&
@@ -178,15 +174,9 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
 
   const editRule = (group: MenuGroup) => {
     if (!group.filterConditions) return;
-    onApply(group.filterConditions);
-    setEditing({ id: group.id, rule: group.filterConditions });
+    onApply(group.filterConditions, { stored: true });
+    setEditing({ id: group.id, rule: group.filterConditions, updatedAt: group.updatedAt });
     close();
-  };
-
-  const toggleDefault = (group: MenuGroup) => {
-    const next = defaultId === group.id ? null : group.id;
-    writeDefaultGroupId(next);
-    setDefaultId(next);
   };
 
   const renderGroup = (group: MenuGroup) => {
@@ -221,17 +211,19 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
             <Pencil className="h-3.5 w-3.5" />
           </button>
         )}
-        <button
-          type="button"
-          data-testid={`device-group-menu-default-${group.id}`}
-          onClick={() => toggleDefault(group)}
-          title={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
-          aria-label={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
-          aria-pressed={isDefault}
-          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
-        >
-          <Star className={`h-3.5 w-3.5 ${isDefault ? 'fill-warning text-warning' : ''}`} />
-        </button>
+        {usesDefaultGroup && (
+          <button
+            type="button"
+            data-testid={`device-group-menu-default-${group.id}`}
+            onClick={() => toggleDefault(group.id)}
+            title={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
+            aria-label={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
+            aria-pressed={isDefault}
+            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+          >
+            <Star className={`h-3.5 w-3.5 ${isDefault ? 'fill-warning text-warning' : ''}`} />
+          </button>
+        )}
       </li>
     );
   };
@@ -248,7 +240,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
         title={t('deviceGroupMenu.title')}
-        className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors max-sm:min-h-10 ${
           open || activeGroup ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
         }`}
       >
@@ -278,9 +270,9 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
               <p className="truncate text-sm font-medium">{t('deviceGroupMenu.editingRule', { name: editingGroup.name })}</p>
               {ruleChanged && (
                 <>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{t('deviceGroupMenu.ruleChanged')}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{ruleBlockedReason ?? t('deviceGroupMenu.ruleChanged')}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {saveAsGroup && (
+                    {saveAsGroup && !ruleBlockedReason && (
                       <button
                         type="button"
                         data-testid="device-group-menu-save-as-new-group"
@@ -293,11 +285,11 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                         {t('deviceGroupMenu.saveAsNewGroup')}
                       </button>
                     )}
-                    {canWriteGroup(editingGroup) && editing && (
+                    {canWriteGroup(editingGroup) && editing && !ruleBlockedReason && (
                       <button
                         type="button"
                         data-testid="device-group-menu-update-group"
-                        onClick={() => confirm({ kind: 'update', group: editingGroup, filter: value, loadedRule: editing.rule })}
+                        onClick={() => confirm({ kind: 'update', group: editingGroup, filter: value, loadedRule: editing.rule, loadedUpdatedAt: editing.updatedAt })}
                         className="inline-flex h-7 items-center rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground transition hover:opacity-90"
                       >
                         {t('deviceGroupMenu.updateGroup')}
@@ -326,6 +318,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                   retryAfterSeconds={retryAfterSeconds[activeGroup.id]}
                 />
               )}
+              <GroupDashboardToggle groupId={activeGroup.id} />
               {canMakePartnerWide(activeGroup) && (
                 <button
                   type="button"
@@ -403,7 +396,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                           type="button"
                           data-testid={`device-group-menu-saved-filter-${filter.id}`}
                           onClick={() => {
-                            onApply(filter.conditions);
+                            onApply(filter.conditions, { stored: true });
                             // The list no longer shows the edited group's rule.
                             setEditing(null);
                             close();
@@ -433,18 +426,18 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
               }}
               // A bare group reference would save a group whose rule is "in
               // group X", a copy of X that drifts from it.
-              disabled={!hasFilter || activeId !== null}
+              disabled={!hasFilter || activeId !== null || ruleBlockedReason !== undefined}
               title={
                 !hasFilter
                   ? t('deviceGroupMenu.buildFilterFirst')
                   : activeId !== null
                     ? t('deviceGroupMenu.listShowsGroup')
-                    : t('deviceGroupMenu.saveAsGroupTitle')
+                    : ruleBlockedReason ?? saveAsGroupText?.title ?? t('deviceGroupMenu.saveAsGroupTitle')
               }
               className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
-              {t('deviceGroupMenu.saveAsGroup')}
+              {saveAsGroupText?.label ?? t('deviceGroupMenu.saveAsGroup')}
             </button>
           )}
           <a
@@ -460,6 +453,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
 
       <DeviceGroupMenuConfirm
         confirmation={confirmation}
+        notSaved={notSaved}
         onClose={() => setConfirmation(null)}
         onGone={() => {
           setConfirmation(null);

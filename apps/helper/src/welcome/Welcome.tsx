@@ -87,12 +87,13 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   const { branding } = useUiContext();
   const caps = useCapabilities();
   const partner = usePartnerName();
+  const supportName = branding.displayName ?? partner;
   const firstName = greetingName(useOsAccount());
   const bandStyle = useBandStyle();
 
   const title = branding.welcomeTitle ?? (firstName ? t('welcome.title', { firstName }) : t('welcome.titleNoName'));
   const body =
-    branding.welcomeMessage ?? (partner ? t('welcome.body', { partnerName: partner }) : t('welcome.bodyGeneric'));
+    branding.welcomeMessage ?? (supportName ? t('welcome.body', { partnerName: supportName }) : t('welcome.bodyGeneric'));
 
   return (
     <div className="ws-welcome" data-testid="welcome">
@@ -112,13 +113,13 @@ export function Welcome({ onDone }: { onDone: () => void }) {
             <Row
               icon={TileIcons.list}
               title={t('welcome.row.person')}
-              hint={partner ? t('welcome.row.personHint', { partnerName: partner }) : t('welcome.row.personHintGeneric')}
+              hint={supportName ? t('welcome.row.personHint', { partnerName: supportName }) : t('welcome.row.personHintGeneric')}
             />
           )}
           <Row
             icon={TileIcons.messages}
-            title={partner ? t('welcome.row.messages', { partnerName: partner }) : t('welcome.row.messagesGeneric')}
-            hint={t('welcome.row.messagesHint')}
+            title={supportName ? t('welcome.row.messages', { partnerName: supportName }) : t('welcome.row.messagesGeneric')}
+            hint={supportName ? t('welcome.row.messagesHintNamed', { partnerName: supportName }) : t('welcome.row.messagesHint')}
           />
         </ul>
         <TrayHint />

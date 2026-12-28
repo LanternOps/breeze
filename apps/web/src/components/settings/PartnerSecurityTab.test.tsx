@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { InheritableSecuritySettings } from '@breeze/shared';
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
 import PartnerSecurityTab, { parseAllowlistInput, currentIpCovered, displayIp } from './PartnerSecurityTab';
@@ -36,6 +38,22 @@ describe('PartnerSecurityTab session timeout (#6111)', () => {
     const { container } = render(<PartnerSecurityTab data={{ sessionTimeout: 60 }} onChange={vi.fn()} />);
     const input = container.querySelector('#partner-security-session-timeout')!;
     expect(input.getAttribute('max')).toBe('720');
+  });
+});
+
+describe('PartnerSecurityTab IdP device-move policy', () => {
+  it('defaults off and emits an explicit opt-in while preserving sibling settings', () => {
+    const onChange = vi.fn();
+    const { getByTestId, rerender } = render(
+      <PartnerSecurityTab data={{ requireMfa: true }} onChange={onChange} />,
+    );
+    const toggle = getByTestId('partner-security-idp-step-up');
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith({ requireMfa: true, allowIdpStepUp: true });
+    rerender(<PartnerSecurityTab data={{ requireMfa: true, allowIdpStepUp: true }} onChange={onChange} />);
+    fireEvent.click(getByTestId('partner-security-idp-step-up'));
+    expect(onChange).toHaveBeenLastCalledWith({ requireMfa: true, allowIdpStepUp: false });
   });
 });
 
@@ -117,5 +135,48 @@ describe('displayIp', () => {
     expect(displayIp('203.0.113.7')).toBe('203.0.113.7');
     expect(displayIp('2001:db8::1')).toBe('2001:db8::1');
     expect(displayIp('::ffff:cb00:7107')).toBe('::ffff:cb00:7107');
+  });
+});
+
+describe('PartnerSecurityTab allowlist typing', () => {
+  function Harness({ initial }: { initial: string[] }) {
+    const [data, setData] = useState<InheritableSecuritySettings>({ ipAllowlist: initial });
+    return (
+      <>
+        <PartnerSecurityTab data={data} onChange={setData} status={{ currentIp: '198.51.100.9', enforced: true, active: true } as never} />
+        <output>{JSON.stringify(data.ipAllowlist)}</output>
+      </>
+    );
+  }
+
+  it('Enter starts a new line, so a second address can be typed', () => {
+    const { container } = render(<Harness initial={['203.0.113.0/24']} />);
+    const textarea = container.querySelector('textarea')!;
+    fireEvent.change(textarea, { target: { value: '203.0.113.0/24\n' } });
+    expect(textarea.value).toBe('203.0.113.0/24\n');
+    fireEvent.change(textarea, { target: { value: '203.0.113.0/24\n198.51.100.7' } });
+    expect(container.querySelector('output')!.textContent).toBe('["203.0.113.0/24","198.51.100.7"]');
+  });
+
+  it('an address added with the button appears under what was typed', () => {
+    const { container, getByRole } = render(<Harness initial={[]} />);
+    const textarea = container.querySelector('textarea')!;
+    fireEvent.change(textarea, { target: { value: '203.0.113.0/24\n' } });
+    fireEvent.click(getByRole('button', { name: /198\.51\.100\.9/ }));
+    expect(textarea.value).toBe('203.0.113.0/24\n198.51.100.9');
+  });
+});
+
+describe('PartnerSecurityTab: MFA requirement', () => {
+  it.each([[undefined, ''], [true, 'yes'], [false, 'no']] as const)('shows a stored %s as "%s"', (requireMfa, shown) => {
+    const { getByTestId } = render(<PartnerSecurityTab data={{ requireMfa }} onChange={vi.fn()} />);
+    expect(getByTestId('partner-security-require-mfa')).toHaveValue(shown);
+  });
+
+  it('can be put back to "not set"', () => {
+    const onChange = vi.fn();
+    const { getByTestId } = render(<PartnerSecurityTab data={{ requireMfa: true }} onChange={onChange} />);
+    fireEvent.change(getByTestId('partner-security-require-mfa'), { target: { value: '' } });
+    expect(onChange).toHaveBeenLastCalledWith({ requireMfa: undefined });
   });
 });

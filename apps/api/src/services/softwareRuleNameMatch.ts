@@ -53,12 +53,20 @@ function fold(code: number): number {
 let rowA = new Uint8Array(512);
 let rowB = new Uint8Array(512);
 
-export function matchesRuleName(ruleName: string, installedName: string): boolean {
+/**
+ * `options.literal`: the rule name was taken from inventory and is matched as
+ * written, so `*` in it is an ordinary character (case-insensitive equality).
+ */
+export function matchesRuleName(
+  ruleName: string,
+  installedName: string,
+  options?: { literal?: boolean },
+): boolean {
   const m = ruleName.length;
   const n = installedName.length;
 
-  // A rule without `*` is a plain case-insensitive equality check.
-  if (ruleName.indexOf('*') === -1) {
+  // A rule without `*`, or a literal rule, is a plain case-insensitive equality check.
+  if (options?.literal === true || ruleName.indexOf('*') === -1) {
     if (m !== n) return false;
     for (let i = 0; i < m; i += 1) {
       const r = ruleName.charCodeAt(i);

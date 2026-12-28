@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import { createHash } from 'node:crypto';
 import { gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import { eq } from 'drizzle-orm';
-import { db, withDbTransaction } from '../../db';
+import { and, eq } from 'drizzle-orm';
+import { db, withDbAccessContext, withDbTransaction } from '../../db';
 import { devices, deviceChangeLog } from '../../db/schema';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
+import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import { submitChangesSchema } from './schemas';
 import { getRedis } from '../../services/redis';
 import { checkAndConsumeDeviceThenOrgIngestQuota } from '../../services/ingestQuotaScopes';
@@ -134,19 +135,15 @@ changesRoutes.put('/:id/changes', async (c) => {
   // (#8020). Unlike the memory-inventory schema (`noNul` in schemas.ts).
   const data = { ...parsed.data, changes: stripNul(parsed.data.changes) };
 
-  const [device] = await db
-    .select()
-    .from(devices)
-    .where(eq(devices.agentId, agentId))
-    .limit(1);
-
-  if (!device) {
-    return c.json({ error: 'Device not found' }, 404);
-  }
-
   if (data.changes.length === 0) {
     return c.json({ success: true, count: 0 });
   }
+
+  // Self-managed (#13958): agentAuthMiddleware opens no request-long context
+  // for this route. The fingerprints and the Redis quota below need only the
+  // device and org that middleware resolved from the token, so they run before
+  // the one short org context that holds a connection.
+  const agent = c.get('agent');
 
   const seenFingerprints = new Set<string>();
   const rows: Array<typeof deviceChangeLog.$inferInsert> = [];
@@ -157,8 +154,8 @@ changesRoutes.put('/:id/changes', async (c) => {
     }
     seenFingerprints.add(fingerprint);
     rows.push({
-      deviceId: device.id,
-      orgId: device.orgId,
+      deviceId: agent.deviceId,
+      orgId: agent.orgId,
       fingerprint,
       timestamp: new Date(change.timestamp),
       changeType: change.changeType,
@@ -173,6 +170,8 @@ changesRoutes.put('/:id/changes', async (c) => {
   // Daily row/byte ingest budget, checked before the batch is written — same
   // shape as logs.ts/eventlogs.ts. Bytes are the stored row shape (post-dedup),
   // not the wire payload, since that's what actually lands on disk.
+  // A device removed since this request authenticated is charged and then gets
+  // the 404 below; its budget no longer matters.
   if (rows.length > 0) {
     const batchBytes = Buffer.byteLength(JSON.stringify(rows), 'utf-8');
     const redis = getRedis();
@@ -181,8 +180,8 @@ changesRoutes.put('/:id/changes', async (c) => {
     const quota = await checkAndConsumeDeviceThenOrgIngestQuota({
       redis,
       prefix: 'agent_changes',
-      deviceId: device.id,
-      orgId: device.orgId,
+      deviceId: agent.deviceId,
+      orgId: agent.orgId,
       rows: rows.length,
       bytes: batchBytes,
       device: { maxRows: AGENT_CHANGES_MAX_ROWS_PER_DEVICE_PER_DAY, maxBytes: AGENT_CHANGES_MAX_BYTES_PER_DEVICE_PER_DAY },
@@ -191,7 +190,7 @@ changesRoutes.put('/:id/changes', async (c) => {
 
     if (!quota.allowed) {
       console.warn(
-        `[Changes] Daily ingest budget exceeded for device ${device.id} org ${device.orgId} `
+        `[Changes] Daily ingest budget exceeded for device ${agent.deviceId} org ${agent.orgId} `
         + `(device rows=${quota.device.rowsUsed} bytes=${quota.device.bytesUsed}, `
         + `org ${quota.org ? `rows=${quota.org.rowsUsed} bytes=${quota.org.bytesUsed}` : 'not charged'}) `
         + `— dropping ${rows.length} row(s)`,
@@ -200,10 +199,10 @@ changesRoutes.put('/:id/changes', async (c) => {
     }
   }
 
-  // Each insert runs in its own savepoint (#8301): this route runs inside the
-  // request-long agent transaction, and a failed bare statement would abort
-  // it, so the later chunks and the earlier chunks' already-counted rows would
-  // all be lost at commit. A chunk that fails with a data exception (one row's
+  // Each insert runs in its own savepoint (#8301): the chunks share the one
+  // transaction below, and a failed bare statement would abort it, so the
+  // later chunks and the earlier chunks' already-counted rows would all be
+  // lost at commit. A chunk that fails with a data exception (one row's
   // VALUES, e.g. text jsonb cannot hold) is retried row by row so only that
   // row is dropped; any other error stops the loop.
   const insertRows = (batch: typeof rows) => withDbTransaction(() => db
@@ -214,42 +213,59 @@ changesRoutes.put('/:id/changes', async (c) => {
     })
     .returning({ id: deviceChangeLog.id }));
 
-  let inserted = 0;
-  let dropped = 0;
-  let aborted = false;
-  for (let i = 0; i < rows.length && !aborted; i += 200) {
-    const batch = rows.slice(i, i + 200);
-    try {
-      inserted += (await insertRows(batch)).length;
-    } catch (err) {
-      if (!isPgDataException(err)) {
-        aborted = true;
-        console.error(`[Changes] Error inserting rows for device ${device.id}:`, err);
-        break;
-      }
-      // Log the driver's message, not the DrizzleQueryError: its message
-      // carries every bound parameter of the 200-row statement.
-      console.warn(
-        `[Changes] Chunk insert rejected for device ${device.id} (${describePgError(err)}); retrying row by row`,
-      );
-      for (const row of batch) {
-        try {
-          inserted += (await insertRows([row])).length;
-        } catch (rowErr) {
-          if (!isPgDataException(rowErr)) {
-            aborted = true;
-            console.error(`[Changes] Error inserting rows for device ${device.id}:`, rowErr);
-            break;
+  const stored = await withDbAccessContext(agentOrgDbContext(agent), async () => {
+    // Read in the transaction that inserts: a device that was removed or moved
+    // to another org since the request authenticated is not visible here.
+    const [device] = await db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(and(eq(devices.agentId, agentId), eq(devices.id, agent.deviceId)))
+      .limit(1);
+    if (!device) return null;
+
+    let inserted = 0;
+    let dropped = 0;
+    let aborted = false;
+    for (let i = 0; i < rows.length && !aborted; i += 200) {
+      const batch = rows.slice(i, i + 200);
+      try {
+        inserted += (await insertRows(batch)).length;
+      } catch (err) {
+        if (!isPgDataException(err)) {
+          aborted = true;
+          console.error(`[Changes] Error inserting rows for device ${device.id}:`, err);
+          break;
+        }
+        // Log the driver's message, not the DrizzleQueryError: its message
+        // carries every bound parameter of the 200-row statement.
+        console.warn(
+          `[Changes] Chunk insert rejected for device ${device.id} (${describePgError(err)}); retrying row by row`,
+        );
+        for (const row of batch) {
+          try {
+            inserted += (await insertRows([row])).length;
+          } catch (rowErr) {
+            if (!isPgDataException(rowErr)) {
+              aborted = true;
+              console.error(`[Changes] Error inserting rows for device ${device.id}:`, rowErr);
+              break;
+            }
+            dropped += 1;
+            console.error(
+              `[Changes] Dropping one change row for device ${device.id} `
+              + `(${row.changeType} ${JSON.stringify(row.subject)}): ${describePgError(rowErr)}`,
+            );
           }
-          dropped += 1;
-          console.error(
-            `[Changes] Dropping one change row for device ${device.id} `
-            + `(${row.changeType} ${JSON.stringify(row.subject)}): ${describePgError(rowErr)}`,
-          );
         }
       }
     }
+    return { inserted, dropped, aborted };
+  });
+
+  if (!stored) {
+    return c.json({ error: 'Device not found' }, 404);
   }
+  const { inserted, dropped, aborted } = stored;
 
   // Unattempted rows: answer 5xx so the agent keeps its diff baseline and
   // re-sends (heartbeat.go sendConfigurationChanges commits on any 2xx). The

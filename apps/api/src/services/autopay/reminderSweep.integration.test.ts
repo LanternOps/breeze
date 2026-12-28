@@ -75,6 +75,27 @@ async function fixture(labels?: string[]) {
 }
 
 describe('invoice reminder sweep against PostgreSQL', () => {
+  it('reminds of an invoice whose automatic payment is on hold for staff, and stops when it is planned again', async () => {
+    const f = await fixture(['awaiting_notice']);
+    const now = new Date('2026-10-05T06:18:00Z');
+    const invoice = f.created[0]!;
+    const hold = (stateReason: string | null) => withSystemDbAccessContext(() => db.update(invoiceAutopaySchedules)
+      .set({ stateReason }).where(eq(invoiceAutopaySchedules.invoiceId, invoice.id)));
+    expect((await runInvoiceReminderSweep(now)).enqueued).toBe(0);
+    await hold('delivery_failed');
+    expect((await runInvoiceReminderSweep(now)).enqueued).toBe(1);
+    expect(await dispatchPendingBillingNotices(new Date())).toEqual({ sent: 1, failed: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+
+    const again = await fixture(['awaiting_notice']);
+    await withSystemDbAccessContext(() => db.update(invoiceAutopaySchedules).set({ stateReason: 'delivery_failed' })
+      .where(eq(invoiceAutopaySchedules.invoiceId, again.created[0]!.id)));
+    expect((await runInvoiceReminderSweep(now)).enqueued).toBe(1);
+    await withSystemDbAccessContext(() => db.update(invoiceAutopaySchedules).set({ stateReason: null })
+      .where(eq(invoiceAutopaySchedules.invoiceId, again.created[0]!.id)));
+    expect(await dispatchPendingBillingNotices(new Date())).toEqual({ sent: 0, failed: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
   it('allocates exactly one outbox row per kind/seq across concurrent sweeps', async () => {
     const f = await fixture();
     const now = new Date('2026-10-05T06:18:00Z');

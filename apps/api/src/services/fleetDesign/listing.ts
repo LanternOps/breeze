@@ -4,10 +4,10 @@
  * `list_fleet_designs` tool share one copy of the rules. The detail read is
  * `loadFleetDesignReport` (`aiAgents/fleetDesignReport.ts`).
  */
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { FleetDesignReportSummary } from '@breeze/shared';
 import { db } from '../../db';
-import { reportRuns, reports } from '../../db/schema';
+import { fleetDesignAppliedItems, reportRuns, reports } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { FLEET_DESIGN_REPORT_TYPE } from '../aiAgents/fleetDesignReport';
 
@@ -41,10 +41,14 @@ export interface FleetDesignListItem {
   watchCount: number;
   ruleCount: number;
   evidenceTruncated: boolean;
+  /** Items of this design that are applied now (not failed, not rolled back). */
+  appliedCount: number;
 }
 
-/** `GET /ai/fleet-design`: completed designs in the caller's orgs (optionally one org), newest first, at most 100. */
-export async function listFleetDesigns(auth: AuthContext, queryOrgId: string | undefined): Promise<FleetDesignListItem[]> {
+export const FLEET_DESIGN_LIST_LIMIT = 100;
+
+/** `GET /ai/fleet-design`: completed designs in the caller's orgs (optionally one org), newest first, at most `limit` (100). */
+export async function listFleetDesigns(auth: AuthContext, queryOrgId: string | undefined, limit = FLEET_DESIGN_LIST_LIMIT): Promise<FleetDesignListItem[]> {
   if (queryOrgId && !auth.canAccessOrg(queryOrgId)) return [];
 
   const conditions = [eq(reports.type, FLEET_DESIGN_REPORT_TYPE), eq(reportRuns.status, 'completed')];
@@ -58,12 +62,13 @@ export async function listFleetDesigns(auth: AuthContext, queryOrgId: string | u
       reportId: reports.id,
       orgId: reports.orgId,
       summary: reportRuns.result,
+      appliedCount: sql<number>`(SELECT count(*)::int FROM ${fleetDesignAppliedItems} WHERE ${fleetDesignAppliedItems.reportRunId} = ${reportRuns.id} AND ${fleetDesignAppliedItems.orgId} = ${reports.orgId} AND ${fleetDesignAppliedItems.status} = 'applied')`,
     })
     .from(reportRuns)
     .innerJoin(reports, eq(reportRuns.reportId, reports.id))
     .where(and(...conditions))
     .orderBy(desc(reportRuns.completedAt))
-    .limit(100);
+    .limit(limit);
 
   return rows.map((row) => {
     const counts = sectionCounts((row.summary as { summary?: FleetDesignReportSummary } | null)?.summary);
@@ -77,6 +82,7 @@ export async function listFleetDesigns(auth: AuthContext, queryOrgId: string | u
       watchCount: counts.watchCount,
       ruleCount: counts.ruleCount,
       evidenceTruncated: counts.evidenceTruncated,
+      appliedCount: row.appliedCount,
     };
   });
 }

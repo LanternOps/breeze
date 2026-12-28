@@ -13,7 +13,7 @@ use crate::{chrome, ui_context, CustomLink, HelperConfig};
 /// exited Assist within ~30s, so Exit only made the window return.
 /// `tray_menu_entries` emits its entries in this order (pinned by a test).
 #[cfg(test)]
-pub(crate) const TRAY_MENU_ORDER: [&str; 15] = [
+pub(crate) const TRAY_MENU_ORDER: [&str; 14] = [
     "open_assist",
     "send_request",
     "my_requests",
@@ -28,7 +28,6 @@ pub(crate) const TRAY_MENU_ORDER: [&str; 15] = [
     "link_6",
     "link_7",
     "notifications",
-    "open_chat",
 ];
 
 /// The custom link ids, one per slot (`MAX_CUSTOM_LINKS`).
@@ -41,8 +40,6 @@ pub(crate) const PRODUCT_NAME: &str = "Breeze Assist";
 /// Tray state that does not come from the config.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TrayExtras {
-    /// The endpoint-chat entry (#8743), when a conversation is open or unread.
-    pub chat_label: Option<String>,
     /// Entries in the notification list (#10190).
     pub notifications: usize,
     /// The person's open requests. Zero until W08 counts them.
@@ -95,23 +92,14 @@ pub(crate) fn tray_menu_entries(config: &HelperConfig, extras: &TrayExtras) -> V
         );
         out.push(("notifications", label));
     }
-    if let Some(label) = &extras.chat_label {
-        out.push(("open_chat", label.clone()));
-    }
     out
 }
 
-/// The tooltip: "{display name} Support", else "Breeze Assist"; unread chat
-/// messages (#8743) add a suffix.
-pub(crate) fn tray_tooltip(config: &HelperConfig, unread_chat: u32) -> String {
-    let base = match config.branding.as_ref().and_then(|b| b.display_name.as_deref()) {
+/// The tooltip: "{display name} Support", else "Breeze Assist".
+pub(crate) fn tray_tooltip(config: &HelperConfig) -> String {
+    match config.branding.as_ref().and_then(|b| b.display_name.as_deref()) {
         Some(name) => chrome::chrome_string("tray.tooltipNamed", config.ui_locale(), &[("name", name)]),
         None => PRODUCT_NAME.to_string(),
-    };
-    match unread_chat {
-        0 => base,
-        1 => format!("{base} - 1 unread chat message"),
-        n => format!("{base} - {n} unread chat messages"),
     }
 }
 
@@ -248,7 +236,6 @@ mod tests {
 
     fn all_extras() -> TrayExtras {
         TrayExtras {
-            chat_label: Some("Open chat".into()),
             notifications: 2,
             open_requests: 3,
             notifications_locale: "en",
@@ -495,11 +482,9 @@ mod tests {
 
     #[test]
     fn tooltip_uses_display_name_then_falls_back() {
-        assert_eq!(tray_tooltip(&en(), 0), "Breeze Assist");
+        assert_eq!(tray_tooltip(&en()), "Breeze Assist");
         let mut cfg = en();
         cfg.branding = Some(HelperBranding { display_name: Some("Northwind IT".into()), ..HelperBranding::default() });
-        assert_eq!(tray_tooltip(&cfg, 0), "Northwind IT Support");
-        assert_eq!(tray_tooltip(&cfg, 1), "Northwind IT Support - 1 unread chat message");
-        assert_eq!(tray_tooltip(&en(), 3), "Breeze Assist - 3 unread chat messages");
+        assert_eq!(tray_tooltip(&cfg), "Northwind IT Support");
     }
 }

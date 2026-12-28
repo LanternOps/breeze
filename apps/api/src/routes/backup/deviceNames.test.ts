@@ -26,11 +26,22 @@ describe('attachDeviceNames (#7213)', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the hostname of its own beside the name (#14760)', async () => {
+    selectMock.mockReturnValueOnce(chain([
+      { id: 'd1', displayName: 'Front Desk', hostname: 'fd-01' },
+      { id: 'd2', displayName: null, hostname: 'srv-02' },
+    ]));
+    const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: 'd2' }, { deviceId: 'd3' }, { deviceId: null }]);
+    expect(out.map((r) => [r.deviceName, r.deviceHostname])).toEqual([
+      ['Front Desk', 'fd-01'], ['srv-02', 'srv-02'], [null, null], [null, null],
+    ]);
+  });
+
   it('names nothing for a row with no device, and skips the query when no row has one (#13447)', async () => {
     selectMock.mockReturnValueOnce(chain([{ id: 'd1', displayName: 'Front Desk', hostname: 'fd-01' }]));
     const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: null }]);
     expect(out.map((r) => r.deviceName)).toEqual(['Front Desk', null]);
-    expect(await attachDeviceNames('org-1', [{ deviceId: null }])).toEqual([{ deviceId: null, deviceName: null }]);
+    expect(await attachDeviceNames('org-1', [{ deviceId: null }])).toEqual([{ deviceId: null, deviceName: null, deviceHostname: null }]);
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
@@ -42,7 +53,7 @@ describe('attachDeviceNames (#7213)', () => {
   it('degrades to null names if the lookup fails', async () => {
     selectMock.mockImplementationOnce(() => { throw new Error('boom'); });
     const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }]);
-    expect(out[0]?.deviceName).toBeNull();
+    expect(out[0]).toMatchObject({ deviceName: null, deviceHostname: null });
   });
 });
 

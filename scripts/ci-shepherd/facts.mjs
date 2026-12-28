@@ -328,6 +328,7 @@ function attemptFromText(runner, text) {
     buildFailed: p.buildFailed,
     raceDetected: p.raceDetected,
     timedOut: p.timedOut,
+    ...(p.schemaDrift && { schemaDrift: true }),
   };
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { orgConfigPolicies } from './orgLinks';
 import {
   CONNECTOR_SETTINGS_HREF,
   NOT_LINKED_CONNECTOR_SYSTEMS,
@@ -86,7 +87,7 @@ describe('deriveReadinessChips — Setup chips', () => {
     ['no devices enrolled (and no check-in chip on top of it)', { setup: { devices: 0, lastSeenAt: null } }, ['noDevices'], `/organizations/${ORG_ID}#devices`],
     ['no agent has checked in', { setup: { devices: 3, lastSeenAt: null } }, ['noCheckIn'], `/organizations/${ORG_ID}#devices`],
     ['stale check-in at exactly the threshold', { setup: { lastSeenAt: daysAgo(STALE_CHECK_IN_DAYS) } }, ['staleCheckIn'], `/organizations/${ORG_ID}#devices`],
-    ['no policy assigned', { setup: { policyAssigned: false } }, ['noPolicy'], '/configuration-policies'],
+    ['no policy assigned', { setup: { policyAssigned: false } }, ['noPolicy'], orgConfigPolicies(ORG_ID)!],
   ])('%s', (_name, overrides, expectedKeys, href) => {
     const result = derive(readiness(overrides))!;
     expect(keys(result.setup)).toEqual(expectedKeys);
@@ -226,7 +227,8 @@ describe('helpers', () => {
     expect(repairHref('contacts', ORG_ID)).toBe(`/organizations/${ORG_ID}#contacts`);
     expect(repairHref('billing', ORG_ID)).toBe(`/organizations/${ORG_ID}#billing`);
     expect(repairHref('settings', ORG_ID)).toBe(`/settings/organizations/${ORG_ID}`);
-    expect(repairHref('policies', ORG_ID)).toBe('/configuration-policies');
+    expect(repairHref('policies', ORG_ID)).toBe(orgConfigPolicies(ORG_ID));
+    expect(repairHref('policies', ORG_ID)).toContain(ORG_ID);
   });
 
   // #3699 — the org card renders `{{count}} devices`; the org-scoped projection
@@ -391,13 +393,15 @@ describe('search', () => {
 });
 
 describe('hash', () => {
-  it('serialises lens and filter explicitly so a localStorage default can never override a chosen value', () => {
-    expect(serializeBoardHash({ lens: 'both', filter: 'all' })).toBe('lens=both&filter=all');
-    expect(serializeBoardHash({ lens: 'setup', filter: 'trial' })).toBe('lens=setup&filter=trial');
+  it('serialises lens, filter and sort explicitly so a localStorage default can never override a chosen value', () => {
+    expect(serializeBoardHash({ lens: 'both', filter: 'all', sort: 'manual', search: '' })).toBe('lens=both&filter=all&sort=manual');
+    expect(serializeBoardHash({ lens: 'setup', filter: 'trial', sort: 'name', search: 'a&b' })).toBe('lens=setup&filter=trial&sort=name&q=a%26b');
   });
 
   it('parses its own output, with or without the leading #', () => {
     expect(parseBoardHash('#lens=setup&filter=archived')).toEqual({ lens: 'setup', filter: 'archived' });
+    expect(parseBoardHash('lens=setup&filter=trial&sort=name&q=a%26b%20%2B1')).toEqual({ lens: 'setup', filter: 'trial', sort: 'name', search: 'a&b +1' });
+    expect(parseBoardHash('sort=nope&q=')).toBeUndefined();
     expect(parseBoardHash('lens=account')).toEqual({ lens: 'account' });
     expect(parseBoardHash('filter=openTickets')).toEqual({ filter: 'openTickets' });
   });
