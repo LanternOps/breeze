@@ -1,0 +1,218 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import AuditLogViewer from './AuditLogViewer';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const SIZE = 25;
+
+const entry = (n: number) => ({
+  id: `e${n}`,
+  timestamp: '2026-10-01T12:00:00.000Z',
+  user: { name: `Person ${n}`, email: '', role: 'user' },
+  action: 'user.login',
+  resource: 'Item',
+  resourceType: 'user',
+  details: '{}',
+  changes: { before: {}, after: {} },
+});
+const respond = (body: unknown, status = 200) =>
+  ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
+
+/** A trail of `size` lines, newest first, paged and counted as the API does it. */
+let trail: number[] = [];
+const answer = (url: string): Response => {
+  const [path, search] = url.split('?');
+  if (!path!.startsWith('/audit-logs')) return respond({ data: [] });
+  const query = new URLSearchParams(search);
+  const from = (Number(query.get('page')) - 1) * SIZE;
+  const total = query.get('skipCount') === 'true' ? -1 : trail.length;
+  return respond({
+    data: trail.slice(from, from + SIZE).map(entry),
+    pagination: { total, totalPages: total < 0 ? -1 : Math.ceil(total / SIZE) },
+  });
+};
+const range = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+const people = () => screen.getAllByText(/^Person /).map((node) => Number(node.textContent!.slice(7)));
+const listQueries = () => fetchMock.mock.calls
+  .map(([url]) => String(url))
+  .filter((url) => /^\/audit-logs(\/search)?\?/.test(url))
+  .map((url) => new URLSearchParams(url.split('?')[1]));
+const pagesRead = () => listQueries().map((query) => query.get('page'));
+const more = () => screen.getByRole('button', { name: 'Load more' });
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/audit');
+  trail = range(1, 60);
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url) => answer(String(url)));
+});
+
+describe('the audit trail loads more', () => {
+  it('adds the next lines below the ones shown, until there are none', async () => {
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 25');
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(screen.getByTestId('audit-shown')).toHaveTextContent('Showing 25');
+
+    fireEvent.click(more());
+    await screen.findByText('Person 50');
+    expect(people()).toEqual(range(1, 50));
+    expect(screen.getByTestId('audit-shown')).toHaveTextContent('Showing 50 of 60');
+
+    fireEvent.click(more());
+    await screen.findByText('Person 60');
+    expect(people()).toEqual(range(1, 60));
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(listQueries().map((query) => query.get('skipCount'))).toEqual(['true', null, 'true']);
+  });
+
+  it('shows a line once when new ones came in above meanwhile', async () => {
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 25');
+    trail = [101, 102, ...trail];
+    fireEvent.click(more());
+    await screen.findByText('Person 48');
+    expect(people()).toEqual(range(1, 48));
+  });
+
+  it('a further read that fails keeps the lines and can be tried again', async () => {
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 25');
+    fetchMock.mockImplementationOnce(async () => respond({ error: 'boom' }, 500));
+    fireEvent.click(more());
+    expect(await screen.findByTestId('audit-more-error')).toBeInTheDocument();
+    expect(people()).toEqual(range(1, 25));
+    expect(screen.queryByTestId('audit-error')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('Person 50');
+    expect(people()).toEqual(range(1, 50));
+    expect(screen.queryByTestId('audit-more-error')).toBeNull();
+  });
+
+  it('an uncounted trail that ends with a full read says so after the last press', async () => {
+    trail = range(1, 25);
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 25');
+    fireEvent.click(more());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull());
+    expect(people()).toEqual(range(1, 25));
+    expect(screen.getByTestId('audit-shown')).toHaveTextContent('Showing 25 of 25');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('a reload shows as many lines as before, and Back does not step through them', async () => {
+    const before = window.history.length;
+    const first = render(<AuditLogViewer />);
+    await screen.findByText('Person 25');
+    fireEvent.click(more());
+    await screen.findByText('Person 50');
+    expect(window.location.hash).toBe('#page=2');
+    expect(window.history.length).toBe(before);
+
+    first.unmount();
+    fetchMock.mockClear();
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 50');
+    expect(people()).toEqual(range(1, 50));
+    expect(pagesRead()).toEqual(['1', '2']);
+  });
+
+  it('a late answer for more lines does not join another filter', async () => {
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 25');
+    let late!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { late = resolve; }));
+    fireEvent.click(more());
+    trail = [7];
+    act(() => { window.location.hash = '#action=script'; });
+    await waitFor(() => expect(people()).toEqual([7]));
+    await act(async () => late(respond({ data: [entry(99)], pagination: { total: 60, totalPages: 3 } })));
+    expect(people()).toEqual([7]);
+  });
+});
+
+describe('the audit trail stays on screen while it is read', () => {
+  const hold = () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    fetchMock.mockImplementation(async (url) => {
+      if (String(url).startsWith('/audit-logs')) await gate;
+      return answer(String(url));
+    });
+    return () => act(async () => finish());
+  };
+
+  it('shows Filters, Export and the column names before the first answer', async () => {
+    const finish = hold();
+    render(<AuditLogViewer />);
+    await waitFor(() => expect(listQueries()).toHaveLength(1));
+    expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export Logs' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Timestamp' })).toBeInTheDocument();
+    expect(screen.getByTestId('audit-loading')).toHaveTextContent('Loading');
+    expect(screen.queryByTestId('audit-empty')).toBeNull();
+    await finish();
+    expect(await screen.findByText('Person 1')).toBeInTheDocument();
+    expect(screen.queryByTestId('audit-loading')).toBeNull();
+  });
+
+  it('keeps the filter panel and what is typed in it, and marks the lines as old', async () => {
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 25');
+    const finish = hold();
+    act(() => { window.location.hash = '#action=script'; });
+    await waitFor(() => expect(screen.getByTestId('audit-list')).toHaveAttribute('aria-busy', 'true'));
+    expect(screen.getByText('Person 1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.change(await screen.findByTestId('audit-details-search'), { target: { value: 'printer' } });
+    await finish();
+    await waitFor(() => expect(screen.getByTestId('audit-list')).toHaveAttribute('aria-busy', 'false'));
+    expect(screen.getByTestId('audit-details-search')).toHaveValue('printer');
+  });
+
+  it('Clear empties an open filter panel', async () => {
+    window.history.replaceState(null, '', '/audit#q=printer');
+    render(<AuditLogViewer />);
+    await screen.findByText('Person 1');
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    expect(await screen.findByTestId('audit-details-search')).toHaveValue('printer');
+    fireEvent.click(screen.getByTestId('audit-clear-filters'));
+    await waitFor(() => expect(screen.getByTestId('audit-details-search')).toHaveValue(''));
+  });
+
+  it('never shows the lines of one organization on the record of another', async () => {
+    const view = render(<AuditLogViewer orgId="o1" />);
+    await screen.findByText('Person 25');
+    const finish = hold();
+    view.rerender(<AuditLogViewer orgId="o2" />);
+    expect(screen.queryByText('Person 1')).toBeNull();
+    await finish();
+  });
+});
+
+describe('the details of a line', () => {
+  it('open in a dialog with the time as the list has it, and Escape closes them', async () => {
+    render(<AuditLogViewer timezone="Asia/Tokyo" />);
+    await screen.findByText('Person 1');
+    const row = screen.getByText('Person 1').closest('tr')!;
+    const time = within(row).getByText(/2026/).textContent!;
+    const open = within(row).getByRole('button', { name: 'View details' });
+    open.focus();
+    fireEvent.click(open);
+    const dialog = screen.getByRole('dialog', { name: 'Audit Log Detail' });
+    expect(within(dialog).getByText((_, node) => node?.tagName === 'P' && node.textContent === `Timestamp: ${time}`)).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(open).toHaveFocus();
+  });
+});

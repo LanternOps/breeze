@@ -1460,7 +1460,6 @@
     "auditLogDetail": {
       "title": "Dettaglio log di audit",
       "subtitle": "{{action}} su {{resource}}",
-      "close": "Chiudi",
       "activitySummary": "Riepilogo attività",
       "changesSnapshot": "Snapshot modifiche",
       "before": "Prima",
@@ -1508,13 +1507,6 @@
         "fieldsUpdated_one": "{{count}} campo aggiornato",
         "fieldsUpdated_other": "{{count}} campi aggiornati",
         "reviewFullSnapshot": "Rivedi snapshot completo"
-      },
-      "pagination": {
-        "showingRange": "Visualizzazione {{from}}-{{to}}",
-        "showingOf": "Visualizzazione {{from}}-{{to}} di {{total}}",
-        "previous": "Precedente",
-        "page": "Pagina {{page}}",
-        "next": "Avanti"
       },
       "results": {
         "success": "Riuscita",

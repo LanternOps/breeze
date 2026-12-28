@@ -1460,7 +1460,6 @@
     "auditLogDetail": {
       "title": "Detalhe do log de auditoria",
       "subtitle": "{{action}} em {{resource}}",
-      "close": "Fechar",
       "activitySummary": "Resumo da atividade",
       "changesSnapshot": "Snapshot de alterações",
       "before": "Antes",
@@ -1508,13 +1507,6 @@
         "fieldsUpdated_one": "{{count}} campo atualizado",
         "fieldsUpdated_other": "{{count}} campos atualizados",
         "reviewFullSnapshot": "Revisar snapshot completo"
-      },
-      "pagination": {
-        "showingRange": "Mostrando {{from}}-{{to}}",
-        "showingOf": "Mostrando {{from}}-{{to}} de {{total}}",
-        "previous": "Anterior",
-        "page": "Página {{page}}",
-        "next": "Próximo"
       },
       "results": {
         "success": "Bem-sucedida",

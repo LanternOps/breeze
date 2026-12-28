@@ -1460,7 +1460,6 @@
     "auditLogDetail": {
       "title": "Audit Log Detail",
       "subtitle": "{{action}} on {{resource}}",
-      "close": "Close",
       "activitySummary": "Activity Summary",
       "changesSnapshot": "Changes Snapshot",
       "before": "Before",
@@ -1508,13 +1507,6 @@
         "fieldsUpdated_one": "{{count}} field updated",
         "fieldsUpdated_other": "{{count}} fields updated",
         "reviewFullSnapshot": "Review full snapshot"
-      },
-      "pagination": {
-        "showingRange": "Showing {{from}}-{{to}}",
-        "showingOf": "Showing {{from}}-{{to}} of {{total}}",
-        "previous": "Previous",
-        "page": "Page {{page}}",
-        "next": "Next"
       },
       "results": {
         "success": "Succeeded",
