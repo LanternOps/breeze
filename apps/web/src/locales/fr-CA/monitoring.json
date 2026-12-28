@@ -859,7 +859,7 @@
       "failing": "L’interrogation échoue",
       "noAgent": "Aucun agent ne peut la joindre",
       "noTemplate": "Aucun modèle SNMP",
-      "assetMoved": "L’appareil a été déplacé",
+      "assetMoved": "L’imprimante a été déplacée",
       "neverPolled": "Pas encore interrogée"
     },
     "supply": {
@@ -868,6 +868,7 @@
       "spaceLeft": "{{percent}} % d’espace libre",
       "level": "{{label}} : reste {{percent}} %"
     },
+    "asOf": "En date du {{date}}",
     "flags": {
       "lowToner": "Toner bas",
       "noToner": "Toner épuisé"
@@ -892,7 +893,11 @@
       "noMatch": "Aucune imprimante ne correspond à ces filtres",
       "runsOutUnknown": "On ne sait pas quelles imprimantes seront à court dans les 14 jours"
     },
-    "truncated": "Affichage des {{count}} premières imprimantes. Choisissez une organisation pour voir le reste.",
+    "truncated": "Affichage des {{count}} premières imprimantes ; les chiffres ci-dessus ne comptent que celles-ci.",
+    "narrow": {
+      "orgOrSite": "Choisissez une organisation ou un emplacement pour tout voir.",
+      "site": "Choisissez un emplacement pour tout voir."
+    },
     "error": "Impossible de charger les imprimantes",
     "errors": {
       "forbidden": "Vous n'avez pas accès aux imprimantes dans ce périmètre."
@@ -936,13 +941,17 @@
       },
       "coverage": "{{covered}} jours sur {{days}}",
       "partial": "Relevés à partir du {{date}}",
+      "withoutReadings_one": "{{count}} imprimante n’a aucun relevé sur cette période et n’est pas répertoriée.",
+      "withoutReadings_other": "{{count}} imprimantes n’ont aucun relevé sur cette période et ne sont pas répertoriées.",
+      "withoutReadings_many": "{{count}} d’imprimantes n’ont aucun relevé sur cette période et ne sont pas répertoriées.",
       "break": {
         "reset": "Compteur réinitialisé le {{date}}",
         "implausibleJump": "Saut de compteur le {{date}}, non compté"
       },
       "empty": "Aucun relevé sur cette période",
-      "truncated": "Affichage d’une partie de ce rapport. Choisissez une organisation pour voir le reste.",
-      "error": "Impossible de charger le rapport d’utilisation"
+      "truncated": "Affichage d’une partie de ce rapport.",
+      "error": "Impossible de charger le rapport d’utilisation",
+      "tooLarge": "Ce rapport est trop volumineux. Choisissez une période plus courte (366 jours au plus) ou limitez-le à une organisation ou à un emplacement."
     },
     "csv": {
       "organization": "Organisation",
@@ -966,6 +975,6 @@
       "replaced": "Consommables remplacés",
       "notes": "Remarques sur le compteur"
     },
-    "estimatesMissing": "L’historique des consommables est trop long pour être lu : aucune estimation d’épuisement n’est affichée. Les consommables bas sont comptés d’après leur seul niveau. Choisissez une organisation ou un site pour voir les estimations."
+    "estimatesMissing": "L’historique des consommables est trop long pour être lu : aucune estimation d’épuisement n’est affichée. Les consommables bas sont comptés d’après leur seul niveau."
   }
 }

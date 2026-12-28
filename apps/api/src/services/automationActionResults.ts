@@ -1,5 +1,5 @@
 import type { RemediationTrigger } from '@breeze/shared';
-import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import {
   db,
   getCurrentDbAccessContext,
@@ -1014,6 +1014,40 @@ export async function stampClaimedAutomationActionOutcome(input: {
   const changed = await db.update(automationActionResults).set({ ...patch, updatedAt: new Date() })
     .where(and(...stateCas(row))).returning({ id: automationActionResults.id });
   return changed.length === 1;
+}
+
+/**
+ * #15407 — close a device's later actions as skipped INSIDE the dispatch
+ * transaction that records why the device is left out, so both commit or roll
+ * back together and no replay can find a later action still `pending`.
+ *
+ * Pending-only, and like the claim it relies on the run's FOR KEY SHARE that
+ * transaction already holds. It must not take the run FOR UPDATE: two devices
+ * of one run upgrading at once would deadlock. Does not reconcile or publish
+ * (nothing is committed yet); the caller reconciles after commit. Returns how
+ * many actions were closed.
+ */
+export async function skipLaterAutomationActionsInDispatch(input: {
+  runId: string;
+  deviceId: string;
+  afterActionIndex: number;
+  message: string;
+}): Promise<number> {
+  assertInDispatchTransaction('skipLaterAutomationActionsInDispatch');
+  const now = new Date();
+  const closed = await db.update(automationActionResults).set({
+    status: 'skipped',
+    terminalSource: 'dispatch',
+    message: input.message,
+    completedAt: now,
+    updatedAt: now,
+  }).where(and(
+    eq(automationActionResults.runId, input.runId),
+    eq(automationActionResults.deviceId, input.deviceId),
+    gt(automationActionResults.actionIndex, input.afterActionIndex),
+    eq(automationActionResults.status, 'pending'),
+  )).returning({ id: automationActionResults.id });
+  return closed.length;
 }
 
 export async function applyAutomationActionTerminal(input: {

@@ -12,6 +12,8 @@ describe('ApiKeyList status filter select accessible name (#7156)', () => {
 
 // #9950: expiry used to show only in the View modal.
 describe('ApiKeyList expiry column', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
   const base = {
     keyPrefix: 'brz_abc',
     scopes: ['devices:read'],
@@ -21,7 +23,9 @@ describe('ApiKeyList expiry column', () => {
     rateLimit: null,
   };
 
-  it('shows the expiry date, or Never for a key without one', () => {
+  it('shows the expiry date in the language of the person, or Never for a key without one', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
     const expiresAt = '2027-01-15T12:00:00.000Z';
     render(
       <ApiKeyList
@@ -31,9 +35,9 @@ describe('ApiKeyList expiry column', () => {
         ]}
       />,
     );
-    expect(screen.getByRole('columnheader', { name: 'Expires' })).toBeInTheDocument();
-    expect(screen.getByTestId('api-key-expires-k-dated').textContent).toBe(new Date(expiresAt).toLocaleDateString());
-    expect(screen.getByTestId('api-key-expires-k-open').textContent).toBe('Never');
+    expect(screen.getByRole('columnheader', { name: 'Läuft ab' })).toBeInTheDocument();
+    expect(screen.getByTestId('api-key-expires-k-dated').textContent).toBe('15.1.2027');
+    expect(screen.getByTestId('api-key-expires-k-open').textContent).toBe('Niemals');
   });
 });
 

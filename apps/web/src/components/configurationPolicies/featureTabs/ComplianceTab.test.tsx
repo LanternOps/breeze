@@ -346,6 +346,12 @@ describe('ComplianceTab', () => {
       expect(savedRules()[0]).toMatchObject({ softwareName: 'Contoso Agent', versionOperator: 'any', softwareVersion: '' });
     });
 
+    it('does not offer "above" a version, which the check reads as "at least"', () => {
+      open({ type: 'required_software', softwareName: 'Contoso Agent' });
+      const offered = [...screen.getByLabelText<HTMLSelectElement>('Operator').options].map((o) => o.value);
+      expect(offered).toEqual(['any', 'eq', 'gte', 'lte']);
+    });
+
     it('shows a stored rule without an operator as "any version", which is how it is checked', () => {
       open({ type: 'required_software', softwareName: 'Contoso Agent' });
       expect(screen.getByLabelText<HTMLSelectElement>('Operator').selectedOptions[0]!.textContent).toBe('Any version');
@@ -356,6 +362,8 @@ describe('ComplianceTab', () => {
       ['exact', 'eq'],
       ['maximum', 'lte'],
       ['GTE', 'gte'],
+      // The check treats "above" as "at least": the form says what is checked.
+      ['gt', 'gte'],
     ])('shows the stored operator "%s" as what it means and keeps it', async (stored, shown) => {
       open({ type: 'required_software', softwareName: 'Contoso Agent', softwareVersion: '2', versionOperator: stored });
       expect(screen.getByLabelText('Operator')).toHaveValue(shown);

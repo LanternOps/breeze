@@ -57,6 +57,7 @@ const TAB_PAGES = [
   'monitoring/MonitoringPage',
   'monitoring/MonitorsListPage',
   'organizations/board/OrganizationsBoardPage',
+  'onedrive/OneDriveFleetPage',
   'pam/PamPage',
   'remote/RemoteToolsPage',
   'security/EdrPage',

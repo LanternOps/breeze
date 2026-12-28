@@ -22,7 +22,7 @@ Breeze Defaults  (lowest priority — read-only, always present)
 
 **Managed by** says who owns a policy and can edit it. A policy is managed at one of two scopes:
 
-- **One organization**: the policy belongs to a single customer organization and can only apply within that organization. The policy list shows **Managed by &lt;organization&gt;** under its name.
+- **One organization**: the policy belongs to a single customer organization and can only apply within that organization. The policy list names it in the **Managed by** column.
 - **Your MSP** (MSP-managed): the policy belongs to your partner account and can apply across **every** organization you manage. Use this for fleet-wide standards you want enforced everywhere without recreating the policy per customer. An MSP-managed policy applies to nothing until you choose where it applies (see [Where a policy applies](#where-a-policy-applies)).
 
 A new policy is managed by a sensible default, shown on the **Managed by** line before you first save it:
@@ -78,6 +78,8 @@ Remove and Reset to parent ask first, and say how many devices the change reache
 </Aside>
 
 ### Deleting a baseline
+
+Delete a policy from its row in the list, or with **More actions → Delete Policy** on its own page. The question names the policy and says how many devices it targets directly.
 
 A policy that other policies inherit from cannot be deleted while those children still reference it — the delete is refused with a list of the policies that need to be moved off it first (deleted, or given a different or no parent) before the baseline itself can be removed. This prevents deleting a widely-used baseline from silently un-configuring every policy built on it.
 
@@ -194,7 +196,7 @@ What a copy carries:
 
 ## Activating a policy
 
-A policy is **Active** or **Inactive**. Only an active policy's settings reach the devices it applies to. Activate and Deactivate are buttons in the policy header, and each states its reach.
+A policy is **Active** or **Inactive**. Only an active policy's settings reach the devices it applies to. Activate and Deactivate are in the policy header, and in the **More actions** menu of its row in the list. Each states its reach.
 
 - **Activate** on a policy that already applies somewhere reads **Activate · reaches N devices** and switches it on.
 - **Activate** on a new policy, or on one that applies nowhere yet, asks where it applies first. The **Applies to** editor opens with nothing pre-selected; the organization selected in the switcher is offered first. Add at least one target and click **Activate · reaches N devices**: the targets are saved, then the policy is activated. If the targets cannot be saved, nothing is activated and the policy stays inactive. Or click **Don't apply yet**: the policy is saved inactive and applies nowhere.
@@ -522,14 +524,14 @@ GET /policies/compliance/device/:deviceId
 
 Every Breeze deployment ships with a built-in set of **Breeze Defaults** that sit at the bottom of the resolution hierarchy. These defaults are read-only — you cannot edit or delete them — but every policy you create at any level overrides them.
 
-To inspect the current defaults, navigate to **Fleet → Config Policies → Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every setting that Breeze ships with, shows its current value, and indicates whether it is **Active** (in effect for devices with no overriding policy) or **Not enforced** (the feature is present in defaults but not turned on by default).
+To inspect the current defaults, navigate to **Fleet → Config Policies → Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every setting that Breeze ships with, shows its current value, and indicates whether it is **Active** (in effect for devices with no overriding policy), **Off by default** (a default that switches the feature off), or **Not enforced** (the feature is present in defaults but not turned on by default). Search finds a feature by name or description.
 
 Examples of shipped defaults:
 
 | Setting | Default state |
 |---------|---------------|
 | Remote Access | Active (on) |
-| PAM / UAC capture | Not enforced (off by default) |
+| PAM / UAC capture | Off by default |
 | Vulnerability Scanning | Not enforced (off by default) |
 
 Each row on the Defaults page includes a **Create override policy** shortcut that opens the policy editor pre-configured for that feature, so you can add a partner- or org-level override without navigating away.
