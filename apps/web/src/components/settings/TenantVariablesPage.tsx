@@ -13,8 +13,12 @@ import { useDefaultOwnerScope, type OwnerScope } from '@/hooks/useDefaultOwnerSc
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
+import { ListPager } from '../shared/list/ListPager';
 import { PageHeader } from '../shared/PageHeader';
+import { SortableTh } from '../shared/SortableTh';
 import { useDiscardGuard } from './useDiscardGuard';
+import { useSortedPages } from './useSortedPages';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -139,6 +143,8 @@ export default function TenantVariablesPage() {
   const claims = useJwtClaims();
   const isSystemScope = claims.status === 'resolved' && claims.claims.scope === 'system';
   const mayManagePartnerRows = isSystemScope || (isPartnerScope && mayManageAll);
+  // A session of one organization has no page for its record.
+  const mayOpenOrg = claims.status === 'resolved' && claims.claims.scope !== 'organization' && can('organizations', 'read');
   const partnerOnly = isPartnerScope && orgScope.scope === 'all';
 
   const [variables, setVariables] = useState<TenantVariable[]>([]);
@@ -341,6 +347,15 @@ export default function TenantVariablesPage() {
     const matchesDescription = (variable.description ?? '').toLowerCase().includes(normalizedSearch);
     return matchesKey || matchesDescription;
   });
+  const list = useSortedPages({
+    rows: filteredVariables,
+    testId: 'tenant-variables',
+    valueOf: {
+      key: (variable) => variable.key,
+      scope: (variable) => (variable.ownerScope === 'partner' ? t('tenantVariablesPage.editor.allOrgs') : variable.orgName),
+      description: (variable) => variable.description
+    }
+  });
   const scopeFilters: { value: ScopeFilter; label: string; testId: string }[] = [
     { value: 'all', label: t('tenantVariablesPage.filters.scopeAll'), testId: 'tenant-variable-filter-scope-all' },
     { value: 'partner', label: t('tenantVariablesPage.editor.allOrgs'), testId: 'tenant-variable-filter-scope-partner' },
@@ -379,7 +394,10 @@ export default function TenantVariablesPage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center" data-testid="tenant-variables-toolbar">
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              list.resetPage();
+            }}
             placeholder={t('tenantVariablesPage.filters.searchPlaceholder')}
             aria-label={t('tenantVariablesPage.filters.searchLabel')}
             className="h-9 min-w-48 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -395,7 +413,10 @@ export default function TenantVariablesPage() {
                 <button
                   key={filter.value}
                   type="button"
-                  onClick={() => setScopeFilter(filter.value)}
+                  onClick={() => {
+                    setScopeFilter(filter.value);
+                    list.resetPage();
+                  }}
                   aria-pressed={scopeFilter === filter.value}
                   className={`rounded px-2.5 py-1 text-xs font-medium transition ${
                     scopeFilter === filter.value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
@@ -435,19 +456,20 @@ export default function TenantVariablesPage() {
           <p className="text-sm text-muted-foreground">{t('tenantVariablesPage.noMatches.description')}</p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="rounded-lg border">
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="px-4 py-2">{t('tenantVariablesPage.fields.key')}</th>
+                <SortableTh {...list.column('key', t('tenantVariablesPage.fields.key'))} className="px-4 py-2" />
                 <th className="px-4 py-2">{t('tenantVariablesPage.fields.value')}</th>
-                <th className="px-4 py-2">{t('tenantVariablesPage.fields.scope')}</th>
-                <th className="px-4 py-2">{t('tenantVariablesPage.fields.description')}</th>
+                <SortableTh {...list.column('scope', t('tenantVariablesPage.fields.scope'))} className="px-4 py-2" />
+                <SortableTh {...list.column('description', t('tenantVariablesPage.fields.description'))} className="px-4 py-2" />
                 <th className="px-4 py-2" />
               </tr>
             </thead>
             <tbody>
-              {filteredVariables.map((variable) => (
+              {list.pageRows.map((variable) => (
                 <tr key={variable.id} className="border-t" data-testid={`tenant-variable-row-${variable.key}`}>
                   <td className="px-4 py-2 font-mono text-xs">{`{{var.${variable.key}}}`}</td>
                   <td className="px-4 py-2">
@@ -470,6 +492,8 @@ export default function TenantVariablesPage() {
                       >
                         {t('tenantVariablesPage.editor.allOrgs')}
                       </span>
+                    ) : variable.orgId && variable.orgName && mayOpenOrg ? (
+                      <EntityLink kind="org" id={variable.orgId} name={variable.orgName} tone="muted" className="text-xs" />
                     ) : (
                       <span className="text-xs text-muted-foreground">
                         {variable.orgName ?? t('tenantVariablesPage.editor.thisOrg')}
@@ -512,6 +536,8 @@ export default function TenantVariablesPage() {
               ))}
             </tbody>
           </table>
+          </div>
+          {list.pager && <ListPager {...list.pager} />}
         </div>
       )}
       </StateRegion>
@@ -699,7 +725,11 @@ export default function TenantVariablesPage() {
             <>
               <p className="font-medium">{t('tenantVariablesPage.delete.usedBy', { count: usage.totalScripts })}</p>
               <ul className="mt-1 list-disc pl-5">
-                {usage.scripts.map((script) => <li key={script.id}>{script.name}</li>)}
+                {usage.scripts.map((script) => (
+                  <li key={script.id}>
+                    {can('scripts', 'read') ? <EntityLink kind="script" id={script.id} name={script.name} /> : script.name}
+                  </li>
+                ))}
               </ul>
               {usage.totalScripts > usage.scripts.length && (
                 <p className="mt-1 text-muted-foreground">
