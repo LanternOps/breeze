@@ -147,6 +147,57 @@ describe('the address moves while a form holds unsaved text', () => {
   });
 });
 
+describe('a drawer with typed text is closed', () => {
+  const DRAWERS = [
+    ['a rule', 'rule=r-1', 'routing-rule-drawer', 'Night shift', 'routing-discard'],
+    ['an escalation policy', 'escalation=ep-1', 'escalation-policy-drawer', 'On-call', 'escalation-discard'],
+    ['a new rule', 'routing-add-rule', 'routing-rule-drawer', '', 'routing-discard'],
+    ['a new escalation policy', 'escalation-new', 'escalation-policy-drawer', '', 'escalation-discard'],
+    ['the "Everything else" row', 'routing-default-edit', 'routing-rule-drawer', null, 'routing-discard'],
+  ] as const;
+  const openDrawer = async (how: string, drawerId: string) => {
+    const link = how.includes('=');
+    window.history.replaceState(null, '', `/alerts/delivery${link ? `#${how}` : ''}`);
+    render(<DeliveryPage />);
+    if (!link) fireEvent.click(await screen.findByTestId(how));
+    return screen.findByTestId(drawerId);
+  };
+  const change = async (drawer: HTMLElement, name: string | null) => {
+    if (name === null) fireEvent.click(within(drawer).getByTestId('routing-rule-channel-ch-1'));
+    else fireEvent.change(within(drawer).getByTestId(/^(routing-rule|escalation)-name$/), { target: { value: 'Typed' } });
+    await act(async () => {});
+  };
+  const WAYS = {
+    Escape: (drawer: HTMLElement) => fireEvent.keyDown(drawer, { key: 'Escape' }),
+    Cancel: (drawer: HTMLElement, id: string) => fireEvent.click(within(drawer).getByTestId(`${id}-cancel`)),
+  };
+
+  it.each(DRAWERS.flatMap((row) => (['Escape', 'Cancel'] as const).map((way) => [way, ...row] as const)))(
+    '%s in %s asks once; Cancel keeps the text, agreeing closes', async (way, _what, how, drawerId, name, question) => {
+      const drawer = await openDrawer(how, drawerId);
+      await change(drawer, name);
+      WAYS[way](drawer, drawerId);
+      const dialog = (await screen.findByTestId(`${question}-dialog`)).closest<HTMLElement>('[role="dialog"]')!;
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId(`${question}-dialog`)).toBeNull());
+      if (name === null) expect(within(drawer).getByTestId('routing-rule-channel-ch-1')).toBeChecked();
+      else expect(within(drawer).getByDisplayValue('Typed')).toBeInTheDocument();
+      WAYS[way](drawer, drawerId);
+      fireEvent.click(await screen.findByTestId(`${question}-confirm`));
+      await waitFor(() => expect(screen.queryByTestId(drawerId)).toBeNull());
+      expect(screen.queryByTestId(`${question}-dialog`)).toBeNull();
+      expect(window.location.hash).toBe('');
+    });
+
+  it.each(DRAWERS)('%s: closes without a question when nothing was changed', async (_what, how, drawerId, _name, question) => {
+    const drawer = await openDrawer(how, drawerId);
+    await act(async () => {});
+    fireEvent.keyDown(drawer, { key: 'Escape' });
+    expect(screen.queryByTestId(drawerId)).toBeNull();
+    expect(screen.queryByTestId(`${question}-dialog`)).toBeNull();
+  });
+});
+
 it.each([
   ['channel', 'channel-link-failed'],
   ['rule', 'routing-link-failed'],

@@ -24,7 +24,9 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
   const editing = form.record;
   const drawer = { open: creating || editing !== null, policy: creating ? null : editing };
   const [dirty, setDirty] = useState(false);
-  const closeDrawer = () => { setCreating(false); setDirty(false); form.close(); };
+  const [askingDiscard, setAskingDiscard] = useState(false);
+  const closeDrawer = () => { setAskingDiscard(false); setCreating(false); setDirty(false); form.close(); };
+  const requestClose = () => { if (dirty) setAskingDiscard(true); else closeDrawer(); };
   const { setUnsaved } = form;
   const handleDirtyChange = useCallback((value: boolean) => { setDirty(value); setUnsaved(value && !creating); }, [creating, setUnsaved]);
   const [deleting, setDeleting] = useState<EditableEscalationPolicy | null>(null);
@@ -92,11 +94,12 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
         </ul>
       )}
       {drawer.open && (
-        <EscalationPolicyDrawer key={drawer.policy?.id ?? 'new'} open policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={closeDrawer} onDirtyChange={handleDirtyChange} />
+        <EscalationPolicyDrawer key={drawer.policy?.id ?? 'new'} open policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={requestClose} onDirtyChange={handleDirtyChange} />
       )}
       <DiscardQuestion
         title={t('deliveryPage.escalation.discardTitle')} testId="escalation-discard" unsaved={drawer.open && dirty}
-        open={form.left} onStay={form.stay} onDiscard={closeDrawer}
+        open={askingDiscard || form.left} onDiscard={closeDrawer}
+        onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
       />
       <ConfirmDialog
         open={deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
