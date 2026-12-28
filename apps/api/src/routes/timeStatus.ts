@@ -16,6 +16,7 @@ import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import {
   fleetScope,
   fleetDomainFiltersSchema,
+  fleetListQuerySchema,
   fleetReportFiltersSchema,
   listFleetTimeStatus,
   FleetTimeForbidden,
@@ -131,7 +132,7 @@ async function csvResponse(
 }
 timeStatusRoutes.get(
   '/',
-  zValidator('query', fleetReportFiltersSchema),
+  zValidator('query', fleetListQuerySchema),
   async (c) =>
     c.json(await listFleetTimeStatus(c.req.valid('query'), c.get('auth'))),
 );
