@@ -925,6 +925,12 @@
       "numberHint": "{{mod}}1–9 per aprire",
       "thisCustomerOnly": "Solo questo cliente",
       "partnerWide": "Intero partner",
+      "openThen": {
+        "device": "Apri un dispositivo, poi {{tab}}",
+        "policy": "Apri un criterio, poi {{tab}}",
+        "baseline": "Apri una linea di base, poi {{tab}}",
+        "organization": "Apri le impostazioni di un’organizzazione, poi {{tab}}"
+      },
       "siteTabs": {
         "policies": "Criteri di configurazione",
         "details": "Dettagli"
@@ -3601,6 +3607,7 @@
     },
     "objects": {
       "sites": "siti",
+      "organizations": "organizzazioni",
       "catalogItems": "articoli del catalogo",
       "configurationPolicies": "criteri di configurazione",
       "peripheralPolicies": "criteri per le periferiche",
