@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} sauté{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "Le ticket a déjà cette valeur. Rien n’a été modifié.",
+      "allUnchanged_other": "Les {{count}} tickets ont déjà cette valeur. Rien n’a été modifié.",
+      "allMerged": "Rien n’a été supprimé : un ticket fusionné ne peut pas être restauré, il est donc laissé de côté.",
       "failedSuffix": ", {{failed}} échoué",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "modifié par quelqu’un d’autre",
         "ticketPartnerUnresolvable": "partenaire de ticket insoluble",
         "ticketMerged": "fusionné dans un autre ticket",
+        "unchanged": "déjà à cette valeur",
         "assigneeNotEligible": "la personne ne peut pas travailler sur le ticket",
         "other": "Autres erreurs"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "Retirer l’assignation de {{count}} tickets ?",
       "openSteps_one": "{{count}} d’entre eux a des étapes de liste de contrôle non terminées.",
       "openSteps_other": "{{count}} d’entre eux ont des étapes de liste de contrôle non terminées.",
+      "unchanged_one": "{{count}} autre ticket a déjà cette valeur et reste tel quel.",
+      "unchanged_other": "{{count}} autres tickets ont déjà cette valeur et restent tels quels.",
       "closeAnyway": "Fermer quand même"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "Supprimer {{count}} ticket ?",
       "title_other": "Supprimer {{count}} tickets ?",
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
+      "merged_one": "{{count}} ticket fusionné est laissé de côté, car un ticket fusionné ne peut pas être restauré.",
+      "merged_other": "{{count}} tickets fusionnés sont laissés de côté, car un ticket fusionné ne peut pas être restauré.",
       "confirm": "Supprimer les tickets"
     },
     "rowDeleteDialog": {

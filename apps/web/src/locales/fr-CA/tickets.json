@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} sauté{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "Le billet a déjà cette valeur. Rien n’a été modifié.",
+      "allUnchanged_other": "Les {{count}} billets ont déjà cette valeur. Rien n’a été modifié.",
+      "allMerged": "Rien n’a été supprimé : un billet fusionné ne peut pas être restauré, il est donc laissé de côté.",
       "failedSuffix": ", {{failed}} échoué",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "modifié par quelqu’un d’autre",
         "ticketPartnerUnresolvable": "partenaire du billet introuvable",
         "ticketMerged": "fusionné dans un autre billet",
+        "unchanged": "déjà à cette valeur",
         "assigneeNotEligible": "la personne ne peut pas travailler sur le billet",
         "other": "autres erreurs"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "Retirer l’assignation de {{count}} billets?",
       "openSteps_one": "{{count}} d’entre eux a des étapes de liste de vérification non terminées.",
       "openSteps_other": "{{count}} d’entre eux ont des étapes de liste de vérification non terminées.",
+      "unchanged_one": "{{count}} autre billet a déjà cette valeur et reste tel quel.",
+      "unchanged_other": "{{count}} autres billets ont déjà cette valeur et restent tels quels.",
       "closeAnyway": "Fermer quand même"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "Supprimer {{count}} billet ?",
       "title_other": "Supprimer {{count}} billets ?",
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
+      "merged_one": "{{count}} billet fusionné est laissé de côté, car un billet fusionné ne peut pas être restauré.",
+      "merged_other": "{{count}} billets fusionnés sont laissés de côté, car un billet fusionné ne peut pas être restauré.",
       "confirm": "Supprimer les billets"
     },
     "rowDeleteDialog": {

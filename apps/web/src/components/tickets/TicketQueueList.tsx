@@ -33,6 +33,9 @@ interface Props {
   hideOrg?: boolean;
   /** The same for the device name (the device record's Tickets tab). */
   hideDevice?: boolean;
+  /** The subject is a link to the ticket, for a new tab or its address. Not on
+   *  the Tickets page, where a row opens its ticket in place. */
+  linkSubject?: boolean;
   /** The host moves the selection with ArrowUp/ArrowDown itself (TicketsPage's
    *  window-level j/k hook). Otherwise the list moves focus between rows. */
   hostHandlesArrowKeys?: boolean;
@@ -78,7 +81,7 @@ function OwnerBadge({ ticket, t }: { ticket: TicketSummary; t: TFunction }) {
   );
 }
 
-function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hideDevice = false, hostHandlesArrowKeys = false, rowActions }: Props) {
+function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hideDevice = false, linkSubject = false, hostHandlesArrowKeys = false, rowActions }: Props) {
   const { t } = useTranslation('tickets');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const anyBulkSelected = (bulkSelectedIds?.size ?? 0) > 0;
@@ -183,7 +186,8 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
                 links: the whole row is the select target, and an anchor inside it
                 (the org name used to be one) captures clicks in the middle of the
                 row and navigates away instead of opening the ticket (#9564). The
-                workbench header carries the org record link. */}
+                workbench header carries the org record link. `linkSubject` is no
+                exception: that link opens the row's own ticket. */}
             <div
               id={queueOptionId(ticket.id)}
               role="option"
@@ -210,7 +214,7 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
               )}
             >
               <div className="min-w-0 flex-1 basis-full @xl:basis-0">
-                <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} hideDevice={hideDevice} />
+                <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} hideDevice={hideDevice} linkSubject={linkSubject} />
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs">
                 <OwnerBadge ticket={ticket} t={t} />

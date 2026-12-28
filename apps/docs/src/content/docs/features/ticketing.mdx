@@ -291,7 +291,7 @@ Select tickets with the checkboxes in the list and an action bar slides up from 
 - **Bulk status** -- move a batch to New, Open, Pending, On hold, or Closed.
 - **Bulk delete** -- soft-delete every selected ticket at once (Partner Admins and Org Admins only; see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)). A confirm dialog shows the count before anything is deleted.
 
-Every bulk change asks before it is sent, naming the number of tickets and the new value. The message after it says how many tickets were not changed, and why.
+Every bulk change asks before it is sent, naming the number of tickets and the new value. Tickets that have the value already, as far as the list shows, are not counted and stay as they are; the question says how many. Merged tickets are left out of **Bulk delete**, because a merged ticket cannot be restored. The message after a change says how many tickets were not changed, and why.
 
 You can act on up to 100 tickets at once. Resolving is intentionally excluded from bulk actions: every resolution needs a per-ticket resolution note, so tickets are resolved individually from the workbench.
 
@@ -691,7 +691,7 @@ The Parts card on the ticket rail lets you record physical or consumable items u
 
 Open **Service & Billing → Timesheets** (`/timesheet`) to see a week-at-a-glance view of all your time entries, grouped by day with billable totals. Billable amounts -- here and in the ticket's Time & Billing rail -- are totalled **per currency**; if a technician's week spans organizations that bill in different currencies, you see one total per currency rather than a single combined figure. Use the week navigation buttons to move backwards and forwards. Technicians with a wildcard-permission admin role can switch to any other technician's timesheet via the dropdown.
 
-The **Not approved** tab lists the finished entries that nobody has approved yet, from every week and every organization, newest first. Admins see those of all technicians, can narrow the list to one technician, and can approve the entries they tick; everyone else sees their own. **Open in week** shows an entry on its technician's weekly timesheet, where it can be edited.
+The **Not approved** tab lists the finished entries that nobody has approved yet, from every week and every organization, newest first. Admins see those of all technicians, can narrow the list to one technician, and can approve the entries they tick; everyone else sees their own. An entry that was changed, approved or deleted since you read it is left out of the approval, and the message names it. **Open in week** shows an entry on its technician's weekly timesheet, where it can be edited.
 
 Admins can select one or more completed entries and click **Approve selected** to mark them approved. Approved entries become immutable for non-admins. When an admin saves a change to an approved entry, its approval is removed, and the message says that the entry has to be approved again.
 

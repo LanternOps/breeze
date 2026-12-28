@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { fetchMock, toastMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), toastMock: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock, registerOrgIdProvider: vi.fn() }));
 const refused = vi.hoisted(() => new Set<string>());
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !refused.has(`${r}:${a}`) }) }));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 
 import { writeLocalePreference } from '../../lib/appearance';
+import { useOrgStore } from '../../stores/orgStore';
 import MigrationWindowList from './MigrationWindows';
 import CloseStep from './CloseStep';
 import OrgTicketsTab from '../organizations/record/OrgTicketsTab';
@@ -114,8 +115,27 @@ describe('MigrationWindowList — organizations and numbers', () => {
     await waitFor(() => expect(orgFetch).toHaveBeenCalled());
     const query = new URLSearchParams(orgFetch.mock.calls[0]![0].split('?')[1]);
     expect(query.get('imported')).toBe('true');
+    expect(query.get('showMerged')).toBe('true');
     expect(query.has('statusGroup')).toBe(false);
     expect(query.has('status')).toBe(false);
+  });
+
+  it('says which tickets the link shows', () => {
+    show();
+    expect(screen.getByTestId(`ticket-import-window-links-note-${WINDOW_ID}`)).toHaveTextContent(
+      'The links open every imported ticket of an organization, of all windows and including merged ones. Deleted tickets are not listed.',
+    );
+  });
+
+  it.each([['off', false], ['external', true], ['native', true]] as const)('service management %s: the link is there only when the tab is', (mode, there) => {
+    useOrgStore.setState({ serviceManagementMode: mode });
+    try {
+      show();
+      expect(screen.queryByRole('link', { name: 'Imported tickets of Acme' }) !== null).toBe(there);
+      expect(screen.queryByTestId(`ticket-import-window-links-note-${WINDOW_ID}`) !== null).toBe(there);
+    } finally {
+      useOrgStore.setState({ serviceManagementMode: 'native' });
+    }
   });
 
   it('an organization with no imported ticket has no such link', () => {

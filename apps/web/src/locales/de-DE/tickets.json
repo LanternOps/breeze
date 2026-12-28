@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} übersprungen{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "Das Ticket hat diesen Wert bereits. Es wurde nichts geändert.",
+      "allUnchanged_other": "Die {{count}} Tickets haben diesen Wert bereits. Es wurde nichts geändert.",
+      "allMerged": "Es wurde nichts gelöscht: Ein zusammengeführtes Ticket lässt sich nicht wiederherstellen und wird daher ausgelassen.",
       "failedSuffix": ", {{failed}} fehlgeschlagen",
       "reasonsSuffix": "— {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "von jemand anderem geändert",
         "ticketPartnerUnresolvable": "Ticketpartner unlösbar",
         "ticketMerged": "in ein anderes Ticket zusammengeführt",
+        "unchanged": "hatten diesen Wert bereits",
         "assigneeNotEligible": "Person darf das Ticket nicht bearbeiten",
         "other": "andere Fehler"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "Zuweisung von {{count}} Tickets aufheben?",
       "openSteps_one": "{{count}} davon hat offene Checklistenschritte.",
       "openSteps_other": "{{count}} davon haben offene Checklistenschritte.",
+      "unchanged_one": "{{count}} weiteres Ticket hat diesen Wert bereits und bleibt, wie es ist.",
+      "unchanged_other": "{{count}} weitere Tickets haben diesen Wert bereits und bleiben, wie sie sind.",
       "closeAnyway": "Trotzdem schließen"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "{{count}}-Ticket löschen?",
       "title_other": "{{count}} Tickets löschen?",
       "message": "Dadurch werden sie aus allen Warteschlangen ausgeblendet. Ein Administrator kann sie aus dem Archiv wiederherstellen.",
+      "merged_one": "{{count}} zusammengeführtes Ticket wird ausgelassen, weil es sich nicht wiederherstellen lässt.",
+      "merged_other": "{{count}} zusammengeführte Tickets werden ausgelassen, weil sie sich nicht wiederherstellen lassen.",
       "confirm": "Tickets löschen"
     },
     "rowDeleteDialog": {

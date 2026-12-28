@@ -4,6 +4,20 @@ import { showToast } from '../shared/Toast';
 /** Aggregate outcome of a POST /tickets/bulk call. */
 export interface BulkResult { updated: number; skipped: number; failed: number; total: number; skippedReasons?: Record<string, number> }
 
+/** The page's own reason: the ticket had the value already and was not sent. */
+export const UNCHANGED = 'UNCHANGED';
+
+/** Tickets of a selection that a bulk change does not send, and why. */
+export interface LeftOut { ids: string[]; reason: typeof UNCHANGED | 'TICKET_MERGED' }
+
+/** The answer over the whole selection: what was not sent counts as skipped. */
+export const withLeftOut = (result: BulkResult, { ids, reason }: LeftOut): BulkResult => (ids.length === 0 ? result : {
+  ...result,
+  skipped: result.skipped + ids.length,
+  total: result.total + ids.length,
+  skippedReasons: { ...result.skippedReasons, [reason]: (result.skippedReasons?.[reason] ?? 0) + ids.length },
+});
+
 type TFunction = ReturnType<typeof useTranslation>['t'];
 
 // Human-readable labels for bulk-skip reason codes returned by POST /tickets/bulk.
@@ -17,6 +31,7 @@ function skipReasonLabel(code: string, t: TFunction): string {
     TICKET_PARTNER_UNRESOLVABLE: t('tickets:ticketsPage.bulk.reason.ticketPartnerUnresolvable'),
     TICKET_MERGED: t('tickets:ticketsPage.bulk.reason.ticketMerged'),
     ASSIGNEE_NOT_ELIGIBLE: t('tickets:ticketsPage.bulk.reason.assigneeNotEligible'),
+    [UNCHANGED]: t('tickets:ticketsPage.bulk.reason.unchanged'),
     OTHER: t('tickets:ticketsPage.bulk.reason.other'),
   };
   return labels[code] ?? labels.OTHER!;

@@ -2137,6 +2137,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "La aprobación masiva falló. Reintentar.",
+          "approvalCheckFailed": "No se pudieron volver a leer las entradas elegidas, así que no se aprobó nada. Reintentar.",
           "saveEntryFailed": "No se pudo guardar la entrada. Reintentar.",
           "loadTimesheetFailed": "No se pudo cargar la hoja de horas.",
           "refreshTimesheetFailed": "No se pudo actualizar la hoja de horas. Es posible que las entradas de abajo estén desactualizadas.",
@@ -2146,6 +2147,9 @@
           "bulkSkipped": "{{updated}} actualizado, {{skipped}} omitido ({{reasons}})",
           "bulkApproved": "{{count}} aprobado",
           "bulkUnapproved": "{{count}} no aprobado",
+          "leftOut_one": "Se omitió {{count}} entrada porque entretanto se modificó, se aprobó o se eliminó: {{entries}}",
+          "leftOut_other": "Se omitieron {{count}} entradas porque entretanto se modificaron, se aprobaron o se eliminaron: {{entries}}",
+          "andMore": "{{entries}} y {{count}} más",
           "entryUpdated": "Entrada actualizada",
           "entryMoved": "Entrada actualizada. Ahora figura en el día {{day}}, en la semana del {{week}}.",
           "entryMovedNotKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Si se guardó, la entrada figura ahora en el día {{day}}, en la semana del {{week}}. Revise allí antes de volver a intentarlo.",

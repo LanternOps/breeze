@@ -2137,6 +2137,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
+          "approvalCheckFailed": "Non è stato possibile rileggere le voci scelte, quindi non è stato approvato nulla. Riprova.",
           "saveEntryFailed": "Impossibile salvare la voce. Riprova.",
           "loadTimesheetFailed": "Impossibile caricare la scheda attività.",
           "refreshTimesheetFailed": "Impossibile aggiornare la scheda attività. Le voci qui sotto potrebbero non essere aggiornate.",
@@ -2146,6 +2147,9 @@
           "bulkSkipped": "{{updated}} aggiornato, {{skipped}} saltato ({{reasons}})",
           "bulkApproved": "{{count}} approvato",
           "bulkUnapproved": "{{count}} non approvato",
+          "leftOut_one": "{{count}} voce è stata esclusa perché nel frattempo è stata modificata, approvata o eliminata: {{entries}}",
+          "leftOut_other": "{{count}} voci sono state escluse perché nel frattempo sono state modificate, approvate o eliminate: {{entries}}",
+          "andMore": "{{entries}} e altre {{count}}",
           "entryUpdated": "Voce aggiornata",
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",

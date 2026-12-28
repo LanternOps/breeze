@@ -2137,6 +2137,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Wiederholen.",
+          "approvalCheckFailed": "Die gewählten Einträge konnten nicht erneut gelesen werden, daher wurde nichts genehmigt. Wiederholen.",
           "saveEntryFailed": "Eintrag konnte nicht gespeichert werden. Wiederholen.",
           "loadTimesheetFailed": "Der Stundenzettel konnte nicht geladen werden.",
           "refreshTimesheetFailed": "Der Stundenzettel konnte nicht aktualisiert werden. Die Einträge unten sind möglicherweise veraltet.",
@@ -2146,6 +2147,9 @@
           "bulkSkipped": "{{updated}} aktualisiert, {{skipped}} übersprungen ({{reasons}})",
           "bulkApproved": "{{count}} genehmigt",
           "bulkUnapproved": "{{count}} nicht genehmigt",
+          "leftOut_one": "{{count}} Eintrag wurde ausgelassen, weil er inzwischen geändert, genehmigt oder gelöscht wurde: {{entries}}",
+          "leftOut_other": "{{count}} Einträge wurden ausgelassen, weil sie inzwischen geändert, genehmigt oder gelöscht wurden: {{entries}}",
+          "andMore": "{{entries}} und {{count}} weitere",
           "entryUpdated": "Eintrag aktualisiert",
           "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
           "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",

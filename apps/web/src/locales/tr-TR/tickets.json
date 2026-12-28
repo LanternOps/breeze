@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} atlandı{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "Bilet zaten bu değere sahip. Hiçbir şey değiştirilmedi.",
+      "allUnchanged_other": "{{count}} bilet zaten bu değere sahip. Hiçbir şey değiştirilmedi.",
+      "allMerged": "Hiçbir şey silinmedi: birleştirilmiş bir bilet geri yüklenemez, bu yüzden dışarıda bırakılır.",
       "failedSuffix": ", {{failed}} başarısız oldu",
       "reasonsSuffix": "— {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "başkası tarafından değiştirildi",
         "ticketPartnerUnresolvable": "bilet ortağı çözülemiyor",
         "ticketMerged": "başka bir biletle birleştirildi",
+        "unchanged": "zaten bu değerde",
         "assigneeNotEligible": "kişi bu bilet üzerinde çalışamaz",
         "other": "diğer hatalar"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "{{count}} biletin ataması kaldırılsın mı?",
       "openSteps_one": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
       "openSteps_other": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
+      "unchanged_one": "{{count}} bilet daha zaten bu değere sahip ve olduğu gibi kalır.",
+      "unchanged_other": "{{count}} bilet daha zaten bu değere sahip ve olduğu gibi kalır.",
       "closeAnyway": "Yine de kapat"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "{{count}} bileti silinsin mi?",
       "title_other": "{{count}} bilet silinsin mi?",
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
+      "merged_one": "{{count}} birleştirilmiş bilet dışarıda bırakılır, çünkü birleştirilmiş bir bilet geri yüklenemez.",
+      "merged_other": "{{count}} birleştirilmiş bilet dışarıda bırakılır, çünkü birleştirilmiş bir bilet geri yüklenemez.",
       "confirm": "Biletleri sil"
     },
     "rowDeleteDialog": {

@@ -2,7 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import '@/lib/i18n';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { CreateVulnTicketModal } from './CreateVulnTicketModal';
-import type { GroupFinding } from '../../lib/api/vulnerabilities';
+import { createVulnTicket, type GroupFinding } from '../../lib/api/vulnerabilities';
+
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<object>()), fetchWithAuth }));
 
 function finding(overrides: Partial<GroupFinding> = {}): GroupFinding {
   return {
@@ -85,6 +88,20 @@ describe('CreateVulnTicketModal', () => {
     fireEvent.change(screen.getByTestId('vuln-ticket-note'), { target: { value: 'Handle during the next window' } });
     fireEvent.click(screen.getByTestId('vuln-ticket-submit'));
     expect(onSubmit).toHaveBeenCalledWith({ title: 'Patch it', priority: 'high', note: 'Handle during the next window' });
+  });
+
+  it('the whole request: the findings by id; organization, device, category and source come from them on the server', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 201, json: async () => ({ success: true, tickets: [{ ticketId: 't-1', orgId: 'org-1', findingCount: 2 }], skipped: [] }) });
+    let sent: Promise<unknown> | undefined;
+    render(<CreateVulnTicketModal findings={[finding()]} defaultTitle="Remediate Chrome" busy={false} onCancel={() => {}}
+      onSubmit={(payload) => { sent = createVulnTicket(['dv-1', 'dv-2'], payload); }} />);
+    fireEvent.change(screen.getByTestId('vuln-ticket-note'), { target: { value: ' After hours ' } });
+    fireEvent.change(screen.getByTestId('vuln-ticket-priority'), { target: { value: 'high' } });
+    fireEvent.click(screen.getByTestId('vuln-ticket-submit'));
+    await sent;
+    expect(fetchWithAuth.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(init.body)])).toEqual([
+      ['/vulnerabilities/tickets', 'POST', { deviceVulnerabilityIds: ['dv-1', 'dv-2'], title: 'Remediate Chrome', priority: 'high', note: 'After hours' }],
+    ]);
   });
 
   it('asks before it drops what somebody typed, also on a click beside it', () => {

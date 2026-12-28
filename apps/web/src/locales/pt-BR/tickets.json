@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} ignorados{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "O chamado já tem esse valor. Nada foi alterado.",
+      "allUnchanged_other": "Os {{count}} chamados já têm esse valor. Nada foi alterado.",
+      "allMerged": "Nada foi excluído: um chamado mesclado não pode ser restaurado, por isso fica de fora.",
       "failedSuffix": ", {{failed}} falharam",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "modificado por outra pessoa",
         "ticketPartnerUnresolvable": "parceiro do chamado não resolvível",
         "ticketMerged": "mesclado em outro chamado",
+        "unchanged": "já com esse valor",
         "assigneeNotEligible": "a pessoa não pode trabalhar no chamado",
         "other": "outros erros"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "Remover a atribuição de {{count}} chamados?",
       "openSteps_one": "{{count}} deles tem etapas do checklist em aberto.",
       "openSteps_other": "{{count}} deles têm etapas do checklist em aberto.",
+      "unchanged_one": "Mais {{count}} chamado já tem esse valor e fica como está.",
+      "unchanged_other": "Mais {{count}} chamados já têm esse valor e ficam como estão.",
       "closeAnyway": "Fechar mesmo assim"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "Excluir {{count}} chamado?",
       "title_other": "Excluir {{count}} chamados?",
       "message": "Isso os oculta de todas as filas; um administrador pode restaurá-los em Arquivados.",
+      "merged_one": "{{count}} chamado mesclado fica de fora, porque um chamado mesclado não pode ser restaurado.",
+      "merged_other": "{{count}} chamados mesclados ficam de fora, porque um chamado mesclado não pode ser restaurado.",
       "confirm": "Excluir chamados"
     },
     "rowDeleteDialog": {

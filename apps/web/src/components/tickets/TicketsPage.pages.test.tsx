@@ -222,7 +222,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
     await listed(101);
     selectAll();
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     expect(apply()).toBeDisabled();
     expect(apply()).toHaveAttribute('title', 'At most 100 tickets can be changed at once.');
     expect(screen.getByTestId('tickets-bulk-delete')).toBeDisabled();
@@ -231,7 +231,7 @@ describe('selection over pages (F6, F12, F14)', () => {
   it('while the rows are those of another page, nothing can be selected and no bulk action starts', async () => {
     render(<TicketsPage />);
     fireEvent.click(await listed(3));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     let release!: () => void;
     gate = (url) => (url.includes('page=2&') ? new Promise<void>((r) => { release = r; }) : undefined);
     resetTypingCadence();
@@ -320,7 +320,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     selectAll();
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
     fireEvent.click(await listed(101));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
     expect(screen.queryByTestId('tickets-bulk-delete-dialog')).toBeNull();
@@ -376,6 +376,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     ['tickets-bulk-assignee', 'u-2', 'Assign 2 tickets to Dana?', { action: 'assign', assigneeId: 'u-2' }],
     ['tickets-bulk-assignee', 'unassign', 'Unassign 2 tickets?', { action: 'assign', assigneeId: null }],
   ])('a change of several tickets (%s: %s) asks with their number and the new value', async (field, value, question, body) => {
+    rowOf = (n) => ticket(n, { assignedTo: 'user-1', assigneeName: 'Kim' });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
     fireEvent.click(await listed(2));
@@ -416,7 +417,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = async () => { throw new TypeError('Failed to fetch'); };
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     act(() => { const b = screen.getByTestId('tickets-bulk-apply'); b.click(); b.click(); });
     act(() => { const b = screen.getByTestId('tickets-bulk-question-confirm'); b.click(); b.click(); });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
@@ -430,7 +431,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
@@ -445,7 +446,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     for (const id of ['tickets-bulk-apply', 'tickets-bulk-delete']) {
@@ -459,12 +460,75 @@ describe('selection over pages (F6, F12, F14)', () => {
     expect(screen.getByTestId('tickets-bulk-delete')).toBeEnabled();
   });
 
+  describe('tickets that a bulk change leaves out', () => {
+    const tickAndChoose = async (count: number, box: string, value: string) => {
+      render(<TicketsPage />);
+      for (let n = 1; n <= count; n += 1) fireEvent.click(await listed(n));
+      if (box === 'tickets-bulk-assignee') await screen.findByRole('option', { name: 'Dana' });
+      fireEvent.change(screen.getByTestId(box), { target: { value } });
+      fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    };
+
+    it.each([
+      ['tickets-bulk-status', 'pending', { status: 'pending' as const }, 'Set the status of 1 ticket to Pending?'],
+      ['tickets-bulk-assignee', 'u-2', { assignedTo: 'u-2', assigneeName: 'Dana' }, 'Assign 1 ticket to Dana?'],
+      ['tickets-bulk-assignee', 'unassign', { assignedTo: null }, 'Unassign 1 ticket?'],
+    ])('%s %s: those that have the value already are not counted or sent', async (box, value, same, question) => {
+      rowOf = (n) => ticket(n, n <= 2 ? same : { assignedTo: 'user-1', assigneeName: 'Kim' });
+      await tickAndChoose(3, box, value);
+      const dialog = await screen.findByTestId('tickets-bulk-question');
+      expect(dialog).toHaveTextContent(question);
+      expect(dialog).toHaveTextContent('2 more tickets have this value already and stay as they are.');
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
+      await waitFor(() => expect(bulkBodies().map((b) => b.ticketIds)).toEqual([['tk-3']]));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: '1 updated, 2 skipped — 2 had this value already' }));
+      expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull();
+    });
+
+    it('sends nothing when every ticket has the value already, and says so', async () => {
+      await tickAndChoose(2, 'tickets-bulk-status', 'open');
+      expect(showToast).toHaveBeenCalledWith({ type: 'info', message: 'The 2 tickets have this value already. Nothing was changed.' });
+      expect(screen.queryByTestId('tickets-bulk-question')).toBeNull();
+      expect(bulkBodies()).toEqual([]);
+      expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('2 selected');
+    });
+
+    it('a ticket with a status of the team\'s own is not taken for a plain Open one', async () => {
+      rowOf = (n) => ticket(n, { statusName: 'Waiting for parts' });
+      await tickAndChoose(1, 'tickets-bulk-status', 'open');
+      expect(await screen.findByTestId('tickets-bulk-question')).toHaveTextContent('Set the status of 1 ticket to Open?');
+    });
+
+    it('merged tickets are left out of a deletion, with their number and the reason', async () => {
+      history.replaceState(null, '', '/tickets#merged=1');
+      rowOf = (n) => ticket(n, n <= 2 ? { mergedIntoTicketId: 'tk-9' } : {});
+      render(<TicketsPage />);
+      for (const n of [1, 2, 3]) fireEvent.click(await listed(n));
+      fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
+      const dialog = await screen.findByTestId('tickets-bulk-delete-dialog');
+      expect(dialog).toHaveTextContent('Delete 1 ticket?');
+      expect(dialog).toHaveTextContent('2 merged tickets are left out, because a merged ticket cannot be restored.');
+      fireEvent.click(screen.getByTestId('tickets-bulk-delete-confirm'));
+      await waitFor(() => expect(bulkBodies()).toEqual([{ ticketIds: ['tk-3'], action: 'delete' }]));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: '1 deleted, 2 skipped — 2 merged into another ticket' }));
+    });
+
+    it('only merged tickets: nothing is deleted, and it says why', async () => {
+      rowOf = (n) => ticket(n, { mergedIntoTicketId: 'tk-9' });
+      render(<TicketsPage />);
+      fireEvent.click(await listed(1));
+      fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
+      expect(showToast).toHaveBeenCalledWith({ type: 'info', message: 'Nothing was deleted: a merged ticket cannot be restored, so it is left out.' });
+      expect(screen.queryByTestId('tickets-bulk-delete-dialog')).toBeNull();
+    });
+  });
+
   it('a bulk answer does not close a ticket opened meanwhile, also when it leaves the list', async () => {
     let answer!: () => void;
     bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
@@ -494,7 +558,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = async () => json(null);
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));

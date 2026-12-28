@@ -102,6 +102,17 @@ describe('CreateTicketFromAlertDialog', () => {
     }));
   });
 
+  it('the whole request: the alert is in the address; organization, device and source come from it on the server', async () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} initialDescription="CPU at 100 %" />);
+    await screen.findByRole('option', { name: 'Hardware' });
+    fireEvent.change(screen.getByTestId('alert-ticket-category'), { target: { value: CAT_ID } });
+    fireEvent.click(screen.getByTestId('alert-ticket-submit'));
+    await waitFor(() => expect(baseProps.onCreated).toHaveBeenCalled());
+    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [url, JSON.parse(String(init!.body))]);
+    expect(posts).toEqual([[`/alerts/${ALERT_ID}/create-ticket`, { subject: 'CPU pegged on SRV-01', description: 'CPU at 100 %', priority: 'urgent', categoryId: CAT_ID }]]);
+  });
+
   it('is the shared dialog: named by its heading, Escape closes it', () => {
     mockApi();
     render(<CreateTicketFromAlertDialog {...baseProps} />);

@@ -431,6 +431,7 @@
     "showOrgs": "Par organisation",
     "hideOrgs": "Masquer",
     "importedTicketsOf": "Tickets importés de {{org}}",
+    "importedTicketsNote": "Les liens ouvrent tous les tickets importés d’une organisation, de toutes les fenêtres et y compris les tickets fusionnés. Les tickets supprimés n’y figurent pas.",
     "org": "Organisation",
     "tickets": "Nombre de tickets",
     "comments": "Commentaires",

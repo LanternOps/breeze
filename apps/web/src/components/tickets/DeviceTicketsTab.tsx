@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
 import { navigateTo } from '@/lib/navigation';
+import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
 import { fetchWithAuth } from '../../stores/auth';
 import EarlierChats from '../endpointMessages/EarlierChats';
 import { lastPage, ListPager } from '../shared/list/ListPager';
@@ -22,8 +23,8 @@ const openTicket = (ticket: TicketSummary) => void navigateTo(`/tickets/${ticket
 export default function DeviceTicketsTab(props: DeviceTicketsProps) {
   return (
     <>
-      {/* Keyed: another device begins on its own first page. */}
-      <TicketList key={props.deviceId} {...props} />
+      {/* Keyed: nothing read for another device, or for its former organization, stays. */}
+      <TicketList key={`${props.orgId ?? ''}|${props.deviceId}`} {...props} />
       <EarlierChats {...props} />
     </>
   );
@@ -31,12 +32,15 @@ export default function DeviceTicketsTab(props: DeviceTicketsProps) {
 
 function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
-  const [page, setPage] = useState(1);
+  // In the address, beside the open tab, so a reload shows the same tickets.
+  const [pageParam, setPageParam] = useHashParam('tickets.page');
+  const page = pageFromHash(pageParam);
+  const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
   const [config, setConfig] = useState<TicketConfig | null>(null);
-  const read = useRead(`/tickets?deviceId=${deviceId}&sort=newest&limit=${PAGE_SIZE}&page=${page}`, async (url) =>
+  const read = useRead(`/tickets?deviceId=${deviceId}&sort=newest&limit=${PAGE_SIZE}&page=${page}`, async (url, signal) =>
     // Pin to the device's own org: the ambient switcher org would AND to
     // zero rows for a device in another org (#11644).
-    readBody<TicketsAnswer>(await fetchWithAuth(url, orgId ? { orgIdOverride: orgId } : undefined)));
+    readBody<TicketsAnswer>(await fetchWithAuth(url, orgId ? { signal, orgIdOverride: orgId } : { signal })));
   const tickets = read.data?.data ?? NO_TICKETS;
 
   // The pager stays while the next page is read, so its button keeps the focus.
@@ -47,7 +51,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
 
   // The list got shorter than the page shown.
   const pastTheEnd = read.data !== null && tickets.length === 0 && total > 0 && page > last;
-  useEffect(() => { if (pastTheEnd) setPage(last); }, [pastTheEnd, last]);
+  useEffect(() => { if (pastTheEnd) setPage(last); }, [pastTheEnd, last, setPage]);
 
   useEffect(() => {
     let current = true;
@@ -63,7 +67,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
         <p className="p-4 text-sm text-muted-foreground" data-testid="device-tickets-empty">{t('deviceTicketsTab.empty')}</p>
       ) : (
         <div className="rounded-lg border" data-testid={read.data ? 'device-tickets-list' : 'device-tickets-loading'}>
-          <TicketQueueList tickets={tickets} selectedId={null} onSelect={openTicket} loading={read.loading || pastTheEnd} config={config} hideOrg hideDevice />
+          <TicketQueueList tickets={tickets} selectedId={null} onSelect={openTicket} loading={read.loading || pastTheEnd} config={config} hideOrg hideDevice linkSubject />
           {total > PAGE_SIZE && (
             <div className="border-t px-4 py-2">
               <ListPager

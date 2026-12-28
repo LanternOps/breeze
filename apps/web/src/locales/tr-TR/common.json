@@ -2137,6 +2137,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
+          "approvalCheckFailed": "Seçilen girişler yeniden okunamadı, bu yüzden hiçbir şey onaylanmadı. Tekrar dene.",
           "saveEntryFailed": "Giriş kaydedilemedi. Tekrar dene.",
           "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi.",
           "refreshTimesheetFailed": "Zaman çizelgesi yenilenemedi. Aşağıdaki girişler güncel olmayabilir.",
@@ -2146,6 +2147,9 @@
           "bulkSkipped": "{{updated}} güncellendi, {{skipped}} atlandı ({{reasons}})",
           "bulkApproved": "{{count}} onaylandı",
           "bulkUnapproved": "{{count}} onaylanmadı",
+          "leftOut_one": "{{count}} giriş dışarıda bırakıldı, çünkü bu arada değiştirildi, onaylandı veya silindi: {{entries}}",
+          "leftOut_other": "{{count}} giriş dışarıda bırakıldı, çünkü bu arada değiştirildi, onaylandı veya silindi: {{entries}}",
+          "andMore": "{{entries}} ve {{count}} tane daha",
           "entryUpdated": "Giriş güncellendi",
           "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
           "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",

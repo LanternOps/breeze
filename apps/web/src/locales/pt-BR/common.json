@@ -2137,6 +2137,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Falha na aprovação em massa. Tente novamente.",
+          "approvalCheckFailed": "Não foi possível ler de novo os lançamentos escolhidos, por isso nada foi aprovado. Tente novamente.",
           "saveEntryFailed": "Falha ao salvar entrada. Tente novamente.",
           "loadTimesheetFailed": "Não foi possível carregar a folha de ponto.",
           "refreshTimesheetFailed": "Não foi possível atualizar a folha de ponto. As entradas abaixo podem estar desatualizadas.",
@@ -2146,6 +2147,9 @@
           "bulkSkipped": "{{updated}} atualizadas, {{skipped}} ignoradas ({{reasons}})",
           "bulkApproved": "{{count}} aprovadas",
           "bulkUnapproved": "{{count}} desaprovadas",
+          "leftOut_one": "{{count}} lançamento ficou de fora porque foi alterado, aprovado ou excluído nesse meio-tempo: {{entries}}",
+          "leftOut_other": "{{count}} lançamentos ficaram de fora porque foram alterados, aprovados ou excluídos nesse meio-tempo: {{entries}}",
+          "andMore": "{{entries}} e mais {{count}}",
           "entryUpdated": "Entrada atualizada",
           "entryMoved": "Entrada atualizada. Agora ela está em {{day}}, na semana de {{week}}.",
           "entryMovedNotKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Se foi, a entrada agora está em {{day}}, na semana de {{week}}. Verifique ali antes de tentar novamente.",

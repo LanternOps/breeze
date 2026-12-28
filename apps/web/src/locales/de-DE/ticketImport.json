@@ -431,6 +431,7 @@
     "showOrgs": "Pro Organisation",
     "hideOrgs": "Ausblenden",
     "importedTicketsOf": "Importierte Tickets von {{org}}",
+    "importedTicketsNote": "Die Links öffnen alle importierten Tickets einer Organisation, aus allen Fenstern und einschließlich der zusammengeführten. Gelöschte Tickets werden nicht aufgeführt.",
     "org": "Organisation",
     "tickets": "Anzahl Tickets",
     "comments": "Kommentare",

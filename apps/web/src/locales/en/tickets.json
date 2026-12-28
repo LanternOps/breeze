@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} skipped{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "The ticket has this value already. Nothing was changed.",
+      "allUnchanged_other": "The {{count}} tickets have this value already. Nothing was changed.",
+      "allMerged": "Nothing was deleted: a merged ticket cannot be restored, so it is left out.",
       "failedSuffix": ", {{failed}} failed",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "modified by someone else",
         "ticketPartnerUnresolvable": "ticket partner unresolvable",
         "ticketMerged": "merged into another ticket",
+        "unchanged": "had this value already",
         "assigneeNotEligible": "assignee may not work on the ticket",
         "other": "other errors"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "Unassign {{count}} tickets?",
       "openSteps_one": "{{count}} of them has open checklist steps.",
       "openSteps_other": "{{count}} of them have open checklist steps.",
+      "unchanged_one": "{{count}} more ticket has this value already and stays as it is.",
+      "unchanged_other": "{{count}} more tickets have this value already and stay as they are.",
       "closeAnyway": "Close anyway"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "Delete {{count}} ticket?",
       "title_other": "Delete {{count}} tickets?",
       "message": "This hides them from all queues; an admin can restore them from Archived.",
+      "merged_one": "{{count}} merged ticket is left out, because a merged ticket cannot be restored.",
+      "merged_other": "{{count}} merged tickets are left out, because a merged ticket cannot be restored.",
       "confirm": "Delete tickets"
     },
     "rowDeleteDialog": {

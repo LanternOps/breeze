@@ -38,6 +38,9 @@ const week = {
 };
 const jsonRes = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
 
+/** The answer to the read of the chosen entries just before they are approved. */
+const readAgain = (entries: unknown[]) => ({ ok: true, json: async () => ({ data: entries, total: entries.length }) }) as Response;
+
 beforeEach(() => {
   resetWorkTypeCache();
   window.location.hash = '#week=2026-06-08';
@@ -228,6 +231,7 @@ describe('TimesheetPage', () => {
     render(<TimesheetPage />);
     fireEvent.click(await screen.findByTestId('timesheet-select-te-1'));
     fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries?')) return readAgain([entry]);
       if (url === '/time-entries/bulk-approve') return jsonRes({ updated: 0, skipped: 1, skippedReasons: { ENTRY_RUNNING: 1 }, total: 1 });
       if (url.startsWith('/time-entries/timesheet')) return jsonRes(week);
       if (url.startsWith('/users')) return jsonRes([{ id: 'u-1', name: 'Todd', email: 't@x' }]);
@@ -671,6 +675,7 @@ describe('TimesheetPage failed reads', () => {
         return (answers[key] ?? (() => jsonRes(sheetFor(q.get('weekStart')!, []))))();
       }
       if (init?.method) return onMutation();
+      if (url.startsWith('/time-entries?')) return readAgain([entry, other]);
       if (url.startsWith('/users')) return jsonRes([{ id: 'u-1', name: 'Tech One', email: 'a@x' }, { id: 'u-2', name: 'Tech Two', email: 'b@x' }]);
       return jsonRes({});
     });
@@ -992,6 +997,7 @@ describe('the timesheet for an approver', () => {
     showToast.mockReset();
     bulkAnswer = async () => jsonRes({ updated: 1, skipped: 0, skippedReasons: {}, total: 1 });
     fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries?')) return readAgain(Object.values(full));
       if (url === '/time-entries/bulk-approve') return bulkAnswer();
       if (url.startsWith('/time-entries/timesheet')) {
         return jsonRes({ ...week, days: [
@@ -1042,6 +1048,21 @@ describe('the timesheet for an approver', () => {
     expect(JSON.parse(fetchWithAuth.mock.calls.find(([u]) => u === '/time-entries/bulk-approve')![1].body)).toEqual({ ids: ['a', 'solo', 'next'], approve: true });
   });
 
+  it('leaves out of an approval what changed since the week was read, and names it', async () => {
+    const impl = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith('/time-entries?')
+      ? readAgain([{ ...full.a, description: 'something else' }, full.next]) : impl(url, init)));
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-select-next'));
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/time-entries/bulk-approve')).toBe(true));
+    expect(JSON.parse(fetchWithAuth.mock.calls.find(([u]) => u === '/time-entries/bulk-approve')![1].body)).toEqual({ ids: ['next'], approve: true });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: '1 entry was left out, because it was changed, approved or deleted meanwhile: T-2026-0042, patching, 1h 30m',
+    }));
+  });
+
   it('opening a ticked entry for editing takes its tick away', async () => {
     render(<TimesheetPage />);
     fireEvent.click(await screen.findByTestId('timesheet-select-a'));
@@ -1057,7 +1078,7 @@ describe('the timesheet for an approver', () => {
     const impl = fetchWithAuth.getMockImplementation()!;
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith('/time-entries/timesheet')
       ? jsonRes({ ...week, days: [{ ...week.days[0], entries: Array.from({ length: 201 }, (_, i) => ({ ...full.a, id: `e${i}` })) }, ...week.days.slice(1)] })
-      : impl(url, init)));
+      : url.startsWith('/time-entries?') ? readAgain(Array.from({ length: 201 }, (_, i) => ({ ...full.a, id: `e${i}` }))) : impl(url, init)));
     const sentIds = () => fetchWithAuth.mock.calls.filter(([u]) => u === '/time-entries/bulk-approve').map(([, o]) => JSON.parse(o.body).ids.length);
     render(<TimesheetPage />);
     fireEvent.click(await screen.findByTestId('timesheet-select-week'));

@@ -431,6 +431,7 @@
     "showOrgs": "Por organização",
     "hideOrgs": "Ocultar",
     "importedTicketsOf": "Chamados importados de {{org}}",
+    "importedTicketsNote": "Os links abrem todos os chamados importados de uma organização, de todas as janelas e incluindo os mesclados. Chamados excluídos não aparecem.",
     "org": "Organização",
     "tickets": "Chamados",
     "comments": "Comentários",

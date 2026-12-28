@@ -48,6 +48,21 @@ describe('TicketQueueList loading skeleton', () => {
   });
 });
 
+describe('TicketQueueList subject', () => {
+  it('is text, so a click anywhere in the row opens the ticket, unless the host asks for a link', () => {
+    const onSelect = vi.fn();
+    const list = (linkSubject?: boolean) => <TicketQueueList tickets={[makeTicket({ id: 'tk-1' })]} selectedId={null} onSelect={onSelect} loading={false} linkSubject={linkSubject} />;
+    const { rerender } = render(list());
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByText('A ticket'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    rerender(list(true));
+    expect(screen.getByRole('option')).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(screen.getByRole('option'), { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('TicketQueueList type chip (#7900)', () => {
   it('shows the ticket type on each row', () => {
     render(

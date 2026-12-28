@@ -83,6 +83,58 @@ export const FRIENDLY: Record<string, string> = {
   INVALID_RANGE: 'times.endNotAfterStart',
 };
 
+// What an answer adds to an entry to name it: another ticket subject or person's name is not another entry.
+const NAMES: ReadonlySet<string> = new Set(['ticketNumber', 'ticketSubject', 'userName', 'orgName', 'workType']);
+
+/** Whether two reads of an entry say the same about it. */
+export function isSameEntry(a: TsEntry, b: TsEntry): boolean {
+  const [one, other] = [a, b] as unknown as Array<Record<string, unknown>>;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .every((key) => NAMES.has(key) || JSON.stringify(one![key] ?? null) === JSON.stringify(other![key] ?? null));
+}
+
+/** The API lists at most this many entries in one answer. */
+const READ_SIZE = 200;
+
+/**
+ * The entries that are still as they were read, and not approved. The API
+ * reads no entries by their ids: they are found between the first and the last
+ * start of the chosen ones.
+ */
+async function stillAsRead(entries: readonly TsEntry[]): Promise<TsEntry[]> {
+  const starts = entries.map((e) => new Date(e.startedAt).getTime());
+  const people = new Set(entries.map((e) => e.userId));
+  const params = new URLSearchParams({
+    approved: 'false',
+    from: new Date(Math.min(...starts)).toISOString(),
+    to: new Date(Math.max(...starts) + 1).toISOString(),
+  });
+  const [person] = people;
+  if (people.size === 1 && person) params.set('userId', person);
+  const wanted = new Set(entries.map((e) => e.id));
+  const found = new Map<string, TsEntry>();
+  for (let offset = 0, total = 1; offset < total && found.size < wanted.size;) {
+    params.set('limit', String(READ_SIZE));
+    params.set('offset', String(offset));
+    // As the lists of this page: of every organization.
+    const { data, total: all } = await readBody<{ data?: TsEntry[]; total?: number }>(
+      await fetchWithAuth(`/time-entries?${params}`, { skipOrgIdInjection: true }),
+    );
+    if (!Array.isArray(data) || typeof all !== 'number') throw new Error('An answer without entries or their number');
+    for (const entry of data) if (wanted.has(entry.id)) found.set(entry.id, entry);
+    if (data.length === 0) break;
+    offset += data.length;
+    total = all;
+  }
+  return entries.filter((entry) => {
+    const now = found.get(entry.id);
+    return now !== undefined && !now.isApproved && isSameEntry(entry, now);
+  });
+}
+
+/** This many entries are named in a message; the others are counted. */
+const NAMED = 5;
+
 // Why entries were left out of an approval; any other code is "could not be changed".
 const SKIP_REASONS: Record<string, string> = {
   ENTRY_RUNNING: 'skipped.running',
@@ -121,15 +173,44 @@ export function SelectAll({ ids, selected, onChange, label, visibleLabel, testId
 /** What came of an approval; undefined when nothing was sent. */
 export type ApproveOutcome = 'done' | 'notKnown' | 'failed' | undefined;
 
-/** Approve or unapprove entries, and say what came of it. The ref makes two quick presses one request. */
-export function useApproveEntries(): (ids: string[], approve: boolean) => Promise<ApproveOutcome> {
+/**
+ * Approve or unapprove entries, and say what came of it. What is approved is
+ * what the person read: the entries are read again first, and those that are
+ * another by now are left out and named. The ref makes two quick presses one request.
+ */
+export function useApproveEntries(): (entries: readonly TsEntry[], approve: boolean) => Promise<ApproveOutcome> {
   const { t } = useTranslation('common');
   const approving = useRef(false);
-  return useCallback(async (ids, approve) => {
-    if (ids.length === 0 || ids.length > MAX_APPROVE || approving.current) return undefined;
+  return useCallback(async (entries, approve) => {
+    if (entries.length === 0 || entries.length > MAX_APPROVE || approving.current) return undefined;
     approving.current = true;
     const outcome = watchOutcome();
     try {
+      let ids = entries.map((e) => e.id);
+      if (approve) {
+        try {
+          const same = new Set((await stillAsRead(entries)).map((e) => e.id));
+          ids = ids.filter((id) => same.has(id));
+        } catch (err) {
+          // Null: the session ended, and the way to the login page takes over.
+          if (loadErrorFromThrown(err) !== null) showToast({ type: 'error', message: t('longTail.time.TimesheetPage.errors.approvalCheckFailed') });
+          return 'failed';
+        }
+        const leftOut = entries.filter((e) => !ids.includes(e.id));
+        if (leftOut.length > 0) {
+          const names = leftOut.slice(0, NAMED).map((e) => entryName(t, e)).join('; ');
+          const more = leftOut.length - NAMED;
+          showToast({
+            type: 'warning',
+            message: t('longTail.time.TimesheetPage.toasts.leftOut', {
+              count: leftOut.length,
+              entries: more > 0 ? t('longTail.time.TimesheetPage.toasts.andMore', { entries: names, count: more }) : names,
+            }),
+            duration: 12_000,
+          });
+        }
+        if (ids.length === 0) return 'done';
+      }
       const result = await runAction<{ updated: number; skipped: number; skippedReasons: Record<string, number>; total: number }>({
         request: () => fetchWithAuth('/time-entries/bulk-approve', {
           method: 'POST',

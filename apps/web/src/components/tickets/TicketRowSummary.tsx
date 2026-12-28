@@ -3,6 +3,7 @@ import { Fragment } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { EntityLink } from '../shared/EntityLink';
 import WantsPersonChip from './WantsPersonChip';
 import TicketTypeChip from './TicketTypeChip';
 import { TICKET_ROW_CHIP_CLASS, statusConfig, priorityConfig, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
@@ -100,10 +101,12 @@ interface Props {
   hideOrg?: boolean;
   /** For a host that already pins one device. */
   hideDevice?: boolean;
+  /** The subject links to the ticket; the row around it is the tab stop. */
+  linkSubject?: boolean;
 }
 
 /** Draw it inside an `@container`: a narrow list wraps the chips. */
-export default function TicketRowSummary({ ticket, config, hideOrg = false, hideDevice = false }: Props) {
+export default function TicketRowSummary({ ticket, config, hideOrg = false, hideDevice = false, linkSubject = false }: Props) {
   const { t } = useTranslation('tickets');
   return (
     <>
@@ -112,7 +115,13 @@ export default function TicketRowSummary({ ticket, config, hideOrg = false, hide
           wrap under the subject instead of crushing it. */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @xl:flex-nowrap">
         <span className="shrink-0 font-mono text-xs text-muted-foreground">{ticket.internalNumber ?? '·'}</span>
-        <span className="min-w-0 flex-1 basis-40 truncate text-sm font-medium @xl:flex-initial @xl:basis-auto">{ticket.subject}</span>
+        {linkSubject ? (
+          <span className="flex min-w-0 flex-1 basis-40 text-sm font-medium @xl:flex-initial @xl:basis-auto">
+            <EntityLink kind="ticket" id={ticket.id} name={ticket.subject} tabIndex={-1} testId={`ticket-subject-link-${ticket.id}`} />
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 basis-40 truncate text-sm font-medium @xl:flex-initial @xl:basis-auto">{ticket.subject}</span>
+        )}
         <RowChips ticket={ticket} config={config} t={t} />
       </div>
       {/* Line 2: client, requester, device. Device and requester

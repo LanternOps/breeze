@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} ignorati{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "Il ticket ha già questo valore. Non è stato modificato nulla.",
+      "allUnchanged_other": "I {{count}} ticket hanno già questo valore. Non è stato modificato nulla.",
+      "allMerged": "Non è stato eliminato nulla: un ticket unito non può essere ripristinato, quindi viene escluso.",
       "failedSuffix": ", {{failed}} non riusciti",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "modificato da qualcun altro",
         "ticketPartnerUnresolvable": "partner del ticket non risolvibile",
         "ticketMerged": "unito a un altro ticket",
+        "unchanged": "già con questo valore",
         "assigneeNotEligible": "la persona non può lavorare sul ticket",
         "other": "altri errori"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "Rimuovere l’assegnazione di {{count}} ticket?",
       "openSteps_one": "{{count}} di questi ha passaggi della checklist ancora aperti.",
       "openSteps_other": "{{count}} di questi hanno passaggi della checklist ancora aperti.",
+      "unchanged_one": "{{count}} altro ticket ha già questo valore e resta com'è.",
+      "unchanged_other": "Altri {{count}} ticket hanno già questo valore e restano come sono.",
       "closeAnyway": "Chiudi comunque"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "Eliminare {{count}} ticket?",
       "title_other": "Eliminare {{count}} ticket?",
       "message": "Li nasconde da tutte le code; un amministratore può ripristinarli da Archiviati.",
+      "merged_one": "{{count}} ticket unito viene escluso, perché un ticket unito non può essere ripristinato.",
+      "merged_other": "{{count}} ticket uniti vengono esclusi, perché un ticket unito non può essere ripristinato.",
       "confirm": "Elimina ticket"
     },
     "rowDeleteDialog": {

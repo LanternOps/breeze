@@ -14,7 +14,6 @@ import HashLink from '../shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
 import { BulkBar } from '../shared/list/BulkBar';
 import { lastPage, ListPager } from '../shared/list/ListPager';
-import { shownPage } from '../shared/list/usePagedRead';
 import type { ObjectAction } from '../shared/list/types';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -22,7 +21,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { readBody, useRead } from '../shared/states/useRead';
 import BillingOutcome from './BillingOutcome';
 import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
-import { SelectAll, billedVsWorked, entryName, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { SelectAll, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 
 const PAGE_SIZE = 50;
 const NO_ENTRIES: TsEntry[] = [];
@@ -51,7 +50,8 @@ export default function UnapprovedEntries() {
   const { can } = usePermissions();
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const canApprove = can('*', '*') || isPlatformAdmin;
-  const [techParam, setTechParam] = useHashParam('tech');
+  // Its own key: `tech` is the technician of the week, which stays behind this view.
+  const [techParam, setTechParam] = useHashParam('unapproved.tech');
   const [pageParam, setPageParam] = useHashParam('page');
   const page = pageFromHash(pageParam);
   const tech = canApprove ? techParam : '';
@@ -66,30 +66,38 @@ export default function UnapprovedEntries() {
     if (parsed === null) throw new Error('An answer without entries or their number');
     return parsed;
   });
-  // The rows stay while another page of the same choice is read, never under another technician's name.
-  const kept = useRef<{ tech: string; answer: EntriesAnswer } | null>(null);
-  useEffect(() => {
-    if (data) kept.current = { tech, answer: data };
-    else if (error) kept.current = null;
-  }, [data, error, tech]);
-  const answer = data ?? (error === null && kept.current?.tech === tech ? kept.current.answer : null);
-  const entries = answer?.data ?? NO_ENTRIES;
-  const total = answer?.total ?? 0;
+  const entries = data?.data ?? NO_ENTRIES;
+  // The number and the pager stay while another page is read, so its button
+  // keeps the focus. The rows do not: they are not those that were asked for.
+  const known = useRef<{ tech: string; total: number } | null>(null);
+  if (data) known.current = { tech, total: data.total };
+  const total = known.current?.tech === tech ? known.current.total : null;
   useEffect(() => onTimerChanged(reload), [reload]);
 
   // Approving, or somebody else, emptied the page shown.
-  const pastTheEnd = !loading && answer !== null && entries.length === 0 && total > 0 && page > lastPage(total, PAGE_SIZE);
-  useEffect(() => { if (pastTheEnd) setPageParam(pageToHash(lastPage(total, PAGE_SIZE))); }, [pastTheEnd, total, setPageParam]);
+  const last = lastPage(total ?? 0, PAGE_SIZE);
+  const pastTheEnd = !loading && data !== null && entries.length === 0 && data.total > 0 && page > last;
+  useEffect(() => { if (pastTheEnd) setPageParam(pageToHash(last)); }, [pastTheEnd, last, setPageParam]);
 
-  // Only what is on screen can be approved: a tick goes with its row.
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  // Only what is on screen can be approved, as it was when it was ticked. A
+  // tick ends with its page and technician: dropped during render, so that
+  // going back brings none of them back.
+  const [ticked, setTicked] = useState<ReadonlyMap<string, TsEntry>>(new Map());
+  const choice = `${tech}|${page}`;
+  const [tickedOn, setTickedOn] = useState(choice);
+  if (tickedOn !== choice) {
+    setTickedOn(choice);
+    setTicked(new Map());
+  }
   const listed = entries.map((e) => e.id);
-  const selected = new Set(listed.filter((id) => ticked.has(id)));
-  const tick = (ids: string[], on: boolean) => setTicked(() => {
-    const next = new Set(selected);
-    for (const id of ids) { if (on) next.add(id); else next.delete(id); }
-    return next;
+  const chosen = tickedOn !== choice ? [] : entries.filter((e) => {
+    const then = ticked.get(e.id);
+    return then !== undefined && isSameEntry(then, e);
   });
+  const selected = new Set(chosen.map((e) => e.id));
+  const tick = (ids: string[], on: boolean) => setTicked(new Map(entries
+    .filter((e) => (ids.includes(e.id) ? on : selected.has(e.id)))
+    .map((e) => [e.id, e])));
 
   const approveEntries = useApproveEntries();
   const approve: ObjectAction<TsEntry, never> = {
@@ -98,9 +106,9 @@ export default function UnapprovedEntries() {
     appliesTo: () => true,
     surfaces: ['bulk'],
     run: async () => {
-      const ids = [...selected];
-      const outcome = await approveEntries(ids, true);
-      if (outcome === 'done') setTicked((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+      const sent = selected;
+      const outcome = await approveEntries(chosen, true);
+      if (outcome === 'done') setTicked((prev) => new Map([...prev].filter(([id]) => !sent.has(id))));
       if (outcome === 'done' || outcome === 'notKnown') reload();
     },
   };
@@ -135,7 +143,7 @@ export default function UnapprovedEntries() {
           actions={[approve]}
           gateFor={() => ({ eligible: selected.size, selected: selected.size, reason: null })}
           onRun={(action) => action.run(undefined as never)}
-          onClear={() => setTicked(new Set())}
+          onClear={() => setTicked(new Map())}
           testId="unapproved-bulk"
         />
       )}
@@ -143,17 +151,17 @@ export default function UnapprovedEntries() {
       <StateRegion label={t('longTail.time.TimesheetPage.views.unapproved')}>
         {error ? (
           <LoadErrorState error={error} title={t('longTail.time.TimesheetPage.unapproved.loadFailed')} onRetry={reload} testId="unapproved-error" />
-        ) : answer === null || pastTheEnd ? (
+        ) : total === null || pastTheEnd ? (
           <LoadingState layout="rows" testId="unapproved-loading" />
         ) : total === 0 ? (
           <EmptyState title={t('longTail.time.TimesheetPage.unapproved.empty')} testId="unapproved-empty" />
         ) : (
           <div className="rounded-lg border">
             <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2 text-sm font-medium">
-              {canApprove && <SelectAll ids={listed} selected={selected} onChange={tick} label={t('longTail.time.TimesheetPage.unapproved.selectPage')} testId="unapproved-select-all" />}
+              {canApprove && data && <SelectAll ids={listed} selected={selected} onChange={tick} label={t('longTail.time.TimesheetPage.unapproved.selectPage')} testId="unapproved-select-all" />}
               <span data-testid="unapproved-count">{t('longTail.time.TimesheetPage.unapproved.count', { count: total, shown: formatNumber(total) })}</span>
             </div>
-            <ul className="divide-y">
+            {!data ? <LoadingState layout="rows" testId="unapproved-loading" /> : <ul className="divide-y">
               {entries.map((entry) => (
                 <li key={entry.id} className="flex items-start gap-3 px-4 py-3 text-sm" data-testid={`unapproved-entry-${entry.id}`}>
                   {canApprove && (
@@ -196,11 +204,11 @@ export default function UnapprovedEntries() {
                   </div>
                 </li>
               ))}
-            </ul>
+            </ul>}
             {total > PAGE_SIZE && (
               <div className="border-t px-4 py-2">
                 <ListPager
-                  page={shownPage(page, PAGE_SIZE, total, loading)}
+                  page={page}
                   pageSize={PAGE_SIZE}
                   pageSizes={[PAGE_SIZE]}
                   total={total}

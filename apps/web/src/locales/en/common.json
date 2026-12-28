@@ -2137,6 +2137,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
+          "approvalCheckFailed": "The chosen entries could not be read again, so nothing was approved. Retry.",
           "saveEntryFailed": "Failed to save entry. Retry.",
           "loadTimesheetFailed": "The timesheet could not be loaded.",
           "refreshTimesheetFailed": "The timesheet could not be refreshed. The entries below may be out of date.",
@@ -2146,6 +2147,9 @@
           "bulkSkipped": "{{updated}} updated, {{skipped}} skipped ({{reasons}})",
           "bulkApproved": "{{count}} approved",
           "bulkUnapproved": "{{count}} unapproved",
+          "leftOut_one": "{{count}} entry was left out, because it was changed, approved or deleted meanwhile: {{entries}}",
+          "leftOut_other": "{{count}} entries were left out, because they were changed, approved or deleted meanwhile: {{entries}}",
+          "andMore": "{{entries}} and {{count}} more",
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",

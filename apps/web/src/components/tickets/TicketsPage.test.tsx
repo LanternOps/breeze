@@ -966,7 +966,7 @@ describe('TicketsPage', () => {
     });
 
     it('applying an assignee POSTs action=assign; "Unassign" maps to assigneeId null', async () => {
-      mockListApi([healthy, atRisk, breached]);
+      mockListApi([{ ...healthy, assignedTo: 'u-9', assigneeName: 'Kim' }, atRisk, breached]);
       render(<TicketsPage />);
 
       await screen.findByTestId('ticket-row-tk-healthy');

@@ -25,6 +25,7 @@ const urls = () => fetchWithAuth.mock.calls.map(([url]) => String(url));
 
 describe('DeviceTicketsTab', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/devices/dev-1#tickets');
     navigateTo.mockReset();
     fetchWithAuth.mockReset();
     fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ data: [] }) });
@@ -92,6 +93,50 @@ describe('DeviceTicketsTab', () => {
     await act(async () => { release(); });
     expect(screen.getByTestId('ticket-row-t2')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-row-t1')).toBeNull();
+  });
+
+  it('the page is in the address, beside the open tab, and a reload shows it again', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => answer([ticket(url.includes('page=2') ? 51 : 1)], 63));
+    const { unmount } = render(<DeviceTicketsTab deviceId="dev-1" />);
+    await screen.findByTestId('ticket-row-t1');
+    fireEvent.click(screen.getByTestId('device-tickets-pager-next'));
+    await screen.findByTestId('ticket-row-t51');
+    expect(window.location.hash).toBe('#tickets&tickets.page=2');
+    unmount();
+    fetchWithAuth.mockClear();
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await screen.findByTestId('ticket-row-t51');
+    expect(urls()).toEqual(['/tickets?deviceId=dev-1&sort=newest&limit=50&page=2']);
+  });
+
+  it('a device that moved to another organization is read there; the former read is stopped and its answer dropped', async () => {
+    let release!: () => void;
+    fetchWithAuth.mockImplementation((_url: string, options: { orgIdOverride?: string }) => (options.orgIdOverride === 'org-a'
+      ? new Promise((resolve) => { release = () => resolve(answer([ticket(1)])); })
+      : Promise.resolve(answer([ticket(2)]))));
+    const { rerender } = render(<DeviceTicketsTab deviceId="dev-1" orgId="org-a" />);
+    await waitFor(() => expect(release).toBeDefined());
+    const { signal } = fetchWithAuth.mock.calls[0]![1] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    rerender(<DeviceTicketsTab deviceId="dev-1" orgId="org-b" />);
+    expect(signal.aborted).toBe(true);
+    await screen.findByTestId('ticket-row-t2');
+    await act(async () => { release(); });
+    expect(screen.queryByTestId('ticket-row-t1')).toBeNull();
+  });
+
+  it('the subject is a link to the ticket, and the row stays one tab stop', async () => {
+    fetchWithAuth.mockResolvedValue(answer([ticket(1)]));
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    const link = await screen.findByTestId('ticket-subject-link-t1');
+    expect(link).toHaveTextContent('Printer 1');
+    expect(link).toHaveAttribute('href', '/tickets/t1');
+    expect(link).toHaveAttribute('tabindex', '-1');
+    // A new tab is the browser's: the page stays where it is.
+    fireEvent.click(link, { ctrlKey: true });
+    expect(navigateTo).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    expect(navigateTo.mock.calls).toEqual([['/tickets/t1']]);
   });
 
   it('a failed read offers Retry; a refusal does not', async () => {

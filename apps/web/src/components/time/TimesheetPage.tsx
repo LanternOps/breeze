@@ -39,11 +39,12 @@ import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './
 import { laborHours, billedLaborMinutes } from '@breeze/shared';
 import { laborBreakdown } from './laborBreakdown';
 import UnapprovedEntries from './UnapprovedEntries';
-import { FRIENDLY, MAX_APPROVE, SelectAll, billedVsWorked, entryName, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { FRIENDLY, MAX_APPROVE, SelectAll, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePageHistory } from '../../lib/usePageHistory';
+import { useUnsavedForms } from '../settings/unsavedForms';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -130,9 +131,8 @@ function parseHash(hash: string): { week: string; tech: string | null; entry: st
 }
 
 function writeHash(week: string, tech: string | null): void {
-  const parts: string[] = [`week=${week}`];
-  if (tech) parts.push(`tech=${tech}`);
-  replaceUrl(`#${parts.join('&')}`);
+  // The choices of the other view stay in the address; a named entry does not.
+  replaceUrl(writeHashKeys(window.location.hash, { week: [week], tech: tech ? [tech] : null, entry: null }, []));
 }
 
 // ---------------------------------------------------------------------------
@@ -147,6 +147,12 @@ const DELETE_FRIENDLY: Record<string, string> = {
   ENTRY_BILLED: 'friendly.entryBilled',
   ENTRY_DELETE_LOST: 'friendly.entryDeleteLost',
   ENTRY_NOT_FOUND: 'friendly.entryNotFound',
+};
+
+/** Whether the times of an open form were changed, also to something that cannot be saved. */
+const timesTyped = (edit: TimesEdit): boolean => {
+  const { problem, changed } = planOf(edit);
+  return problem != null || Object.keys(changed ?? {}).length > 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -208,6 +214,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const [week, setWeek] = useHashState<string>(mondayUtc(new Date()), (h) => parseHash(h).week);
   const [tech, setTech] = useHashState<string | null>(null, (h) => parseHash(h).tech ?? undefined);
   const [sheet, setSheet] = useState<TsSheet | null>(null);
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
   const { users, usersFailed, loadUsers } = useTechnicians();
   const [adminDenied, setAdminDenied] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -334,8 +342,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
         return;
       }
       setSheet(body.data);
-      const listed = new Set(keepTicks ? body.data.days.flatMap((d) => d.entries.map((e) => e.id)) : []);
-      setSelected((prev) => new Set([...prev].filter((id) => listed.has(id))));
+      // Nor does one on an entry that now says something else than when it was ticked.
+      const before = new Map(sheetRef.current?.days.flatMap((d) => d.entries).map((e) => [e.id, e]));
+      const same = new Set(keepTicks ? body.data.days.flatMap((d) => d.entries).filter((e) => {
+        const was = before.get(e.id);
+        return was !== undefined && isSameEntry(was, e);
+      }).map((e) => e.id) : []);
+      setSelected((prev) => new Set([...prev].filter((id) => same.has(id))));
       setLoadError(false);
       setDenied(false);
     } catch {
@@ -454,25 +467,42 @@ function WeekTimesheet({ active }: { active: boolean }) {
 
   const approveEntries = useApproveEntries();
   const bulkApprove = useCallback(async (approve: boolean) => {
-    const ids = Array.from(selected);
-    const outcome = await approveEntries(ids, approve);
+    const entries = sheet?.days.flatMap((d) => d.entries).filter((e) => selected.has(e.id)) ?? [];
+    const ids = entries.map((e) => e.id);
+    const outcome = await approveEntries(entries, approve);
     // Only the submitted ids: by now the ticks may belong to another view.
     if (outcome === 'done') setSelected((prev) => new Set(Array.from(prev).filter((id) => !ids.includes(id))));
     if (outcome === 'done' || outcome === 'notKnown') void loadSheet(week, tech);
-  }, [selected, week, tech, loadSheet, approveEntries]);
+  }, [sheet, selected, week, tech, loadSheet, approveEntries]);
 
   // Inline edit
   const editSession = useRef(0);
+  // As the form was opened: only what differs from it is somebody's work.
+  const openedForm = useRef(editForm);
+  const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
+    || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
+  // Another week or technician that the address asks for (Open in week, Back)
+  // closes the form: asked first.
+  const { register: registerForm, leaveViewDialog } = useUnsavedForms({
+    view: viewKey,
+    viewOf: (hash) => {
+      const next = parseHash(hash);
+      return `${next.week}|${next.tech ?? tech ?? ''}`;
+    },
+  });
+  useEffect(() => { registerForm('entry', editDirty); }, [registerForm, editDirty]);
   const startEdit = useCallback((entry: TsEntry) => {
     // Its box goes while it is edited; a tick nobody sees must not be approved.
     setSelected((prev) => new Set([...prev].filter((id) => id !== entry.id)));
     setEditingId(entry.id);
-    setEditForm({
+    const form: EditForm = {
       workTypeId: entry.workTypeId ?? null,
       description: entry.description ?? '',
       isBillable: entry.isBillable,
       hourlyRate: entry.hourlyRate ?? '',
-    });
+    };
+    openedForm.current = form;
+    setEditForm(form);
     setTimesEdit(canEditTimes(entry) ? openTimesEdit(entry.id, entry) : null);
     editSession.current += 1;
   }, [canEditTimes]);
@@ -648,6 +678,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const weekLabel = weekName(week, i18n.language);
 
   return (
+    <>
+    {leaveViewDialog}
     <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
       <div className="flex flex-wrap items-center gap-2">
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
@@ -1098,5 +1130,6 @@ function WeekTimesheet({ active }: { active: boolean }) {
         dialogTestId="timesheet-delete-dialog"
       />
     </div>
+    </>
   );
 }

@@ -534,6 +534,9 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} omitido{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "allUnchanged_one": "El ticket ya tiene este valor. No se cambió nada.",
+      "allUnchanged_other": "Los {{count}} tickets ya tienen este valor. No se cambió nada.",
+      "allMerged": "No se eliminó nada: un ticket fusionado no se puede restaurar, así que se omite.",
       "failedSuffix": ", {{failed}} falló",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -544,6 +547,7 @@
         "concurrentModification": "modificado por alguien más",
         "ticketPartnerUnresolvable": "socio de ticket irresoluble",
         "ticketMerged": "fusionado en otro ticket",
+        "unchanged": "ya con este valor",
         "assigneeNotEligible": "la persona no puede trabajar en el ticket",
         "other": "otros errores"
       }
@@ -559,6 +563,8 @@
       "unassign_other": "¿Quitar la asignación de {{count}} tickets?",
       "openSteps_one": "{{count}} de ellos tiene pasos de la lista de verificación sin terminar.",
       "openSteps_other": "{{count}} de ellos tienen pasos de la lista de verificación sin terminar.",
+      "unchanged_one": "{{count}} ticket más ya tiene este valor y queda como está.",
+      "unchanged_other": "{{count}} tickets más ya tienen este valor y quedan como están.",
       "closeAnyway": "Cerrar de todos modos"
     },
     "bulkDeleteDialog": {
@@ -566,6 +572,8 @@
       "title_one": "¿Eliminar ticket {{count}}?",
       "title_other": "¿Eliminar entradas {{count}}?",
       "message": "Esto los oculta de todas las colas; un administrador puede restaurarlos desde Archivados.",
+      "merged_one": "Se omite {{count}} ticket fusionado, porque un ticket fusionado no se puede restaurar.",
+      "merged_other": "Se omiten {{count}} tickets fusionados, porque un ticket fusionado no se puede restaurar.",
       "confirm": "Eliminar entradas"
     },
     "rowDeleteDialog": {
