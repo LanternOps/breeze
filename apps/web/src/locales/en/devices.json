@@ -4088,6 +4088,19 @@
     "disconnectedNotShadowable": "Disconnected sessions cannot be viewed — no active desktop to capture",
     "cancel": "Cancel"
   },
+  "deviceOptionPicker": {
+    "search": "Search devices",
+    "loading": "Loading devices…",
+    "stale": "Updating device choices. Existing labels are stale until this request completes.",
+    "failed": "Unable to load devices.",
+    "unresolved_one": "A selected device could not be resolved in the authorized scope.",
+    "unresolved_other": "{{count}} selected devices could not be resolved in the authorized scope.",
+    "truncated": "More devices must be loaded before this complete selection can be submitted.",
+    "empty": "No devices found.",
+    "choices": "Device choices",
+    "loadMore": "Load more",
+    "selectAll": "Select all"
+  },
   "possibleReplacementBanner": {
     "decommissionFailed": "Failed to remove the old device",
     "decommissionOldDevice": "Remove old device",

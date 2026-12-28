@@ -4068,6 +4068,19 @@
     "disconnectedNotShadowable": "Las sesiones desconectadas no se pueden ver: no hay escritorio activo para capturar",
     "cancel": "Cancelar"
   },
+  "deviceOptionPicker": {
+    "search": "Buscar dispositivos",
+    "loading": "Cargando dispositivos…",
+    "stale": "Actualizando la lista de dispositivos. Hasta que termine, los nombres mostrados no están al día.",
+    "failed": "No se pudieron cargar los dispositivos.",
+    "unresolved_one": "No se encontró un dispositivo seleccionado dentro de su alcance de acceso.",
+    "unresolved_other": "No se encontraron {{count}} dispositivos seleccionados dentro de su alcance de acceso.",
+    "truncated": "Hay que cargar más dispositivos antes de enviar esta selección completa.",
+    "empty": "No se encontraron dispositivos.",
+    "choices": "Dispositivos disponibles",
+    "loadMore": "Cargar más",
+    "selectAll": "Seleccionar todo"
+  },
   "possibleReplacementBanner": {
     "decommissionFailed": "No se pudo quitar el dispositivo antiguo",
     "decommissionOldDevice": "Quitar dispositivo antiguo",
