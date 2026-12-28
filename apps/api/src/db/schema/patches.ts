@@ -331,6 +331,12 @@ export const devicePatches = pgTable('device_patches', {
   reportedVendor: varchar('reported_vendor', { length: 255 }),
   reportedPackageId: varchar('reported_package_id', { length: 256 }),
   reportedReleaseDate: date('reported_release_date'),
+  // Since when the update has been outstanding on this device (#15191). NULL while
+  // it is installed. Kept while the row is 'missing', because every scan marks the
+  // pending rows missing before it writes the reported ones back. Equal to
+  // `created_at` when the row has been pending since it was created; later when the
+  // clock restarted. See `upsertPendingPatches` and `upsertInstalledPatches`.
+  pendingSince: timestamp('pending_since'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
