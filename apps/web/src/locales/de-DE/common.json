@@ -2867,8 +2867,33 @@
           "clearSites": "Alle Standorte durchsuchen",
           "searchSites": "Standorte suchen",
           "noSites": "Keine Standorte gefunden.",
-          "sitesFailed": "Die Standorte konnten nicht geladen werden."
+          "sitesFailed": "Die Standorte konnten nicht geladen werden.",
+          "missing": {
+            "devices": {
+              "org": "Ausgewählte Geräte, die nicht zu dieser Organisation gehören oder entfernt wurden: {{formattedCount}}",
+              "all": "Ausgewählte Geräte, die für Sie nicht verfügbar sind oder entfernt wurden: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Ausgewählte Standorte, die nicht zu dieser Organisation gehören oder entfernt wurden: {{formattedCount}}",
+              "all": "Ausgewählte Standorte, die für Sie nicht verfügbar sind oder entfernt wurden: {{formattedCount}}"
+            }
+          }
         },
+        "order": "Reihenfolge: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "älteste zuerst"
+          },
+          "level": {
+            "asc": "nach Ebene, aufsteigend",
+            "desc": "nach Ebene, absteigend"
+          },
+          "device": {
+            "asc": "nach Gerät, aufsteigend",
+            "desc": "nach Gerät, absteigend"
+          }
+        },
+        "newestFirst": "Neueste zuerst anzeigen",
         "searchFleetLogs": "Flottenprotokolle durchsuchen",
         "saveQuery": "Abfrage speichern",
         "saveNeedsOrganization": "Wählen Sie oben eine Organisation aus, um eine Suche zu speichern.",

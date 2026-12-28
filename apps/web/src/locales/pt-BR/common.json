@@ -2867,8 +2867,33 @@
           "clearSites": "Pesquisar em todos os locais",
           "searchSites": "Pesquisar locais",
           "noSites": "Nenhum local encontrado.",
-          "sitesFailed": "Não foi possível carregar os locais."
+          "sitesFailed": "Não foi possível carregar os locais.",
+          "missing": {
+            "devices": {
+              "org": "Dispositivos escolhidos que não estão nesta organização ou foram removidos: {{formattedCount}}",
+              "all": "Dispositivos escolhidos que não estão disponíveis para você ou foram removidos: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Locais escolhidos que não estão nesta organização ou foram removidos: {{formattedCount}}",
+              "all": "Locais escolhidos que não estão disponíveis para você ou foram removidos: {{formattedCount}}"
+            }
+          }
         },
+        "order": "Ordem: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "mais antigos primeiro"
+          },
+          "level": {
+            "asc": "por nível, crescente",
+            "desc": "por nível, decrescente"
+          },
+          "device": {
+            "asc": "por dispositivo, crescente",
+            "desc": "por dispositivo, decrescente"
+          }
+        },
+        "newestFirst": "Mostrar os mais recentes primeiro",
         "searchFleetLogs": "Pesquisar Logs da Frota",
         "saveQuery": "Salvar Consulta",
         "saveNeedsOrganization": "Escolha uma organização no topo para salvar uma pesquisa.",

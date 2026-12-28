@@ -2867,8 +2867,33 @@
           "clearSites": "Tüm sitelerde ara",
           "searchSites": "Site ara",
           "noSites": "Site bulunamadı.",
-          "sitesFailed": "Siteler yüklenemedi."
+          "sitesFailed": "Siteler yüklenemedi.",
+          "missing": {
+            "devices": {
+              "org": "Bu organizasyonda olmayan veya kaldırılmış seçili cihazlar: {{formattedCount}}",
+              "all": "Erişiminiz olmayan veya kaldırılmış seçili cihazlar: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Bu organizasyonda olmayan veya kaldırılmış seçili siteler: {{formattedCount}}",
+              "all": "Erişiminiz olmayan veya kaldırılmış seçili siteler: {{formattedCount}}"
+            }
+          }
         },
+        "order": "Sıralama: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "önce en eski"
+          },
+          "level": {
+            "asc": "seviyeye göre, artan",
+            "desc": "seviyeye göre, azalan"
+          },
+          "device": {
+            "asc": "cihaza göre, artan",
+            "desc": "cihaza göre, azalan"
+          }
+        },
+        "newestFirst": "Önce en yeniyi göster",
         "searchFleetLogs": "Filo Kayıtlarını Ara",
         "saveQuery": "Sorguyu Kaydet",
         "saveNeedsOrganization": "Bir aramayı kaydetmek için üstten bir organizasyon seçin.",

@@ -2,7 +2,7 @@
 // and as a saved search holds it.
 //
 //   /logs#[q=…][&source=…][&level=error,critical][&category=system][&device=<id>,…|none]
-//         [&site=<id>,…|none][&hours=168 | &from=<ISO>[&to=<ISO>]][&rows=50]
+//         [&site=<id>,…|none][&hours=168 | &from=<ISO>[&to=<ISO>]][&rows=50][&sort=level.asc]
 //   /logs#saved=<id>
 //
 // What stands at its default is left out.
@@ -27,6 +27,10 @@ export type TimeChoice =
   | { lastHours: number }
   | { lastHours: null; start: string; end: string | null };
 
+export const LOG_SORT_FIELDS = ['timestamp', 'level', 'device'] as const;
+/** Another order than newest first. Only a saved search brings one. */
+export interface LogOrder { by: (typeof LOG_SORT_FIELDS)[number]; direction: 'asc' | 'desc' }
+
 export interface LogFilters {
   query: string;
   source: string;
@@ -37,6 +41,8 @@ export interface LogFilters {
   siteIds?: string[];
   times: TimeChoice;
   limit: number;
+  /** Undefined: newest first. */
+  order?: LogOrder;
 }
 
 export const DEFAULT_LOG_FILTERS: LogFilters = {
@@ -44,7 +50,7 @@ export const DEFAULT_LOG_FILTERS: LogFilters = {
 };
 
 export type SavedLogFilters = Partial<Record<
-  'query' | 'search' | 'source' | 'level' | 'category' | 'deviceIds' | 'siteIds' | 'limit' | 'lastHours' | 'timeRange', unknown
+  'query' | 'search' | 'source' | 'level' | 'category' | 'deviceIds' | 'siteIds' | 'limit' | 'lastHours' | 'timeRange' | 'sortBy' | 'sortOrder', unknown
 >>;
 
 /** A search is either a saved one or what the form holds. */
@@ -58,9 +64,12 @@ export function toDatetimeLocalInput(date: Date): string {
   return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
 }
 
+/** The start of a range that moves with the clock and ends at `end`. */
+export const hoursBefore = (end: Date, hours: number): Date => new Date(end.getTime() - hours * HOUR_MS);
+
 /** The times a search started at `now` covers, or null when they make no range. */
 export function resolveTimes(choice: TimeChoice, now: Date): { start: Date; end: Date } | null {
-  if (choice.lastHours !== null) return { start: new Date(now.getTime() - choice.lastHours * HOUR_MS), end: now };
+  if (choice.lastHours !== null) return { start: hoursBefore(now, choice.lastHours), end: now };
   const start = new Date(choice.start);
   const end = choice.end === null ? now : new Date(choice.end);
   return !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end ? { start, end } : null;
@@ -88,6 +97,12 @@ function timesOf(lastHours: unknown, start: unknown, end: unknown): TimeChoice {
   };
 }
 
+function orderOf(by: unknown, direction: unknown): LogOrder | undefined {
+  const field = LOG_SORT_FIELDS.find((name) => name === by) ?? 'timestamp';
+  const ascending = direction === 'asc';
+  return field === 'timestamp' && !ascending ? undefined : { by: field, direction: ascending ? 'asc' : 'desc' };
+}
+
 /** The form's values for a saved search. */
 export function filtersOfSaved(saved: SavedLogFilters | undefined): LogFilters {
   const range = (saved?.timeRange ?? {}) as { start?: unknown; end?: unknown };
@@ -100,6 +115,7 @@ export function filtersOfSaved(saved: SavedLogFilters | undefined): LogFilters {
     siteIds: ids(saved?.siteIds),
     times: timesOf(saved?.lastHours, range.start, range.end),
     limit: wholeNumber(saved?.limit, 1_000) ?? DEFAULT_LOG_FILTERS.limit,
+    order: orderOf(saved?.sortBy, saved?.sortOrder),
   };
 }
 
@@ -123,6 +139,7 @@ export function parseLogSearchHash(hash: string): LogSearchView {
       siteIds: idsAt('site'),
       times: timesOf(Number(one('hours')), one('from'), one('to')),
       limit: wholeNumber(Number(one('rows')), 1_000) ?? DEFAULT_LOG_FILTERS.limit,
+      order: orderOf(...((one('sort') ?? '').split('.') as [string, string?])),
     },
   };
 }
@@ -146,8 +163,12 @@ export function logSearchHash(hash: string, { savedQueryId, filters }: LogSearch
     from: times.lastHours === null ? time(times.start) : null,
     to: times.lastHours === null && times.end !== null ? time(times.end) : null,
     rows: own.limit === DEFAULT_LOG_FILTERS.limit ? null : [String(own.limit)],
+    sort: own.order ? [`${own.order.by}.${own.order.direction}`] : null,
   }, []);
 }
+
+/** What stays of the address in another organization: devices and sites belong to one. */
+export const logHashAcrossOrgSwitch = (hash: string): string => writeHashKeys(hash, { device: null, site: null }, []);
 
 /** The filters as the API takes them, without the time. */
 export function filterFields(filters: LogFilters) {
@@ -160,7 +181,7 @@ export function filterFields(filters: LogFilters) {
     siteIds: filters.siteIds,
     limit: filters.limit,
     countMode: 'estimated' as const,
-    sortBy: 'timestamp' as const,
-    sortOrder: 'desc' as const,
+    sortBy: filters.order?.by ?? 'timestamp',
+    sortOrder: filters.order?.direction ?? 'desc',
   };
 }

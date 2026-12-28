@@ -2,10 +2,13 @@ import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LogSearch from './LogSearch';
+import { toDatetimeLocalInput } from './logSearchFilters';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { navigateTo } from '@/lib/navigation';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), waitForPendingRefresh: async () => {} }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -19,6 +22,8 @@ const orgState = vi.hoisted(() => ({
   organizations: [{ id: 'org-1', name: 'First Org' }, { id: 'org-2', name: 'Second Org' }],
   organizationsLoaded: true,
   error: null,
+  selectOrganization: (id: string) => { orgState.currentOrgId = id; orgState.allOrgs = false; },
+  recordRecentOrg: () => {},
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: Object.assign((selector: (s: typeof orgState) => unknown) => selector(orgState), { getState: () => orgState }),
@@ -111,6 +116,74 @@ describe('a saved search', () => {
     expect(screen.getByRole('button', { name: 'Device: none of the saved ones is available' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Warning' }));
     await waitFor(() => expect(searches().at(-1)).toMatchObject({ level: ['warning'], deviceIds: [] }));
+  });
+});
+
+describe('the time of a saved search', () => {
+  const END = '2026-02-08T10:00:00.000Z';
+  const START = '2026-02-01T10:00:00.000Z';
+  const local = (iso: string) => toDatetimeLocalInput(new Date(iso));
+  beforeEach(() => {
+    saved = [{ id: SAVED_ID, name: 'Disk trouble', filters: { lastHours: 168 } }];
+    onSearch = (body) => page(['a'], body.savedQueryId ? { timeRange: { start: START, end: END } } : {});
+  });
+
+  it('stands in the fields as the answer covers it', async () => {
+    render(<LogSearch />);
+    await pick();
+    await waitFor(() => expect(screen.getByLabelText('End')).toHaveValue(local(END)));
+    expect(screen.getByLabelText('Start')).toHaveValue(local(START));
+  });
+
+  it.each([
+    ['Custom', () => fireEvent.change(screen.getByTestId('log-search-range'), { target: { value: 'custom' } })],
+    ['another end', () => fireEvent.change(screen.getByLabelText('End'), { target: { value: local('2026-02-07T10:00:00.000Z') } })],
+  ])('keeps its start with %s', async (_name, change) => {
+    render(<LogSearch />);
+    await pick();
+    await waitFor(() => expect(screen.getByLabelText('End')).toHaveValue(local(END)));
+    change();
+    await waitFor(() => expect(searches().at(-1)).not.toHaveProperty('savedQueryId'));
+    expect((searches().at(-1)!.timeRange as { start: string }).start).toBe(START);
+  });
+
+  it('is shown for its whole length also before the answer comes', async () => {
+    render(<LogSearch />);
+    await found();
+    onSearch = () => new Promise<Response>(() => {});
+    await pick();
+    const at = (label: string) => new Date((screen.getByLabelText(label) as HTMLInputElement).value).getTime();
+    expect(at('End') - at('Start')).toBe(168 * 3_600_000);
+  });
+});
+
+describe('the order of a saved search', () => {
+  beforeEach(() => {
+    saved = [{ id: SAVED_ID, name: 'Disk trouble', filters: { search: 'disk', sortBy: 'level', sortOrder: 'asc' } }];
+  });
+
+  it('is said, and stays after a change and a reload', async () => {
+    const first = render(<LogSearch />);
+    await found();
+    expect(screen.queryByTestId('log-search-order')).toBeNull();
+    await pick();
+    expect(screen.getByTestId('log-search-order')).toHaveTextContent('Order: by level, ascending');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Error' }));
+    await waitFor(() => expect(searches().at(-1)).toMatchObject({ level: ['error'], sortBy: 'level', sortOrder: 'asc' }));
+    first.unmount();
+    fetchMock.mockClear();
+    render(<LogSearch />);
+    await found();
+    expect(searches()).toEqual([expect.objectContaining({ level: ['error'], sortBy: 'level', sortOrder: 'asc' })]);
+  });
+
+  it('can be set back to newest first', async () => {
+    render(<LogSearch />);
+    await pick();
+    fireEvent.click(screen.getByRole('button', { name: 'Show newest first' }));
+    await waitFor(() => expect(searches().at(-1)).toMatchObject({ query: 'disk', sortBy: 'timestamp', sortOrder: 'desc' }));
+    expect(screen.queryByTestId('log-search-order')).toBeNull();
+    expect(window.location.hash).toBe('#q=disk');
   });
 });
 
@@ -224,6 +297,81 @@ describe('another organization', () => {
   });
 });
 
+describe('the organization switch in the header', () => {
+  /** As the router does it: the page goes, the address without a hash comes, and the page is made anew. */
+  const switchTo = async (id: string, view: { unmount(): void }) => {
+    vi.mocked(navigateTo).mockImplementationOnce(async (to) => {
+      view.unmount();
+      window.history.replaceState(null, '', String(to));
+      document.dispatchEvent(new Event('astro:after-swap'));
+      fetchMock.mockClear();
+      render(<LogSearch />);
+      return 'soft' as never;
+    });
+    await act(async () => { await applyOrgSwitch(id, 'Switched'); });
+  };
+  beforeEach(() => { Object.assign(orgState, { currentOrgId: 'org-1', allOrgs: false }); });
+
+  it('keeps the filters, but not the devices and sites of the organization before', async () => {
+    window.history.replaceState(null, '', `/logs#q=disk&level=error&hours=168&rows=50&device=${DEVICE}&site=${SITE}`);
+    const view = render(<LogSearch />);
+    await found();
+    await switchTo('org-2', view);
+    expect(window.location.hash).toBe('#q=disk&level=error&hours=168&rows=50');
+    await waitFor(() => expect(searches().at(-1)).toMatchObject({ orgId: 'org-2', query: 'disk', level: ['error'], limit: 50 }));
+    expect(searches().at(-1)).not.toHaveProperty('deviceIds');
+    expect(searches().at(-1)).not.toHaveProperty('siteIds');
+    expect(screen.getByLabelText('Search')).toHaveValue('disk');
+  });
+
+  it('keeps a saved search chosen', async () => {
+    window.history.replaceState(null, '', `/logs#saved=${SAVED_ID}`);
+    const view = render(<LogSearch />);
+    await found();
+    await switchTo('org-2', view);
+    await waitFor(() => expect(searches().at(-1)).toMatchObject({ orgId: 'org-2', savedQueryId: SAVED_ID }));
+  });
+});
+
+describe('devices and sites that are not in this organization', () => {
+  const ELSEWHERE = '33333333-3333-4333-8333-333333333333';
+  const DEVICES = 'Chosen devices that are not in this organization or were removed: 1';
+  const SITES = 'Chosen sites that are not in this organization or were removed: 1';
+  beforeEach(() => {
+    Object.assign(orgState, { currentOrgId: 'org-1', allOrgs: false });
+    onSearch = () => page([]);
+  });
+
+  it('are named as the reason, from a link', async () => {
+    window.history.replaceState(null, '', `/logs#device=${DEVICE},${ELSEWHERE}&site=${ELSEWHERE}`);
+    render(<LogSearch />);
+    expect(await screen.findByText(DEVICES)).toBeInTheDocument();
+    expect(await screen.findByText(SITES)).toBeInTheDocument();
+  });
+
+  it('are named as the reason, from a saved search', async () => {
+    saved = [{ id: SAVED_ID, name: 'Disk trouble', filters: { deviceIds: [ELSEWHERE] } }];
+    render(<LogSearch />);
+    await pick();
+    expect(await screen.findByText(DEVICES)).toBeInTheDocument();
+  });
+
+  it('are not claimed when the lists could not be read, or hold them all', async () => {
+    window.history.replaceState(null, '', `/logs#device=${DEVICE}&site=${SITE}`);
+    const first = render(<LogSearch />);
+    expect(await screen.findByRole('button', { name: 'Device: File server' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Site: Main office' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Chosen (devices|sites)/)).toBeNull();
+    first.unmount();
+    fetchMock.mockImplementation(async (input) => (String(input) === '/logs/search' ? page([]) : respond({ error: 'no' }, 500)));
+    window.history.replaceState(null, '', `/logs#device=${ELSEWHERE}&site=${ELSEWHERE}`);
+    render(<LogSearch />);
+    await screen.findByText('No logs matched the current filters.');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByText(/^Chosen (devices|sites)/)).toBeNull();
+  });
+});
+
 describe('what the answer cannot hold', () => {
   it('is said for security logs a person may not read', async () => {
     denied.add('devices:execute');
@@ -233,6 +381,10 @@ describe('what the answer cannot hold', () => {
     expect(screen.getByText('Security logs are not in these results: your role does not include them.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Security' }));
     expect(screen.queryByText(/^Security logs are not/)).toBeNull();
+    await found();
+    // Without a category every one is asked for, security too.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'System' }));
+    expect(screen.getByText(/^Security logs are not/)).toBeInTheDocument();
     await found();
   });
 

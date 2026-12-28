@@ -2867,8 +2867,33 @@
           "clearSites": "Search all sites",
           "searchSites": "Search sites",
           "noSites": "No sites found.",
-          "sitesFailed": "Could not load the sites."
+          "sitesFailed": "Could not load the sites.",
+          "missing": {
+            "devices": {
+              "org": "Chosen devices that are not in this organization or were removed: {{formattedCount}}",
+              "all": "Chosen devices that are not available to you or were removed: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Chosen sites that are not in this organization or were removed: {{formattedCount}}",
+              "all": "Chosen sites that are not available to you or were removed: {{formattedCount}}"
+            }
+          }
         },
+        "order": "Order: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "oldest first"
+          },
+          "level": {
+            "asc": "by level, ascending",
+            "desc": "by level, descending"
+          },
+          "device": {
+            "asc": "by device, ascending",
+            "desc": "by device, descending"
+          }
+        },
+        "newestFirst": "Show newest first",
         "searchFleetLogs": "Search Fleet Logs",
         "saveQuery": "Save Query",
         "saveNeedsOrganization": "Choose one organization at the top to save a search.",

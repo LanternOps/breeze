@@ -52,6 +52,13 @@ export function LogScopeFilters({ deviceIds, siteIds, onDevices, onSites }: {
     const device = devices.options.find((option) => option.id === id);
     return device && deviceDisplayLabel(device.displayName, device.hostname);
   };
+  // Only what a whole answer does not hold is said to be missing.
+  const missingDevices = devices.state === 'ready' || devices.state === 'empty' || devices.state === 'truncated'
+    ? chosenDevices.filter((id) => !devices.options.some((option) => option.id === id)).length
+    : 0;
+  const missingSites = sites ? chosenSites.filter((id) => !sites.some((site) => site.id === id)).length : 0;
+  const missingText = (which: 'devices' | 'sites', count: number) =>
+    t(/* i18n-dynamic */ `longTail.logs.LogSearch.scope.missing.${which}.${scope.scope === 'all' ? 'all' : 'org'}`, { formattedCount: formatNumber(count) });
   const orAll = (ids: string[]) => (ids.length > 0 ? ids : undefined);
   const needle = siteSearch.trim().toLowerCase();
   const offeredSites = (sites ?? []).filter((site) => site.name.toLowerCase().includes(needle));
@@ -104,6 +111,12 @@ export function LogScopeFilters({ deviceIds, siteIds, onDevices, onSites }: {
           () => onSites(undefined),
         )}
       </div>
+      {(missingDevices > 0 || missingSites > 0) && (
+        <div role="status" className="mt-2 space-y-1 text-sm text-warning-ink">
+          {missingDevices > 0 && <p>{missingText('devices', missingDevices)}</p>}
+          {missingSites > 0 && <p>{missingText('sites', missingSites)}</p>}
+        </div>
+      )}
       {open && (
         <div id={panelId} className="mt-2 max-w-xl rounded-md border bg-card p-3" data-testid={`log-search-${open}-panel`}>
           {open === 'device' ? (

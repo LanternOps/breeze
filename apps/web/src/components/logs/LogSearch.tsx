@@ -13,6 +13,7 @@ import { usePermissions } from '@/lib/permissions';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { ActionError, runAction } from '../../lib/runAction';
 import { DeviceCell } from '../shared/list';
@@ -25,7 +26,7 @@ import { LogScopeFilters } from './LogScopeFilters';
 import { SaveLogSearchDialog } from './SaveLogSearchDialog';
 import {
   DEFAULT_LOG_FILTERS, LAST_HOURS, LOG_CATEGORIES, LOG_LEVELS, ROW_COUNTS,
-  filterFields, filtersOfSaved, logSearchHash, parseLogSearchHash, resolveTimes, toDatetimeLocalInput,
+  filterFields, filtersOfSaved, hoursBefore, logHashAcrossOrgSwitch, logSearchHash, parseLogSearchHash, resolveTimes, toDatetimeLocalInput,
   type LogCategory, type LogFilters, type LogLevel, type LogSearchView, type SavedLogFilters,
 } from './logSearchFilters';
 
@@ -96,13 +97,13 @@ export default function LogSearch() {
   // Nothing can be changed from filters that are not known.
   const filtersUnknown = savedQueryId !== '' && !saved;
 
-  // The times of the last search. The fields show them while the range moves with the clock.
-  const [searched, setSearched] = useState(() => resolveTimes(DEFAULT_LOG_FILTERS.times, new Date())!);
+  // Up to when the last search looked. The fields show it while the range moves with the clock.
+  const [searchedTo, setSearchedTo] = useState(() => new Date());
   // What the last search asked for. Every read of one search covers the same
   // time, also when newer logs arrive in between.
   const payload = useRef<Record<string, unknown> & { timeRange?: IsoRange }>({});
-  const startTime = times.lastHours === null ? times.start : toDatetimeLocalInput(searched.start);
-  const endTime = times.lastHours === null && times.end !== null ? times.end : toDatetimeLocalInput(searched.end);
+  const startTime = times.lastHours === null ? times.start : toDatetimeLocalInput(hoursBefore(searchedTo, times.lastHours));
+  const endTime = times.lastHours === null && times.end !== null ? times.end : toDatetimeLocalInput(searchedTo);
 
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -150,6 +151,8 @@ export default function LogSearch() {
     return () => window.removeEventListener('hashchange', read);
   }, []);
 
+  useEffect(() => keepHashAcrossOrgSwitch(() => logHashAcrossOrgSwitch(window.location.hash)), []);
+
   const ask = useCallback((view: LogSearchView) => {
     setForm(view);
     setAsked(view);
@@ -196,7 +199,11 @@ export default function LogSearch() {
       setTotalIsEstimate(isEstimate);
       setAnswered(true);
       // A saved search answers with the time it covered.
-      if (data.timeRange && !payload.current.timeRange) payload.current = { ...payload.current, timeRange: data.timeRange };
+      if (data.timeRange && !payload.current.timeRange) {
+        payload.current = { ...payload.current, timeRange: data.timeRange };
+        const to = new Date(data.timeRange.end ?? '');
+        if (!Number.isNaN(to.getTime())) setSearchedTo(to);
+      }
       setNextOffset(offset + pageSize);
       setHasMore(data.hasMore ?? (data.total !== null && offset + pageSize < data.total));
     } catch (err) {
@@ -233,7 +240,7 @@ export default function LogSearch() {
         setError(stableT('longTail.logs.LogSearch.errors.invalidTimeRange'));
         return undefined;
       }
-      setSearched(range);
+      setSearchedTo(range.end);
       payload.current = {
         orgId,
         ...filterFields(asked.filters),
@@ -518,7 +525,7 @@ export default function LogSearch() {
             ))}
           </div>
         </div>
-        {!can('devices', 'execute') && filters.categories.includes('security') && (
+        {!filtersUnknown && !can('devices', 'execute') && (filters.categories.length === 0 || filters.categories.includes('security')) && (
           <p className="mt-2 text-xs text-muted-foreground" data-testid="log-search-no-security">{t('longTail.logs.LogSearch.securityNotIncluded')}</p>
         )}
         <LogScopeFilters
@@ -527,6 +534,18 @@ export default function LogSearch() {
           onDevices={(deviceIds) => choose({ deviceIds })}
           onSites={(siteIds) => choose({ siteIds })}
         />
+        {filters.order && (
+          <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="log-search-order">
+            <span>
+              {t('longTail.logs.LogSearch.order', {
+                value: t(/* i18n-dynamic */ `longTail.logs.LogSearch.orders.${filters.order.by}.${filters.order.direction}`),
+              })}
+            </span>
+            <button type="button" onClick={() => choose({ order: undefined })} className="font-medium text-primary hover:underline">
+              {t('longTail.logs.LogSearch.newestFirst')}
+            </button>
+          </p>
+        )}
         </fieldset>
 
         <div className="mt-4 flex flex-wrap gap-2">

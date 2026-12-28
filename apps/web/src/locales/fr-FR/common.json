@@ -2867,8 +2867,33 @@
           "clearSites": "Rechercher dans tous les sites",
           "searchSites": "Rechercher des sites",
           "noSites": "Aucun site trouvé.",
-          "sitesFailed": "Impossible de charger les sites."
+          "sitesFailed": "Impossible de charger les sites.",
+          "missing": {
+            "devices": {
+              "org": "Appareils choisis qui ne font pas partie de cette organisation ou ont été supprimés : {{formattedCount}}",
+              "all": "Appareils choisis qui ne vous sont pas accessibles ou ont été supprimés : {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Sites choisis qui ne font pas partie de cette organisation ou ont été supprimés : {{formattedCount}}",
+              "all": "Sites choisis qui ne vous sont pas accessibles ou ont été supprimés : {{formattedCount}}"
+            }
+          }
         },
+        "order": "Ordre : {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "les plus anciens en premier"
+          },
+          "level": {
+            "asc": "par niveau, croissant",
+            "desc": "par niveau, décroissant"
+          },
+          "device": {
+            "asc": "par appareil, croissant",
+            "desc": "par appareil, décroissant"
+          }
+        },
+        "newestFirst": "Afficher les plus récents en premier",
         "searchFleetLogs": "Rechercher dans les journaux du parc",
         "saveQuery": "Enregistrer la requête",
         "saveNeedsOrganization": "Choisissez une organisation en haut pour enregistrer une recherche.",
