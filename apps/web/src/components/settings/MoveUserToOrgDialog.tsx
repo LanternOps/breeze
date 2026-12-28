@@ -3,18 +3,18 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Dialog } from '@/components/shared/Dialog';
 import MissingFieldsHint from '@/components/shared/MissingFieldsHint';
+import { StepUpSmsSend, useStepUpSms } from '@/components/shared/StepUpSmsSend';
 import { readBody, useRead } from '@/components/shared/states';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { fetchAllPages } from '@/lib/fetchAllPages';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { mintStepUpGrant, StepUpMintError } from '@/lib/mfaStepUp';
+import { discoverMoveStepUpTier, type MoveStepUpTier } from '@/lib/moveStepUpTier';
 import { usePermissions } from '@/lib/permissions';
-import { discoverReauthTier } from '@/lib/reauthTier';
 import { ActionError, mayHaveHappened, runAction } from '@/lib/runAction';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { moveToOrgFriendly, moveToOrgRequestBody, type MoveToOrgResource } from './moveToOrg';
 import SiteAccessFields, { type SiteAccessLevel } from './SiteAccessFields';
-import type { ReauthTier } from './StepUpPrompt';
 import type { RoleOption } from './UserInviteForm';
 import type { User } from './UserList';
 
@@ -81,8 +81,9 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
   const [siteAccess, setSiteAccess] = useState<SiteAccessLevel>('all');
   const [siteIds, setSiteIds] = useState<string[]>([]);
   /** The factor to confirm with. Null until the server asks for one. */
-  const [tier, setTier] = useState<ReauthTier | null>(null);
+  const [tier, setTier] = useState<MoveStepUpTier | null>(null);
   const [code, setCode] = useState('');
+  const sms = useStepUpSms();
   const [submitting, setSubmitting] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
 
@@ -134,6 +135,7 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
     ...(role ? [] : [t('usersPage.fields.role')]),
     ...(siteAccess === 'selected' && siteIds.length === 0 ? [t('userInviteForm.siteAccess.sites')] : []),
     ...(tier === 'totp' && code.length !== 6 ? [t('security:secondFactorStepUp.code')] : []),
+    ...(tier === 'sms' && (!sms.sent || code.length !== 6) ? [t('security:secondFactorStepUp.smsCode')] : []),
   ];
   const canSubmit = missing.length === 0 && !submitting && tier !== 'password';
 
@@ -143,6 +145,7 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
   const resetStepUp = () => {
     setTier(null);
     setCode('');
+    sms.reset();
   };
   const changeChoice = (apply: () => void) => {
     apply();
@@ -155,7 +158,7 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
   const codeRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (tier && !submitting) (codeRef.current ?? stepUpRef.current)?.focus();
-  }, [tier, submitting]);
+  }, [tier, submitting, sms.sent]);
 
   const move = async () => {
     if (!target || !role) return;
@@ -171,7 +174,7 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
         stepUpGrant = await mintStepUpGrant({
           operation: 'user_move_org',
           resource,
-          reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
+          reauth: tier === 'passkey' ? { method: 'passkey' } : { method: tier === 'sms' ? 'sms' : 'totp', code },
         });
       } catch (err) {
         const unavailable = err instanceof StepUpMintError && err.code === 'unavailable';
@@ -203,12 +206,13 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
       if (err instanceof ActionError && err.code === 'STEP_UP_REQUIRED') {
         setCode('');
         if (stepUpGrant) {
-          // Spent, expired, or the session changed in another tab.
+          // Spent, expired, or the session changed in another tab. A text-message code is used up with it.
+          sms.reset();
           setRefusal({ message: t('security:secondFactorStepUp.failed') });
           return;
         }
         try {
-          const found = await discoverReauthTier();
+          const found = await discoverMoveStepUpTier();
           if (live.current) setTier(found);
         } catch {
           if (live.current) setRefusal({ message: t('security:secondFactorStepUp.unavailable') });
@@ -466,19 +470,26 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
                   </p>
                 ) : (
                   <>
-                    <label htmlFor={`${id}-code`} className="text-sm">{t('security:secondFactorStepUp.code')}</label>
-                    <input
-                      ref={codeRef}
-                      id={`${id}-code`}
-                      data-testid="move-user-stepup-code"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      value={code}
-                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                      className={FIELD_CLASS}
-                    />
+                    {tier === 'sms' && <StepUpSmsSend sms={sms} testId="move-user-stepup-send-sms" />}
+                    {(tier === 'totp' || sms.sent) && (
+                      <>
+                        <label htmlFor={`${id}-code`} className="text-sm">
+                          {tier === 'sms' ? t('security:secondFactorStepUp.smsCode') : t('security:secondFactorStepUp.code')}
+                        </label>
+                        <input
+                          ref={codeRef}
+                          id={`${id}-code`}
+                          data-testid="move-user-stepup-code"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          value={code}
+                          onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                          className={FIELD_CLASS}
+                        />
+                      </>
+                    )}
                   </>
                 )}
               </div>
