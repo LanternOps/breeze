@@ -843,7 +843,9 @@ export default function EnrollmentKeyManager() {
                         </td>
                       )}
                       <td className="px-4 py-3" data-testid={`key-site-${key.id}`}>
-                        {key.siteName ?? '—'}
+                        {key.siteId && key.siteName && can('sites', 'read')
+                          ? <EntityLink kind="site" id={key.siteId} name={key.siteName} tone="muted" />
+                          : key.siteName ?? '—'}
                       </td>
                       <td className="px-4 py-3">
                         {key.shortCode ? (

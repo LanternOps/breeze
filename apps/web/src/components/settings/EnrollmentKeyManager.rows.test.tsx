@@ -90,6 +90,20 @@ async function openCreate() {
 }
 const noClipboard = () => vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn().mockRejectedValue(new Error('refused')) } });
 
+describe('EnrollmentKeyManager — the site of a key', () => {
+  it('leads to the site', async () => {
+    await openPage();
+    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/s-1');
+  });
+
+  it('is plain text for someone who may not open sites', async () => {
+    session.granted = ['organizations:read'];
+    await openPage();
+    expect(screen.getByTestId('key-site-1')).toHaveTextContent('HQ');
+    expect(within(screen.getByTestId('key-site-1')).queryByRole('link')).toBeNull();
+  });
+});
+
 describe('EnrollmentKeyManager — rows', () => {
   it('names the organization of each key while all are in view', async () => {
     await openPage();
