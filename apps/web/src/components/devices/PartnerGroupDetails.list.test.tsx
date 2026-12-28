@@ -61,14 +61,17 @@ describe('partner group members on the shared device list', () => {
     expect(server.calls.map((c) => c.url).filter((u) => u.includes('/device-groups/'))).toEqual([]);
   });
 
-  it('offers no row selection, so ticking can never open an empty bulk bar (#13852)', async () => {
+  it('offers the row and bulk actions of the Devices page (#14905)', async () => {
     serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
     render(<PartnerGroupMembers groupId={GROUP} />);
     await expand();
-    const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
+    const testId = `partner-group-members-${GROUP}`;
+    const list = await screen.findByTestId(testId);
     await within(list).findAllByText('branch-pc');
-    expect(screen.queryByTestId(`partner-group-members-${GROUP}-table-select-page`)).toBeNull();
-    expect(screen.queryByTestId(`partner-group-members-${GROUP}-bulk`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`${testId}-table-select-page`));
+    expect(await screen.findByTestId(`${testId}-bulk`)).toBeInTheDocument();
+    fireEvent.click(within(list).getAllByRole('button', { name: /Actions for branch-pc/ })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'Reboot' })).toBeInTheDocument();
   });
 
   it('draws the old columns by default: device, organization and status', async () => {
@@ -186,6 +189,20 @@ describe('partner group members on the shared device list', () => {
     await waitFor(() =>
       expect(window.localStorage.getItem(`breeze.list.u1.${PARTNER_GROUP_MEMBERS_LIST_ID}`)).not.toBeNull(),
     );
+  });
+
+  it.each([
+    ['one customer', { currentOrgId: 'org-1', allOrgs: false }, false],
+    ['all customers', { currentOrgId: null, allOrgs: true }, true],
+  ])('with %s in the switcher, Deploy software is offered: %s', async (_name, scope, offered) => {
+    useOrgStore.setState(scope as never);
+    serveDeviceList(listFetch, () => ({ rows: [summary(1)], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    await screen.findAllByText('host-1');
+    fireEvent.click(screen.getAllByRole('button', { name: /Actions for host-1/ })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'Reboot' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Deploy software/ }) !== null).toBe(offered);
   });
 
   it('says the group has no devices when it has none', async () => {

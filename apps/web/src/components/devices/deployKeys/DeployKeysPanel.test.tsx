@@ -99,6 +99,7 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>, keyId = KEY) {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/devices/unassigned');
   fetchMock.mockReset();
   mintMock.mockReset();
   toastMock.mockReset();
@@ -107,6 +108,18 @@ beforeEach(() => {
 });
 
 describe('DeployKeysPanel — list', () => {
+  it('shows only the keys of the name in the address, says so, and shows all on request', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys&key=Front%20desk');
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing({ deployKeys: [keyRow(), keyRow({ id: OLD_KEY, name: 'Warehouse' })] })) });
+    render(<DeployKeysPanel />);
+    expect(await screen.findByTestId('deploy-keys-only')).toHaveTextContent('Shows only the keys named “Front desk”.');
+    expect(screen.getByTestId(`deploy-key-row-${KEY}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`deploy-key-row-${OLD_KEY}`)).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show all keys' }));
+    expect(screen.getByTestId(`deploy-key-row-${OLD_KEY}`)).toBeInTheDocument();
+    expect(window.location.hash).toBe('#deploy-keys');
+  });
+
   it('shows each key with its state, uses, parked devices, last use and source networks', async () => {
     routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing()) });
     render(<DeployKeysPanel />);
