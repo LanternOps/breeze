@@ -222,7 +222,7 @@ export async function handleEvent({ eventName, payload, graphql, notify = [], lo
       });
     }
   } catch (err) {
-    return failed(action, `matched ${hit.rule}, but the notice could not be posted (${plain(err.message)}). ${action === 'hidden' ? 'The comment is hidden.' : 'The text is still visible.'}`);
+    return failed(action, `matched ${hit.rule}, but the notice could not be posted (${plain(err.message)}). ${action === 'hidden' ? 'The comment is hidden. A new run skips a hidden comment, so post the warning by hand.' : 'The text is still visible, so check it by hand.'}`);
   }
   return { action, rule: hit.rule, errors: 0 };
 }

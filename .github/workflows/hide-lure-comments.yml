@@ -27,16 +27,20 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
-  cancel-in-progress: false
-
 # One job per kind of thread, so that a run can write to that kind only. The
 # token reads the thread, hides the comment and posts the notice. GitHub does
 # not document which permission hiding needs. If one of these is not enough,
 # the hide is refused and the job fails.
 #
 # Every job skips events sent by bots, which includes this workflow's notice.
+#
+# Two runs for one comment must not overlap, or both would post the notice. The
+# group is on the job, not the workflow: a run that is skipped because a bot sent
+# the event would otherwise replace a waiting run that has a comment to check.
+#
+# A failed run is the only signal when a comment stays visible, and GitHub may
+# send its email to the commenter, who triggered it, instead of a maintainer. The
+# sweep in the gh-queue skill is the backstop.
 jobs:
   issue:
     name: Check an issue
@@ -46,6 +50,9 @@ jobs:
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -70,6 +77,9 @@ jobs:
       github.event_name == 'issue_comment' && github.event.issue.pull_request
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -94,6 +104,9 @@ jobs:
       (github.event_name == 'discussion' || github.event_name == 'discussion_comment')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
     permissions:
       contents: read
       discussions: write
