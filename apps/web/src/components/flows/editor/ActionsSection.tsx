@@ -6,7 +6,7 @@ import InlineEntityPicker from '../../configurationPolicies/featureTabs/InlineEn
 import '@/lib/i18n';
 import { ALERT_SEVERITIES, deviceCountsSuffix, type FlowFormAction } from '@breeze/shared';
 import type { ScriptParameter } from '../../scripts/ScriptFormSchema';
-import { openNames, takeOver, type TypedNames } from './scriptParameterNames';
+import { openNames, settleNames, type TypedNames } from './scriptParameterNames';
 import { ScriptParametersEditor } from './ScriptParametersEditor';
 
 /** The notify and create_alert built-ins' message ceiling (`packages/shared/src/flows/builtins.ts`). */
@@ -47,7 +47,6 @@ export function ActionsSection({
   scripts,
   channels,
   scriptsLoaded = false,
-  scriptsFailed = false,
   readOnly = false,
   typedNames: namesAbove,
   onTypedNamesChange: setNamesAbove,
@@ -58,8 +57,6 @@ export function ActionsSection({
   scripts: ScriptOption[];
   /** The list was read, so a script it lacks is not in it. */
   scriptsLoaded?: boolean;
-  /** The list could not be read, so what the scripts ask for stays unknown. */
-  scriptsFailed?: boolean;
   channels: ChannelOption[];
   readOnly?: boolean;
   /** Parameter names as typed that the document does not hold yet, by the place of the action. Kept above where the form comes and goes. */
@@ -87,28 +84,21 @@ export function ActionsSection({
     const script = scripts.find((s) => s.id === scriptId);
     return scriptsLoaded && script ? script.parameters ?? [] : null;
   };
-  const reservedIn = (scriptId: string) => ownParameters(scriptId)?.map((p) => p.name);
+  const declaredIn = (scriptId: string) => ownParameters(scriptId)?.map((p) => p.name) ?? null;
   const held = actions.some((action, i) => action.type === 'run_script'
-    && Object.keys(openNames(action.parameters ?? {}, typedNames[i] ?? {}, reservedIn(action.scriptId))).length > 0);
+    && Object.keys(openNames(action.parameters ?? {}, typedNames[i] ?? {}, declaredIn(action.scriptId))).length > 0);
   useEffect(() => onNamesHeldChange?.(held), [held, onNamesHeldChange]);
 
-  // Another script, or its list read again, may free a name that was refused: the document then takes it over.
-  const settled = scriptsLoaded || scriptsFailed;
+  // Another script, or its list read again, may free a name that was refused: the document takes it over.
+  // It may also make the row a field of the script: its waiting name is forgotten, or it would come back later.
   useEffect(() => {
-    if (!held || readOnly || !settled) return;
-    const names = typedAt(typedNames);
-    let changed = false;
-    const next = actions.map((action, i) => {
-      if (action.type !== 'run_script' || !action.parameters) return action;
-      const taken = takeOver(action.parameters, names[i]!, reservedIn(action.scriptId));
-      if (taken.parameters === action.parameters) return action;
-      changed = true;
-      names[i] = taken.typed;
-      return { ...action, parameters: taken.parameters };
-    });
-    if (!changed) return;
-    onTypedNamesChange(names);
-    onChange(next);
+    if (readOnly || !typedNames.some((names) => Object.keys(names).length > 0)) return;
+    const settled = actions.map((action, i) =>
+      settleNames(action.type === 'run_script' ? action.parameters ?? {} : {}, typedNames[i] ?? {}, action.type === 'run_script' ? declaredIn(action.scriptId) : null));
+    if (settled.some(({ typed }, i) => typedNames[i] !== undefined && typed !== typedNames[i])) onTypedNamesChange(settled.map(({ typed }) => typed));
+    const next = actions.map((action, i) =>
+      action.type === 'run_script' && action.parameters && settled[i]!.parameters !== action.parameters ? { ...action, parameters: settled[i]!.parameters } : action);
+    if (next.some((action, i) => action !== actions[i])) onChange(next);
   });
 
   const replace = (i: number, next: FlowFormAction) => onChange(actions.map((a, j) => (j === i ? next : a)));

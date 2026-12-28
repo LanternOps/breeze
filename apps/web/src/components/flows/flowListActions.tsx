@@ -269,7 +269,7 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
       if (targets.mode === 'ids' && targets.ids[0]) await navigateTo(path(targets.ids[0]));
     };
     const common = { matching: false, maxTargets: FLOW_BULK_MAX } as const;
-    return [
+    const offered: FlowAction[] = [
       {
         id: 'open',
         label: t('bulk.open'),
@@ -346,6 +346,8 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
         ...common,
       },
     ];
+    // A record still being read for the action before must not open its dialog over this one.
+    return offered.map((action) => ({ ...action, run: (targets) => { readSeq.current += 1; return action.run(targets); } }));
   }, [t, openEnable, openRun, rowsOf, mayChange]);
 
   // A flow with a step of tier 3 asks a person at that step, unless it was approved in advance.

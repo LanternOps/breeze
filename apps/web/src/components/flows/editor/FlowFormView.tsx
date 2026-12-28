@@ -153,7 +153,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
       )}
 
     <fieldset className="min-w-0" disabled={readOnly}>
-      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} scriptsFailed={scriptsFailed} channels={channels} readOnly={readOnly} typedNames={typedNames} onTypedNamesChange={onTypedNamesChange} onNamesHeldChange={onNamesHeldChange} />
+      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} typedNames={typedNames} onTypedNamesChange={onTypedNamesChange} onNamesHeldChange={onNamesHeldChange} />
     </fieldset>
       {/* Outside the fieldset as well: a flow that is only read still offers Retry. The section disables its own controls. */}
       {values.actions.some((a) => a.type === 'run_script') && (

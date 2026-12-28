@@ -1,8 +1,8 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { isBoundParameter, parameterBindingKey, parameterSource, runtimeParameters, type ScriptParameter } from '../../scripts/ScriptFormSchema';
-import { freeName, nameProblems, shownName, takeOver, type ParameterValues, type TypedNames } from './scriptParameterNames';
+import { isBoundParameter, isSecretParameter, parameterBindingKey, parameterSource, runtimeParameters, type ScriptParameter } from '../../scripts/ScriptFormSchema';
+import { freeName, nameProblems, settleNames, shownName, trackRows, type ParameterValues, type RowIds, type TypedNames } from './scriptParameterNames';
 
 const field = 'w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60';
 const removeButton = 'shrink-0 rounded border px-2 py-1 text-xs';
@@ -30,11 +30,32 @@ export function ScriptParametersEditor({ testId, parameters, own, typed, readOnl
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
   const id = useId();
-  const reserved = (own ?? []).map((parameter) => parameter.name);
-  const rows = Object.keys(parameters).filter((name) => !reserved.includes(name));
-  const problems = nameProblems(parameters, typed, reserved);
+  const declared = own && own.map((parameter) => parameter.name);
+  const rows = Object.keys(parameters).filter((name) => !declared?.includes(name));
+  const problems = nameProblems(parameters, typed, declared);
 
-  const change = (next: ParameterValues, names: TypedNames = typed) => onChange(takeOver(next, names, reserved));
+  const tracked = useRef<RowIds>({ names: [], ids: [], next: 0 });
+  tracked.current = trackRows(tracked.current, Object.keys(parameters));
+  const rowId = (name: string): number | undefined => tracked.current.ids[tracked.current.names.indexOf(name)];
+
+  // The scripts can arrive while someone types a value: its row then becomes a field of the script,
+  // which is another element. The typing goes on there, and never in the row that takes its place.
+  const container = useRef<HTMLDivElement>(null);
+  const focused = container.current?.querySelector<HTMLInputElement>('input[data-value-of]:focus') ?? null;
+  useLayoutEffect(() => {
+    if (!focused || focused.isConnected) return;
+    const field = container.current?.querySelector<HTMLInputElement>(`input[data-value-of="${focused.dataset.valueOf}"]`);
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(focused.selectionStart, focused.selectionEnd);
+  });
+
+  const change = (next: ParameterValues, names: TypedNames = typed) => {
+    const settled = settleNames(next, names, declared);
+    // In two steps: a row that goes and a name that is taken over for it can come together.
+    tracked.current = trackRows(trackRows(tracked.current, Object.keys(next)), Object.keys(settled.parameters));
+    onChange(settled);
+  };
   const set = (name: string, value: string | number | boolean) => change({ ...parameters, [name]: value });
   const remove = (name: string) => {
     const { [name]: _drop, ...rest } = parameters;
@@ -42,15 +63,16 @@ export function ScriptParametersEditor({ testId, parameters, own, typed, readOnl
   };
 
   return (
-    <div className="min-w-0 space-y-3 md:col-span-3" data-testid={testId}>
+    <div ref={container} className="min-w-0 space-y-3 md:col-span-3" data-testid={testId}>
       <p className="text-sm font-medium">{t('flowEditor.form.actions.parameters')}</p>
 
-      {reserved.length > 0 && (
+      {own && own.length > 0 && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {runtimeParameters(own ?? []).map((parameter) => (
+          {runtimeParameters([...own]).map((parameter) => (
             <OwnParameter
               key={parameter.name}
               id={`${id}-${parameter.name}`}
+              rowId={rowId(parameter.name)}
               parameter={parameter}
               value={Object.prototype.hasOwnProperty.call(parameters, parameter.name) ? parameters[parameter.name] : undefined}
               readOnly={readOnly}
@@ -58,7 +80,7 @@ export function ScriptParametersEditor({ testId, parameters, own, typed, readOnl
               onChange={(value) => (value === '' ? remove(parameter.name) : set(parameter.name, value))}
             />
           ))}
-          {(own ?? []).filter(isBoundParameter).map((parameter) => (
+          {own.filter(isBoundParameter).map((parameter) => (
             <div key={parameter.name} className="min-w-0 space-y-1 text-sm" data-testid={`${testId.replace(/s$/, '')}-${parameter.name}`}>
               <p className="break-words font-mono font-medium">{parameter.name}</p>
               <p className={hintText}>
@@ -66,7 +88,11 @@ export function ScriptParametersEditor({ testId, parameters, own, typed, readOnl
               </p>
               {Object.prototype.hasOwnProperty.call(parameters, parameter.name) && (
                 <div className="flex items-start gap-2">
-                  <p className={`${hintText} min-w-0 break-words`}>{t('flowEditor.form.actions.parameterUnused', { value: String(parameters[parameter.name]) })}</p>
+                  <p className={`${hintText} min-w-0 break-words`}>
+                    {isSecretParameter(parameter)
+                      ? t('flowEditor.form.actions.parameterUnusedSecret')
+                      : t('flowEditor.form.actions.parameterUnused', { value: String(parameters[parameter.name]) })}
+                  </p>
                   <button type="button" className={removeButton} disabled={readOnly} aria-label={`${t('flowEditor.form.remove')}: ${parameter.name}`} onClick={() => remove(parameter.name)}>
                     {t('flowEditor.form.remove')}
                   </button>
@@ -77,12 +103,12 @@ export function ScriptParametersEditor({ testId, parameters, own, typed, readOnl
         </div>
       )}
 
-      {rows.map((name, i) => {
+      {rows.map((name) => {
+        const row = rowId(name);
         const problem = problems.get(name);
-        const describedBy = [problem && `${id}-problem-${i}`, own && `${id}-extra-${i}`].filter(Boolean).join(' ') || undefined;
+        const describedBy = [problem && `${id}-problem-${row}`, own && `${id}-extra-${row}`].filter(Boolean).join(' ') || undefined;
         return (
-          // By place: a name that is taken over must not draw its field anew.
-          <div key={i} className="space-y-1">
+          <div key={row} className="space-y-1">
             <div className="flex items-center gap-2">
               <input
                 className={`${field} font-mono ${problem ? 'border-destructive' : ''}`}
@@ -91,25 +117,27 @@ export function ScriptParametersEditor({ testId, parameters, own, typed, readOnl
                 aria-describedby={describedBy}
                 value={shownName(typed, name)}
                 disabled={readOnly}
-                onChange={(e) => change(parameters, { ...typed, [name]: e.target.value })}
+                onChange={(e) => change(parameters, { ...typed, [name]: { name: e.target.value } })}
               />
-              <input className={field} aria-label={t('flowEditor.form.actions.parameterValue')} value={String(parameters[name])} disabled={readOnly} onChange={(e) => set(name, e.target.value)} />
+              <input className={field} data-value-of={row} aria-label={t('flowEditor.form.actions.parameterValue')} value={String(parameters[name])} disabled={readOnly} onChange={(e) => set(name, e.target.value)} />
               <button type="button" className={removeButton} disabled={readOnly} aria-label={`${t('flowEditor.form.remove')}: ${shownName(typed, name)}`} onClick={() => remove(name)}>
                 {t('flowEditor.form.remove')}
               </button>
             </div>
             {problem && (
-              <p id={`${id}-problem-${i}`} role="alert" className="text-xs text-destructive">
-                {problem === 'taken' ? t('flowEditor.form.actions.parameterNameTaken') : t('flowEditor.form.actions.parameterNameInvalid')}
+              <p id={`${id}-problem-${row}`} role="alert" className="text-xs text-destructive">
+                {problem.kind === 'invalid' ? t('flowEditor.form.actions.parameterNameInvalid')
+                  : problem.by === shownName(typed, name) ? t('flowEditor.form.actions.parameterNameTaken')
+                    : t('flowEditor.form.actions.parameterNameSame', { name: problem.by })}
               </p>
             )}
-            {own && <p id={`${id}-extra-${i}`} className={hintText}>{t('flowEditor.form.actions.parameterExtra')}</p>}
+            {own && <p id={`${id}-extra-${row}`} className={hintText}>{t('flowEditor.form.actions.parameterExtra')}</p>}
           </div>
         );
       })}
 
       {!readOnly && (
-        <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => set(freeName(parameters, typed, reserved), '')}>
+        <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => set(freeName(parameters, typed, declared), '')}>
           {t('flowEditor.form.actions.parameterAdd')}
         </button>
       )}
@@ -118,8 +146,10 @@ export function ScriptParametersEditor({ testId, parameters, own, typed, readOnl
 }
 
 /** One parameter of the script, with its type, its required mark and its default. */
-function OwnParameter({ id, parameter, value, readOnly, onChange }: {
+function OwnParameter({ id, rowId, parameter, value, readOnly, onChange }: {
   id: string;
+  /** The row this parameter is in the document, when it holds a value for it. */
+  rowId: number | undefined;
   parameter: ScriptParameter;
   value: string | number | boolean | undefined;
   readOnly: boolean;
@@ -165,7 +195,7 @@ function OwnParameter({ id, parameter, value, readOnly, onChange }: {
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : (
-        <input {...common} type="text" inputMode={parameter.type === 'number' ? 'decimal' : undefined} onChange={(e) => onChange(e.target.value)} />
+        <input {...common} data-value-of={rowId} type="text" inputMode={parameter.type === 'number' ? 'decimal' : undefined} onChange={(e) => onChange(e.target.value)} />
       )}
       <p id={`${id}-hint`} className={`break-words text-xs ${notNumber ? 'text-destructive' : 'text-muted-foreground'}`}>{hint}</p>
     </div>
