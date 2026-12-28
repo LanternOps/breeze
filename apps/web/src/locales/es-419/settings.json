@@ -131,18 +131,25 @@
       "confirmTitle": "¿Ejecutar de nuevo este agente?",
       "confirmBody": "{{agent}} inicia ahora una nueva ejecución en {{device}} con la configuración actual del agente, incluido lo que puede cambiar por sí mismo.",
       "confirmBodyNoName": "{{agent}} inicia ahora una nueva ejecución en el mismo dispositivo con la configuración actual del agente, incluido lo que puede cambiar por sí mismo.",
-      "confirmBodyAlone": "La nueva ejecución no conserva la alerta, la anomalía ni la tarea de IA que haya iniciado esta.",
+      "confirmBodyAlone": "La nueva ejecución no retoma la alerta ni la tarea de IA que inició esta.",
       "started": "Nueva ejecución iniciada.",
       "failed": "No se pudo iniciar una nueva ejecución.",
+      "gone": "Este agente o su dispositivo ya no está disponible para usted, por lo que no se inició ninguna ejecución.",
+      "cooldown": "Este agente espera entre dos ejecuciones en el mismo dispositivo y la última fue hace muy poco. La ejecución fallida también cuenta. El tiempo de espera se configura en el agente.",
+      "openAgent": "Abrir el agente",
+      "unsure": "No llegó una respuesta clara, así que no se sabe si la ejecución se inició. Revise la lista de ejecuciones antes de iniciar otra.",
+      "openRuns": "Abrir la lista de ejecuciones",
       "skipped": {
         "platformOff": "Los agentes de IA están desactivados en toda la plataforma en este momento, así que no se inició ninguna ejecución.",
         "agentOff": "Este agente está desactivado para esta organización, así que no se inició ninguna ejecución.",
         "maintenance": "El dispositivo está en una ventana de mantenimiento, así que no se inició ninguna ejecución.",
         "notCovered": "La configuración del agente no incluye este dispositivo, así que no se inició ninguna ejecución.",
-        "tooSoon": "Este agente se ejecutó hace muy poco para volver a iniciarse ahora. Inténtelo más tarde.",
+        "tooOften": "Este agente ya inició todas las ejecuciones permitidas en una hora. Inténtelo más tarde.",
         "tooMany": "Este agente ya tiene tantas ejecuciones simultáneas como se le permiten. Inténtelo de nuevo cuando termine una.",
         "budget": "El presupuesto de IA se agotó, así que no se inició ninguna ejecución.",
-        "other": "La ejecución no se inició ({{reason}})."
+        "model": "El modelo de IA de este agente no está disponible, por lo que no se inició ninguna ejecución. Un administrador debe elegir otro.",
+        "deviceElsewhere": "El dispositivo ya no pertenece a esta organización, por lo que no se inició ninguna ejecución.",
+        "other": "La ejecución no se inició."
       }
     }
   },

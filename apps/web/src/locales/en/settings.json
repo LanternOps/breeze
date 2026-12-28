@@ -131,18 +131,25 @@
       "confirmTitle": "Run this agent again?",
       "confirmBody": "{{agent}} starts a new run on {{device}} now, with the agent's current settings, including what it may change by itself.",
       "confirmBodyNoName": "{{agent}} starts a new run on the same device now, with the agent's current settings, including what it may change by itself.",
-      "confirmBodyAlone": "The new run does not carry over an alert, an anomaly or an AI task that started this one.",
+      "confirmBodyAlone": "The new run does not carry over an alert or an AI task that started this one.",
       "started": "New run started.",
       "failed": "Could not start a new run.",
+      "gone": "This agent or its device is no longer available to you, so no run was started.",
+      "cooldown": "This agent waits between two runs on the same device, and the last run was too recent. The failed run counts too. The waiting time is set on the agent.",
+      "openAgent": "Open the agent",
+      "unsure": "No clear answer came back, so it is not known whether the run started. Look at the list of runs before you start another one.",
+      "openRuns": "Open the list of runs",
       "skipped": {
         "platformOff": "AI agents are turned off platform-wide right now, so no run was started.",
         "agentOff": "This agent is turned off for this organization, so no run was started.",
         "maintenance": "The device is in a maintenance window, so no run was started.",
         "notCovered": "The agent's settings do not cover this device, so no run was started.",
-        "tooSoon": "This agent ran too recently to start again now. Try again later.",
+        "tooOften": "This agent has already started as many runs as it may in one hour. Try again later.",
         "tooMany": "This agent already has as many runs as it may have at once. Try again when one has finished.",
         "budget": "The AI budget is used up, so no run was started.",
-        "other": "The run was not started ({{reason}})."
+        "model": "The AI model of this agent is not available, so no run was started. An administrator must choose another one.",
+        "deviceElsewhere": "The device does not belong to this organization any more, so no run was started.",
+        "other": "The run was not started."
       }
     }
   },

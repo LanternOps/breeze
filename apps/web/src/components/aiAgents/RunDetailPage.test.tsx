@@ -3123,7 +3123,8 @@ describe('RunDetailPage run again', () => {
     const dialog = await screen.findByTestId('run-again-dialog');
     expect(dialog).toHaveTextContent('Triage');
     expect(dialog).toHaveTextContent('WKS-01');
-    expect(dialog).toHaveTextContent('does not carry over an alert, an anomaly or an AI task');
+    expect(dialog).toHaveTextContent('does not carry over an alert or an AI task');
+    expect(dialog).not.toHaveTextContent('anomaly');
     expect(triggers()).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId('run-again-confirm'));
@@ -3147,7 +3148,10 @@ describe('RunDetailPage run again', () => {
     ['mode_off', 'turned off'],
     ['max_concurrent_runs', 'as many runs as it may'],
     ['org_budget_exceeded', 'budget'],
-    ['something_new', 'something_new'],
+    ['max_runs_per_hour', 'in one hour'],
+    ['model_unavailable', 'AI model'],
+    ['device_not_in_org', 'does not belong to this organization any more'],
+    ['something_new', 'The run was not started.'],
   ])('says why the run was refused (%s)', async (reason, words) => {
     mockAgain(json({ error: 'run_skipped', reason }, false, 409));
     render(<RunDetailPage runId="run-1" />);
@@ -3156,11 +3160,65 @@ describe('RunDetailPage run again', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error', message: expect.stringContaining(words) }),
     ));
+    expect(JSON.stringify(vi.mocked(showToast).mock.calls)).not.toContain(reason);
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  async function pressAgain() {
+    render(<RunDetailPage runId="run-1" />);
+    fireEvent.click(await screen.findByTestId('run-again-button'));
+    fireEvent.click(await screen.findByTestId('run-again-confirm'));
+  }
+
+  it('says that the agent waits between two runs on a device, and links to where the time is set', async () => {
+    mockAgain(json({ error: 'run_skipped', reason: 'cooldown' }, false, 409));
+    await pressAgain();
+    const refusal = await screen.findByTestId('run-again-refused');
+    expect(refusal).toHaveTextContent('waits between two runs on the same device');
+    expect(within(refusal).getByRole('link', { name: 'Open the agent' })).toHaveAttribute('href', '/settings/ai-agents#agent=a1');
+    expect(showToast).not.toHaveBeenCalled();
+    // Once the time is over the same question can be answered again.
+    expect(screen.getByTestId('run-again-confirm')).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
   it.each([
-    ['a run that did not fail', { ...RUN_DETAIL, status: 'completed' }],
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server error', () => Promise.resolve(json({ error: 'Internal Server Error' }, false, 500))],
+  ])('says after %s that the run may have started, leads to the runs, and does not start a second one', async (_name, answer) => {
+    mockAgain(json({}));
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => (url === TRIGGER_URL ? answer() : rest(url, init)));
+    await pressAgain();
+    const unsure = await screen.findByTestId('run-again-unsure');
+    expect(unsure).toHaveTextContent('not known whether the run started');
+    expect(within(unsure).getByRole('link', { name: 'Open the list of runs' })).toHaveAttribute('href', '/ai-agents/runs');
+    expect(showToast).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('run-again-confirm'));
+    expect(triggers()).toHaveLength(1);
+  });
+
+  it('does not doubt a run that the server says it could not queue', async () => {
+    mockAgain(json({ error: 'run_enqueue_failed', code: 'enqueue_failed', runId: 'run-2' }, false, 503));
+    await pressAgain();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', message: 'Could not start a new run.' }),
+    ));
+    expect(screen.queryByTestId('run-again-unsure')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['another machine code', json({ error: 'kind_not_device_triggerable' }, false, 400), 'Could not start a new run.'],
+    ['an agent or device that is gone', json({ error: 'Agent not found' }, false, 404), 'This agent or its device is no longer available to you, so no run was started.'],
+    ['a text without a code', json({ error: 'Some server text' }, false, 403), 'Could not start a new run.'],
+  ])('uses its own words for %s', async (_name, answer, words) => {
+    mockAgain(answer);
+    await pressAgain();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: words })));
+  });
+
+  it.each([
+    ['a run that did not fail', { ...FAILED, status: 'completed', errorCode: null }],
+    ['a run an anomaly started, which only reads', { ...FAILED, triggerKind: 'anomaly' }],
     ['a run without a device', { ...FAILED, deviceId: null, deviceHostname: null }],
     ['a design run', { ...FAILED, agentKind: 'designer' }],
     ['a research run', { ...FAILED, agentKind: 'research' }],
@@ -3173,6 +3231,8 @@ describe('RunDetailPage run again', () => {
     render(<RunDetailPage runId="run-1" />);
     await screen.findByTestId('run-detail-header');
     expect(screen.queryByTestId('run-again-button')).not.toBeInTheDocument();
+    // Nor an empty row of actions under the title.
+    expect(screen.getByTestId('run-detail-header').querySelector('.md\\:justify-end')).toBeNull();
   });
 
   it('is not offered to a viewer without ai_agents:write', async () => {

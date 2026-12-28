@@ -2,9 +2,10 @@
  * Start the agent again on the device of a run that failed.
  *
  * `POST /ai/agents/:id/runs` starts a NEW manual run: it carries the agent and
- * the device, not the alert, anomaly or ticket of the old one. So the control
- * is offered only where that is the same work: a device run of an agent that
- * works from a device alone, never one that a ticket or a schedule started.
+ * the device, not the alert or ticket of the old one, and works in the agent's
+ * own mode. So the control is offered only where that is the same work: a
+ * device run of an agent that works from a device alone, never one that a
+ * ticket or a schedule started, nor one that an anomaly started, which only reads.
  * The route asks for `ai_agents:write` (and MFA, whose refusal `runAction` toasts).
  */
 import { useState } from 'react';
@@ -13,16 +14,16 @@ import '@/lib/i18n';
 import type { AiAgentRunDetailDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
-import { ActionError, runAction } from '@/lib/runAction';
+import { ActionError, mayHaveHappened, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authNext';
 import { navigateTo } from '@/lib/navigation';
-import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { taskAgentHref } from '../aiOperator/operatorTaskLabels';
 
 type TFn = (key: string, options?: Record<string, unknown>) => string;
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
-const DEVICE_TRIGGERS: ReadonlySet<string> = new Set(['manual', 'alert', 'anomaly']);
+const DEVICE_TRIGGERS: ReadonlySet<string> = new Set(['manual', 'alert']);
 /** Kinds with a start of their own: the route, or admission behind it, refuses them here. */
 const OTHER_START_KINDS: ReadonlySet<string> = new Set(['designer', 'research', 'troubleshoot']);
 
@@ -36,7 +37,11 @@ export function canRunAgain(run: AiAgentRunDetailDto): boolean {
     && DEVICE_TRIGGERS.has(run.triggerKind);
 }
 
-/** Why the server did not start a run, for a person. */
+const field = (body: unknown, key: string): unknown =>
+  (body && typeof body === 'object' ? (body as Record<string, unknown>)[key] : undefined);
+const isCooldown = (body: unknown) => field(body, 'error') === 'run_skipped' && field(body, 'reason') === 'cooldown';
+
+/** Why the server did not start a run, for a person. The waiting time of the agent (`cooldown`) is said in the dialog, with a link. */
 function skippedText(t: TFn, reason: string): string {
   switch (reason) {
     case 'kill_switch_off': return t('aiAgentsRuns.again.skipped.platformOff');
@@ -46,48 +51,68 @@ function skippedText(t: TFn, reason: string): string {
     case 'circuit_open': return t('aiAgentsPage.errors.circuitOpen');
     case 'maintenance_window': return t('aiAgentsRuns.again.skipped.maintenance');
     case 'trigger_filter_mismatch': return t('aiAgentsRuns.again.skipped.notCovered');
-    case 'cooldown':
-    case 'max_runs_per_hour': return t('aiAgentsRuns.again.skipped.tooSoon');
+    case 'max_runs_per_hour': return t('aiAgentsRuns.again.skipped.tooOften');
     case 'max_concurrent_runs': return t('aiAgentsRuns.again.skipped.tooMany');
     case 'org_budget_exceeded':
     case 'agent_daily_budget_exceeded': return t('aiAgentsRuns.again.skipped.budget');
-    default: return t('aiAgentsRuns.again.skipped.other', { reason });
+    case 'model_unavailable': return t('aiAgentsRuns.again.skipped.model');
+    case 'device_not_in_org': return t('aiAgentsRuns.again.skipped.deviceElsewhere');
+    default: return t('aiAgentsRuns.again.skipped.other');
   }
+}
+
+/** Whether the header has a "Run again" for this person and this run; the button itself does not ask again. */
+export function useCanRunAgain(): (run: AiAgentRunDetailDto) => boolean {
+  const { can } = usePermissions();
+  return (run) => can('ai_agents', 'write') && canRunAgain(run);
 }
 
 export function RunAgainButton({ run }: { run: AiAgentRunDetailDto }) {
   const { t } = useTranslation('settings');
-  const { can } = usePermissions();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!can('ai_agents', 'write') || !canRunAgain(run)) return null;
+  const [notice, setNotice] = useState<'cooldown' | 'unsure' | null>(null);
   const agent = run.agentName ?? t('aiAgentsPage.runs.noAgent');
 
   const start = async () => {
     setBusy(true);
+    setNotice(null);
+    let status = 0;
+    // A run that could not be queued is a known end; every other missing or broken answer is not.
+    const unsure = (httpStatus: number, body: unknown) =>
+      (httpStatus === 0 || httpStatus >= 500) && field(body, 'error') !== 'run_enqueue_failed';
     try {
       const runId = await runAction<string | undefined>({
-        request: () => fetchWithAuth(`/ai/agents/${encodeURIComponent(run.agentId)}/runs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ deviceId: run.deviceId }),
-        }),
+        request: async () => {
+          const response = await fetchWithAuth(`/ai/agents/${encodeURIComponent(run.agentId)}/runs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId: run.deviceId }),
+          });
+          status = response.status;
+          return response;
+        },
         parseSuccess: (body) => (body as { data?: { runId?: string } } | null)?.data?.runId,
         successMessage: t('aiAgentsRuns.again.started'),
         errorFallback: t('aiAgentsRuns.again.failed'),
         friendly: (code, _message, body) => {
-          if (code === 'run_skipped') return skippedText(t, String((body as { reason?: unknown } | null)?.reason ?? ''));
-          // Any other machine word says less than the fallback; a step-up refusal has its own text.
-          return /^[a-z_]+$/.test(code) ? t('aiAgentsRuns.again.failed') : undefined;
+          if (code === 'run_skipped') return skippedText(t, String(field(body, 'reason') ?? ''));
+          if (status === 404) return t('aiAgentsRuns.again.gone');
+          // A code with a translation, such as a step-up refusal, keeps it. Anything else is a machine word or text of the server.
+          return typeof field(body, 'code') === 'string' && !/^[a-z_]+$/.test(code) ? undefined : t('aiAgentsRuns.again.failed');
         },
+        // Both are said in the dialog, where they stay and carry a link.
+        suppressErrorToast: (httpStatus, _code, body) => isCooldown(body) || unsure(httpStatus, body),
         onUnauthorized: UNAUTHORIZED,
       });
       setOpen(false);
       void navigateTo(runId ? `/ai-agents/runs/${runId}` : '/ai-agents/runs');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiAgentsRuns.again.failed') });
-      // The dialog stays open, so the person can try again or cancel.
+      const body = err instanceof ActionError ? err.body : undefined;
+      if (isCooldown(body)) setNotice('cooldown');
+      else if (mayHaveHappened(err) && field(body, 'error') !== 'run_enqueue_failed') setNotice('unsure');
+      // The dialog stays open: it says what is known, and after a refusal the person can try again.
     } finally {
       setBusy(false);
     }
@@ -105,7 +130,7 @@ export function RunAgainButton({ run }: { run: AiAgentRunDetailDto }) {
       </button>
       <ConfirmDialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => { setOpen(false); setNotice(null); }}
         onConfirm={() => void start()}
         variant="warning"
         title={t('aiAgentsRuns.again.confirmTitle')}
@@ -122,7 +147,22 @@ export function RunAgainButton({ run }: { run: AiAgentRunDetailDto }) {
         confirmTestId="run-again-confirm"
         dialogTestId="run-again-dialog"
         isLoading={busy}
-      />
+        // Nobody knows whether a run started: another press could start a second one.
+        confirmDisabled={notice === 'unsure'}
+      >
+        {notice === 'cooldown' && (
+          <div role="alert" data-testid="run-again-refused" className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+            <p>{t('aiAgentsRuns.again.cooldown')}</p>
+            <a href={taskAgentHref(run.agentId)} className="font-medium underline underline-offset-4">{t('aiAgentsRuns.again.openAgent')}</a>
+          </div>
+        )}
+        {notice === 'unsure' && (
+          <div role="alert" data-testid="run-again-unsure" className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+            <p>{t('aiAgentsRuns.again.unsure')}</p>
+            <a href="/ai-agents/runs" className="font-medium underline underline-offset-4">{t('aiAgentsRuns.again.openRuns')}</a>
+          </div>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

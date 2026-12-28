@@ -131,18 +131,25 @@
       "confirmTitle": "Exécuter de nouveau cet agent?",
       "confirmBody": "{{agent}} lance maintenant une nouvelle exécution sur {{device}}, avec les paramètres actuels de l'agent, y compris ce qu'il peut modifier de lui-même.",
       "confirmBodyNoName": "{{agent}} lance maintenant une nouvelle exécution sur le même appareil, avec les paramètres actuels de l'agent, y compris ce qu'il peut modifier de lui-même.",
-      "confirmBodyAlone": "La nouvelle exécution ne reprend pas l'alerte, l'anomalie ou la tâche IA à l'origine de celle-ci.",
+      "confirmBodyAlone": "La nouvelle exécution ne reprend ni l’alerte ni la tâche d’IA qui a lancé celle-ci.",
       "started": "Nouvelle exécution lancée.",
       "failed": "Impossible de lancer une nouvelle exécution.",
+      "gone": "Cet agent ou son appareil ne vous est plus accessible; aucune exécution n’a été lancée.",
+      "cooldown": "Cet agent attend entre deux exécutions sur le même appareil, et la dernière est trop récente. L’exécution en échec compte aussi. Le délai se règle dans l’agent.",
+      "openAgent": "Ouvrir l’agent",
+      "unsure": "Aucune réponse claire n’est revenue; on ne sait pas si l’exécution a démarré. Consultez la liste des exécutions avant d’en lancer une autre.",
+      "openRuns": "Ouvrir la liste des exécutions",
       "skipped": {
         "platformOff": "Les agents IA sont actuellement désactivés pour toute la plateforme; aucune exécution n'a été lancée.",
         "agentOff": "Cet agent est désactivé pour cette organisation; aucune exécution n'a été lancée.",
         "maintenance": "L'appareil est dans une fenêtre de maintenance; aucune exécution n'a été lancée.",
         "notCovered": "Les paramètres de l'agent ne couvrent pas cet appareil; aucune exécution n'a été lancée.",
-        "tooSoon": "Cet agent s'est exécuté trop récemment pour être relancé maintenant. Réessayez plus tard.",
+        "tooOften": "Cet agent a déjà lancé toutes les exécutions permises en une heure. Réessayez plus tard.",
         "tooMany": "Cet agent a déjà autant d'exécutions simultanées qu'il est permis. Réessayez lorsque l'une d'elles sera terminée.",
         "budget": "Le budget IA est épuisé; aucune exécution n'a été lancée.",
-        "other": "L'exécution n'a pas été lancée ({{reason}})."
+        "model": "Le modèle d’IA de cet agent n’est pas disponible; aucune exécution n’a été lancée. Un administrateur doit en choisir un autre.",
+        "deviceElsewhere": "L’appareil n’appartient plus à cette organisation; aucune exécution n’a été lancée.",
+        "other": "L’exécution n’a pas été lancée."
       }
     }
   },

@@ -131,18 +131,25 @@
       "confirmTitle": "Bu aracı yeniden çalıştırılsın mı?",
       "confirmBody": "{{agent}}, {{device}} üzerinde şimdi yeni bir çalıştırma başlatır; kendi başına neleri değiştirebileceği dahil aracının geçerli ayarları kullanılır.",
       "confirmBodyNoName": "{{agent}}, aynı cihaz üzerinde şimdi yeni bir çalıştırma başlatır; kendi başına neleri değiştirebileceği dahil aracının geçerli ayarları kullanılır.",
-      "confirmBodyAlone": "Yeni çalıştırma, bunu başlatan bir uyarıyı, anormalliği veya yapay zekâ görevini devralmaz.",
+      "confirmBodyAlone": "Yeni çalıştırma, bunu başlatan uyarıyı veya yapay zekâ görevini devralmaz.",
       "started": "Yeni çalıştırma başlatıldı.",
       "failed": "Yeni bir çalıştırma başlatılamadı.",
+      "gone": "Bu aracı veya cihazı artık size açık değil, bu yüzden çalıştırma başlatılmadı.",
+      "cooldown": "Bu aracı aynı cihazdaki iki çalıştırma arasında bekler ve son çalıştırma çok yeni. Başarısız çalıştırma da sayılır. Bekleme süresi aracıda ayarlanır.",
+      "openAgent": "Aracıyı aç",
+      "unsure": "Net bir yanıt gelmedi, bu yüzden çalıştırmanın başlayıp başlamadığı bilinmiyor. Başka bir tane başlatmadan önce çalıştırma listesine bakın.",
+      "openRuns": "Çalıştırma listesini aç",
       "skipped": {
         "platformOff": "Yapay zekâ aracıları şu anda platform genelinde kapalı, bu yüzden çalıştırma başlatılmadı.",
         "agentOff": "Bu aracı bu kuruluş için kapalı, bu yüzden çalıştırma başlatılmadı.",
         "maintenance": "Cihaz bir bakım penceresinde, bu yüzden çalıştırma başlatılmadı.",
         "notCovered": "Aracının ayarları bu cihazı kapsamıyor, bu yüzden çalıştırma başlatılmadı.",
-        "tooSoon": "Bu aracı çok kısa süre önce çalıştı ve şimdi yeniden başlatılamaz. Daha sonra tekrar deneyin.",
+        "tooOften": "Bu aracı bir saatte başlatabileceği kadar çalıştırmayı zaten başlattı. Daha sonra yeniden deneyin.",
         "tooMany": "Bu aracı aynı anda izin verilen en fazla sayıda çalıştırmaya zaten sahip. Biri bittiğinde tekrar deneyin.",
         "budget": "Yapay zekâ bütçesi tükendi, bu yüzden çalıştırma başlatılmadı.",
-        "other": "Çalıştırma başlatılmadı ({{reason}})."
+        "model": "Bu aracının yapay zekâ modeli kullanılamıyor, bu yüzden çalıştırma başlatılmadı. Bir yönetici başka bir model seçmelidir.",
+        "deviceElsewhere": "Cihaz artık bu kuruluşa ait değil, bu yüzden çalıştırma başlatılmadı.",
+        "other": "Çalıştırma başlatılmadı."
       }
     }
   },

@@ -50,7 +50,7 @@ import { TicketProposalCard } from './TicketProposalCard';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
 import { isStoppableRunStatus, stopReasonLabel, useStopRun } from './StopRunControl';
-import { RunAgainButton } from './RunAgainControl';
+import { RunAgainButton, useCanRunAgain } from './RunAgainControl';
 import { OrgNameLink } from './OrgNameLink';
 import { runFailureReason } from './runFailureReason';
 
@@ -1525,6 +1525,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     void refreshSilently();
   }, [refreshSilently]);
   const stopRun = useStopRun({ onSettled: handleStopSettled });
+  const mayRunAgain = useCanRunAgain();
 
   /**
    * UI critique finding #7 — the browser tab title was a static "Run Detail"
@@ -1754,7 +1755,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
           >
             {t('aiAgentsRuns.stop.action')}
           </button>
-          ) : <RunAgainButton run={run} />}
+          ) : mayRunAgain(run) ? <RunAgainButton run={run} /> : undefined}
         />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-sm font-normal text-muted-foreground" data-testid="run-detail-header-started">
