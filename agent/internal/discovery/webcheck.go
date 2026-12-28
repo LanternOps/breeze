@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -57,6 +56,9 @@ var (
 	webTotalLimit = 2 * time.Minute
 	// webAddedLimit is for the look at webExtraPorts on all hosts.
 	webAddedLimit = time.Minute
+	// webScanLimit is when both must have ended, counted from the start of the scan. The
+	// server drops a scan that takes 15 minutes, with all its results.
+	webScanLimit = 12 * time.Minute
 	// webVerifySlots bounds the certificate verifications that run at once: one that the
 	// system does not end goes on after webVerifyLimit.
 	webVerifySlots = make(chan struct{}, 16)
@@ -156,12 +158,12 @@ type tlsHint int
 
 const (
 	noHint   tlsHint = iota
-	weakHint         // a redirect to the default HTTPS port of the same host, which many plain servers send
+	weakHint         // a redirect to HTTPS elsewhere, which many plain servers send
 	portHint         // 400, or a redirect to HTTPS on this very port
 )
 
 func checkWebPort(ctx context.Context, b *netguard.Binding, ip string, port int, httpsFirst bool) WebCheck {
-	p := webProbe{b: b, ip: ip, port: port, left: webCheckLimit}
+	p := webProbe{b: b, ip: ip, port: port, httpsFirst: httpsFirst, left: webCheckLimit}
 	var plain, secure webReply
 	if httpsFirst {
 		if secure = p.ask(ctx, true, webFirstLimit); secure.status == 0 && !secure.unknown {
@@ -195,10 +197,11 @@ func checkWebPort(ctx context.Context, b *netguard.Binding, ip string, port int,
 }
 
 type webProbe struct {
-	b    *netguard.Binding
-	ip   string
-	port int
-	left time.Duration
+	b          *netguard.Binding
+	ip         string
+	port       int
+	httpsFirst bool
+	left       time.Duration
 }
 
 // ask sends one request and waits up to limit for the first byte, and up to what is
@@ -310,11 +313,18 @@ func locationIn(headers *bufio.Reader) string {
 	}
 }
 
-// redirectHint reads where a redirect leads; nobody follows it. A host name is not
-// looked up, so it says nothing.
+// redirectHint reads where a redirect leads; nobody follows it. A name in it is not
+// looked up, so it may be this host or another one. That says something only on a port
+// where HTTPS is usual.
 func (p *webProbe) redirectHint(location string) tlsHint {
 	to, err := url.Parse(location)
-	if err != nil || to.Scheme != "https" || to.Hostname() != p.ip {
+	if err != nil || to.Scheme != "https" || to.Hostname() == "" {
+		return noHint
+	}
+	if to.Hostname() != p.ip {
+		if port := to.Port(); p.httpsFirst && (port == "" || port == "443" || port == strconv.Itoa(p.port)) {
+			return weakHint
+		}
 		return noHint
 	}
 	switch to.Port() {
@@ -364,17 +374,11 @@ func trustOf(chain []*x509.Certificate, ip string, guarded bool) string {
 	if len(chain) == 0 {
 		return ""
 	}
-	otherName := chain[0].VerifyHostname(ip) != nil // the usual case, and Go tells it alone
-	if guarded && systemMayFetch {
-		// A self-signed certificate for this address may be installed as trusted, which
-		// only the system knows.
-		if otherName && bytes.Equal(chain[0].RawIssuer, chain[0].RawSubject) {
-			return "untrusted"
-		}
-		return ""
-	}
-	if otherName {
+	if chain[0].VerifyHostname(ip) != nil { // the usual case, and Go tells it alone
 		return "untrusted"
+	}
+	if guarded && systemMayFetch {
+		return ""
 	}
 	options := x509.VerifyOptions{Roots: webRoots, DNSName: ip, Intermediates: x509.NewCertPool()}
 	for _, cert := range chain[1:] {
@@ -412,9 +416,13 @@ var systemMayFetch = runtime.GOOS != "linux"
 // checkWeb is what a scan with WebCheck does after its port scan: it tries the added
 // ports, and asks the web ports. found is the result of the port scan of targets; its
 // hosts are in hosts. missed are the hosts on which that scan could not try a port.
-func (s *Scanner) checkWeb(ctx context.Context, hosts map[string]*DiscoveredHost, targets []net.IP, found map[string][]OpenPort, missed map[string]bool) {
+//
+// It ends webScanLimit after the start of the scan, and does nothing when that is over.
+func (s *Scanner) checkWeb(scan context.Context, hosts map[string]*DiscoveredHost, targets []net.IP, found map[string][]OpenPort, missed map[string]bool) {
 	b := s.config.Bind
-	s.fillMACs(ctx, hosts) // the system may forget a neighbour while this runs
+	s.fillMACs(scan, hosts) // the system may forget a neighbour while this runs
+	ctx, cancel := context.WithDeadline(scan, s.began.Add(webScanLimit))
+	defer cancel()
 	s.scanned = scannedAddresses(targets, missed)
 	if s.config.webExtras {
 		complete := scanAddedPorts(ctx, b, slices.Collect(maps.Keys(hosts)), found, s.config.Timeout, s.config.Concurrency)
@@ -425,6 +433,9 @@ func (s *Scanner) checkWeb(ctx context.Context, hosts map[string]*DiscoveredHost
 		}
 	}
 	checkWebPorts(ctx, b, found, s.config.Concurrency)
+	if ctx.Err() != nil && scan.Err() == nil {
+		slog.Warn("the scan takes long, what is left of the web check is left out", "limit", webScanLimit)
+	}
 	for ip, ports := range found {
 		hosts[ip].OpenPorts = ports
 		hosts[ip].OpenPortsPartial = !s.triedAll(ip)

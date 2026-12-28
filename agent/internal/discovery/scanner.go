@@ -84,6 +84,8 @@ type DiscoveredHost struct {
 // Scanner coordinates network discovery methods.
 type Scanner struct {
 	config ScanConfig
+	// began is when the scan started.
+	began time.Time
 	// guarded is what the guarded part resolved, once.
 	guarded *scanTargets
 	// scanned is set by a scan with WebCheck: the hosts whose ports were all tried.
@@ -129,6 +131,7 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 	if s.config.Bind != nil {
 		return nil, errBoundScan
 	}
+	s.began = time.Now()
 	slog.Info("Starting network discovery scan")
 
 	subnets, err := parseSubnets(s.config.Subnets)

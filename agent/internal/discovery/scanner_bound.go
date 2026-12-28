@@ -116,6 +116,7 @@ func (s *Scanner) ready(ctx context.Context) error {
 //
 // Once ctx is done it stops and returns no hosts, only the cause.
 func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
+	s.began = time.Now()
 	t, err := s.boundTargets()
 	if err != nil {
 		return nil, err

@@ -38,6 +38,9 @@ type fakeLAN struct {
 	before func(ctx context.Context, address string) error
 }
 
+// No test may ask for the roots of the computer it runs on.
+func init() { webRoots = x509.NewCertPool() }
+
 func newFakeLAN(t *testing.T) *fakeLAN {
 	t.Helper()
 	recordOpeners(t) // puts the real ones back after the test
@@ -318,6 +321,12 @@ func TestWebCheck_WhatDevicesAnswer(t *testing.T) {
 	verySlow := func(c *tls.Config) {
 		c.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) { time.Sleep(wait); return nil, nil }
 	}
+	slowHello := func(c *tls.Config) {
+		c.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			time.Sleep(1200 * time.Millisecond) // webFirstLimit is 1 s here
+			return nil, nil
+		}
+	}
 	const http, https, untrusted = `{"scheme":"http"}`, `{"scheme":"https"}`, `{"scheme":"https","tls":"untrusted"}`
 	// One host each, so that the silent ones wait side by side.
 	cases := []struct {
@@ -367,7 +376,16 @@ func TestWebCheck_WhatDevicesAnswer(t *testing.T) {
 		{"plain redirect to HTTPS, HTTP usual", 8000, answers(redirect("https://{ip}/")), http},
 		{"plain server that redirects to HTTPS on its own port", 8000, answers(redirect("https://{ip}:8000/")), http},
 		{"plain redirect where HTTPS is usual", 8443, answers(redirect("https://{ip}/")), http},
-		{"old TLS, redirects to another host", 8443, secureDevice(redirect("https://192.168.1.99:8443/"), oldTLS, page), http},
+		{"slow hello, redirects to a name", 443, secureDevice(redirect("https://printer.example/"), slowHello, page), "absent"},
+		{"slow hello, redirects to a name and its port", 8443, secureDevice(redirect("https://printer.example:8443/"), slowHello, page), "absent"},
+		{"old TLS, redirects to a name", 443, secureDevice(redirect("https://printer.example/"), oldTLS, page), https},
+		{"old TLS, redirects to a name on the default port", 8443, secureDevice(redirect("https://printer.example/"), oldTLS, page), https},
+		{"old TLS, redirects to another host", 8443, secureDevice(redirect("https://192.168.1.99:8443/"), oldTLS, page), https},
+		{"old TLS, redirects to another port of a name", 8443, secureDevice(redirect("https://printer.example:9999/"), oldTLS, page), http},
+		{"old TLS, redirects to nowhere", 8443, secureDevice(redirect("https:///login"), oldTLS, page), http},
+		{"plain redirect to a name where HTTPS is usual", 443, answers(redirect("https://printer.example/")), http},
+		{"old TLS, HTTP usual, redirects to a name", 8080, secureDevice(redirect("https://printer.example/"), oldTLS, page), http},
+		{"old TLS, HTTP usual, redirects to a name and its port", 8081, secureDevice(redirect("https://printer.example:8081/"), oldTLS, page), http},
 		{"old TLS, redirects to another port", 8443, secureDevice(redirect("https://{ip}:9999/"), oldTLS, page), http},
 		{"old TLS, redirects to HTTP", 8443, secureDevice(redirect("http://{ip}:8443/"), oldTLS, page), http},
 		{"redirect without an end", 8080, func(conn net.Conn) {
@@ -418,7 +436,7 @@ func TestWebCheck_WhatDevicesAnswer(t *testing.T) {
 		t.Errorf("trusted certificate: %s", got)
 	}
 	for address := range lan.dials {
-		if strings.HasPrefix(address, "192.168.1.99:") {
+		if strings.HasPrefix(address, "192.168.1.99:") || strings.Contains(address, "example") {
 			t.Errorf("a redirect was followed to %s", address)
 		}
 	}
@@ -745,9 +763,16 @@ func TestBoundWebCheck_ThroughTheRealDialer(t *testing.T) {
 	var mu sync.Mutex
 	var sends []string
 	b.Sending = func(kind string) { mu.Lock(); sends = append(sends, kind); mu.Unlock() }
-	got := checkWebPort(t.Context(), &b, "127.0.0.1", port, true)
-	if got.Server == nil || got.Server.Scheme != "https" || got.Server.TLS != "untrusted" {
-		t.Fatalf("%+v", got)
+	// The certificate names this address, so only the roots tell: Go looks at them, the
+	// system of Windows and macOS is not asked.
+	fetches := systemMayFetch
+	t.Cleanup(func() { systemMayFetch = fetches })
+	for mayFetch, want := range map[bool]string{false: "untrusted", true: ""} {
+		systemMayFetch = mayFetch
+		got := checkWebPort(t.Context(), &b, "127.0.0.1", port, true)
+		if got.Server == nil || got.Server.Scheme != "https" || got.Server.TLS != want {
+			t.Fatalf("the system may fetch %t: %+v", mayFetch, got.Server)
+		}
 	}
 	taken := func() []string {
 		mu.Lock()
@@ -864,9 +889,9 @@ func TestTrustOf_AGuardedScanLeavesTheSystemOut(t *testing.T) {
 		{"Linux", root, "127.0.0.1", true, false, "trusted"},
 		{"Linux, another name", &issued, "192.168.1.20", true, false, "untrusted"},
 		{"self-signed for this address: it may be installed as trusted", root, "127.0.0.1", true, true, ""},
-		{"self-signed for another name", root, "192.168.1.20", true, true, "untrusted"},
+		{"self-signed for another name: Go tells it alone", root, "192.168.1.20", true, true, "untrusted"},
 		{"issued for this address", &issued, "127.0.0.1", true, true, ""},
-		{"issued for another name", &issued, "192.168.1.20", true, true, ""},
+		{"issued for another name", &issued, "192.168.1.20", true, true, "untrusted"},
 	} {
 		systemMayFetch = c.fetches
 		if got := trustOf([]*x509.Certificate{c.cert}, c.ip, c.guarded); got != c.want {
@@ -1209,4 +1234,116 @@ func portsAndField(t *testing.T, h DiscoveredHost) string {
 		out += " " + field
 	}
 	return out
+}
+
+// Near the end of the pass a connect gets only what is left. A longer one would hold the
+// scan beyond its limit.
+func TestAddedPorts_TheConnectEndsWithThePass(t *testing.T) {
+	newFakeLAN(t)
+	limit := webAddedLimit
+	t.Cleanup(func() { webAddedLimit = limit })
+	for _, c := range []struct{ pass, timeout, most time.Duration }{
+		{5 * time.Second, time.Hour, 5 * time.Second},
+		{time.Hour, 5 * time.Second, 5 * time.Second},
+	} {
+		webAddedLimit = c.pass
+		var mu sync.Mutex
+		var got []time.Duration
+		openers.dialTCP = func(_ context.Context, _ *netguard.Binding, _ string, timeout time.Duration) (net.Conn, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, timeout)
+			return nil, errClosed
+		}
+		tried := scanAddedPorts(t.Context(), nil, []string{"192.168.1.20"}, map[string][]OpenPort{}, c.timeout, 2)
+		if len(got) != len(webExtraPorts) || slices.Min(got) <= 0 || slices.Max(got) > c.most {
+			t.Errorf("pass %v, timeout %v: %v", c.pass, c.timeout, got)
+		}
+		if cut := c.pass < c.timeout; tried["192.168.1.20"] == cut {
+			t.Errorf("pass %v, timeout %v: tried %v", c.pass, c.timeout, tried)
+		}
+	}
+}
+
+// The server drops a scan that takes too long: both steps end in time for it.
+func TestWebCheck_EndsInTimeForTheServer(t *testing.T) {
+	const ip, closed = "192.168.1.20", "192.168.1.21"
+	hang := func(ctx context.Context, address string) error {
+		if strings.HasSuffix(address, ":8443") {
+			select {
+			case <-ctx.Done():
+			case <-time.After(10 * time.Second):
+			}
+			return errFixture
+		}
+		return nil
+	}
+	for _, c := range []struct {
+		name          string
+		limit         time.Duration
+		ports         []string
+		serve         func(net.Conn)
+		before        func(context.Context, string) error
+		want, web     string
+		wantForClosed string
+		asked         bool
+	}{
+		{"already over", -time.Second, nil, answers(httpOK), nil, "[80] partial", "absent", "absent", false},
+		{"already over, own list", -time.Second, []string{"22,80"}, answers(httpOK), nil, "[80]", "absent", "[]", false},
+		{"during the added ports", 300 * time.Millisecond, nil, answers(httpOK), hang, "[80] partial", "absent", "absent", false},
+		{"during the web check", time.Second, []string{"22,80"}, silentDevice, nil, "[80]", "absent", "[]", true},
+		{"in time", time.Minute, nil, answers(httpOK), nil, "[80]", `{"scheme":"http"}`, "[]", true},
+	} {
+		for _, guarded := range []bool{false, true} {
+			t.Run(c.name+", guarded "+strconv.FormatBool(guarded), func(t *testing.T) {
+				lan := newFakeLAN(t)
+				webLimits(t, 8*time.Second, 7*time.Second, time.Minute)
+				limit, arp := webScanLimit, scanARP
+				t.Cleanup(func() { webScanLimit, scanARP = limit, arp })
+				webScanLimit = c.limit
+				shown := map[string]string{closed: "00:1a:8c:00:00:01"}
+				scanARP = func([]*net.IPNet, map[string]struct{}, time.Duration) (map[string]string, error) { return shown, nil }
+				openers.arpSweep = func(context.Context, *netguard.Binding, []*net.IPNet, map[string]struct{}, time.Duration) (map[string]string, error) {
+					return shown, nil
+				}
+				lan.device(ip+":80", c.serve)
+				for _, host := range []string{ip, closed} { // so that the pass meets hang
+					if c.before != nil {
+						lan.device(host+":8443", c.serve)
+					}
+				}
+				lan.before = c.before
+				config := ScanConfig{Subnets: []string{"192.168.1.20/31"}, Methods: []string{"arp", "port_scan"}, PortRanges: c.ports, Timeout: time.Second, WebCheck: true}
+				if c.before != nil {
+					config.Timeout = time.Hour
+				}
+				began := time.Now()
+				var hosts []DiscoveredHost
+				var err error
+				if guarded {
+					b := fixtureBinding
+					config.Bind = &b
+					hosts, err = NewScanner(config).ScanContext(context.Background())
+				} else {
+					hosts, err = NewScanner(config).Scan()
+				}
+				if took := time.Since(began); err != nil || took > 5*time.Second {
+					t.Fatalf("%v after %v", err, took)
+				}
+				got := byIP(hosts)
+				if ports, web := portsAndField(t, got[ip]), webOf(t, got[ip], 80); ports != c.want || web != c.web {
+					t.Errorf("%s with web %s, want %s with %s", ports, web, c.want, c.web)
+				}
+				if ports := portsAndField(t, got[closed]); ports != c.wantForClosed {
+					t.Errorf("the closed host: %s, want %s", ports, c.wantForClosed)
+				}
+				if asked := lan.sentTo(ip+":80") != ""; asked != c.asked {
+					t.Errorf("asked %t", asked)
+				}
+				if n := lan.dialled(ip + ":8080"); c.limit < 0 && n != 0 {
+					t.Errorf("%d connections to an added port after the end", n)
+				}
+			})
+		}
+	}
 }

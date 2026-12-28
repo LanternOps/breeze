@@ -325,7 +325,7 @@ func TestSystemOpenersAreReachedOnlyThroughTheVariable(t *testing.T) {
 	// Only a test replaces the real functions.
 	seams := map[string]bool{"openers": true, "scanARP": true, "pingSweep": true, "scanPorts": true, "discoverSNMP": true, "readARPCache": true,
 		"openPhysicalSession": true, "collectPhysicalFor": true, "physicalTargetWorkers": true, "physicalTargetBudget": true, "webRoots": true,
-		"webCheckLimit": true, "webFirstLimit": true, "webTotalLimit": true, "webAddedLimit": true, "webVerifySlots": true, "systemMayFetch": true}
+		"webCheckLimit": true, "webFirstLimit": true, "webTotalLimit": true, "webAddedLimit": true, "webScanLimit": true, "webVerifySlots": true, "systemMayFetch": true}
 	for _, path := range sourceFiles(t, "*.go") {
 		ast.Inspect(parseFile(t, path), func(n ast.Node) bool {
 			switch n := n.(type) {
