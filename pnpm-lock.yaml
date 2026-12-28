@@ -142,9 +142,6 @@ importers:
       '@breeze/ext-cipp':
         specifier: workspace:*
         version: link:../../ee/cipp
-      '@breeze/ext-hudu':
-        specifier: workspace:*
-        version: link:../../ee/hudu
       '@breeze/ext-workspace':
         specifier: workspace:*
         version: link:../../ee/workspace
@@ -1331,46 +1328,6 @@ importers:
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(happy-dom@21.0.4)(jsdom@30.1.3(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
 
   ee/cipp:
-    dependencies:
-      '@breeze/extension-sdk':
-        specifier: workspace:*
-        version: link:../../packages/extension-sdk
-      '@breeze/extension-web-sdk':
-        specifier: workspace:*
-        version: link:../../packages/extension-web-sdk
-      '@breeze/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      drizzle-orm:
-        specifier: 'catalog:'
-        version: 0.45.4(patch_hash=eb4ec4251a0e4a46e43eeb2d3ef23487ed3e9b87a701c14959bbef5f30b4223c)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(gel@2.2.0)(pg@8.23.1)(postgres@3.4.9(patch_hash=f53983bd4008338e8b803076bea1b7b74dda245d1d4249728bf8d05d18e27758))
-      hono:
-        specifier: 4.13.26
-        version: 4.13.26
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@breeze/extension-testkit':
-        specifier: workspace:*
-        version: link:../../packages/extension-testkit
-      '@types/node':
-        specifier: ^26.6.12
-        version: 26.6.12
-      tsup:
-        specifier: 9.0.0
-        version: 9.0.0(jiti@2.7.0)(postcss@8.5.35)(tsx@4.23.16)(typescript@5.9.3)(yaml@2.9.1)
-      tsx:
-        specifier: ^4.23.16
-        version: 4.23.16
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-      vitest:
-        specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@4.1.11)(happy-dom@21.0.4)(jsdom@30.1.3(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
-
-  ee/hudu:
     dependencies:
       '@breeze/extension-sdk':
         specifier: workspace:*

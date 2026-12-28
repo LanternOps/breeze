@@ -17,7 +17,6 @@ import {
 import type { ExtensionTenancyDeclaration } from '@breeze/extension-sdk';
 import workspaceExtension from '@breeze/ext-workspace';
 import cippExtension from '@breeze/ext-cipp';
-import huduExtension from '@breeze/ext-hudu';
 
 /** One statically-imported, first-party extension. */
 export interface BuiltinExtension {
@@ -269,14 +268,6 @@ export const BUILTINS: readonly BuiltinExtension[] = [
     packageName: '@breeze/ext-cipp',
     // Default OFF: CIPP sync needs an operator-configured CIPP-API connection.
     enableEnvVar: 'BREEZE_CIPP_ENABLED',
-  }),
-  defineBuiltin({
-    module: huduExtension,
-    name: 'hudu',
-    packageDir: 'ee/hudu',
-    packageName: '@breeze/ext-hudu',
-    // Default OFF: Hudu sync needs an operator-configured Hudu connection.
-    enableEnvVar: 'BREEZE_HUDU_ENABLED',
   }),
 ];
 
