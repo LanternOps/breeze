@@ -1449,6 +1449,7 @@
     "loading": "Loading…",
     "loadError": "Couldn't load this proposal.",
     "object": "script proposal",
+    "pageName": "Script proposal",
     "evidenceErased": "This proposal's review evidence has been erased (the source organization was merged or its data retention period ended). The script execution it produced is still visible in device history.",
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
@@ -1458,6 +1459,14 @@
     "noReview": "No AI review of this script is recorded.",
     "dangerousPatterns": "Dangerous patterns found in the script",
     "scanHits": "Why the security scan rejected the script",
+    "findingLine": "(line {{line}})",
+    "claim": {
+      "exitCode": "The script ends with exit code {{code}}",
+      "serviceRunning": "The service “{{name}}” is running",
+      "processAbsent": "The process “{{name}}” is not running",
+      "fileExists": "The file “{{path}}” exists",
+      "outputMatches": "The output matches “{{pattern}}”"
+    },
     "runs": "Runs",
     "noRuns": "This script has not run on a device you can see.",
     "noDevices": "No target device that you can see.",

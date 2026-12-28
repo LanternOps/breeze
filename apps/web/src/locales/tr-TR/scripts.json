@@ -1449,6 +1449,7 @@
     "loading": "Yükleniyor…",
     "loadError": "Bu öneri yüklenemedi.",
     "object": "komut dosyası önerisi",
+    "pageName": "Komut dosyası önerisi",
     "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak organizasyon birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
     "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",
@@ -1458,6 +1459,14 @@
     "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
     "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
     "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",
+    "findingLine": "(satır {{line}})",
+    "claim": {
+      "exitCode": "Komut dosyası {{code}} çıkış koduyla biter",
+      "serviceRunning": "“{{name}}” hizmeti çalışıyor",
+      "processAbsent": "“{{name}}” işlemi çalışmıyor",
+      "fileExists": "“{{path}}” dosyası mevcut",
+      "outputMatches": "Çıktı “{{pattern}}” ile eşleşiyor"
+    },
     "runs": "Çalıştırmalar",
     "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
     "noDevices": "Görebildiğiniz hedef cihaz yok.",

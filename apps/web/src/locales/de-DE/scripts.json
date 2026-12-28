@@ -1449,6 +1449,7 @@
     "loading": "Wird geladen …",
     "loadError": "Dieser Vorschlag konnte nicht geladen werden.",
     "object": "Skriptvorschlag",
+    "pageName": "Skriptvorschlag",
     "evidenceErased": "Die Prüfnachweise dieses Vorschlags wurden gelöscht (die Quellorganisation wurde zusammengeführt oder die Aufbewahrungsfrist ist abgelaufen). Die daraus resultierende Skriptausführung ist weiterhin im Geräteverlauf sichtbar.",
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
@@ -1458,6 +1459,14 @@
     "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
     "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
     "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",
+    "findingLine": "(Zeile {{line}})",
+    "claim": {
+      "exitCode": "Das Skript endet mit Exit-Code {{code}}",
+      "serviceRunning": "Der Dienst „{{name}}“ läuft",
+      "processAbsent": "Der Prozess „{{name}}“ läuft nicht",
+      "fileExists": "Die Datei „{{path}}“ ist vorhanden",
+      "outputMatches": "Die Ausgabe entspricht „{{pattern}}“"
+    },
     "runs": "Läufe",
     "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
     "noDevices": "Kein für Sie sichtbares Zielgerät.",

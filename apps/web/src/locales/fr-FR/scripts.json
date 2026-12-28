@@ -1449,6 +1449,7 @@
     "loading": "Chargement…",
     "loadError": "Impossible de charger cette proposition.",
     "object": "proposition de script",
+    "pageName": "Proposition de script",
     "evidenceErased": "Les preuves de révision de cette proposition ont été effacées (l'organisation source a été fusionnée ou sa période de conservation a expiré). L'exécution de script qui en résulte reste visible dans l'historique de l'appareil.",
     "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",
@@ -1458,6 +1459,14 @@
     "noReview": "Aucune revue par l’IA de ce script n’est enregistrée.",
     "dangerousPatterns": "Motifs dangereux trouvés dans le script",
     "scanHits": "Pourquoi l’analyse de sécurité a rejeté le script",
+    "findingLine": "(ligne {{line}})",
+    "claim": {
+      "exitCode": "Le script se termine avec le code de sortie {{code}}",
+      "serviceRunning": "Le service « {{name}} » est en cours d’exécution",
+      "processAbsent": "Le processus « {{name}} » n’est pas en cours d’exécution",
+      "fileExists": "Le fichier « {{path}} » existe",
+      "outputMatches": "La sortie correspond à « {{pattern}} »"
+    },
     "runs": "Exécutions",
     "noRuns": "Ce script ne s’est exécuté sur aucun appareil que vous pouvez voir.",
     "noDevices": "Aucun appareil ciblé que vous pouvez voir.",

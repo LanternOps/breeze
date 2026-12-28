@@ -1449,6 +1449,7 @@
     "loading": "Cargando…",
     "loadError": "No se pudo cargar esta propuesta.",
     "object": "propuesta de script",
+    "pageName": "Propuesta de script",
     "evidenceErased": "La evidencia de revisión de esta propuesta fue eliminada (la organización de origen se fusionó o venció su período de retención). La ejecución del script resultante sigue visible en el historial del dispositivo.",
     "statusLabel": "Estado",
     "riskTierLabel": "Nivel de riesgo",
@@ -1458,6 +1459,14 @@
     "noReview": "No hay ninguna revisión de IA registrada para este script.",
     "dangerousPatterns": "Patrones peligrosos encontrados en el script",
     "scanHits": "Por qué el análisis de seguridad rechazó el script",
+    "findingLine": "(línea {{line}})",
+    "claim": {
+      "exitCode": "El script termina con el código de salida {{code}}",
+      "serviceRunning": "El servicio “{{name}}” está en ejecución",
+      "processAbsent": "El proceso “{{name}}” no está en ejecución",
+      "fileExists": "El archivo “{{path}}” existe",
+      "outputMatches": "La salida coincide con “{{pattern}}”"
+    },
     "runs": "Ejecuciones",
     "noRuns": "Este script no se ha ejecutado en ningún dispositivo que puedas ver.",
     "noDevices": "Ningún dispositivo objetivo que puedas ver.",
