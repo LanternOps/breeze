@@ -170,6 +170,8 @@ describe('the row menu', () => {
     act(() => workbench!.onReady!('tk-2'));
     expect(workbench!.composeRequest).toMatchObject({ mode: 'reply', token: 1 });
     act(() => { fireEvent.click(screen.getByTestId('ticket-focus-back')); });
+    // The board is in the page all along: it can be used once Back has arrived.
+    await waitFor(() => expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull());
     fireEvent.click(await screen.findByTestId('ticket-row-menu-tk-1'));
     pick(screen.getByRole('menu'), 'Resolve');
     await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1'));
