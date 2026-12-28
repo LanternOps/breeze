@@ -73,6 +73,7 @@ import { evaluateDiscoveryGate, gateProfileFromRow } from '../services/learnedNe
 import {
   explainGuardedAgent, explainNoEligibleAgent, loadEligibleGuardedAgents,
 } from '../services/learnedNetworks/eligibility';
+import { portsNotScanned } from './discoveryPortCoverage';
 import { buildDiscoveryScanCommand, DISCOVERY_SCAN_FAMILY } from '../services/learnedNetworks/scanCommand';
 import { loadProfileForDispatch, recordDispatchAttempt } from '../services/learnedNetworks/attempt';
 import { attemptFromRecord, verifyDiscoveryResult } from '../services/learnedNetworks/verify';
@@ -1322,7 +1323,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
   };
   let alertSettings: DiscoveryProfileAlertSettings = defaultAlertSettings;
   let profileSubnets: string[] = [];
-  let portsNotScanned = false;
+  let profileMethods: readonly string[] | null = null;
   if (profileId) {
     const [profile] = await db
       .select({
@@ -1336,10 +1337,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       .limit(1);
     alertSettings = (profile?.alertSettings as DiscoveryProfileAlertSettings | null) ?? defaultAlertSettings;
     profileSubnets = profile?.subnets ?? [];
-    // An empty list makes the agent use its own defaults, which include the port scan. A host that carries
-    // ports proves they were scanned, also when the profile was edited while the scan ran.
-    portsNotScanned = !!profile?.methods?.length && !profile.methods.includes('port_scan')
-      && !data.hosts.some((h) => h.openPorts != null);
+    profileMethods = profile?.methods ?? null;
   }
 
   // ── Load known guest MACs ─────────────────────────────────────────────
@@ -1463,6 +1461,8 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
   let changeEventsCreated = 0;
   let hostErrors = 0;
 
+  const hostPortsNotScanned = portsNotScanned(profileMethods, data.hosts);
+
   for (const host of data.hosts) {
     if (!host.ip) continue;
 
@@ -1573,8 +1573,8 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       // the first insert and by manual moves. A scan re-finding an asset that
       // was moved to a sibling site must not drag it back.
       const updateSet = buildScanUpdateSet(assetData, classification);
-      // A scan that did not scan ports says nothing about them: keep what an earlier one found (#15481).
-      if (portsNotScanned) delete updateSet.openPorts;
+      // Ports this scan did not scan keep what an earlier one found (#15481).
+      if (hostPortsNotScanned(host)) delete updateSet.openPorts;
       // A verified guarded scan stamps the sighting with its network (#12369),
       // and counts an asset it last saw on a different network within the window.
       if (scanNetworkId) {

@@ -38,14 +38,14 @@ async function seed(methods: readonly Methods[number][] = PORT_SCAN) {
 type Fixture = Awaited<ReturnType<typeof seed>>;
 
 /** One scan of the profile, delivered the way the queue delivers it. `host` overrides the one host it saw. */
-async function scan(f: Fixture, host: Record<string, unknown>) {
+async function scan(f: Fixture, host: Record<string, unknown>, others: Array<Record<string, unknown>> = []) {
   const [job] = await sys(() => db.insert(discoveryJobs).values({
     profileId: f.profileId, orgId: f.orgId, siteId: f.siteId, status: 'running',
   }).returning({ id: discoveryJobs.id }));
   await sys(() => db.update(networkBaselines).set({ lastScanJobId: job!.id }).where(eq(networkBaselines.id, f.baselineId)));
   const queued = JSON.parse(JSON.stringify(discoveryQueueJobDataSchema.parse({
     type: 'process-results', jobId: job!.id, orgId: f.orgId, siteId: f.siteId, hostsScanned: 254, hostsDiscovered: 1,
-    hosts: [{ ip: IP, mac: 'aa:bb:cc:00:00:05', assetType: 'workstation', methods: ['ping'], ...host }],
+    hosts: [{ ip: IP, mac: 'aa:bb:cc:00:00:05', assetType: 'workstation', methods: ['ping'], ...host }, ...others],
   })));
   const data = discoveryQueueJobDataSchema.parse(queued);
   if (data.type !== 'process-results') throw new Error('unexpected job type');
@@ -77,6 +77,7 @@ describe('a scan answer reaches the stored row (real DB)', () => {
       { port: 22, service: 'ssh' },
       { port: 80, service: 'http', web: null },
       { port: 8443, service: 'https-alt', web: HTTPS },
+      { port: 9443, service: 'https-alt', web: { scheme: 'https', checkedAt: '2026-12-28T10:00:00Z' } }, // no certificate verdict
     ];
     await scan(f, { openPorts });
     expect(await storedPorts(f)).toEqual(openPorts);
@@ -113,6 +114,14 @@ describe('a scan without port scanning (real DB)', () => {
     // The rest of the sighting is stored as before.
     const [row] = await sys(() => db.select({ hostname: discoveredAssets.hostname }).from(discoveredAssets).where(eq(discoveredAssets.orgId, f.orgId)));
     expect(row!.hostname).toBe('renamed');
+  });
+
+  // An ARP or SNMP host that does not answer the ping is not port scanned, though the methods include it.
+  it('keeps the ports of a host the port scan left out', async () => {
+    const f = await seed(['arp', 'ping', 'port_scan']);
+    await scan(f, { openPorts: PORTS });
+    await scan(f, { methods: ['arp'] }, [{ ip: '10.1.0.6', assetType: 'unknown', methods: ['ping'], openPorts: [] }]);
+    expect(await storedPorts(f)).toEqual(PORTS);
   });
 
   it('stores no ports for a device it is the first to see', async () => {
