@@ -377,7 +377,6 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/shared/ContactResponsibilitiesCard.tsx': 'a site or device links to its organization\'s record',
   'components/shared/FeatureLock.tsx': 'the plans page, no fragment',
   'components/shared/record/RecordState.tsx': 'a record that did not load links to its list',
-  'components/shared/states/NotFoundState.tsx': 'a missing record links to its list',
   'components/sites/record/SitePoliciesTab.tsx': 'a site record links to the policies list',
   'components/software/BuiltinPackageDetail.tsx': 'the software library links to Integrations',
   'components/software/BuiltinPackagesPanel.tsx': 'the software library links to Integrations',
