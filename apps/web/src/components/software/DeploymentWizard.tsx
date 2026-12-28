@@ -2170,8 +2170,9 @@ function DeploymentWizardSteps({
 
       <div>{renderStepContent()}</div>
 
-      {/* On a phone the list's selection bar lies over the bottom of the window: Next stays reachable above it. */}
-      <div className={cn("flex items-center justify-between", hasTicks && "max-sm:pb-28")}>
+      {/* In view under a long list of devices; the offset is the padding of the window. While devices are
+          ticked on a phone, the list's selection bar has that place, and the buttons stay above it at the end. */}
+      <div className={cn("sticky -bottom-5 z-10 -mb-5 flex items-center justify-between border-t bg-background py-3", hasTicks && "max-sm:static max-sm:mb-0 max-sm:pb-28")}>
         <button
           type="button"
           onClick={() => setActiveStepIndex((prev) => Math.max(prev - 1, 0))}
