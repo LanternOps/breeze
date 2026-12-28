@@ -132,7 +132,7 @@ describe('SecurityDashboard', () => {
     }, threatsPayload);
     render(<SecurityDashboard />);
 
-    expect(await screen.findByTestId('security-overview-admin-card')).toHaveTextContent('Weak Password');
+    expect(await screen.findByTestId('security-overview-admin-card')).toHaveTextContent('Password older than 180 days');
     expect(screen.queryByText(/default_account|weak_password/)).toBeNull();
     expect(screen.getByTestId('security-overview-recommendations-card')).toHaveTextContent('Critical');
   });

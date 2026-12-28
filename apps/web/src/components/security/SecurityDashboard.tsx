@@ -35,6 +35,7 @@ import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
 import EncryptionOverviewCard, { useEncryptionCounts } from "./EncryptionOverviewCard";
 import { chartDate } from "./chartDate";
+import { POSTURE_DEVICES_MAX } from "./securityPosture";
 import { PageHeader } from "../shared/PageHeader";
 import { encodeVulnHash } from "../vulnerabilities/vulnHash";
 import { SEVERITY_CHIP } from "../shared/chipTones";
@@ -103,8 +104,6 @@ type AdminReporting = {
 };
 /** `/security/dashboard` sends at most this many flagged devices. */
 const FLAGGED_DEVICES_MAX = 10;
-/** The most devices the score, its trend and the recommendations are worked out from (`/security/dashboard`). */
-export const POSTURE_DEVICES_MAX = 2000;
 type VulnerabilitySummary = {
   critical: number;
   high: number;
@@ -1386,7 +1385,8 @@ export default function SecurityDashboard({
                         {t("securitySecurityDashboard.weakAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
-                        {adminCount(overview.adminAudit.weakAccounts)}
+                        {/* No agent sends the age of a password yet, so 0 is not "none is old". */}
+                        {overview.adminAudit.weakAccounts === 0 ? t("securityDeviceList.notReported") : adminCount(overview.adminAudit.weakAccounts)}
                       </p>
                     </div>
                   </div>
