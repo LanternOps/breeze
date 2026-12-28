@@ -31,6 +31,9 @@ const script = {
 // #9563 — LAST RUN read `lastRun`, a field GET /scripts never returned, so
 // every row said "Never" even for scripts with completed runs. The API now
 // returns `lastRunAt`; this renders the real ScriptList (not mocked here).
+// An open dialog of the page is in the address.
+beforeEach(() => window.history.replaceState(null, '', '/scripts'));
+
 describe('ScriptsPage LAST RUN column', () => {
   it('renders the latest run time from lastRunAt and "Never" for a script that never ran', async () => {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();

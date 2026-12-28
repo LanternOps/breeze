@@ -206,7 +206,7 @@ describe('dismissing several findings', () => {
     confirm();
     await screen.findByTestId('findings-empty');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus());
   });
 
   it.each([

@@ -195,7 +195,7 @@ describe('NetworkAssetRowActions', () => {
     await screen.findByTestId('network-detail-proxy-popover');
     act(() => screen.getByLabelText('after').focus());
     await waitFor(() => expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull());
-    expect(screen.getByLabelText('after')).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText('after')).toHaveFocus());
   });
 
   it('tells a screen reader that the page opened, although the panel is gone by then', async () => {

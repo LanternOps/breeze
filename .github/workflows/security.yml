@@ -342,6 +342,32 @@ jobs:
           exit-code: '1'
           cache: 'false'
 
+      # For fixable-findings-issue: every severity, nothing blocked. It stays after
+      # the blocking scan, so that its settings cannot reach that scan. Its own
+      # ignore file, because the root one hides advisories that had no fix yet.
+      - name: Report findings that have a fix
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scanners: 'vuln'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          trivyignores: '.github/trivy-report.trivyignore'
+          ignore-unfixed: true
+          format: 'json'
+          output: 'fixable.json'
+          exit-code: '0'
+          cache: 'false'
+
+      - name: Upload the report
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fixable-repository
+          path: fixable.json
+          if-no-files-found: error
+          retention-days: 7
+
   # Builds and scans every container image this repo publishes, using the SAME
   # Dockerfile the release lanes ship.
   #
@@ -356,6 +382,9 @@ jobs:
   trivy-image-scan:
     name: Trivy Image Scan (${{ matrix.image }})
     runs-on: ubuntu-latest
+    # How many reports fixable-findings-issue must find.
+    outputs:
+      images: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
@@ -444,6 +473,115 @@ jobs:
           cache: 'false'
           ignore-unfixed: ${{ matrix.ignore-unfixed || false }}
           trivyignores: ${{ matrix.trivyignores || '' }}
+
+      # For fixable-findings-issue: every severity, nothing blocked. It stays after
+      # the blocking scan, so that its settings cannot reach that scan. Its own
+      # ignore file, because the root one hides advisories that had no fix yet.
+      - name: Report findings that have a fix
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: 'breeze-${{ matrix.image }}:security-scan'
+          scanners: 'vuln'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          format: 'json'
+          output: 'fixable.json'
+          exit-code: '0'
+          cache: 'false'
+          trivyignores: ${{ matrix.trivyignores || '.github/trivy-report.trivyignore' }}
+
+      - name: Upload the report
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fixable-image-${{ matrix.image }}
+          path: fixable.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # One open issue lists the known vulnerabilities that have a fix, at any
+  # severity. The blocking scans read only HIGH and CRITICAL, so the others never
+  # turn a check red. Updated on every daily run, closed when nothing is left. It
+  # blocks nothing. Its own job so that `issues: write` never shares a token with
+  # an image build; the reads and writes follow npm-audit-issue above.
+  fixable-findings-issue:
+    name: Fixable findings tracking issue
+    runs-on: ubuntu-latest
+    needs: [trivy-fs-scan, trivy-image-scan]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout the table renderer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/fixable-findings.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Download the reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: fixable-*
+          path: ${{ runner.temp }}/fixable
+
+      - name: Open, update, or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_COUNT: ${{ needs.trivy-image-scan.outputs.images }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Known vulnerabilities with a fix available
+        run: |
+          # Every call is guarded: a notifier must not turn red on an API problem.
+          set -uo pipefail
+
+          # A missing report is not a clean result: leave the issue as it is.
+          if ! table=$(node .github/scripts/fixable-findings.mjs "${RUNNER_TEMP}/fixable" "$(( ${IMAGE_COUNT:-0} + 1 ))"); then
+            echo "::warning title=Fixable findings not updated::A scan report is missing or unreadable, so the tracking issue was left as it is."
+            exit 0
+          fi
+
+          existing=""
+          for attempt in 1 2 3; do
+            if existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --label security-advisory --state open \
+              --limit 100 --json number,title --jq "[.[] | select(.title == \"$TITLE\") | .number] | sort | .[]"); then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Could not read the open issues after 3 attempts; the tracking issue was left as it is."
+              exit 0
+            fi
+            sleep $(( attempt * 5 ))
+          done
+
+          if [ -z "$table" ]; then
+            while IFS= read -r n; do
+              [ -n "$n" ] || continue
+              gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "Nothing left with a fix available: $RUN_URL" \
+                || echo "::error::Failed to close issue #$n; it will close on the next clean run."
+            done <<<"$existing"
+            exit 0
+          fi
+
+          body="The daily scan of main found known vulnerabilities, at any severity, in packages that have a fixed version: ${RUN_URL}
+
+          ${table}
+
+          \"repository\" is the lock files, without development dependencies. The others are the container images, built from main. HIGH and CRITICAL findings also turn the scan itself red, unless a .trivyignore file accepts them.
+
+          Managed by security.yml (fixable-findings-issue): updated on every daily run, closed when nothing is left."
+          first="$(printf '%s\n' "$existing" | sed -n '1p')"
+          if [ -n "$first" ]; then
+            gh issue edit "$first" --repo "$GITHUB_REPOSITORY" --body "$body" \
+              || echo "::error::Failed to update issue #$first."
+          else
+            gh label create security-advisory --repo "$GITHUB_REPOSITORY" \
+              --color D93F0B --description "Dependency advisory affecting main" 2>/dev/null || true
+            gh issue create --repo "$GITHUB_REPOSITORY" --label security-advisory --title "$TITLE" --body "$body" \
+              || echo "::error::Failed to open the tracking issue."
+          fi
 
   # Lints the workflow files themselves. actionlint catches real workflow
   # bugs (bad expressions, wrong action inputs, invalid syntax); shellcheck
