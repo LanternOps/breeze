@@ -34,6 +34,7 @@ import {
   PolicyHasChildrenError,
 } from './configurationPolicy';
 import { db } from '../db';
+import { organizations } from '../db/schema';
 
 const ORG = '00000000-0000-4000-8000-00000000o001'.replace(/o/g, '0');
 const ORG2 = '00000000-0000-4000-8000-000000000002';
@@ -336,7 +337,7 @@ describe('getConfigPolicy inheritance embeds', () => {
   it('embeds the parent with its assembled links, plus the children list', async () => {
     vi.mocked(db.select)
       // the policy itself
-      .mockReturnValueOnce(selectJoinLimit([{ id: 'child', orgId: ORG, parentPolicyId: PARENT }]) as never)
+      .mockReturnValueOnce(selectJoinLimit([{ id: 'child', orgId: ORG, parentPolicyId: PARENT, additiveSoftwarePoliciesEnabled: true }]) as never)
       // listFeatureLinks(child) — own links
       .mockReturnValueOnce(selectWhere([]) as never)
       // the parent row (no policyAccessCondition)
@@ -352,6 +353,10 @@ describe('getConfigPolicy inheritance embeds', () => {
 
     const result = await getConfigPolicy('child', orgAuth());
 
+    expect(db.select).toHaveBeenCalledWith(expect.objectContaining({
+      additiveSoftwarePoliciesEnabled: organizations.additiveSoftwarePoliciesEnabled,
+    }));
+    expect(result?.additiveSoftwarePoliciesEnabled).toBe(true);
     expect(result?.parentPolicy).toMatchObject({ id: PARENT, name: 'Baseline', orgId: null });
     expect(result?.parentPolicy?.featureLinks).toHaveLength(1);
     // The editor must still see only the policy's OWN links as authored.

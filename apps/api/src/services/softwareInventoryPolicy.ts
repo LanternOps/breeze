@@ -100,9 +100,26 @@ export async function ensureDefaultConfigPolicyLink(
       .returning();
   }
 
-  if (!configPolicy) return;
+  if (!configPolicy) throw new Error('Could not create the default configuration policy');
 
-  // Upsert the software_policy feature link
+  // Legacy placement counts this configuration as ours because the first
+  // own link is repointed. After opt-in, preserve every existing link.
+  // Read the flag at write time, since rollout can race the placement check.
+  await db.execute(sql`
+    UPDATE config_policy_feature_links
+       SET feature_policy_id = ${softwarePolicyId}, updated_at = now()
+     WHERE id = (
+       SELECT l.id FROM config_policy_feature_links l
+       JOIN configuration_policies c ON c.id = l.config_policy_id
+       JOIN organizations o ON o.id = c.org_id
+       WHERE c.id = ${configPolicy.id} AND o.id = ${orgId}
+         AND NOT o.additive_software_policies_enabled
+         AND l.feature_type = 'software_policy'
+       ORDER BY l.created_at, l.id LIMIT 1
+     ) AND feature_policy_id IS DISTINCT FROM ${softwarePolicyId}
+  `);
+
+  // The unique software pair makes this a no-op after a repoint.
   await db
     .insert(configPolicyFeatureLinks)
     .values({
@@ -324,9 +341,8 @@ export async function approveInventorySoftware(params: InventoryListWriteParams)
     details,
   });
 
-  // W12 review: the AI path must not report success when devices will never receive the policy (the entry and its
-  // audit rows are written; the org link is what failed). REST keeps its historical success answer.
-  if (linkFailed && params.actor === 'ai') {
+  // The entry was saved, but neither caller should report a successful policy change.
+  if (linkFailed) {
     return { status: 503, body: { error: 'The allowlist entry was saved but could not be linked to the organization; retry the same request', policyId: policy.id } };
   }
 
@@ -450,9 +466,8 @@ export async function denyInventorySoftware(params: InventoryListWriteParams): P
     details,
   });
 
-  // W12 review: the AI path must not report success when devices will never receive the policy (the entry and its
-  // audit rows are written; the org link is what failed). REST keeps its historical success answer.
-  if (linkFailed && params.actor === 'ai') {
+  // The entry was saved, but neither caller should report a successful policy change.
+  if (linkFailed) {
     return { status: 503, body: { error: 'The blocklist entry was saved but could not be linked to the organization; retry the same request', policyId: policy.id } };
   }
 

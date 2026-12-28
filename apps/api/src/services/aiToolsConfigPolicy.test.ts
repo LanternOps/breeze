@@ -125,6 +125,7 @@ vi.mock('./configurationPolicy', () => ({
   assignPolicy: assignPolicyMock,
   unassignPolicy: unassignPolicyMock,
   getConfigPolicy: vi.fn(),
+  validateFeaturePolicyExists: vi.fn(),
   createConfigPolicy: createConfigPolicyMock,
   updateConfigPolicy: vi.fn(),
   deleteConfigPolicy: deleteConfigPolicyMock,
@@ -160,6 +161,7 @@ import {
 import {
   addFeatureLink,
   getConfigPolicy,
+  validateFeaturePolicyExists,
   listAssignments,
   previewEffectiveConfig,
   PolicyNotReadableError,
@@ -1196,6 +1198,41 @@ describe('configuration policy AI tools', () => {
 
     expect(typeof JSON.parse(output).error).toBe('string');
     expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it.each(['add', 'update'])('checks software policy ownership on %s and refuses inaccessible or managed targets', async action => {
+    vi.mocked(getConfigPolicy).mockResolvedValueOnce({ id: POLICY_ID, orgId: ORG_ID, partnerId: null } as any);
+    if (action === 'update') mockSelectRows([{ featureType: 'software_policy' }]);
+    vi.mocked(validateFeaturePolicyExists).mockResolvedValueOnce({ valid: false, error: 'Software policy not found' });
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    const featurePolicyId = '44444444-4444-4444-8444-444444444444';
+    const output = await tools.get('manage_policy_feature_link')!.handler({
+      action, configPolicyId: POLICY_ID, featureLinkId: 'link-1', featurePolicyId,
+      featureType: action === 'add' ? 'software_policy' : undefined,
+    }, makeAuth());
+    expect(vi.mocked(validateFeaturePolicyExists)).toHaveBeenCalledWith(
+      'software_policy', featurePolicyId, { orgId: ORG_ID, partnerId: null },
+    );
+    expect(JSON.parse(output).error).toContain('Software policy not found');
+    expect(addFeatureLink).not.toHaveBeenCalled();
+    expect(updateFeatureLink).not.toHaveBeenCalled();
+  });
+
+  it('reports a duplicate software policy on a link update', async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValueOnce({ id: POLICY_ID, orgId: ORG_ID, partnerId: null } as any);
+    mockSelectRows([{ featureType: 'software_policy' }]);
+    vi.mocked(validateFeaturePolicyExists).mockResolvedValueOnce({ valid: true });
+    vi.mocked(updateFeatureLink).mockRejectedValueOnce({
+      cause: { code: '23505', constraint_name: 'config_feature_links_software_unique' },
+    });
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    const output = await tools.get('manage_policy_feature_link')!.handler({
+      action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1',
+      featurePolicyId: '44444444-4444-4444-8444-444444444444',
+    }, makeAuth());
+    expect(JSON.parse(output).error).toContain('already linked');
   });
 
   it('normalizes onedrive_helper inlineSettings via schema before update by looking up the existing link featureType', async () => {

@@ -58,6 +58,7 @@ type PolicyDetail = {
   partnerId: string | null;
   // Owning org's name, joined in by the API for org-owned policies.
   orgName?: string | null;
+  additiveSoftwarePoliciesEnabled?: boolean | null;
   createdAt?: string;
   updatedAt?: string;
   featureLinks: FeatureLink[];
@@ -834,6 +835,7 @@ export default function ConfigPolicyDetailPage({
                   policyId={id ?? ""}
                   featureLinks={featureLinks}
                   parentFeatureLinks={parentFeatureLinks}
+                  additiveSoftwarePoliciesEnabled={current.additiveSoftwarePoliciesEnabled === true}
                   linkedPolicyId={linkedPolicyId}
                   orgId={current.orgId}
                   partnerId={current.partnerId}

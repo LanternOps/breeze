@@ -46,6 +46,7 @@ export type ParentPolicySummary = {
 export type FeatureTabProps = {
   policyId: string;
   existingLink: FeatureLink | undefined;
+  additiveSoftwarePoliciesEnabled?: boolean;
   /** Own-or-parent links for advisory duplicate detection; monitors additionally include inheritedMonitorsLink. */
   allLinks?: FeatureLink[];
   /** Parent monitor attachments for cumulative advisory detection; never used for saves. */

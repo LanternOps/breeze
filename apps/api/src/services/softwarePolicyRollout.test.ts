@@ -29,6 +29,14 @@ describe('additive software policy remediation preview', () => {
     ]);
   });
 
+  it('reports the avoided uninstall of a managed agent even without additional customer policies', () => {
+    const strict = armed('legacy', 'allowlist', { name: 'Browser' });
+    const managed = armed('generated', 'allowlist', agent);
+    expect(previewRemediation([strict], [strict], [installedAgent], managed)).toEqual([
+      { name: 'Agent', verb: 'uninstall', change: 'removed' },
+    ]);
+  });
+
   it('reports a new armed uninstall and a missing install suppressed by an explicit block', () => {
     const allow = armed('allow', 'allowlist', agent, { name: 'Bundled' });
     const block = armed('block', 'blocklist', { name: 'Agent' }, { name: 'Bundled' });

@@ -105,6 +105,7 @@ type EffectiveConfiguration = {
   features: Record<string, ResolvedFeature>;
   inheritanceChain: InheritanceEntry[];
   softwarePolicies?: ResolvedFeature[];
+  additiveSoftwarePoliciesEnabled?: boolean;
   // #12306: who owns each winning and chain policy. Absent from an API a
   // release behind; a policy with no entry is shown without a link.
   policyOwners?: PolicyOwners;
@@ -317,9 +318,12 @@ function summarizeFeatureSettings(
 function chainEntryContributes(
   entry: InheritanceEntry,
   ft: FeatureType,
-  features: Record<string, ResolvedFeature>,
-  softwarePolicies?: ResolvedFeature[],
+  data: EffectiveConfiguration,
 ): boolean {
+  // Additive chains include only active links. Multiple assignments may
+  // contribute the same policy even though only one card is rendered.
+  if (ft === "software_policy" && data.additiveSoftwarePoliciesEnabled) return true;
+  const { features, softwarePolicies } = data;
   const sources = ft === "software_policy" && softwarePolicies?.length
     ? softwarePolicies
     : [features[ft]];
@@ -662,7 +666,7 @@ export default function DeviceEffectiveConfigTab({
               </thead>
               <tbody className="divide-y">
                 {assignedChain.map((entry) => {
-                  const exclusiveFeatures = data.softwarePolicies?.length && chainEntryContributes(entry, "software_policy", features, data.softwarePolicies)
+                  const exclusiveFeatures = data.softwarePolicies?.length && chainEntryContributes(entry, "software_policy", data)
                     ? entry.featureTypes.filter((ft) => ft !== "software_policy")
                     : entry.featureTypes;
                   const losses = lostClauses(
@@ -689,7 +693,7 @@ export default function DeviceEffectiveConfigTab({
                       <div className="flex flex-wrap gap-1">
                         {entry.featureTypes.map((ft) => {
                           const label = EFFECTIVE_FEATURE_META[ft]?.label ?? ft;
-                          if (chainEntryContributes(entry, ft, features, data.softwarePolicies)) {
+                          if (chainEntryContributes(entry, ft, data)) {
                             return (
                               <span
                                 key={ft}

@@ -111,6 +111,18 @@ describe("AdditiveSoftwarePolicyRollout", () => {
     });
   });
 
+  it("does not allow activation with an older page after the next page fails", async () => {
+    vi.mocked(fetchWithAuth)
+      .mockResolvedValueOnce(Response.json({ ...preview, sampleLimit: 1, nextOffset: 1 }))
+      .mockResolvedValueOnce(Response.json({ error: "Preview unavailable" }, { status: 503 }));
+
+    render(<AdditiveSoftwarePolicyRollout onEnabled={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review additive software policies" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("button", { name: "Reload preview" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable additive software policies" })).toBeNull();
+  });
+
   it("requires a fresh preview if the impact changes while paging", async () => {
     vi.mocked(fetchWithAuth)
       .mockResolvedValueOnce(Response.json({ ...preview, sampleLimit: 1, nextOffset: 1 }))

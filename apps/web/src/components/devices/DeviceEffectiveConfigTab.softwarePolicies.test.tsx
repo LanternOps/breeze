@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { fetchWithAuth } from '../../stores/auth';
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
 
 const { response } = vi.hoisted(() => {
@@ -29,6 +30,18 @@ vi.mock('../../stores/auth', () => ({
 }));
 
 describe('DeviceEffectiveConfigTab additive software policies', () => {
+  it.each([true, false])('distinguishes repeated references from overrides (additive %s)', async (enabled) => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({
+      ...response,
+      additiveSoftwarePoliciesEnabled: enabled,
+      softwarePolicies: [response.features.software_policy],
+    }));
+    render(<DeviceEffectiveConfigTab deviceId="device-1" />);
+    expect(await screen.findByRole('heading', { name: 'Required applications' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('chain-feature-contributed')).toHaveLength(enabled ? 2 : 1);
+    expect(screen.queryAllByTestId('chain-row-lost-reason')).toHaveLength(enabled ? 0 : 1);
+  });
+
   it('names every applying software policy and its configuration source', async () => {
     render(<DeviceEffectiveConfigTab deviceId="device-1" />);
     expect(await screen.findByRole('heading', { name: 'Required applications' })).toBeInTheDocument();

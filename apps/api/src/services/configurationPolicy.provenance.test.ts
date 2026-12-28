@@ -214,6 +214,7 @@ it('effective configuration lists additive software policies while maintenance r
     row({ featureType: 'maintenance', policyId: 'org', assignmentLevel: 'organization' }),
   ], true);
   const result = await resolveEffectiveConfig('dev-1', systemAuth);
+  expect(result?.additiveSoftwarePoliciesEnabled).toBe(true);
   expect(result?.softwarePolicies.map((entry) => entry.featurePolicyName)).toEqual(['Blocked apps', 'Required apps']);
   expect(result?.features.maintenance?.sourcePolicyId).toBe('org');
 });
@@ -225,6 +226,7 @@ it('effective configuration lists just the legacy winner before opt-in', async (
     row({ featureType: 'software_policy', featurePolicyId: 'blocked', assignmentLevel: 'organization' }),
   ]);
   const result = await resolveEffectiveConfig('dev-1', systemAuth);
+  expect(result?.additiveSoftwarePoliciesEnabled).toBe(false);
   expect(result?.softwarePolicies.map((entry) => entry.featurePolicyId)).toEqual(['blocked']);
 });
 

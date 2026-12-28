@@ -1,3 +1,4 @@
+import { isPgUniqueViolation } from '../../utils/pgErrors';
 import { brandingWriteError } from '../../services/helperBranding';
 import { listAssignments } from '../../services/configurationPolicy';
 import { Hono, type Context, type Next } from 'hono';
@@ -980,6 +981,9 @@ featureLinkRoutes.patch(
           })
         : await updateFeatureLink(linkId, data, id, { userId: auth.user.id });
     } catch (error) {
+      if (isPgUniqueViolation(error, 'config_feature_links_software_unique')) {
+        return c.json({ error: 'This software policy is already linked to this configuration policy' }, 409);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }

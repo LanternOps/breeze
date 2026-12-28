@@ -123,6 +123,26 @@ const STUB_POLICY_WITH_PAM_LINK = {
 };
 
 describe('featureLinks routes', () => {
+  it('returns 409 when PATCH repoints a link to a software policy already linked', async () => {
+    vi.clearAllMocks();
+    getConfigPolicyMock.mockResolvedValueOnce({
+      ...STUB_POLICY,
+      featureLinks: [{ id: LINK_ID, featureType: 'software_policy' }],
+    });
+    validateFeaturePolicyExistsMock.mockResolvedValueOnce({ valid: true });
+    updateFeatureLinkMock.mockRejectedValueOnce({
+      cause: { code: '23505', constraint_name: 'config_feature_links_software_unique' },
+    });
+    const res = await buildApp().request(`/${POLICY_ID}/features/${LINK_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ featurePolicyId: '44444444-4444-4444-8444-444444444444' }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('already linked');
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
   describe('reader per route (W03a)', () => {
     it('GET /:id/features reads with the read predicate; the link writes keep the write-side reader', async () => {
       vi.clearAllMocks();

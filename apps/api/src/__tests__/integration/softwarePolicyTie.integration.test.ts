@@ -165,6 +165,26 @@ describe('additive software policies — live Postgres', () => {
     for (const id of ids) await expectCoverage(ctx, id);
   });
 
+  it.each([false, true])('handles a different policy on the default config (additive=%s)', async (additive) => {
+    const f = await seed(additive);
+    const ctx = orgContext(f.orgId, f.partnerId);
+    const old = await seedLinkedPolicy({
+      orgId: f.orgId, partnerId: null, name: 'Existing', mode: 'allowlist',
+      level: 'organization', targetId: f.orgId,
+    });
+    await withSystemDbAccessContext(() => db.update(configurationPolicies)
+      .set({ name: 'Default Allowlist Config' }).where(eq(configurationPolicies.id, old.configPolicyId)));
+    const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    expect(approved.status).toBe(201);
+    const expected = additive ? [old.softwarePolicyId, approved.body.policyId] : [approved.body.policyId];
+    const linked = await withDbAccessContext(ctx, () => db.select().from(configPolicyFeatureLinks)
+      .where(eq(configPolicyFeatureLinks.configPolicyId, old.configPolicyId)));
+    expect(linked.map((link) => link.featurePolicyId).sort()).toEqual(expected.sort());
+    for (const id of f.deviceIds) {
+      expect(new Set(await withDbAccessContext(ctx, () => resolveSoftwarePoliciesForDevice(id)))).toEqual(new Set(expected));
+    }
+  });
+
   it('preserves the prior winner and Inventory guard until the organization opts in', async () => {
     const f = await seed(false);
     const ctx = orgContext(f.orgId, f.partnerId);

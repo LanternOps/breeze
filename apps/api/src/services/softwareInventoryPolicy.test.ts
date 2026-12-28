@@ -100,23 +100,21 @@ describe('softwareInventoryPolicy writes', () => {
     expect(audit).toHaveBeenCalledTimes(1);
   });
 
-  it('stamps actorUserId and the actor kind on the software policy audit', async () => {
+  it.each(['user', 'ai'] as const)('reports a failed default link and audits the saved rule for %s', async (actor) => {
     mockLockedSelect([], vi.fn());
     vi.mocked(db.insert).mockReturnValueOnce({
       values: () => ({ returning: () => Promise.resolve([{ id: 'p-new', name: 'Default Blocklist' }]) }),
     } as any);
-    // ensureDefaultConfigPolicyLink fails: logged; fatal to the answer only for the AI actor
     vi.mocked(db.select).mockImplementationOnce(() => { throw new Error('link boom'); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = await denyInventorySoftware({
-      auth, orgId: ORG, softwareName: 'Bad', actorUserId: USER, actor: 'ai', audit: vi.fn(),
+      auth, orgId: ORG, softwareName: 'Bad', actorUserId: USER, actor, audit: vi.fn(),
     });
 
-    // W12 review: the AI caller is told the org link failed (503), while the entry's audit rows are still written.
     expect(result.status).toBe(503);
     expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(expect.objectContaining({
-      actor: 'ai', actorId: USER, policyId: 'p-new', action: 'inventory_deny',
+      actor, actorId: USER, policyId: 'p-new', action: 'inventory_deny',
     }));
     warn.mockRestore();
   });

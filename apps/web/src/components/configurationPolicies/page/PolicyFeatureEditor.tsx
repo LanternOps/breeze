@@ -31,6 +31,7 @@ type PolicyFeatureEditorProps = {
   featureType: FeatureType;
   policyId: string;
   featureLinks: FeatureLink[];
+  additiveSoftwarePoliciesEnabled?: boolean;
   parentFeatureLinks: FeatureLink[];
   linkedPolicyId: string | null;
   orgId: string | null;
@@ -96,6 +97,7 @@ export default function PolicyFeatureEditor({
   featureType,
   policyId,
   featureLinks,
+  additiveSoftwarePoliciesEnabled,
   parentFeatureLinks,
   linkedPolicyId,
   orgId,
@@ -109,7 +111,7 @@ export default function PolicyFeatureEditor({
   // attachments for cumulative resolution; existingLink still governs saves.
   const effectiveLinks = [
     ...featureLinks,
-    ...stableParentLinks.filter((link) => link.featureType === "software_policy" || !linkFor(link.featureType)),
+    ...stableParentLinks.filter((link) => !linkFor(link.featureType) || (link.featureType === 'software_policy' && additiveSoftwarePoliciesEnabled)),
   ];
   const Editor = EDITORS[featureType];
   return (
@@ -117,6 +119,7 @@ export default function PolicyFeatureEditor({
       policyId={policyId}
       existingLink={linkFor(featureType)}
       allLinks={effectiveLinks}
+      additiveSoftwarePoliciesEnabled={additiveSoftwarePoliciesEnabled}
       inheritedMonitorsLink={parentLinkFor('monitors')}
       onLinkChanged={onLinkChanged}
       linkedPolicyId={linkedPolicyId}

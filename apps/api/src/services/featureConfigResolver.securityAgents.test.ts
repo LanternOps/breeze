@@ -218,13 +218,14 @@ describe('resolveDeviceIdsForSoftwarePolicy managed branch (#6960)', () => {
     expect(fromTables[1]).toBe(configPolicyEffectiveFeatureLinks);
   });
 
-  it('a non-managed policy checks additive links and explicit targets', async () => {
+  it('a non-managed policy with no configuration links has no targets', async () => {
     queue(
       [{ managedByLinkId: null }],
       [], // no config policy links this software policy
-      [{ id: 'sp-customer', isActive: true, targetIds: null }], // no explicit targets either
     );
     await expect(resolveDeviceIdsForSoftwarePolicy('sp-customer')).resolves.toEqual([]);
-    expect(fromTables).toEqual([softwarePolicies, configPolicyEffectiveFeatureLinks, softwarePolicies]);
+    expect(fromTables).toHaveLength(2);
+    expect(fromTables[0]).toBe(softwarePolicies);
+    expect(fromTables[1]).toBe(configPolicyEffectiveFeatureLinks);
   });
 });

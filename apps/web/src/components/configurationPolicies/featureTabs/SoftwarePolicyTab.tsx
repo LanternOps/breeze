@@ -1,10 +1,11 @@
-import { useState, useEffect } from "react";
+import { useCallback, useContext, useRef, useState, useEffect } from "react";
 import { Package } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
-import { useFeatureReadOnly } from "./featureEditing";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { FeatureDirtyReporterContext, useFeatureReadOnly } from "./featureEditing";
 import { featureEditProps } from "./featureEditAction";
 import PolicyLinkSelector from "./PolicyLinkSelector";
 import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBadge";
@@ -26,10 +27,12 @@ function SoftwarePolicyLinkEditor({
   existingLink,
   onLinkChanged,
   parentLink,
+  additiveSoftwarePoliciesEnabled,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(
     effectiveLink?.featurePolicyId ?? null,
@@ -46,8 +49,8 @@ function SoftwarePolicyLinkEditor({
   const meta = FEATURE_META.software_policy;
   // Fetch linked policy summary for read-only display
   useEffect(() => {
+    setLinkedPolicySummary(null);
     if (!selectedPolicyId || !meta.fetchUrl) {
-      setLinkedPolicySummary(null);
       return;
     }
     let cancelled = false;
@@ -101,6 +104,8 @@ function SoftwarePolicyLinkEditor({
       saving={saving}
       error={error}
       onSave={handleSave}
+      saveDisabled={!selectedPolicyId}
+      {...(!additiveSoftwarePoliciesEnabled && change.shellProps)}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove })}
       isInherited={isInherited}
     >
@@ -184,29 +189,94 @@ function SoftwarePolicyLinkEditor({
   );
 }
 
-/** Software links accumulate; editing/removing one must never replace its siblings. */
+function LinkEditor({
+  reportEdit,
+  ...props
+}: FeatureTabProps & { reportEdit: (id: string, dirty: boolean) => void }) {
+  const id = props.existingLink?.id ?? props.parentLink?.id ?? "new";
+  const reportDirty = useCallback((dirty: boolean) => reportEdit(id, dirty), [id, reportEdit]);
+  return (
+    <FeatureDirtyReporterContext.Provider value={reportDirty}>
+      <SoftwarePolicyLinkEditor {...props} />
+    </FeatureDirtyReporterContext.Provider>
+  );
+}
+
 export default function SoftwarePolicyTab(props: FeatureTabProps) {
+  const { t } = useTranslation("policies");
   const [adding, setAdding] = useState(false);
   const readOnly = useFeatureReadOnly();
+  // Each shell reports independently. Saving or mounting a sibling must not
+  // clear the page's unsaved-changes warning for another editor.
+  const reportDirty = useContext(FeatureDirtyReporterContext);
+  const dirtyEditors = useRef(new Set<string>());
+  const reportEdit = useCallback((id: string, dirty: boolean) => {
+    if (dirty) dirtyEditors.current.add(id);
+    else dirtyEditors.current.delete(id);
+    reportDirty(dirtyEditors.current.size > 0);
+  }, [reportDirty]);
+
   const ownLinks = props.siblingLinks?.filter((link) => link.featureType === "software_policy")
     ?? (props.existingLink ? [props.existingLink] : []);
+  const additive = props.additiveSoftwarePoliciesEnabled === true;
+  // An MSP policy may serve both modes. Keep the legacy controls for
+  // its first link and allow additional links for opted-in organizations.
+  const allowMultiple = additive || props.orgId === null;
+  if (!allowMultiple && ownLinks.length <= 1) {
+    // The default is still closest-wins. Keep the inherited editor locked
+    // until Change for this policy, and Reset when an override exists.
+    return <SoftwarePolicyLinkEditor {...props} existingLink={ownLinks[0]} />;
+  }
+
   const ownIds = new Set(ownLinks.map((link) => link.id));
   const inheritedLinks = props.allLinks?.filter((link) => link.featureType === "software_policy" && !ownIds.has(link.id))
-    ?? (props.parentLink && !props.existingLink ? [props.parentLink] : []);
-  return <div className="space-y-4">
-    <p className="text-sm text-muted-foreground">{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.policiesApplyTogether", { defaultValue: "In organizations that enable additive software policies, linked policies apply together, including policies inherited from broader assignments." })}</p>
-    {ownLinks.map((link) => <SoftwarePolicyLinkEditor key={link.id} {...props} existingLink={link} parentLink={undefined} />)}
-    {inheritedLinks.map((link) => <SoftwarePolicyLinkEditor key={link.id} {...props} existingLink={undefined} parentLink={link} />)}
-    {(adding || ownLinks.length + inheritedLinks.length === 0) && <SoftwarePolicyLinkEditor
-      key="new-software-policy"
-      {...props}
-      existingLink={undefined}
-      parentLink={undefined}
-      onLinkChanged={(link, type, removedId) => {
-        props.onLinkChanged(link, type, removedId);
-        if (link) setAdding(false);
-      }}
-    />}
-    {!readOnly && !adding && ownLinks.length + inheritedLinks.length > 0 && <button type="button" className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" onClick={() => setAdding(true)}>{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.addSoftwarePolicy", { defaultValue: "Add software policy" })}</button>}
-  </div>;
+    ?? (props.parentLink ? [props.parentLink] : []);
+  const hasLinks = ownLinks.length + inheritedLinks.length > 0;
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        {t("configurationPolicies.featureTabs.softwarePolicyTab.policiesApplyTogether")}
+      </p>
+      {ownLinks.map((link) => (
+        <LinkEditor
+          key={link.id}
+          {...props}
+          reportEdit={reportEdit}
+          existingLink={link}
+          parentLink={!additive && ownLinks.length === 1 ? props.parentLink : undefined}
+        />
+      ))}
+      {(additive || !ownLinks.length) && inheritedLinks.map((link) => (
+        <LinkEditor
+          key={link.id}
+          {...props}
+          reportEdit={reportEdit}
+          existingLink={undefined}
+          parentLink={link}
+        />
+      ))}
+      {(adding || !hasLinks) && (
+        <LinkEditor
+          key="new-software-policy"
+          {...props}
+          reportEdit={reportEdit}
+          existingLink={undefined}
+          parentLink={undefined}
+          onLinkChanged={(link, type, removedId) => {
+            props.onLinkChanged(link, type, removedId);
+            if (link) setAdding(false);
+          }}
+        />
+      )}
+      {allowMultiple && !readOnly && !adding && hasLinks && (
+        <button
+          type="button"
+          className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
+          onClick={() => setAdding(true)}
+        >
+          {t("configurationPolicies.featureTabs.softwarePolicyTab.addSoftwarePolicy")}
+        </button>
+      )}
+    </div>
+  );
 }

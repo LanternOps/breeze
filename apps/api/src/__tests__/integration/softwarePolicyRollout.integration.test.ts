@@ -13,6 +13,8 @@ import {
   softwarePolicies,
 } from '../../db/schema';
 import { currentOwnershipEpochSql } from '../../services/deviceOwnershipEpoch';
+import { getSoftwarePolicyEvaluationRulesForDevice } from '../../services/softwarePolicyConflicts';
+import { evaluateSoftwarePolicyForDevice } from '../../services/softwarePolicyService';
 import { previewAdditiveSoftwarePolicies } from '../../services/softwarePolicyRollout';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -122,7 +124,7 @@ describe('additive software policy rollout impact inventory', () => {
     });
   });
 
-  it('previews a managed install veto even when an organization gains no regular policy', async () => {
+  it.each(['allowlist', 'blocklist'] as const)('previews and applies the managed-agent interaction with an existing %s', async (mode) => {
     const { id: partnerId } = await createPartner();
     const { id: orgId } = await createOrganization({ partnerId });
     const { id: siteId } = await createSite({ orgId });
@@ -135,15 +137,23 @@ describe('additive software policy rollout impact inventory', () => {
     const [catalog] = await testDb.insert(softwareCatalog)
       .values({ orgId, name: 'Security Agent', vendor: 'Vendor' })
       .returning({ id: softwareCatalog.id });
-    const [block] = await testDb.insert(softwarePolicies).values({
+    const strict = mode === 'allowlist';
+    if (strict) {
+      await testDb.insert(softwareInventory).values({
+        orgId, deviceId, name: 'Security Agent', catalogId: catalog!.id, version: '1.0',
+      });
+    }
+    const [customer] = await testDb.insert(softwarePolicies).values({
       orgId,
-      name: 'Existing blocklist',
-      mode: 'blocklist',
-      rules: { software: [{ name: 'Security Agent' }] },
-    }).returning({ id: softwarePolicies.id });
+      name: 'Existing policy',
+      mode,
+      rules: { software: strict ? [] : [{ name: 'Security Agent' }] },
+      enforceMode: true,
+      remediationOptions: { autoUninstall: true },
+    }).returning();
     const [securityLink] = await testDb.insert(configPolicyFeatureLinks).values([
       { configPolicyId: config!.id, featureType: 'security_agents', inlineSettings: { version: 1, agents: [] } },
-      { configPolicyId: config!.id, featureType: 'software_policy', featurePolicyId: block!.id },
+      { configPolicyId: config!.id, featureType: 'software_policy', featurePolicyId: customer!.id },
     ]).returning({ id: configPolicyFeatureLinks.id });
     await testDb.insert(softwarePolicies).values({
       orgId,
@@ -160,14 +170,19 @@ describe('additive software policy rollout impact inventory', () => {
       targetId: orgId,
     });
 
-    await withDbAccessContext({
-      scope: 'organization',
+    const context = {
+      scope: 'organization' as const,
       orgId,
       accessibleOrgIds: [orgId],
       accessiblePartnerIds: [],
       currentPartnerId: partnerId,
       userId: null,
-    }, async () => {
+    };
+    await withDbAccessContext(context, async () => {
+      if (strict) {
+        expect((await evaluateSoftwarePolicyForDevice(customer!, deviceId)).violations)
+          .toMatchObject([{ type: 'unauthorized' }]);
+      }
       expect(await previewAdditiveSoftwarePolicies(orgId)).toMatchObject({
         summary: {
           devicesEvaluated: 1,
@@ -177,11 +192,20 @@ describe('additive software policy rollout impact inventory', () => {
         },
         devices: [{
           deviceId,
-          currentPolicyName: 'Existing blocklist',
+          currentPolicyName: 'Existing policy',
           additionalPolicyNames: [],
-          remediationChanges: [{ name: 'Security Agent', verb: 'install', change: 'removed' }],
+          remediationChanges: [{ name: 'Security Agent', verb: strict ? 'uninstall' : 'install', change: 'removed' }],
         }],
       });
+    });
+    await testDb.update(organizations).set({ additiveSoftwarePoliciesEnabled: true }).where(eq(organizations.id, orgId));
+    await withDbAccessContext(context, async () => {
+      if (strict) {
+        expect((await evaluateSoftwarePolicyForDevice(customer!, deviceId)).violations).toEqual([]);
+      } else {
+        expect((await getSoftwarePolicyEvaluationRulesForDevice(deviceId))?.blockedRules)
+          .toEqual([{ name: 'Security Agent' }]);
+      }
     });
   });
 });

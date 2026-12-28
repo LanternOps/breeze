@@ -189,6 +189,20 @@ describe('ConfigPolicyDetailPage — page shell (#12469)', () => {
     window.location.hash = '';
   });
 
+  it.each([false, true])('uses the owning organization’s additive setting (%s) for inherited software', async (enabled) => {
+    const inherited = { id: 'parent-link', featureType: 'software_policy', featurePolicyId: 'parent-sw', inlineSettings: null };
+    mockPolicy({ orgId: 'org-1', partnerId: null }, [], {
+      additiveSoftwarePoliciesEnabled: enabled,
+      parentPolicyId: 'parent',
+      parentPolicy: { id: 'parent', name: 'Baseline', orgId: 'org-1', status: 'active', featureLinks: [inherited] },
+    });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    openFeature('software_policy');
+    expect(Boolean(screen.queryByTestId('feature-tab-change-for-policy'))).toBe(!enabled);
+    expect(Boolean(screen.queryByRole('button', { name: 'Add software policy' }))).toBe(enabled);
+  });
+
   it('the tab strip is gone: a feature rail and one feature beside it', async () => {
     mockPolicy({ orgId: 'org-1', partnerId: null });
     render(<ConfigPolicyDetailPage policyId="pol-1" />);

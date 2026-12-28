@@ -1904,7 +1904,7 @@ async function resolveDeviceIdsForManagedSoftwarePolicy(managedByLinkId: string)
  * 1. Find all config policies that link to this software policy
  * 2. Get all assignments for those config policies
  * 3. Resolve each assignment to device IDs based on level/targetId
- * 4. Union explicit targets and verify additive policy membership for each device.
+ * 4. Verify effective policy membership under each device’s organization setting.
  */
 export async function resolveDeviceIdsForSoftwarePolicy(
   softwarePolicyId: string

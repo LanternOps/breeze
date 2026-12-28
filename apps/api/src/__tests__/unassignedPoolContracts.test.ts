@@ -43,6 +43,7 @@ const REACH_FILES = [
   'middleware/bearerTokenAuth.ts',
   'middleware/partnerApiAuth.ts',
   'routes/eventWs.ts',
+  'services/softwarePolicyRollout.ts',
   'services/reportScope.ts',
   'services/aiSessionLiveAuthority.ts',
   // Report-history reach enumerates the partner's inactive orgs by its own

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { isPgUniqueViolation } from '../utils/pgErrors';
 import { db } from '../db';
 import { securitySettingsAutoQuarantine, withoutFeatureLinkAuthority } from './securityScanQuarantineAuthority';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
@@ -48,6 +50,7 @@ import {
   assignPolicy,
   unassignPolicy,
   getConfigPolicy,
+  validateFeaturePolicyExists,
   createConfigPolicy,
   updateConfigPolicy,
   deleteConfigPolicy,
@@ -1274,6 +1277,18 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         }
       }
 
+      // Use the HTTP writer's ownership and managed-policy checks. For an
+      // update the stored link type, not the caller's hint, decides the check.
+      if ((action === 'add' && input.featureType === 'software_policy')
+        || (action === 'update' && existingFeatureType === 'software_policy' && input.featurePolicyId != null)) {
+        const id = z.string().guid().safeParse(input.featurePolicyId);
+        if (!id.success) return JSON.stringify({ error: 'A software policy UUID is required.' });
+        const validation = await validateFeaturePolicyExists(
+          'software_policy', id.data, { orgId: policy.orgId, partnerId: policy.partnerId },
+        );
+        if (!validation.valid) return JSON.stringify({ error: validation.error });
+      }
+
       const touchesMaintenance =
         (action === 'add' && input.featureType === 'maintenance') ||
         (action === 'update' && existingFeatureType === 'maintenance');
@@ -1437,6 +1452,9 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         try {
           updated = await updateFeatureLink(featureLinkId, updates, configPolicyId);
         } catch (err) {
+          if (isPgUniqueViolation(err, 'config_feature_links_software_unique')) {
+            return JSON.stringify({ error: 'This software policy is already linked to this configuration policy.' });
+          }
           const refusal = warrantyConsentRefusal(err);
           if (refusal) return refusal;
           throw err;

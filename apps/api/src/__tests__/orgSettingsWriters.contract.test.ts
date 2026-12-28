@@ -42,6 +42,7 @@ const WRITERS: Record<string, Classification> = {
   'src/routes/connectionHealthSettings.ts': { sites: 2, kind: 'no-agent-settings', reason: 'settings.connectionHealth.customerAdminsNotified only (path-level jsonb_set)' },
   'src/routes/flowLimits.ts': { sites: 2, kind: 'no-agent-settings', reason: 'settings.flows.<limit> only (path-level jsonb_set; Tool Catalog W05 #5220)' },
   'src/routes/orgs.ts': { sites: 6, kind: 'invalidates', via: 'invalidateAgentOrgSettingsCaches' },
+  'src/routes/softwarePolicies.rollout.ts': { sites: 1, kind: 'no-agent-settings', reason: 'Server-side software policy evaluation flag only' },
   'src/routes/partnerTrust.ts': { sites: 1, kind: 'no-agent-settings', reason: 'partners.trustReviewRequestedAt only' },
   'src/services/accounting/accountingMappingService.ts': { sites: 1, kind: 'no-agent-settings', reason: 'organizations billing address columns only' },
   'src/services/aiAgents/impactWeights.ts': { sites: 1, kind: 'no-agent-settings', reason: 'partners.aiImpactWeights only' },

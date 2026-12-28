@@ -151,7 +151,10 @@ function RolloutDialog({ orgId, orgName, onClose, onEnabled }: {
         setPreview(data);
         setLoadedOffset(page.offset);
       } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : previewError);
+        if (controller.signal.aborted) return;
+        // A failed page must not leave the previous page's activation token usable.
+        setPreview(null);
+        setError(err instanceof Error ? err.message : previewError);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }

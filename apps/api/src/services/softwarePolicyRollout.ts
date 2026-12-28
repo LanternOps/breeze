@@ -3,10 +3,8 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql, type SQL } fro
 import { db } from '../db';
 import { devices, elevationRequests, organizations, softwarePolicies } from '../db/schema';
 import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
-import {
-  resolveSecurityAgentsLinksForDevices,
-  resolveSoftwarePolicyAssignmentsForDevices,
-} from './featureConfigResolver';
+import { resolveSoftwarePolicyAssignmentsForDevices } from './featureConfigResolver';
+import { loadManagedPoliciesByDevice } from './softwarePolicyConflicts';
 import type { PamBridgeInput } from './pamBridge';
 import { hasPotentialPamOverlap, previewPamVerdicts } from './softwarePolicyRolloutPam';
 import {
@@ -46,8 +44,8 @@ function remediationCandidates(
   additive: boolean,
 ): Map<string, Remediation> {
   const candidates = new Map<string, Remediation>();
-  const evaluationRules = collectSoftwarePolicyEvaluationRules(policies);
   const evaluatedPolicies = managedPolicy ? [...policies, managedPolicy] : policies;
+  const evaluationRules = collectSoftwarePolicyEvaluationRules(additive ? evaluatedPolicies : policies);
   for (const policy of evaluatedPolicies) {
     const installArmed = evaluateSoftwarePolicyArming(policy, 'install').armed;
     const uninstallArmed = evaluateSoftwarePolicyArming(policy, 'uninstall').armed;
@@ -152,24 +150,6 @@ async function listPolicies(orgId: string, partnerId: string, match: SQL) {
   )));
 }
 
-async function loadManagedPoliciesByDevice(orgId: string, partnerId: string, deviceIds: string[]) {
-  const byDeviceId = new Map<string, Policy>();
-  if (deviceIds.length === 0) return byDeviceId;
-  const links = await withDevicePartnerPolicyVisibility(db, partnerId, () =>
-    resolveSecurityAgentsLinksForDevices(deviceIds),
-  );
-  const linkIds = [...new Set([...links.values()].filter((id): id is string => id !== null))];
-  if (!linkIds.length) return byDeviceId;
-
-  const policies = await listPolicies(orgId, partnerId, inArray(softwarePolicies.managedByLinkId, linkIds));
-  const byLinkId = new Map(policies.map((row) => [row.managedByLinkId, row]));
-  for (const [deviceId, linkId] of links) {
-    const policy = byLinkId.get(linkId);
-    if (policy) byDeviceId.set(deviceId, policy);
-  }
-  return byDeviceId;
-}
-
 export function eligibleSoftwarePolicyRolloutOrg(orgId: string) {
   return and(
     eq(organizations.id, orgId),
@@ -230,9 +210,12 @@ export async function previewAdditiveSoftwarePolicies(orgId: string, offset = 0)
       ? await listPolicies(orgId, organization.partnerId, inArray(softwarePolicies.id, policyIds))
       : [];
     const byId = new Map(policies.map((policy) => [policy.id, policy]));
-    const managedPoliciesByDevice = await loadManagedPoliciesByDevice(orgId, organization.partnerId, assigned
-      .filter(({ additiveIds }) => additiveIds.some((id) => byId.get(id)?.mode === 'blocklist'))
-      .map(({ id }) => id));
+    const managedPoliciesByDevice = await withDevicePartnerPolicyVisibility(db, organization.partnerId, () =>
+      loadManagedPoliciesByDevice(assigned.filter(({ additiveIds }) => additiveIds.some((id) => {
+        const policy = byId.get(id);
+        return policy?.mode === 'blocklist' || (policy?.mode === 'allowlist' && policy.rules.allowUnknown !== true);
+      })).map(({ id }) => id)),
+    );
     const affected = assigned.filter(({ id, additiveIds, legacyId }) =>
       managedPoliciesByDevice.has(id) || additiveIds.some((policyId) => policyId !== legacyId),
     );

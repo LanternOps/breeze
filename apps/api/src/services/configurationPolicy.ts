@@ -246,6 +246,7 @@ export interface EffectiveConfiguration {
   deviceId: string;
   features: Record<string, ResolvedFeature>;
   softwarePolicies: ResolvedFeature[];
+  additiveSoftwarePoliciesEnabled?: boolean;
   inheritanceChain: Array<{
     level: ConfigAssignmentLevel | 'default';
     targetId: string;
@@ -424,7 +425,11 @@ export async function getConfigPolicy(
   // orgName lets the UI label org-owned policies with their owning org
   // (partner-wide rows have orgId NULL, so orgName comes back NULL too).
   const [policy] = await db
-    .select({ ...getTableColumns(configurationPolicies), orgName: organizations.name })
+    .select({
+      ...getTableColumns(configurationPolicies),
+      orgName: organizations.name,
+      additiveSoftwarePoliciesEnabled: organizations.additiveSoftwarePoliciesEnabled,
+    })
     .from(configurationPolicies)
     .leftJoin(organizations, eq(configurationPolicies.orgId, organizations.id))
     .where(and(...conditions))
@@ -3555,7 +3560,7 @@ async function resolveEffectiveConfigWithExecutor(
     }
   }
 
-  return { deviceId, features, softwarePolicies: resolvedSoftwarePolicies, inheritanceChain };
+  return { deviceId, features, softwarePolicies: resolvedSoftwarePolicies, additiveSoftwarePoliciesEnabled, inheritanceChain };
 }
 
 export async function resolveEffectiveConfig(
