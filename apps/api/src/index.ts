@@ -1668,7 +1668,7 @@ async function runStartupChecks(): Promise<void> {
  * #14262: how long SIGTERM lets a running operator drain finish before it
  * closes what is left at once. The default drain window; the multi-API
  * override's stop grace (deploy/docker-compose.multi-api.yml) covers it plus
- * the shutdown phases.
+ * every phase below at its timeout (multiApiShippedTopology.test.ts adds them up).
  */
 const SHUTDOWN_DRAIN_WAIT_MS = 300_000;
 
