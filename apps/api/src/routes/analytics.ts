@@ -1740,6 +1740,16 @@ analyticsRoutes.post(
       }
     }
 
+    // A new target follows the caller's site access, by the same rule as the
+    // list and compliance routes. No site limit: no lookup and no change.
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const [permittedTarget] = await filterSlaDefinitionsForSiteScope(orgId, perms, [
+      { targetType: data.targetType, targetIds: data.targetIds ?? null }
+    ]);
+    if (!permittedTarget) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+
     const [sla] = await db
       .insert(slaDefinitionsTable)
       .values({
