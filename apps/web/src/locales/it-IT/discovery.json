@@ -20,10 +20,10 @@
     "loadingDetails": "Caricamento dei dettagli della risorsa di rete…",
     "networkDetailsTitle": "Dettagli di rete",
     "noOpenPorts": "Nessuna porta aperta rilevata.",
-    "noSnmpData": "Non è stato raccolto alcun dato SNMP: il dispositivo potrebbe non aver risposto oppure il controllo SNMP potrebbe non essere stato eseguito. Verifica che il metodo SNMP sia abilitato e che la stringa community sia impostata nel profilo di rilevamento.",
+    "noSnmpData": "Non è stato raccolto alcun dato SNMP: la risorsa potrebbe non aver risposto oppure il controllo SNMP potrebbe non essere stato eseguito. Verifica che il metodo SNMP sia abilitato e che la stringa community sia impostata nel profilo di rilevamento.",
     "openPorts": "Porte aperte",
     "proxy": {
-      "manageOnDevicePage": "Gestisci l'accesso proxy nella pagina del dispositivo di rete",
+      "manageOnDevicePage": "Gestisci l'accesso proxy nella pagina della risorsa di rete",
       "title": "Accesso proxy"
     },
     "snmpDataTitle": "Dati SNMP",
@@ -261,10 +261,10 @@
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Dispositivi modificati",
-      "alertOnDisappeared": "Dispositivi scomparsi",
-      "alertOnNew": "Nuovi dispositivi",
-      "description": "Genera un avviso quando vengono rilevati dispositivi nuovi o modificati in questa subnet.",
+      "alertOnChanged": "Risorse modificate",
+      "alertOnDisappeared": "Risorse scomparse",
+      "alertOnNew": "Nuove risorse",
+      "description": "Genera un avviso quando vengono rilevate risorse nuove o modificate in questa subnet.",
       "enable": "Abilita avvisi di rete",
       "title": "Avvisi di rete"
     },
@@ -449,10 +449,10 @@
       "viewChanges": "Visualizza modifiche"
     },
     "alertLabels": {
-      "changed": "Dispositivo modificato",
-      "disappeared": "Dispositivo scomparso",
-      "newDevice": "Nuovo dispositivo",
-      "rogue": "Dispositivo non autorizzato"
+      "changed": "Risorsa modificata",
+      "disappeared": "Risorsa scomparsa",
+      "newDevice": "Nuova risorsa",
+      "rogue": "Risorsa non autorizzata"
     },
     "alertNames": {
       "changed": "modificato",
@@ -462,7 +462,7 @@
     },
     "alertsSummary": "Avvisi: {{alerts}}",
     "columns": {
-      "knownDevices": "Dispositivi noti",
+      "knownDevices": "Risorse note",
       "lastScan": "Ultima scansione",
       "schedule": "Pianificazione",
       "subnet": "Subnet"
@@ -553,7 +553,7 @@
     },
     "linkManagedDeviceTitle": "Collega dispositivo gestito",
     "noNotes": "Nessuna nota registrata.",
-    "noStates": "Non è stato registrato nulla su questo dispositivo prima o dopo la modifica.",
+    "noStates": "Non è stato registrato nulla su questa risorsa prima o dopo la modifica.",
     "notLinked": "Non collegato",
     "notesTitle": "Note",
     "options": {
@@ -611,7 +611,7 @@
       "enableAlerting": "Abilita avvisi",
       "filtered": "Nessun evento di modifica corrisponde ai filtri selezionati.",
       "noEventsTitle": "Nessun evento di modifica registrato.",
-      "noProfilesDescription": "Gli eventi di modifica della rete vengono creati dai profili di rilevamento. Crea un profilo e abilita gli avvisi per registrare dispositivi nuovi, modificati o scomparsi.",
+      "noProfilesDescription": "Gli eventi di modifica della rete vengono creati dai profili di rilevamento. Crea un profilo e abilita gli avvisi per registrare risorse nuove, modificate o scomparse.",
       "noProfilesTitle": "Configura un profilo di rilevamento della rete per iniziare a monitorare le modifiche.",
       "profileAlertingDisabled": "Le scansioni di rilevamento per “{{profile}}” non registreranno le modifiche finché gli avvisi non verranno abilitati nel profilo.",
       "enableAlertingSuffix": "nelle impostazioni del profilo (scheda Profili) per iniziare a monitorare le modifiche della rete.",
@@ -668,7 +668,7 @@
     "type": {
       "device_changed": "Modificato",
       "device_disappeared": "Scomparso",
-      "new_device": "Nuovo dispositivo",
+      "new_device": "Nuova risorsa",
       "rogue_device": "Non autorizzato"
     }
   },
@@ -759,7 +759,7 @@
     "pickAgentHint": "Scegli un agente sulla stessa rete di {{ip}}.",
     "scheme": "Protocollo",
     "allowSelfSignedHint": "Salta la verifica del certificato solo per questa sessione.",
-    "throughAgentHelp": "Il traffico verso questo dispositivo viene inoltrato tramite l'agente Breeze selezionato, che deve trovarsi sulla stessa rete."
+    "throughAgentHelp": "Il traffico verso questa risorsa viene inoltrato tramite l'agente Breeze selezionato, che deve trovarsi sulla stessa rete."
   },
   "assetTypes": {
     "workstation": "Workstation",
