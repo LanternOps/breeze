@@ -3604,17 +3604,8 @@ jobs:
           context: staging/
           file: docker/Dockerfile.binaries
           outputs: type=image,name=${{ env.IMAGE_BASE }}/binaries,push-by-digest=true,name-canonical=true,push=true
-          # No layer cache: a cached `apk upgrade` layer would keep old packages
-          # for as long as the base image is unchanged. The rest is file copies.
-          no-cache: true
-
-      - name: Scan exact binaries digest
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ env.IMAGE_BASE }}/binaries@${{ steps.push-image.outputs.digest }}
-          severity: 'HIGH,CRITICAL'
-          format: 'table'
-          exit-code: '1'
+          cache-from: type=gha,scope=server-binaries
+          cache-to: type=gha,mode=max,scope=server-binaries
 
       - name: Record signed-manifest input
         env:

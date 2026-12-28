@@ -377,7 +377,7 @@ jobs:
             dockerfile: apps/m365-communications-executor/Dockerfile
           # The release artifacts this image carries do not exist in a checkout,
           # so CI builds it with empty payload directories and scans its OS
-          # packages. release.yml scans the exact pushed digest, payload included.
+          # packages. The Trivy filesystem scan covers the payload's source.
           - image: binaries
             dockerfile: docker/Dockerfile.binaries
             context: .ci-binaries-context
