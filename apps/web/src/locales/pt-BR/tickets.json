@@ -37,7 +37,7 @@
     "assist": "Pelo Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Tipo de trabalho"
+    "workTypeOf": "Tipo de trabalho: {{name}}"
   },
   "workType": {
     "label": "Tipo de trabalho",

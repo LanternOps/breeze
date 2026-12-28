@@ -37,7 +37,7 @@
     "assist": "Depuis Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Type de travail"
+    "workTypeOf": "Type de travail : {{name}}"
   },
   "workType": {
     "label": "Type de travail",

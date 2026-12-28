@@ -37,7 +37,7 @@
     "assist": "Breeze Assist üzerinden"
   },
   "timesheet": {
-    "workTypeColumn": "İş türü"
+    "workTypeOf": "İş türü: {{name}}"
   },
   "workType": {
     "label": "İş türü",

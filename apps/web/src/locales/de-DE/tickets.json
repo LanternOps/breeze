@@ -37,7 +37,7 @@
     "assist": "Aus Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Arbeitsart"
+    "workTypeOf": "Arbeitsart: {{name}}"
   },
   "workType": {
     "label": "Arbeitsart",
