@@ -32,6 +32,8 @@ function tabQuery(tab: StatusTab): string {
 }
 
 const PAGE_SIZE = 50;
+/** `listTicketsQuerySchema` refuses a longer search. */
+const SEARCH_MAX = 200;
 
 /** `'failed'` = a genuine load error (network/non-2xx other than 403);
  *  `'forbidden'` = the caller lacks `tickets:read` for this org — retrying
@@ -55,7 +57,8 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
   const { t } = useTranslation('organizations');
   // In the address, so a reload and a copied link show the same tickets.
   const [statusParam, setStatusParam] = useHashParam('tickets.status');
-  const [search, setSearch] = useHashParam('tickets.q');
+  const [searchParam, setSearch] = useHashParam('tickets.q');
+  const search = searchParam.slice(0, SEARCH_MAX);
   const [pageParam, setPageParam] = useHashParam('tickets.page');
   const tab: StatusTab = STATUS_TABS.find((id) => id === statusParam) ?? 'open';
   const page = pageFromHash(pageParam);
@@ -161,6 +164,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
             value={search}
             onChange={(next) => show(setSearch, next)}
             scope={t('tickets:ticketsPage.searchPlaceholder')}
+            maxLength={SEARCH_MAX}
             testId="org-tickets-search"
           />
         </div>

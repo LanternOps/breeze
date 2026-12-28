@@ -131,6 +131,21 @@ describe('OrgTicketsTab', () => {
     expect(box).toHaveValue('');
   });
 
+  it('never asks for more than the 200 characters the server takes, typed or from the address', async () => {
+    window.history.replaceState(null, '', `/organizations/o1#tickets&tickets.q=${'a'.repeat(250)}`);
+    const orgFetch = vi.fn(async () => json({ data: [ticket()], pagination: { total: 1 } })) as unknown as OrgFetch;
+    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+    await screen.findByText('Printer is down');
+    expect(lastQuery(orgFetch).get('search')).toBe('a'.repeat(200));
+    const box = screen.getByTestId('org-tickets-search');
+    // What stands in the box is what was searched.
+    expect(box).toHaveValue('a'.repeat(200));
+    expect(box).toHaveAttribute('maxlength', '200');
+    fireEvent.change(box, { target: { value: 'b'.repeat(230) } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('b'.repeat(200)));
+  });
+
   it('requests the record org, not the ambient one — the URL orgFetch is called with', async () => {
     const orgFetch = vi.fn(async () => json({ data: [ticket()] })) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);

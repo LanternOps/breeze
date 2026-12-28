@@ -132,6 +132,11 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   );
   const [reload, setReload] = useState(0);
   const latestFetch = useRef(0);
+  const ownPath = useRef(typeof window === 'undefined' ? '' : window.location.pathname);
+  // An answer that arrives after the person left has nothing to say, and must not write into the address they are at now.
+  useEffect(() => () => {
+    latestFetch.current += 1;
+  }, []);
 
   const pageSize = 25;
 
@@ -147,7 +152,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
   const fetchAuditLogs = useCallback(async ({ filters, page }: AuditView) => {
     const fetchId = ++latestFetch.current;
-    const outdated = () => fetchId !== latestFetch.current;
+    // Back shows the address of the page it goes to while this one is still on screen.
+    const outdated = () => fetchId !== latestFetch.current || window.location.pathname !== ownPath.current;
     setIsLoading(true);
     setError(null);
 

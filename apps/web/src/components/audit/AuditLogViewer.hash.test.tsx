@@ -145,6 +145,21 @@ describe('the audit trail keeps its filters and page in the hash', () => {
       expect(lastQuery().get('action')).toBe('device');
     });
 
+    it.each([
+      ['another tab of the record', '/organizations/o1#overview', true],
+      ['another page, with this one still on screen', '/devices#status=offline', false],
+    ])('a late answer past the last page does not write into the address of %s', async (_what, next, unmounts) => {
+      let finish!: (value: Response) => void;
+      fetchMock.mockImplementation(async () => new Promise<Response>((done) => { finish = done; }));
+      window.history.replaceState(null, '', '/organizations/o1#activity&activity.page=9');
+      const { unmount } = render(<AuditLogViewer orgId="o1" />);
+      await waitFor(() => expect(listQueries()).toHaveLength(1));
+      if (unmounts) unmount();
+      window.history.replaceState(null, '', next);
+      await act(async () => finish(respond({ data: [], pagination: { total: 60, totalPages: 3 } })));
+      expect(window.location.pathname + window.location.hash).toBe(next);
+    });
+
     it('has no page title: the tab is the title, and the record has one already', async () => {
       window.history.replaceState(null, '', '/organizations/o1#activity');
       const first = render(<AuditLogViewer orgId="o1" />);
