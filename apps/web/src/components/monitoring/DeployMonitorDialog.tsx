@@ -196,7 +196,8 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
         return;
       }
       if (several) {
-        if (await attachMonitors(ordered, body) > 0) onDeployed();
+        await attachMonitors(ordered, body);
+        onDeployed();
         return;
       }
       await runAction({
@@ -235,10 +236,15 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const partnerWideHidden = offeredMonitors.length < acceptedOnGroup.length;
   const noMonitorsOffered = Boolean(preselectedGroupOwner) && monitorsLoaded && !monitorsError && offeredMonitors.length === 0;
 
+  // A new policy belongs to whom the monitor belongs to, so one for a monitor of all organizations is for all too.
+  const newIsPartnerWide = Boolean(effectiveMonitorId) && !monitorOrgId;
+  const refusesNew = newIsPartnerWide && !canDeployPartnerWide;
+  const refusesSomePolicy = !canDeployPartnerWide && policies.data.some((policy) => !policy.orgId);
+
   const canSubmit = Boolean(effectiveMonitorId) && !mixedOwners && (
     mode === 'existing'
       ? !!selectedPolicyId
-      : level === 'organization'
+      : refusesNew ? false : level === 'organization'
         ? !!organizationTargetId
         : !!targetId);
 
@@ -256,6 +262,9 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
         ) : monitorName && <p className="text-sm">{monitorName}</p>}
         {mixedOwners && (
           <p role="alert" className="text-sm text-destructive" data-testid="deploy-monitor-mixed-owners">{t('deploy.errors.mixedOwners')}</p>
+        )}
+        {(refusesNew || refusesSomePolicy) && (
+          <p className="text-sm text-muted-foreground" data-testid="deploy-monitor-partner-wide-refused">{t('deploy.partnerWidePoliciesRefused')}</p>
         )}
         {!monitorId && (
           <div className="space-y-2">
@@ -308,7 +317,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
             >
               <option value="">{t('deploy.selectPolicy')}</option>
               {policies.data.map((policy) => (
-                <option key={policy.id} value={policy.id}>
+                <option key={policy.id} value={policy.id} disabled={!policy.orgId && !canDeployPartnerWide}>
                   {policy.name} ({policyOwner(policy)})
                 </option>
               ))}
@@ -323,6 +332,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
               type="radio"
               checked={mode === 'new'}
               onChange={() => setMode('new')}
+              disabled={refusesNew}
               data-testid="deploy-monitor-mode-new"
             />
             {t('deploy.newPolicy')}

@@ -22,9 +22,12 @@ type Recommendation = {
 export default function RecommendedMonitors<Row extends Recommendation>({
   rows,
   isShown,
+  ready = true,
   onAttached,
 }: {
   rows: Row[];
+  /** False while the rows are not known to be current: the strip goes, and an open dialog stays with what was chosen in it. */
+  ready?: boolean;
   /** Whether the list below shows the row under its filter. The strip attaches the others too, and says so. */
   isShown?: (row: Row) => boolean;
   onAttached: () => void;
@@ -39,10 +42,10 @@ export default function RecommendedMonitors<Row extends Recommendation>({
   // As they were when the dialog opened: the list may be read again under it.
   const [attaching, setAttaching] = useState<Row[] | null>(null);
 
-  if (candidates.length === 0 && attaching === null) return null;
 
   return (
-    <section className="space-y-3 rounded-lg border bg-card p-4 shadow-sm" data-testid="library-recommended">
+    <>
+    {ready && candidates.length > 0 && <section className="space-y-3 rounded-lg border bg-card p-4 shadow-sm" data-testid="library-recommended">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-semibold">
@@ -66,12 +69,12 @@ export default function RecommendedMonitors<Row extends Recommendation>({
           type="button"
           data-testid="recommended-open"
           onClick={() => setAttaching(candidates)}
-          disabled={candidates.length === 0}
           className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
           {t('monitoring:deploy.attachToPolicy')}
         </button>
       </div>
+    </section>}
       {attaching && (
         <DeployMonitorDialog
           open
@@ -83,6 +86,6 @@ export default function RecommendedMonitors<Row extends Recommendation>({
           }}
         />
       )}
-    </section>
+    </>
   );
 }

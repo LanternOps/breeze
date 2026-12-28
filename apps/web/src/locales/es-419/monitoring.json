@@ -446,12 +446,13 @@
   "deploy": {
     "title": "Desplegar monitor",
     "monitor": "Monitor a desplegar",
-    "monitorCount_one": "{{formatted}} monitor",
-    "monitorCount_other": "{{formatted}} monitores",
+    "monitorCount_one": "Se adjunta {{formatted}} monitor",
+    "monitorCount_other": "Se adjuntan {{formatted}} monitores",
     "selectMonitor": "Seleccione un monitor",
     "noMonitorsForPartnerGroup": "Ningún monitor puede vigilar este grupo. Un grupo de todo el socio solo acepta monitores de todo el socio, y no hay ninguno.",
     "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
     "partnerWideMonitorsHidden": "Los monitores de todo el socio no se muestran: implementarlos requiere acceso completo al socio.",
+    "partnerWidePoliciesRefused": "No puede cambiar las políticas de configuración para todas las organizaciones, por lo que aquí no se puede elegir ni crear ninguna.",
     "existingPolicy": "Adjuntar a una política de configuración existente",
     "newPolicy": "Crear una política de configuración para",
     "levels": {

@@ -452,6 +452,7 @@
     "noMonitorsForPartnerGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe à l’échelle du partenaire n’accepte que des moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
     "noMonitorsForOrganizationGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe d’organisation n’accepte que les moniteurs de cette organisation et les moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
     "partnerWideMonitorsHidden": "Les moniteurs à l’échelle du partenaire ne sont pas listés : leur déploiement exige un accès complet au partenaire.",
+    "partnerWidePoliciesRefused": "Vous ne pouvez pas modifier les politiques de configuration pour toutes les organisations ; aucune ne peut donc être choisie ou créée ici.",
     "existingPolicy": "Joindre à une politique de configuration existante",
     "newPolicy": "Créer une politique de configuration pour",
     "levels": {

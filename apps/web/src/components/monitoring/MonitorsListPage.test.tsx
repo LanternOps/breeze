@@ -172,6 +172,28 @@ describe('MonitorsListPage (#5289)', () => {
     await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
+  it('keeps what was chosen for the recommended monitors while the list is read again', async () => {
+    const offline = { ...rows[1]!, builtinKey: 'offline', attachmentCount: 0 };
+    let again: () => void = () => {};
+    let reads = 0;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method) return json({ data: {} });
+      if (!/^\/monitor-definitions(\?|$)/.test(input)) return json({ data: [] });
+      reads += 1;
+      if (reads > 1) await new Promise<void>((resolve) => { again = resolve; });
+      return json({ data: [rows[0], offline] });
+    });
+    render(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-org');
+    fireEvent.click(within(screen.getByTestId('monitors-list-table-row-m-org')).getByRole('switch'));
+    fireEvent.click(screen.getByTestId('recommended-open'));
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked();
+    await act(async () => again());
+    expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked();
+  });
+
   it('attaches the ticked monitors to one configuration policy', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (init?.method === 'POST') return json({ data: { configPolicyId: 'cp-1' } }, true, 201);

@@ -452,6 +452,7 @@
     "noMonitorsForPartnerGroup": "No monitor can watch this group. A partner-wide group takes only partner-wide monitors, and there are none.",
     "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
     "partnerWideMonitorsHidden": "Partner-wide monitors are not listed: deploying one takes full partner access.",
+    "partnerWidePoliciesRefused": "You cannot change configuration policies for all organizations, so none can be chosen or created here.",
     "existingPolicy": "Attach to an existing configuration policy",
     "newPolicy": "Create a configuration policy for",
     "levels": {

@@ -6,9 +6,10 @@ import DeployMonitorDialog from './DeployMonitorDialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
+const held = vi.hoisted(() => ({ partnerWide: true }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: true } }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: held.partnerWide } }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -31,11 +32,12 @@ const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === '
 beforeEach(() => {
   vi.clearAllMocks();
   answers = {};
+  held.partnerWide = true;
   features = [];
   fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
     if (init?.method === 'POST') return (answers[input.split('/')[2]!] ?? (() => json({ data: { configPolicyId: 'cp-new' } }, 201)))();
     if (input.endsWith('/features')) return json({ data: features });
-    if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers', orgId: 'org-a' }] });
+    if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers', orgId: 'org-a' }, { id: 'cp-all', name: 'Everywhere', orgId: null }] });
     if (input.startsWith('/orgs/sites')) return json({ data: [{ id: 'site-1', name: 'HQ' }] });
     return json({ data: [] });
   });
@@ -120,12 +122,47 @@ describe('DeployMonitorDialog for several monitors', () => {
     expect(toast).not.toContain('Offline');
   });
 
+  it('names those that were refused with the reason the server gave', async () => {
+    answers['m-off'] = () => json({ error: 'This monitor is locked' }, 400);
+    const { onDeployed } = show();
+    await chooseServers();
+    submit();
+    await waitFor(() => expect(onDeployed).toHaveBeenCalledOnce());
+    expect(JSON.stringify(vi.mocked(showToast).mock.calls[0]![0])).toContain('This monitor is locked');
+  });
+
+  it('says a refusal of the policy in the dialog, and sends no further monitor to it', async () => {
+    answers['m-disk'] = () => json({ error: 'Not allowed here' }, 403);
+    const { onDeployed } = show();
+    await chooseServers();
+    submit();
+    await waitFor(() => expect(screen.getByTestId('deploy-monitor-dialog')).toHaveTextContent('Not allowed here'));
+    expect(posts()).toHaveLength(1);
+    expect(onDeployed).not.toHaveBeenCalled();
+    expect(screen.getByTestId('deploy-monitor-submit')).toBeEnabled();
+  });
+
+  it('offers no policy for all organizations, existing or new, to a person who cannot change one, and says why', async () => {
+    held.partnerWide = false;
+    show([CPU, OFFLINE]);
+    expect(await screen.findByRole('option', { name: 'Everywhere (All organizations)' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Servers (Acme)' })).toBeEnabled();
+    expect(screen.getByTestId('deploy-monitor-mode-new')).toBeDisabled();
+    expect(screen.getByTestId('deploy-monitor-partner-wide-refused')).toHaveTextContent('all organizations');
+  });
+
+  it('offers a new policy when one of the monitors has an organization, which then owns it', async () => {
+    held.partnerWide = false;
+    show();
+    expect(screen.getByTestId('deploy-monitor-mode-new')).toBeEnabled();
+  });
+
   it('keeps the dialog open when none could be attached', async () => {
     for (const id of ['m-disk', 'm-cpu', 'm-off']) answers[id] = () => json({ error: 'MONITOR_NOT_ATTACHABLE' }, 400);
     const { onDeployed } = show();
     await chooseServers();
     submit();
-    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('deploy-monitor-dialog')).toHaveTextContent('does not take them'));
     expect(onDeployed).not.toHaveBeenCalled();
     expect(screen.getByTestId('deploy-monitor-submit')).toBeEnabled();
   });

@@ -446,12 +446,13 @@
   "deploy": {
     "title": "Implantar monitor",
     "monitor": "Monitor a implantar",
-    "monitorCount_one": "{{formatted}} monitor",
-    "monitorCount_other": "{{formatted}} monitores",
+    "monitorCount_one": "Será anexado {{formatted}} monitor",
+    "monitorCount_other": "Serão anexados {{formatted}} monitores",
     "selectMonitor": "Selecione um monitor",
     "noMonitorsForPartnerGroup": "Nenhum monitor pode vigiar este grupo. Um grupo de todo o parceiro aceita apenas monitores de todo o parceiro, e não há nenhum.",
     "noMonitorsForOrganizationGroup": "Nenhum monitor pode vigiar este grupo. Um grupo da organização aceita apenas monitores dessa organização e monitores de todo o parceiro, e não há nenhum.",
     "partnerWideMonitorsHidden": "Os monitores de todo o parceiro não são listados: implantá-los exige acesso total ao parceiro.",
+    "partnerWidePoliciesRefused": "Você não pode alterar políticas de configuração para todas as organizações, portanto nenhuma pode ser escolhida ou criada aqui.",
     "existingPolicy": "Anexar a uma política de configuração existente",
     "newPolicy": "Criar uma política de configuração para",
     "levels": {

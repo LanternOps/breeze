@@ -346,7 +346,16 @@ export default function MonitorsListPage() {
       ) : (
         <div {...panel} className="space-y-6">
           {/* Only after a successful load: a failed read must never read as "nothing deployed". */}
-          {!loading && !error && canWrite && <RecommendedMonitors rows={rows} isShown={isShown} onAttached={() => void fetchMonitors()} />}
+          {canWrite && (
+            <RecommendedMonitors
+              // What was chosen for one organization is not for the next.
+              key={currentOrgId ?? 'all'}
+              ready={!loading && !error}
+              rows={rows}
+              isShown={isShown}
+              onAttached={() => void fetchMonitors()}
+            />
+          )}
 
           <ObjectList<MonitorRow, never>
             listId="monitors"
