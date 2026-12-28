@@ -314,9 +314,14 @@ export default function DnsSecurityPoliciesTab() {
         onConfirm={() => void removeDomain()}
         isLoading={busy}
         title={t('dnsSecurityDnsSecurityPoliciesTab.removeQuestion.title')}
-        message={removing && t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPoliciesTab.removeQuestion.${removing.policy.type}`, {
-          domain: removing.domain, policy: removing.policy.name, integration: removing.policy.integrationName,
-        })}
+        message={removing && (
+          // A domain is one long word: it breaks where the dialog ends.
+          <span className="[overflow-wrap:anywhere]">
+            {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPoliciesTab.removeQuestion.${removing.policy.type}`, {
+              domain: removing.domain, policy: removing.policy.name, integration: removing.policy.integrationName,
+            })}
+          </span>
+        )}
         confirmLabel={t('dnsSecurityDnsSecurityPoliciesTab.removeQuestion.title')}
         confirmTestId="dns-policy-remove-domain-confirm"
       />

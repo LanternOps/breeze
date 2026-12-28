@@ -14,6 +14,7 @@ import { useAuthStore, type User } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import DnsSecurityPage from './DnsSecurityPage';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
+import { parseDomains } from './dnsView';
 import { answer, deferred, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
 
 const EVENTS = '/dns-security/events';
@@ -94,7 +95,7 @@ describe('Overview', () => {
 
   it('a blocked domain opens its blocked events, of the category that was counted', async () => {
     open('');
-    await follow((await screen.findAllByRole('link', { name: 'bad.example' }))[0]!);
+    await follow((await screen.findAllByRole('link', { name: 'Search the events for bad.example' }))[0]!);
     await waitFor(() => expect(urls(EVENTS)).toHaveLength(1));
     expect(Object.fromEntries(urls(EVENTS)[0]!)).toMatchObject({ action: 'blocked', domain: 'bad.example', category: 'malware' });
   });
@@ -110,6 +111,20 @@ describe('Overview', () => {
     slow.resolve(answer({ summary: { totalQueries: 40 }, allowedTraffic: 'all' }));
     await settle();
     expect(screen.getByTestId('dns-overview-total-value')).toHaveTextContent('99');
+  });
+});
+
+it('reads a name with its closing dot as the name the server stores', () => {
+  expect(parseDomains('Bad.Example., bad.example\n.')).toEqual(['bad.example']);
+});
+
+describe('Overview, another period', () => {
+  it('does not show the domains of the earlier period under the new one', async () => {
+    open('');
+    expect(await screen.findAllByRole('link', { name: 'Search the events for bad.example' })).toHaveLength(2);
+    routes[TOP] = () => deferred<Response>().promise;
+    fireEvent.change(screen.getByLabelText('Time range'), { target: { value: 'last24h' } });
+    await waitFor(() => expect(screen.queryByRole('link', { name: /bad.example/ })).toBeNull());
   });
 });
 
@@ -139,6 +154,11 @@ describe('Events', () => {
     fireEvent.click(await screen.findByTestId('dns-events-no-match-clear-filters'));
     expect(await screen.findByText('bad.example')).toBeInTheDocument();
     expect(window.location.hash).toBe('#events&range=last24h');
+  });
+
+  it('names the button that clears the device for what it does here', async () => {
+    open('#events&device=dev-1');
+    expect(await screen.findByTestId('scan-filter-device-clear')).toHaveAccessibleName('All devices');
   });
 
   it('names a category in words', async () => {
@@ -180,6 +200,23 @@ describe('Allow or block a domain from its event', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Block seen.example' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Block domain' }));
     await waitFor(() => expect(sent('PATCH')).toEqual([[`${POLICIES}/pol-1/domains`, { add: [{ domain: 'seen.example' }] }]]));
+  });
+
+  it('says that a list names the domain already, not that there is no list', async () => {
+    routes[EVENTS] = json({ data: [event({ action: 'allowed' })], pagination: { total: 1 } });
+    open('#events&action=all');
+    fireEvent.click(await screen.findByRole('button', { name: 'Block bad.example' }));
+    expect(await screen.findByText(/already in “Block list”/)).toBeInTheDocument();
+    expect(screen.queryByText(/no active blocklist/)).toBeNull();
+  });
+
+  it('blocks first by adding to a blocklist, and names the allowlist that still lets the domain through', async () => {
+    routes[EVENTS] = json({ data: [event({ action: 'allowed', domain: 'seen.example' })], pagination: { total: 1 } });
+    routes[POLICIES] = json({ data: [{ ...allowlist, domains: [{ domain: 'seen.example' }] }, policy()] });
+    open('#events&action=all');
+    fireEvent.click(await screen.findByRole('button', { name: 'Block seen.example' }));
+    expect(await screen.findByLabelText('Add it to the blocklist “Block list”')).toBeChecked();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Another list still names the domain and may decide instead: Allow list');
   });
 
   it('says why it cannot be done when the integration has no such policy, and leads to the policies', async () => {

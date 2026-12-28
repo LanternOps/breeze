@@ -30,15 +30,28 @@ interface Choice {
   change: 'add' | 'remove';
 }
 
+interface Options {
+  /** What is likelier to do what was asked comes first: a blocklist stops a domain, off a blocklist it gets through. */
+  choices: Choice[];
+  /** Lists that say the opposite of what was asked. */
+  against: PolicyRow[];
+  /** Lists that say it already. */
+  already: PolicyRow[];
+}
+
 /** To allow: off a blocklist that names the domain, or onto an allowlist. To block: the reverse. */
-function choicesFor({ verdict, domain, integrationId }: DomainRuleRequest, policies: PolicyRow[]): Choice[] {
+function optionsFor({ verdict, domain, integrationId }: DomainRuleRequest, policies: PolicyRow[]): Options {
   const own = policies.filter((policy) => policy.isActive && policy.integrationId === integrationId);
   const names = (policy: PolicyRow) => policy.domains.some((entry) => entry.domain.toLowerCase() === domain.toLowerCase());
-  const [against, inFavour] = verdict === 'allow' ? ['blocklist', 'allowlist'] : ['allowlist', 'blocklist'];
-  return [
-    ...own.filter((policy) => policy.type === against && names(policy)).map((policy): Choice => ({ policy, change: 'remove' })),
-    ...own.filter((policy) => policy.type === inFavour && !names(policy)).map((policy): Choice => ({ policy, change: 'add' })),
-  ];
+  const [opposite, wanted] = verdict === 'allow' ? ['blocklist', 'allowlist'] : ['allowlist', 'blocklist'];
+  const against = own.filter((policy) => policy.type === opposite && names(policy));
+  const removals = against.map((policy): Choice => ({ policy, change: 'remove' }));
+  const additions = own.filter((policy) => policy.type === wanted && !names(policy)).map((policy): Choice => ({ policy, change: 'add' }));
+  return {
+    choices: verdict === 'allow' ? [...removals, ...additions] : [...additions, ...removals],
+    against,
+    already: own.filter((policy) => policy.type === wanted && names(policy)),
+  };
 }
 
 /** Allows or blocks the domain of an event, in a policy of the integration that reported it. */
@@ -50,8 +63,10 @@ export default function DomainRuleDialog({ request, onClose }: { request: Domain
   const [chosen, setChosen] = useState(0);
   const [saving, setSaving] = useState(false);
   const read = useRead('/dns-security/policies', async (url, signal) =>
-    choicesFor(request, rowsIn((await readListBody<{ data?: PolicyRow[] }>(await fetchWithAuth(url, { signal }))).data)));
-  const choice = read.data?.[chosen];
+    optionsFor(request, rowsIn((await readListBody<{ data?: PolicyRow[] }>(await fetchWithAuth(url, { signal }))).data)));
+  const choice = read.data?.choices[chosen];
+  const nameList = (policies: PolicyRow[]) => policies.map(({ name }) => name).join(', ');
+  const stillAgainst = read.data?.against.filter((policy) => policy !== choice?.policy) ?? [];
 
   const save = async () => {
     if (!choice || saving) return;
@@ -88,9 +103,11 @@ export default function DomainRuleDialog({ request, onClose }: { request: Domain
           size="sm"
           testId="dns-rule-policies"
         >
-          {(choices) => choices.length === 0 ? (
+          {({ choices, already }) => choices.length === 0 ? (
             <p className="text-sm">
-              {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.rule.none.${verdict}`)}{' '}
+              {already.length > 0
+                ? t('dnsSecurityDnsSecurityEventsTab.rule.already', { policies: nameList(already) })
+                : t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.rule.none.${verdict}`)}{' '}
               <HashLink hash="#policies" className="text-primary hover:underline">{t('dnsSecurityDnsSecurityEventsTab.rule.openPolicies')}</HashLink>
             </p>
           ) : (
@@ -102,6 +119,9 @@ export default function DomainRuleDialog({ request, onClose }: { request: Domain
                   <span>{t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.rule.${change}.${policy.type}`, { policy: policy.name })}</span>
                 </label>
               ))}
+              {stillAgainst.length > 0 && (
+                <p className="text-xs text-warning-ink">{t('dnsSecurityDnsSecurityEventsTab.rule.still', { policies: nameList(stillAgainst) })}</p>
+              )}
             </fieldset>
           )}
         </ReadRegion>

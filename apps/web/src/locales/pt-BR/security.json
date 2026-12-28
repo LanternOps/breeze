@@ -1937,6 +1937,7 @@
     },
     "topBlocked": {
       "title": "Principais domínios bloqueados",
+      "search": "Pesquisar {{domain}} nos eventos",
       "empty": "Nenhum domínio bloqueado na janela atual."
     },
     "loading": "Carregando…",
@@ -2153,6 +2154,8 @@
         "allow": "Esta integração não tem uma lista de permissão ativa para adicionar o domínio, e nenhuma das suas listas de bloqueio o contém.",
         "block": "Esta integração não tem uma lista de bloqueio ativa para adicionar o domínio, e nenhuma das suas listas de permissão o contém."
       },
+      "already": "O domínio já está em “{{policies}}”. Os eventos anteriores a essa alteração ainda mostram o que aconteceu na época.",
+      "still": "Outra lista ainda contém o domínio e pode prevalecer: {{policies}}",
       "openPolicies": "Abrir políticas"
     },
     "actions": {

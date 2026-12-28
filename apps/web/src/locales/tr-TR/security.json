@@ -1937,6 +1937,7 @@
     },
     "topBlocked": {
       "title": "En çok engellenen alan adları",
+      "search": "Olaylarda {{domain}} ara",
       "empty": "Geçerli pencerede engellenen alan adı yok."
     },
     "loading": "Yükleniyor…",
@@ -2153,6 +2154,8 @@
         "allow": "Bu entegrasyonun alan adının eklenebileceği etkin bir izin verilenler listesi yok ve engellenenler listelerinin hiçbiri bu adı içermiyor.",
         "block": "Bu entegrasyonun alan adının eklenebileceği etkin bir engellenenler listesi yok ve izin verilenler listelerinin hiçbiri bu adı içermiyor."
       },
+      "already": "Alan adı zaten “{{policies}}” içinde. Bu değişiklikten önceki olaylar hâlâ o zaman olanı gösterir.",
+      "still": "Başka bir liste alan adını hâlâ içeriyor ve onun yerine belirleyici olabilir: {{policies}}",
       "openPolicies": "Politikaları aç"
     },
     "actions": {

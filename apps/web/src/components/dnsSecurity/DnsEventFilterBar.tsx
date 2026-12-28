@@ -62,7 +62,7 @@ export default function DnsEventFilterBar({ filters, onChange }: {
           {integrations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </FilterSelect>
       )}
-      <ScanDeviceFilter deviceId={filters.device} onChange={(device) => onChange({ device: device ?? null })} />
+      <ScanDeviceFilter deviceId={filters.device} onChange={(device) => onChange({ device: device ?? null })} clearLabel={t('securitySecurityScanManager.allDevices')} />
     </div>
   );
 }

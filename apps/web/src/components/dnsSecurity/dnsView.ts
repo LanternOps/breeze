@@ -80,9 +80,9 @@ export const categoryLabel = (category: string, t: T): string =>
 export const MAX_DOMAINS = 500;
 export const MAX_DOMAIN_LENGTH = 500;
 
-/** The domains of a pasted text, each once. */
+/** The domains of a pasted text, each once, without the closing dot of a full name (the server drops it too). */
 export const parseDomains = (text: string): string[] =>
-  [...new Set(text.split(/[\s,]+/).map((part) => part.trim().toLowerCase()).filter(Boolean))];
+  [...new Set(text.split(/[\s,]+/).map((part) => part.toLowerCase().replace(/\.+$/, '')).filter(Boolean))];
 
 /** Why these domains cannot be sent, in words, or null. */
 export function domainsProblem(domains: readonly string[], t: T): string | null {

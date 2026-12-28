@@ -111,6 +111,8 @@ export default function DnsSecurityOverviewTab() {
     void fetchOverview(range, controller.signal);
   }, [fetchOverview, range]);
   useEffect(() => {
+    // The domains of another period are not the answer to this one.
+    setTopBlocked([]);
     load();
     return () => requestRef.current?.abort();
   }, [load]);
@@ -215,6 +217,7 @@ export default function DnsSecurityOverviewTab() {
                   <HashLink
                     hash={eventsHash({ range: range ?? undefined, domain: entry.domain, category: entry.category ?? undefined })}
                     className="break-all hover:underline"
+                    aria-label={t('dnsSecurityDnsSecurityOverviewTab.topBlocked.search', { domain: entry.domain })}
                   >
                     {entry.domain}
                   </HashLink>

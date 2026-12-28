@@ -1937,6 +1937,7 @@
     },
     "topBlocked": {
       "title": "Domaines bloqués en tête",
+      "search": "Rechercher {{domain}} dans les événements",
       "empty": "Aucun domaine bloqué dans la fenêtre actuelle."
     },
     "loading": "Chargement...",
@@ -2153,6 +2154,8 @@
         "allow": "Cette intégration n’a pas de liste d’autorisation active où ajouter le domaine, et aucune de ses listes de blocage ne le contient.",
         "block": "Cette intégration n’a pas de liste de blocage active où ajouter le domaine, et aucune de ses listes d’autorisation ne le contient."
       },
+      "already": "Le domaine figure déjà dans « {{policies}} ». Les événements antérieurs à cette modification montrent toujours ce qui s’est passé alors.",
+      "still": "Une autre liste contient encore le domaine et peut l’emporter : {{policies}}",
       "openPolicies": "Ouvrir les politiques"
     },
     "actions": {

@@ -1937,6 +1937,7 @@
     },
     "topBlocked": {
       "title": "Top blockierte Domains",
+      "search": "Ereignisse nach {{domain}} durchsuchen",
       "empty": "Im aktuellen Fenster sind keine blockierten Domänen vorhanden."
     },
     "loading": "Laden…",
@@ -2153,6 +2154,8 @@
         "allow": "Diese Integration hat keine aktive Zulassungsliste für die Domain, und keine ihrer Blocklisten nennt sie.",
         "block": "Diese Integration hat keine aktive Blockliste für die Domain, und keine ihrer Zulassungslisten nennt sie."
       },
+      "already": "Die Domain steht bereits in „{{policies}}“. Ereignisse aus der Zeit vor dieser Änderung zeigen weiterhin, was damals geschah.",
+      "still": "Eine andere Liste nennt die Domain weiterhin und kann stattdessen entscheiden: {{policies}}",
       "openPolicies": "Richtlinien öffnen"
     },
     "actions": {
