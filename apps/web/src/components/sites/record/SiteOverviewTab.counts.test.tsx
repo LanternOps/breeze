@@ -111,7 +111,8 @@ describe('SiteOverviewTab: counts (#14524)', () => {
   });
 
   it('a failed summary shows Could not load with Retry on each count, draws no sub-counts, and leaves every link working', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+    // The other tiles have reads of their own.
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith('/summary') ? { ok: false, status: 503, json: async () => ({}) } : ok({})));
     render(<SiteOverviewTab site={site} />);
     const ids = ['devices', 'alerts', 'networkAssets', 'policies'];
     for (const id of ids) {

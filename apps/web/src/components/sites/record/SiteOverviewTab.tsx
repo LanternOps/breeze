@@ -58,7 +58,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
   );
   const notSet = <span className="text-muted-foreground">{t('siteRecord.overview.notSet')}</span>;
 
-  const numbers = useSiteNumbers(site, { tickets: can('tickets', 'read'), devices: can('devices', 'read') });
+  const { numbers, failed, retry } = useSiteNumbers(site, { tickets: can('tickets', 'read'), devices: can('devices', 'read') });
   const switchToOrgFirst = useSwitchToOrgFirst(site.orgId, orgName);
 
   const [summaryState, setSummaryState] = useState<SummaryState>({ status: 'loading' });
@@ -84,9 +84,11 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
   }, [loadSummary]);
 
   const entries = useMemo<JumpOff[]>(() => {
-    // The lists the summary knows nothing of: a number that is not there is not drawn.
-    const numberOf = (id: SiteNumberId, zeroLabel: string): Partial<JumpOff> =>
-      numbers[id] === undefined ? {} : { count: numbers[id], zeroLabel };
+    // The lists the summary knows nothing of, each with its own read and its own Retry.
+    const numberOf = (id: SiteNumberId, zeroLabel: string): Partial<JumpOff> => {
+      if (failed[id]) return { countFailed: true, onRetry: () => retry(id) };
+      return numbers[id] === undefined ? {} : { count: numbers[id], zeroLabel };
+    };
     // One read feeds every other count. A section absent from a 200 means no permission: no count.
     // A failed read fails every count, each with its own Retry; the link stays.
     const countOf = (pick: (s: SiteSummary) => number | undefined, zeroLabel: string): Partial<JumpOff> => {
@@ -225,7 +227,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         permission: { resource: 'devices', action: 'read' },
       },
     ];
-  }, [claims, site, orgName, canReadTopology, t, summaryState, loadSummary, numbers, switchToOrgFirst]);
+  }, [claims, site, orgName, canReadTopology, t, summaryState, loadSummary, numbers, failed, retry, switchToOrgFirst]);
 
   return (
     <div className="space-y-6">

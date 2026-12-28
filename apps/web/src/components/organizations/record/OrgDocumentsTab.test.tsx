@@ -617,6 +617,122 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
       expect(window.location.hash).not.toContain('documents.category');
     });
 
+    describe('while the documents of another choice are read', () => {
+      /** Answers are held until released, by the category asked for ('' is every one). */
+      const hold = (answers: Record<string, () => Response>) => {
+        const waiting: Record<string, () => void> = {};
+        orgFetch.mockImplementation((path: string) => {
+          const category = new URLSearchParams(path.split('?')[1]).get('category') ?? '';
+          return new Promise((resolve) => { waiting[category] = () => resolve(answers[category]!()); });
+        });
+        return async (category: string) => { await waitFor(() => expect(waiting[category]).toBeDefined()); await act(async () => waiting[category]!()); };
+      };
+      const none = () => json({ data: [] });
+      const all = () => json({ data: three });
+      const saysNothingYet = async () => {
+        // At once, and still when the skeleton comes, which waits a moment.
+        for (const id of ['org-documents-empty', 'org-documents-no-match', 'org-documents-state-error', 'org-documents-table']) expect(screen.queryByTestId(id), id).toBeNull();
+        expect(await screen.findByTestId('org-documents-state-loading')).toBeInTheDocument();
+        for (const id of ['org-documents-empty', 'org-documents-no-match', 'org-documents-state-error', 'org-documents-table']) expect(screen.queryByTestId(id), id).toBeNull();
+      };
+
+      it('Clear filters does not call the library empty, nor ask for the portal settings', async () => {
+        window.history.replaceState(null, '', '/organizations/o1#documents&documents.category=runbook');
+        const answer = hold({ runbook: none, '': all });
+        renderTab();
+        await answer('runbook');
+        await userEvent.click(await screen.findByTestId('org-documents-clear-category'));
+        await saysNothingYet();
+        await answer('');
+        expect(order()).toHaveLength(3);
+        expect(orgFetch.mock.calls.filter((c) => String(c[0]).includes('portal-settings'))).toHaveLength(0);
+      });
+
+      it('a category with documents is not said to have none', async () => {
+        window.history.replaceState(null, '', '/organizations/o1#documents&documents.category=runbook');
+        const answer = hold({ runbook: none, policy: () => json({ data: [three[2]] }) });
+        renderTab();
+        await answer('runbook');
+        await screen.findByTestId('org-documents-no-match');
+        await userEvent.selectOptions(screen.getByTestId('org-documents-category-filter'), 'policy');
+        await saysNothingYet();
+        await answer('policy');
+        expect(order()).toEqual(['d3']);
+      });
+
+      it('the rows and the failure of the former choice do not stand for the new one', async () => {
+        const answer = hold({ '': all, runbook: () => json({ error: 'busy' }, 500), policy: none });
+        renderTab();
+        await answer('');
+        await userEvent.selectOptions(screen.getByTestId('org-documents-category-filter'), 'runbook');
+        await saysNothingYet();
+        await answer('runbook');
+        await screen.findByTestId('org-documents-state-error');
+        await userEvent.selectOptions(screen.getByTestId('org-documents-category-filter'), 'policy');
+        await saysNothingYet();
+        await answer('policy');
+        expect(screen.getByTestId('org-documents-no-match')).toBeInTheDocument();
+      });
+
+      it('so does "Show earlier versions"', async () => {
+        const answer = hold({ '': all });
+        renderTab();
+        await answer('');
+        await userEvent.click(screen.getByTestId('org-documents-show-superseded'));
+        await saysNothingYet();
+        await answer('');
+        expect(order()).toHaveLength(3);
+      });
+
+      it('a change that ends after another category was chosen reads that category again, not the former one', async () => {
+        let endChange = () => {};
+        orgFetch.mockImplementation((path: string, init?: RequestInit) => {
+          if (init?.method === 'PATCH') return new Promise((resolve) => { endChange = () => resolve(json({ data: doc() })); });
+          return Promise.resolve(json({ data: path.includes('category=policy') ? [three[2]] : three }));
+        });
+        renderTab();
+        await userEvent.click(await findCell('org-document-portal-d2'));
+        await userEvent.click(await screen.findByTestId('org-document-portal-confirm'));
+        fireEvent.change(screen.getByTestId('org-documents-category-filter'), { target: { value: 'policy' } });
+        await waitFor(() => expect(order()).toEqual(['d3']));
+        const before = orgFetch.mock.calls.length;
+        await act(async () => endChange());
+        await waitFor(() => expect(orgFetch.mock.calls.length).toBeGreaterThan(before));
+        expect(orgFetch.mock.calls.at(-1)![0]).toContain('category=policy');
+        await waitFor(() => expect(order()).toEqual(['d3']));
+      });
+    });
+
+    it('sorts by the name of the category, and by the portal mark', async () => {
+      renderTab();
+      await screen.findByTestId('org-documents-table');
+      await sortBy('category');
+      expect(order()).toEqual(['d2', 'd3', 'd1']);
+      await sortBy('portal');
+      expect(order()).toEqual(['d2', 'd3', 'd1']);
+      await sortBy('portal');
+      expect(order()[0]).toBe('d1');
+    });
+
+    it('while a change is being saved the portal box and Delete are off', async () => {
+      let endChange = () => {};
+      orgFetch.mockImplementation((_path: string, init?: RequestInit) => (init?.method === 'PATCH'
+        ? new Promise((resolve) => { endChange = () => resolve(json({ data: doc() })); })
+        : Promise.resolve(json({ data: three }))));
+      renderTab();
+      await userEvent.click(await findCell('org-document-portal-d2'));
+      await userEvent.click(await screen.findByTestId('org-document-portal-confirm'));
+      expect(cell('org-document-portal-d1')).toBeDisabled();
+      fireEvent.click(cell('org-documents-menu-d1'));
+      const remove = await screen.findByTestId('org-documents-action-delete-d1');
+      expect(remove.getAttribute('aria-disabled') === 'true' || remove.hasAttribute('disabled')).toBe(true);
+      expect(remove).toHaveTextContent('common:states.saving');
+      fireEvent.click(remove);
+      expect(screen.queryByTestId('org-document-delete')).toBeNull();
+      await act(async () => endChange());
+      await waitFor(() => expect(cell('org-document-portal-d1')).toBeEnabled());
+    });
+
     it('another category starts at the first page', async () => {
       window.history.replaceState(null, '', '/organizations/o1#documents&documents.page=2&documents.size=25');
       const many = Array.from({ length: 30 }, (_, i) => doc({ id: `m${i}`, title: `Doc ${i}` }));

@@ -41,6 +41,9 @@ import { useDocumentQuestion } from './useDocumentQuestion';
 
 type LoadState = { failed: LoadError } | OrgDocument[] | null;
 
+/** The answer of the last read, with the category and version choice it was asked for. */
+type Answer = { choice: string; state: LoadState };
+
 /** An open upload form: a brand-new document, or a replacement for one. */
 type FormState = { mode: 'upload' } | { mode: 'replace'; target: OrgDocument } | null;
 
@@ -63,11 +66,14 @@ export function formatBytes(bytes: number): string {
 
 export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: string; orgName: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('organizations');
-  const [state, setState] = useState<LoadState>(null);
   const [categoryParam, setCategory] = useHashParam('documents.category');
   const category = ORG_DOCUMENT_CATEGORIES.find((c) => c === categoryParam) ?? '';
   const [supersededParam, setSupersededParam] = useHashParam('documents.superseded');
   const includeSuperseded = supersededParam === '1';
+  const choice = `${category}:${includeSuperseded}`;
+  const [answer, setAnswer] = useState<Answer>({ choice, state: null });
+  // An answer to another choice says nothing about this one: that is still being read.
+  const state = answer.choice === choice ? answer.state : null;
   const [form, setForm] = useState<FormState>(null);
   const { can } = usePermissions();
   // Every change to the library (upload, replace, delete, the portal mark) asks for this one.
@@ -104,10 +110,15 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
       }),
     );
     if (result === undefined) return;
-    setState(result);
-  }, [latest, orgFetch, orgId, category, includeSuperseded]);
+    setAnswer({ choice, state: result });
+  }, [latest, orgFetch, orgId, category, includeSuperseded, choice]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // A change can end after another category was chosen: what is read again is the choice of then.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const reload = useCallback(() => loadRef.current(), []);
 
   // #9350: the empty state says documents must be marked Visible in portal to
   // appear there — but only when portal Documents is actually on. Looked up
@@ -157,7 +168,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
   const rows = Array.isArray(state) ? state : [];
   /** The mark the replaced document has now, not the one it had when the form opened. */
   const portalNow = form?.mode === 'replace'
-    ? (rows.find((row) => row.id === form.target.id) ?? form.target).portalVisible
+    ? ((Array.isArray(answer.state) ? answer.state : []).find((row) => row.id === form.target.id) ?? form.target).portalVisible
     : false;
 
   /**
@@ -177,7 +188,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
     if (!present || present.portalVisible === choice.was) return true;
     setPortalChoice({ ...choice, was: present.portalVisible });
     setPortalChanged(true);
-    void load();
+    void reload();
     return false;
   };
 
@@ -216,7 +227,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
       });
       setForm(null);
       setFile(null);
-      await load();
+      await reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: tr('errors.uploadFailed') });
@@ -226,7 +237,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
     }
   };
 
-  const { ask, changing, dialog } = useDocumentQuestion({ orgId, orgName, orgFetch, tr, friendly, reload: load });
+  const { ask, changing, dialog } = useDocumentQuestion({ orgId, orgName, orgFetch, tr, friendly, reload });
 
   const download = async (row: OrgDocument) => {
     try {
@@ -500,10 +511,10 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
           rows,
           loading: state === null,
           error: state !== null && !Array.isArray(state) ? state.failed : null,
-          onRetry: () => { setState(null); void load(); },
+          onRetry: () => { setAnswer({ choice, state: null }); void load(); },
         }}
         // Another category or version choice is another set of rows: back to page one.
-        narrowKey={`${category}:${includeSuperseded}`}
+        narrowKey={choice}
         getRowId={(row) => row.id}
         getRowLabel={(row) => row.title}
         rowSelection={false}

@@ -5,7 +5,11 @@ import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 export interface ListSort<K extends string> { key: K; dir: 'asc' | 'desc' }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const day = (value: string) => (DAY.test(value) && !Number.isNaN(Date.parse(value)) ? value : '');
+const day = (value: string) => {
+  const at = DAY.test(value) ? Date.parse(value) : Number.NaN;
+  // 30 February is read as 2 March: only a day that is itself again is one.
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(value) ? value : '';
+};
 
 /**
  * The status, dates, search and order of a billing list inside an

@@ -5,7 +5,6 @@ import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
 import { fetchWithAuth } from '@/stores/auth';
-import { useOrgStore } from '@/stores/orgStore';
 import FieldHeldState from '../../tickets/FieldHeldState';
 import TicketFilterBar, { type TicketFilterBarProps } from '../../tickets/TicketFilterBar';
 import TicketQueueList from '../../tickets/TicketQueueList';
@@ -14,8 +13,6 @@ import { isTicketSort, type TicketSort } from '../../tickets/ticketsPageHash';
 import type { TicketSummary } from '../../tickets/ticketConfig';
 import { usePermissions } from '@/lib/permissions';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
-import { isGroup } from '../../shared/filter/filterGroup';
-import type { FilterSupports } from '../../shared/filter/types';
 import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../../shared/filter/useListFilterHash';
 import { StateRegion } from '../../shared/states/StateRegion';
@@ -111,13 +108,6 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
     () => ({ ...hash, filter, search, setSearch: (next: string) => setSearch(next.slice(0, SEARCH_MAX)) }),
     [hash, filter, search, setSearch],
   );
-  // The device picker lists the devices of the organization chosen at the top, so it is offered for that one only.
-  const devicesAreOurs = useOrgStore((s) => s.currentOrgId === orgId);
-  const offers = useMemo<FilterSupports>(() => {
-    const devicesOf = (group: typeof filter) => group?.conditions.filter((c) => !isGroup(c) && c.field === 'device').length ?? 0;
-    // One that a link brought stays.
-    return (next) => (!devicesAreOurs && devicesOf(next) > devicesOf(filter) ? { ok: false, unsupported: [{ path: [], reason: '' }] } : supports(next));
-  }, [supports, devicesAreOurs, filter]);
 
   // The search the list was asked for; null until the address has been read.
   const [asked, setAsked] = useState<string | null>(null);
@@ -243,7 +233,8 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
 
       <TicketFilterBar
         state={bar}
-        supports={offers}
+        orgId={orgId}
+        supports={supports}
         tab={FILTER_TAB[tab]}
         categories={categories}
         assignees={assignees}
