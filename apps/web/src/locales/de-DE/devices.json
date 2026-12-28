@@ -1494,6 +1494,19 @@
   "deviceFilterToolbar": {
     "searchDevices": "Geräte suchen"
   },
+  "deviceOptionPicker": {
+    "search": "Geräte suchen",
+    "loading": "Geräte werden geladen…",
+    "stale": "Die Geräteauswahl wird aktualisiert. Bis dahin können die angezeigten Namen veraltet sein.",
+    "loadFailed": "Die Geräte konnten nicht geladen werden.",
+    "unresolved_one": "Ein ausgewähltes Gerät wurde in Ihrem Zugriffsbereich nicht gefunden.",
+    "unresolved_other": "{{formattedCount}} ausgewählte Geräte wurden in Ihrem Zugriffsbereich nicht gefunden.",
+    "truncated": "Vor dem Absenden der vollständigen Auswahl müssen weitere Geräte geladen werden.",
+    "empty": "Keine Geräte gefunden.",
+    "choices": "Geräteauswahl",
+    "loadMore": "Mehr laden",
+    "selectAll": "Alle auswählen"
+  },
   "deviceFilters": {
     "status": "Status",
     "osType": "Betriebssystemtyp",

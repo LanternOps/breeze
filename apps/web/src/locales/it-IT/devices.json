@@ -1494,6 +1494,19 @@
   "deviceFilterToolbar": {
     "searchDevices": "Cerca dispositivi"
   },
+  "deviceOptionPicker": {
+    "search": "Cerca dispositivi",
+    "loading": "Caricamento dispositivi…",
+    "stale": "Aggiornamento dell’elenco dei dispositivi. Fino al termine i nomi mostrati possono non essere aggiornati.",
+    "loadFailed": "Impossibile caricare i dispositivi.",
+    "unresolved_one": "Un dispositivo selezionato non è stato trovato nel tuo ambito autorizzato.",
+    "unresolved_other": "{{formattedCount}} dispositivi selezionati non sono stati trovati nel tuo ambito autorizzato.",
+    "truncated": "È necessario caricare altri dispositivi prima di poter inviare la selezione completa.",
+    "empty": "Nessun dispositivo trovato.",
+    "choices": "Dispositivi disponibili",
+    "loadMore": "Carica altro",
+    "selectAll": "Seleziona tutto"
+  },
   "deviceFilters": {
     "status": "Stato",
     "osType": "Tipo di sistema operativo",

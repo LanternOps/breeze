@@ -1494,6 +1494,19 @@
   "deviceFilterToolbar": {
     "searchDevices": "Search devices"
   },
+  "deviceOptionPicker": {
+    "search": "Search devices",
+    "loading": "Loading devices…",
+    "stale": "Updating device choices. Existing labels are stale until this request completes.",
+    "loadFailed": "Unable to load devices.",
+    "unresolved_one": "A selected device could not be resolved in the authorized scope.",
+    "unresolved_other": "{{formattedCount}} selected devices could not be resolved in the authorized scope.",
+    "truncated": "More devices must be loaded before this complete selection can be submitted.",
+    "empty": "No devices found.",
+    "choices": "Device choices",
+    "loadMore": "Load more",
+    "selectAll": "Select all"
+  },
   "deviceFilters": {
     "status": "Status",
     "osType": "OS Type",

@@ -1,3 +1,4 @@
+import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { DeviceOptionPage } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,12 +24,6 @@ vi.mock('../devices/partnerGroups', () => ({
   usePartnerGroupCapabilities: () => ({
     canCreatePartnerGroup: capabilities.canCreatePartnerGroup,
     canWritePartnerGroups: capabilities.canCreatePartnerGroup,
-  }),
-}));
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (_key: string, options?: { defaultValue?: string; count?: number }) =>
-      options?.defaultValue ?? (options?.count == null ? _key : String(options.count)),
   }),
 }));
 

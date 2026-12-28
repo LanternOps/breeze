@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { DeviceOption } from '@breeze/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 
 function option(id: string, hostname = id): DeviceOption {
@@ -216,5 +216,39 @@ describe('DeviceOptionPicker', () => {
     expect(row).toHaveTextContent(statusLabel);
     expect(row).not.toHaveTextContent(new RegExp(`\\b${osType}\\b`));
     expect(row).not.toHaveTextContent(new RegExp(`\\b${status}\\b`));
+  });
+});
+
+describe('DeviceOptionPicker in another language', () => {
+  const picker = (overrides: Partial<UseDeviceOptionsResult>, selectedIds: string[] = []) => (
+    <DeviceOptionPicker result={result(overrides)} selectedIds={selectedIds} onSelectedIdsChange={vi.fn()} search="" onSearchChange={vi.fn()} showSelectAll />
+  );
+  const page = (hasMore: boolean) => ({ hasMore, total: 1, nextCursor: null }) as unknown as UseDeviceOptionsResult['page'];
+
+  it('has no English text of its own', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      const { container, rerender } = render(picker({}));
+      const words = () => [
+        container.textContent,
+        ...[...container.querySelectorAll('[aria-label], [placeholder]')].flatMap((el) => [el.getAttribute('aria-label'), el.getAttribute('placeholder')]),
+      ].join(' ');
+      const english = /search|loading|updating|unable|retry|selected|more|devices|choices|select all/i;
+      expect(screen.getByRole('searchbox')).toHaveAccessibleName('Geräte suchen');
+      expect(words()).not.toMatch(english);
+      rerender(picker({ state: 'empty' }));
+      expect(words()).toContain('Keine Geräte gefunden.');
+      for (const [state, selected] of [
+        [{ state: 'empty' }], [{ state: 'stale' }], [{ state: 'error' }], [{ state: 'truncated', page: page(true), options: [option('pc-1')] }],
+        [{ state: 'ready' }, ['x']], [{ state: 'ready' }, ['x', 'y']],
+        [{ state: 'ready', canSubmit: true, page: page(false), options: [option('pc-1')] }],
+      ] as [Partial<UseDeviceOptionsResult>, string[]?][]) {
+        rerender(picker(state, selected));
+        expect(words()).not.toMatch(english);
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

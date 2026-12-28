@@ -1494,6 +1494,19 @@
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils"
   },
+  "deviceOptionPicker": {
+    "search": "Rechercher des appareils",
+    "loading": "Chargement des appareils…",
+    "stale": "Mise à jour de la liste des appareils. D’ici là, les noms affichés peuvent être périmés.",
+    "loadFailed": "Impossible de charger les appareils.",
+    "unresolved_one": "Un appareil sélectionné est introuvable dans votre périmètre autorisé.",
+    "unresolved_other": "{{formattedCount}} appareils sélectionnés sont introuvables dans votre périmètre autorisé.",
+    "truncated": "D’autres appareils doivent être chargés avant de pouvoir envoyer la sélection complète.",
+    "empty": "Aucun appareil trouvé.",
+    "choices": "Choix des appareils",
+    "loadMore": "Charger plus",
+    "selectAll": "Tout sélectionner"
+  },
   "deviceFilters": {
     "status": "Statut",
     "osType": "Type de système d’exploitation",
