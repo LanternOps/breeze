@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plug, Loader2, ShieldAlert, AlertTriangle, X, ArrowLeft } from 'lucide-react';
+import { useState } from 'react';
+import { Plug, ArrowLeft } from 'lucide-react';
 import type { McpConnectionToolListMode, McpToolListMode } from '@breeze/shared';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
-import { handleActionError, runAction } from '../../lib/runAction';
-import { showToast } from '../shared/Toast';
+import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
+import { EmptyState } from '../shared/EmptyState';
+import { PageHeader } from '../shared/PageHeader';
+import { ReadRegion, readBody, useRead } from '../shared/states';
+import { RevokeAccessDialog } from './RevokeAccessDialog';
 import McpToolListModeField, { type McpToolListModeFieldValue } from '../shared/McpToolListModeField';
 import AccountSubNav from './AccountSubNav';
 import { formatAbsolute, formatRelative } from './relativeTime';
@@ -24,92 +27,55 @@ interface OauthClient {
   toolListMode?: McpConnectionToolListMode;
 }
 
-type LoadState =
-  | { kind: 'loading' }
-  | { kind: 'error'; message: string }
-  | { kind: 'ready'; clients: OauthClient[]; mcpToolListDefault: McpToolListMode };
+interface Loaded {
+  clients: OauthClient[];
+  mcpToolListDefault: McpToolListMode;
+}
 
-interface ConfirmState {
+/** The app the question was opened for: it stays the same when the list is read again. */
+interface Revoking {
   client: OauthClient;
-  reason: string;
   isOnly: boolean;
 }
 
 export default function MyConnectedAppsPage() {
   const { t } = useTranslation('common');
-  const [state, setState] = useState<LoadState>({ kind: 'loading' });
-  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [question, setQuestion] = useState<Revoking | null>(null);
   const [revoking, setRevoking] = useState(false);
-
-  // `background` keeps the rows on screen: another row may hold an unsaved
-  // choice, and a failed refresh must not replace the page after a good save.
-  const load = useCallback(async (opts: { background?: boolean } = {}) => {
-    if (!opts.background) setState({ kind: 'loading' });
-    const fail = (message: string) => {
-      if (opts.background) showToast({ type: 'error', message });
-      else setState({ kind: 'error', message });
-    };
-    try {
-      const res = await fetchWithAuth('/me/oauth-clients');
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        fail(body.error ?? `Request failed (${res.status})`);
-        return;
-      }
-      const body = (await res.json()) as { clients: OauthClient[]; mcpToolListDefault?: McpToolListMode };
-      setState({ kind: 'ready', clients: body.clients ?? [], mcpToolListDefault: body.mcpToolListDefault ?? 'full' });
-    } catch (err) {
-      fail(err instanceof Error ? err.message : 'Network error');
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const activeClients = useMemo(
-    () => (state.kind === 'ready' ? state.clients.filter((c) => !c.revokedAt) : []),
-    [state]
+  const read = useRead<Loaded>(
+    '/me/oauth-clients',
+    async (url) => {
+      const body = await readBody<Partial<Loaded>>(await fetchWithAuth(url));
+      return { clients: body.clients ?? [], mcpToolListDefault: body.mcpToolListDefault ?? 'full' };
+    },
+    // Another row may hold an unsaved choice: the rows stay when a refresh fails.
+    { keepOnFailure: ({ clients }) => clients.length > 0 },
   );
 
-  const handleRevokeClick = (client: OauthClient) => {
-    if (client.revokedAt) return;
-    setConfirm({
-      client,
-      reason: '',
-      isOnly: activeClients.length <= 1,
-    });
-  };
-
-  const handleConfirm = async () => {
-    if (!confirm) return;
+  const revoke = async (reason: string | undefined) => {
+    if (!question) return;
+    const { client } = question;
     setRevoking(true);
     try {
-      const res = await fetchWithAuth(
-        `/me/oauth-clients/${encodeURIComponent(confirm.client.clientId)}/revoke`,
-        {
+      await runAction({
+        request: () => fetchWithAuth(`/me/oauth-clients/${encodeURIComponent(client.clientId)}/revoke`, {
           method: 'POST',
-          body: JSON.stringify({
-            reason: confirm.reason.trim().length > 0 ? confirm.reason.trim() : undefined,
-          }),
-        }
-      );
-      if (res.status !== 204 && !res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        showToast({ type: 'error', message: body.error ?? `Revoke failed (${res.status})` });
-        return;
-      }
-      showToast({
-        type: 'success',
-        message: t('account.apps.revokedToast', { app: confirm.client.displayName }),
+          body: JSON.stringify({ reason }),
+        }),
+        // The answer is an empty 204.
+        parseSuccess: () => null,
+        successMessage: t('account.apps.revokedToast', { app: client.displayName }),
+        errorFallback: t('account.errors.revoke'),
+        onUnauthorized: handleSessionExpired,
       });
-      setConfirm(null);
-      await load();
+      setQuestion(null);
+      read.reload();
     } catch (err) {
-      showToast({
-        type: 'error',
-        message: err instanceof Error ? err.message : t('account.errors.revokeNetwork'),
-      });
+      handleActionError(err, t('account.errors.revoke'));
+      // Revoked meanwhile: there is nothing left to ask.
+      const settled = err instanceof ActionError && (err.status === 404 || err.status === 409);
+      if (settled) setQuestion(null);
+      if (settled || mayHaveHappened(err)) read.reload();
     } finally {
       setRevoking(false);
     }
@@ -117,7 +83,7 @@ export default function MyConnectedAppsPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
-      <header className="space-y-2">
+      <div className="space-y-2">
         <a
           href="/"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -125,53 +91,29 @@ export default function MyConnectedAppsPage() {
           <ArrowLeft className="h-4 w-4" />
           {t('account.returnDashboard')}
         </a>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('account.apps.title')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('account.apps.description')}
-        </p>
-      </header>
+        <PageHeader title={t('account.apps.title')} description={t('account.apps.description')} />
+      </div>
 
       <AccountSubNav current="connected-apps" />
 
-      {state.kind === 'loading' && (
-        <div className="flex min-h-[40vh] items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden />
-        </div>
-      )}
-
-      {state.kind === 'error' && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
-          <div className="flex-1 space-y-2">
-            <p>{state.message}</p>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium hover:bg-destructive/5"
-            >
-              {t('actions.retry')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {state.kind === 'ready' && state.clients.length === 0 && (
-        <div className="rounded-lg border border-dashed bg-muted/30 p-8 text-center">
-          <Plug className="mx-auto h-10 w-10 text-muted-foreground/40" aria-hidden />
-          <h2 className="mt-4 text-base font-semibold">{t('account.apps.empty')}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('account.apps.emptyDescription')}
-          </p>
-        </div>
-      )}
-
-      {state.kind === 'ready' && state.clients.length > 0 && (
+      <ReadRegion
+        read={read}
+        label={t('account.apps.title')}
+        errorTitle={t('account.apps.loadFailed')}
+        layout="rows"
+        testId="account-connected-apps"
+      >
+        {({ clients, mcpToolListDefault }) => (clients.length === 0 ? (
+          <EmptyState
+            icon={<Plug className="h-7 w-7" />}
+            headingLevel={2}
+            title={t('account.apps.empty')}
+            description={t('account.apps.emptyDescription')}
+          />
+        ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <ul className="divide-y">
-            {state.clients.map((client) => {
+            {clients.map((client) => {
               const active = !client.revokedAt;
               return (
                 <li key={client.clientId} className="p-4 sm:p-5">
@@ -220,7 +162,7 @@ export default function MyConnectedAppsPage() {
                     {active && (
                       <button
                         type="button"
-                        onClick={() => handleRevokeClick(client)}
+                        onClick={() => setQuestion({ client, isOnly: clients.filter((c) => !c.revokedAt).length <= 1 })}
                         className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
                       >
                         {t('account.revoke')}
@@ -233,8 +175,9 @@ export default function MyConnectedAppsPage() {
                       key={client.toolListMode.kind === 'uniform' ? `uniform:${client.toolListMode.stored}` : 'mixed'}
                       clientId={client.clientId}
                       mode={client.toolListMode}
-                      deploymentDefault={state.mcpToolListDefault}
-                      onSaved={() => load({ background: true })}
+                      deploymentDefault={mcpToolListDefault}
+                      reading={read.loading}
+                      onSaved={read.reload}
                     />
                   )}
                 </li>
@@ -242,15 +185,22 @@ export default function MyConnectedAppsPage() {
             })}
           </ul>
         </div>
-      )}
+        ))}
+      </ReadRegion>
 
-      {confirm && (
-        <RevokeAppDialog
-          state={confirm}
-          revoking={revoking}
-          onChange={(reason) => setConfirm({ ...confirm, reason })}
-          onCancel={() => (revoking ? null : setConfirm(null))}
-          onConfirm={handleConfirm}
+      {question && (
+        <RevokeAccessDialog
+          key={question.client.clientId}
+          title={t('account.apps.revokeTitle', { app: question.client.displayName })}
+          description={t('account.apps.revokeDescription')}
+          lastOne={question.isOnly
+            ? { title: t('account.apps.onlyAppTitle'), description: t('account.apps.onlyAppDescription') }
+            : undefined}
+          reasonPlaceholder={t('account.apps.reasonPlaceholder')}
+          confirmLabel={t('account.apps.revokeAction')}
+          busy={revoking}
+          onClose={() => setQuestion(null)}
+          onConfirm={(reason) => void revoke(reason)}
         />
       )}
     </div>
@@ -265,12 +215,15 @@ function ConnectionToolListMode({
   clientId,
   mode,
   deploymentDefault,
+  reading,
   onSaved,
 }: {
   clientId: string;
   mode: Exclude<McpConnectionToolListMode, { kind: 'none' }>;
   deploymentDefault: McpToolListMode;
-  onSaved: () => Promise<void>;
+  /** The stored value is being read again: what is chosen cannot be compared with it yet. */
+  reading: boolean;
+  onSaved: () => void;
 }) {
   const { t } = useTranslation('common');
   const stored: McpToolListModeFieldValue = mode.kind === 'mixed' ? 'mixed' : mode.stored;
@@ -291,7 +244,7 @@ function ConnectionToolListMode({
         errorFallback: t('longTail.mcpToolListMode.saveFailed'),
         onUnauthorized: handleSessionExpired,
       });
-      await onSaved();
+      onSaved();
     } catch (err) {
       handleActionError(err, t('longTail.mcpToolListMode.saveFailed'));
     } finally {
@@ -318,102 +271,11 @@ function ConnectionToolListMode({
         type="button"
         data-testid="connection-tool-list-save"
         onClick={save}
-        disabled={saving || draft === stored}
+        disabled={saving || reading || draft === stored}
         className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {saving ? t('longTail.mcpToolListMode.saving') : t('longTail.mcpToolListMode.save')}
       </button>
-    </div>
-  );
-}
-
-function RevokeAppDialog({
-  state,
-  revoking,
-  onChange,
-  onCancel,
-  onConfirm,
-}: {
-  state: ConfirmState;
-  revoking: boolean;
-  onChange: (reason: string) => void;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const { t } = useTranslation('common');
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10">
-              <AlertTriangle className="h-5 w-5 text-destructive" aria-hidden />
-            </div>
-            <h2 className="text-lg font-semibold">{t('account.apps.revokeTitle', { app: state.client.displayName })}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={revoking}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed"
-            aria-label={t('actions.close')}
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-
-        <div className="mt-4 space-y-3 text-sm">
-          <p className="text-muted-foreground">
-            {t('account.apps.revokeDescription')}
-          </p>
-          {state.isOnly && (
-            <div className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
-              <p>
-                <strong>{t('account.apps.onlyAppTitle')}</strong> {t('account.apps.onlyAppDescription')}
-              </p>
-            </div>
-          )}
-          <label htmlFor="revoke-app-reason" className="block text-sm font-medium">
-            {t('account.reason')}
-          </label>
-          <textarea
-            id="revoke-app-reason"
-            rows={2}
-            value={state.reason}
-            onChange={(e) => onChange(e.target.value)}
-            maxLength={500}
-            placeholder={t('account.apps.reasonPlaceholder')}
-            className="w-full rounded-md border bg-background p-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-        </div>
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={revoking}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {t('actions.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={revoking}
-            className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {revoking ? (
-              <>
-                <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                {t('account.revoking')}
-              </>
-            ) : (
-              t('account.apps.revokeAction')
-            )}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
