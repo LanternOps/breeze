@@ -117,6 +117,7 @@ describe('the first threat sync after the upgrade', () => {
 
     await syncThreats(b.integrationId);
     expect(askedSince()[2]).toBeNull();
+    expect(announced()).toEqual(['new', 'new']); // the same id in another integration is another threat
     for (const { orgId, integrationId } of [a, b]) {
       const rows = (await threatsOf(integrationId)).sort((x, y) => x.s1ThreatId.localeCompare(y.s1ThreatId));
       expect(rows.map((r) => [r.orgId, r.s1ThreatId, r.threatName, r.severity, r.status])).toEqual([
@@ -208,6 +209,21 @@ describe('the start time of the threat sync', () => {
 
     expect(await integrationRow(integrationId)).toMatchObject({ lastThreatSyncStartedAt: start, lastSyncStatus: 'partial' });
     expect(await threatsOf(integrationId)).toHaveLength(1);
+    expect(announced()).toEqual(['t']);
+  });
+});
+
+describe('a threat that was stored but not active', () => {
+  it('is announced when it becomes active', async () => {
+    const { integrationId } = await seed({ startedAt: minutesAgo(5) });
+    // Reported while the first run reads, so it is inside the window of the second too.
+    const createdAt = new Date(Date.now() + 1000).toISOString();
+    vendorAnswers([record('t', { createdAt, incidentStatus: 'in_progress' })]);
+    await syncThreats(integrationId);
+    expect(announced()).toEqual([]);
+
+    vendorAnswers([record('t', { createdAt })]);
+    await syncThreats(integrationId);
     expect(announced()).toEqual(['t']);
   });
 });
