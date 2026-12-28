@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 import { fetchWithAuth } from '../../stores/auth';
@@ -196,6 +197,7 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     fireEvent.click(screen.getAllByRole('checkbox')[1]!);
     for (let i = 0; i < 2; i += 1) pick(/Back/);
     pick(/Google/);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     next();
     // The application and its secret belong to the other provider too.
     expect((screen.getByPlaceholderText('Application (client) ID') as HTMLInputElement).value).toBe('');
@@ -263,6 +265,7 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     pick(/Back/);
     pick(/Back/);
     pick(/Google/);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     next();
     credentials();
     next();

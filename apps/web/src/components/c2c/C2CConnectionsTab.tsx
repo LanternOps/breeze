@@ -8,7 +8,7 @@ import FeatureGate from '../shared/FeatureGate';
 import { ObjectList } from '../shared/list/ObjectList';
 import type { ActionTargets, ListColumn, ObjectAction } from '../shared/list/types';
 import { runC2cAction } from './c2cAction';
-import { C2CStatus, DateCell, useProviderLabel } from './c2cCells';
+import { C2CStatus, DateCell, useProviderLabel, useStatusLabel } from './c2cCells';
 import { isRevoked, type C2CConfig, type C2CConnection } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
 import type { ConnectionTests } from './useConnectionTests';
@@ -50,6 +50,7 @@ function ConnectionsTable({ orgId, connections, configs, tests }: C2CConnections
     const { id, displayName: name } = connection;
     setRemoveBusy(true);
     const outcome = await runC2cAction({
+      orgId,
       request: () => fetchWithAuth(`/c2c/connections/${id}`, { method: 'DELETE', orgIdOverride: orgId }),
       errorFallback: t('longTail.c2c.C2CDashboard.connectionActions.removeFailed', { name }),
       unknownMessage: t('longTail.c2c.C2CDashboard.connectionActions.removeUnknown', { name }),
@@ -62,6 +63,7 @@ function ConnectionsTable({ orgId, connections, configs, tests }: C2CConnections
     connections.reload();
   };
 
+  const statusLabel = useStatusLabel();
   const columns: ListColumn<C2CConnection>[] = [
     {
       id: 'name', label: t('longTail.c2c.C2CDashboard.table.displayName'), sortKey: 'name', card: 'title', locked: true,
@@ -76,7 +78,7 @@ function ConnectionsTable({ orgId, connections, configs, tests }: C2CConnections
     {
       // The result of a test stands here too, so the column cannot be hidden.
       id: 'status', label: t('common:labels.status'), sortKey: 'status', locked: true,
-      exportValue: (connection) => connection.status,
+      exportValue: (connection) => statusLabel(connection.status),
       cell: (connection) => (
         <div className="space-y-2">
           <C2CStatus status={connection.status} />
@@ -104,6 +106,7 @@ function ConnectionsTable({ orgId, connections, configs, tests }: C2CConnections
   const actions: ObjectAction<C2CConnection, unknown>[] = [
     {
       id: 'test', label: t('longTail.c2c.C2CDashboard.connectionActions.test'), permission: WRITE, surfaces: ['row'], primary: true,
+      accessibleName: (connection) => t('longTail.c2c.C2CDashboard.connectionActions.testName', { name: connection.displayName }),
       visibleFor: usable,
       appliesTo: (connection) =>
         (tests.running.has(connection.id) ? { reason: t('longTail.c2c.C2CDashboard.connectionActions.testRunning') } : true),

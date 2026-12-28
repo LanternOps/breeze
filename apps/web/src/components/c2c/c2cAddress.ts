@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
 import { LIST_PAGE_SIZES } from '@breeze/shared';
 import { parseHashGrammar } from '@/lib/hashParams';
-import { readChoice, useHashParams } from '@/lib/useHashParams';
-import { ITEM_TYPES } from './c2cItemTypes';
+import { useHashParams } from '@/lib/useHashParams';
 import { FIRST_ITEMS_VIEW, type ItemsView, type ItemsViewStore } from './useC2cItems';
 
 // The address of the page: #<tab>&items.q=…&items.type=…&items.user=…&items.page=…&items.size=…&config=<id>.
@@ -18,6 +17,13 @@ export function tabOf(hash: string): C2CTab {
   const { tab } = parseHashGrammar(hash, C2C_TABS);
   return isTab(tab) ? tab : 'connections';
 }
+
+/** What the page shows for a hash: the tab, and on Configs the open configuration. Another one drops an open form. */
+export function viewOf(hash: string): string {
+  const tab = tabOf(hash);
+  return viewKey(tab, parseHashGrammar(hash, C2C_TABS).params.config?.[0]);
+}
+export const viewKey = (tab: C2CTab, configId: string | undefined): string => (tab === 'configs' && configId ? `${tab} ${configId}` : tab);
 
 /** The hash with another tab in front; what the tabs keep in it stays. */
 export function hashWithTab(hash: string, tab: C2CTab): string {
@@ -39,7 +45,8 @@ export function useItemsViewInAddress(): ItemsViewStore {
     const size = Number(params['items.size']?.[0]);
     return {
       search: params['items.q']?.join(',') ?? '',
-      itemType: readChoice(params, 'items.type', ITEM_TYPES) ?? '',
+      // Also one that the page does not know: without it the list would show everything under that address.
+      itemType: params['items.type']?.join(',') ?? '',
       userEmail: params['items.user']?.join(',') ?? '',
       page: Number.isSafeInteger(page) && page > 0 ? page : 1,
       pageSize: LIST_PAGE_SIZES.find((entry) => entry === size) ?? FIRST_ITEMS_VIEW.pageSize,

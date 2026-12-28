@@ -51,6 +51,16 @@ describe('RowActions', () => {
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['peel', 'open']);
   });
 
+  it('the inline button takes a longer accessible name only when the action gives one', () => {
+    const { unmount } = renderActions([action({ id: 'eat', label: 'Eat', primary: true })]);
+    expect(screen.getByTestId('fruit-inline-eat-f1')).toHaveAccessibleName('Eat');
+    expect(screen.getByTestId('fruit-inline-eat-f1').hasAttribute('aria-label')).toBe(false);
+    unmount();
+    renderActions([action({ id: 'eat', label: 'Eat', primary: true, accessibleName: (fruit) => `Eat ${fruit.name}` })]);
+    expect(screen.getByTestId('fruit-inline-eat-f1')).toHaveAccessibleName('Eat Fig');
+    expect(screen.getByTestId('fruit-inline-eat-f1').textContent).toBe('Eat');
+  });
+
   it('an action without its permission is absent', async () => {
     const user = userEvent.setup();
     renderActions([action({ id: 'peel', permission: 'fruit:peel' }), action({ id: 'eat', permission: 'fruit:eat' })], ['fruit:eat']);

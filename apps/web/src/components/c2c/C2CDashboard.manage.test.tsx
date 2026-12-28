@@ -74,7 +74,7 @@ const rowOf = (name: string) => screen.getAllByText(name).map((cell) => cell.clo
 /** Presses an action of a row: the button in the row, or its entry in the menu of the row. */
 async function press(action: string, name: string) {
   const row = within(rowOf(name));
-  const inline = row.queryByRole('button', { name: action });
+  const inline = row.queryAllByRole('button').find((entry) => entry.textContent === action);
   if (!inline) fireEvent.click(row.getByRole('button', { name: `Actions for ${name}` }));
   // The list runs an action after the click, not in it.
   await act(async () => void fireEvent.click(inline ?? screen.getByRole('menuitem', { name: new RegExp(`^${action}`) })));

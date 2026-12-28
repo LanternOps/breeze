@@ -1902,9 +1902,12 @@
           "restoreNotImplemented": "A restauração ainda não está disponível, portanto nada foi restaurado."
         },
         "syncNotImplemented": "As tarefas de sincronização ainda não foram implementadas",
+        "inOrganization": "Em {{organization}}: {{message}}",
+        "inAnotherOrganization": "Outra organização: {{message}}",
         "connectionActions": {
           "sync": "Sincronizar",
           "test": "Testar",
+          "testName": "Testar {{name}}",
           "testRunning": "O teste está em andamento.",
           "testFailed": "Não foi possível testar a conexão \"{{name}}\"",
           "testUnknown": "Não houve resposta para o teste de \"{{name}}\". O resultado não é conhecido.",
@@ -1927,6 +1930,7 @@
         "targetUsersUnreadable": "Não é possível mostrar",
         "configActions": {
           "new": "Nova configuração",
+          "editName": "Editar {{name}}",
           "needsConnection": "Adicione primeiro uma conexão: uma configuração precisa de uma que não esteja revogada.",
           "connectionsUnread": "Não foi possível ler as conexões, portanto nenhuma configuração pode ser criada agora.",
           "linkMissing": "A configuração indicada por este link não está nesta lista.",
@@ -1941,7 +1945,8 @@
         },
         "searchItemsPlaceholder": "Pesquisar itens...",
         "filters": {
-          "allTypes": "Todos os tipos"
+          "allTypes": "Todos os tipos",
+          "unknownType": "{{type}} (tipo desconhecido)"
         },
         "itemTypes": {
           "email": "Email",
@@ -2037,6 +2042,7 @@
         },
         "title": "Adicionar Conexão de Nuvem",
         "selectProvider": "Selecione o provedor de nuvem para backup.",
+        "changeProvider": "O que você inseriu é para {{provider}}. Escolher outro provedor descarta esses dados.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",

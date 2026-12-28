@@ -24,11 +24,15 @@ const STATUS_TONE: Record<string, keyof typeof TONES> = {
   pending: 'waiting',
 };
 
-export function C2CStatus({ status }: { status: string }): JSX.Element {
+/** The name of a status, as the page shows it. */
+export function useStatusLabel(): (status: string) => string {
   const { t } = useTranslation('common');
-  const lower = status.toLowerCase();
-  const label = t(/* i18n-dynamic */ `longTail.c2c.C2CDashboard.status.${lower}`, { defaultValue: status });
-  const known = STATUS_TONE[lower];
+  return (status) => t(/* i18n-dynamic */ `longTail.c2c.C2CDashboard.status.${status.toLowerCase()}`, { defaultValue: status });
+}
+
+export function C2CStatus({ status }: { status: string }): JSX.Element {
+  const label = useStatusLabel()(status);
+  const known = STATUS_TONE[status.toLowerCase()];
   const tone = known ? TONES[known] : null;
   return (
     <span

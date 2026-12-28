@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 export const ITEM_TYPES = ['email', 'file', 'calendar_event', 'contact', 'chat_message'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
 
-const isItemType = (type: string): type is ItemType => (ITEM_TYPES as readonly string[]).includes(type);
+export const isItemType = (type: string): type is ItemType => (ITEM_TYPES as readonly string[]).includes(type);
 
 /** The name of an item type. One that the page does not know is shown as the server sent it. */
 export function useItemTypeLabel(): (type: string) => string {

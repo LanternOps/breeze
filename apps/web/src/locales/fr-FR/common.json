@@ -1902,9 +1902,12 @@
           "restoreNotImplemented": "La restauration n’est pas encore disponible ; rien n’a été restauré."
         },
         "syncNotImplemented": "Les jobs de synchronisation ne sont pas encore implémentés",
+        "inOrganization": "Dans {{organization}} : {{message}}",
+        "inAnotherOrganization": "Une autre organisation : {{message}}",
         "connectionActions": {
           "sync": "Synchroniser",
           "test": "Tester",
+          "testName": "Tester {{name}}",
           "testRunning": "Le test est en cours.",
           "testFailed": "La connexion « {{name}} » n’a pas pu être testée",
           "testUnknown": "Aucune réponse n’est parvenue pour le test de « {{name}} ». Le résultat n’est pas connu.",
@@ -1927,6 +1930,7 @@
         "targetUsersUnreadable": "Affichage impossible",
         "configActions": {
           "new": "Nouvelle configuration",
+          "editName": "Modifier {{name}}",
           "needsConnection": "Ajoutez d’abord une connexion : une configuration en nécessite une qui n’est pas révoquée.",
           "connectionsUnread": "Les connexions n’ont pas pu être lues ; aucune configuration ne peut être créée pour le moment.",
           "linkMissing": "La configuration indiquée par ce lien ne figure pas dans cette liste.",
@@ -1941,7 +1945,8 @@
         },
         "searchItemsPlaceholder": "Rechercher des éléments...",
         "filters": {
-          "allTypes": "Tous types"
+          "allTypes": "Tous types",
+          "unknownType": "{{type}} (type inconnu)"
         },
         "itemTypes": {
           "email": "E-mail",
@@ -2037,6 +2042,7 @@
         },
         "title": "Ajouter une connexion cloud",
         "selectProvider": "Sélectionnez le fournisseur cloud pour sauvegarder.",
+        "changeProvider": "Ce que vous avez saisi concerne {{provider}}. Choisir un autre fournisseur l’efface.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",

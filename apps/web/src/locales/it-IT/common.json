@@ -1902,9 +1902,12 @@
           "restoreNotImplemented": "Il ripristino non è ancora disponibile, quindi non è stato ripristinato nulla."
         },
         "syncNotImplemented": "I lavori di sincronizzazione non sono ancora implementati",
+        "inOrganization": "In {{organization}}: {{message}}",
+        "inAnotherOrganization": "Un'altra organizzazione: {{message}}",
         "connectionActions": {
           "sync": "Sincronizza",
           "test": "Verifica",
+          "testName": "Verifica {{name}}",
           "testRunning": "La verifica è in corso.",
           "testFailed": "Impossibile verificare la connessione \"{{name}}\"",
           "testUnknown": "Nessuna risposta per la verifica di \"{{name}}\". Il risultato non è noto.",
@@ -1927,6 +1930,7 @@
         "targetUsersUnreadable": "Non visualizzabile",
         "configActions": {
           "new": "Nuova configurazione",
+          "editName": "Modifica {{name}}",
           "needsConnection": "Aggiungi prima una connessione: una configurazione ne richiede una non revocata.",
           "connectionsUnread": "Non è stato possibile leggere le connessioni, quindi ora non si può creare alcuna configurazione.",
           "linkMissing": "La configurazione indicata da questo link non è in questo elenco.",
@@ -1941,7 +1945,8 @@
         },
         "searchItemsPlaceholder": "Cerca elementi...",
         "filters": {
-          "allTypes": "Tutti i tipi"
+          "allTypes": "Tutti i tipi",
+          "unknownType": "{{type}} (tipo sconosciuto)"
         },
         "itemTypes": {
           "email": "email",
@@ -2037,6 +2042,7 @@
         },
         "title": "Aggiungi connessione cloud",
         "selectProvider": "Seleziona il provider cloud di cui eseguire il backup.",
+        "changeProvider": "I dati inseriti sono per {{provider}}. Se scegli un altro provider, vengono eliminati.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",

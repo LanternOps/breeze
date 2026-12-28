@@ -96,6 +96,7 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
         <button
           type="button"
           className={INLINE_BUTTON}
+          aria-label={primary.accessibleName?.(row)}
           aria-disabled={primaryReason !== null ? 'true' : undefined}
           title={primaryReason ?? undefined}
           onClick={() => run(primary)}
