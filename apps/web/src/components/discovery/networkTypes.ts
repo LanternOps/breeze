@@ -48,6 +48,8 @@ export type NetworkChangeEvent = {
   acknowledgedAt: string | null;
   alertId: string | null;
   linkedDeviceId: string | null;
+  /** The one network asset of the site that has the address now; null when there is none or it cannot be told. */
+  assetId: string | null;
   notes: string | null;
   createdAt: string;
 };
@@ -215,6 +217,7 @@ export function mapNetworkChangeEvent(raw: unknown): NetworkChangeEvent | null {
     acknowledgedAt: asString(row.acknowledgedAt),
     alertId: asString(row.alertId),
     linkedDeviceId: asString(row.linkedDeviceId),
+    assetId: asString(row.assetId),
     notes: asString(row.notes),
     createdAt
   };
