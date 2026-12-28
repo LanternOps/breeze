@@ -81,6 +81,7 @@
     "loading": "Tickets werden geladen...",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
     "empty": "Keine Tickets für dieses Gerät.",
+    "newestShown": "Die neuesten {{shown}} von {{count}} Tickets werden angezeigt.",
     "status": {
       "new": "Neu",
       "open": "Offen",

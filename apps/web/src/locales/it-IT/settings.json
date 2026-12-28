@@ -1694,6 +1694,7 @@
     "saveNow": "Salva subito questa chiave di registrazione. Non verrà mostrata di nuovo.",
     "copied": "Copiato",
     "copyKey": "Copia chiave",
+    "copyFailed": "La chiave non è stata copiata. Selezionala qui sopra e copiala a mano prima di chiudere questo messaggio: viene mostrata una sola volta.",
     "dismiss": "Chiudi",
     "hideExpired": "Nascondi scadute",
     "deleteExpired": "Elimina scadute",
@@ -1705,7 +1706,9 @@
     "usage": "Utilizzo",
     "expires": "Scade",
     "empty": "Nessuna chiave di registrazione trovata. Creane una per iniziare.",
+    "emptyExpiredHidden": "Nessuna chiave di registrazione valida. Le chiavi scadute sono nascoste.",
     "copyShortCode": "Copia codice breve",
+    "shortCodeCopyFailed": "Il codice breve non è stato copiato. Selezionalo nell'elenco e copialo a mano.",
     "never": "Mai",
     "downloadInstaller": "Scarica programma di installazione preconfigurato",
     "downloading": "Download in corso...",
@@ -1731,7 +1734,9 @@
     "createASite": "Crea un sito",
     "maxUsage": "Utilizzo massimo (opzionale)",
     "defaultDeviceLimit": "{{count}} (predefinito dell’organizzazione)",
+    "defaultDeviceLimitUnread": "Valore predefinito dell'organizzazione, o 1 dispositivo",
     "expiresAtHelp": "Lascia vuoto per {{duration}} (predefinito dell’organizzazione).",
+    "expiresAtHelpUnread": "Lascia vuoto per il valore predefinito dell'organizzazione o, se manca, quello di questo server.",
     "usageFromDefault": "predefinito",
     "usageFromDefaultTitle": "Il limite di dispositivi deriva dal valore predefinito dell’organizzazione.",
     "maxUsageHelp": "Numero massimo di agent che possono registrarsi con questa chiave.",
@@ -1740,7 +1745,6 @@
     "deleteTitle": "Elimina chiave di registrazione",
     "deleteConfirm": "Sei sicuro di voler eliminare <name>{{name}}</name>? Questa azione non può essere annullata.",
     "deleteWarning": "Gli agent non potranno più registrarsi usando questa chiave.",
-    "deleting": "Eliminazione in corso...",
     "deleteKey": "Elimina chiave",
     "rotateTitle": "Ruota chiave di registrazione",
     "rotateConfirm": "Ruotare \"{{name}}\" ora? I dispositivi già registrati non sono interessati. Per tutto il resto:",
@@ -2764,7 +2768,7 @@
     "user": "Utente",
     "role": "Ruolo",
     "permissions": "Autorizzazioni",
-    "lastActive": "Ultima attività",
+    "lastLogin": "Ultimo accesso",
     "decision": "Decisione",
     "reason": "Motivo",
     "more": "altri",
@@ -2794,6 +2798,8 @@
     "completeWithRevocations_one": "Questo completerà la revisione e revocherà l'accesso per {{count}} utente. Continuare?",
     "completeWithRevocations_other": "Questo completerà la revisione e revocherà l'accesso per {{count}} utenti. Continuare?",
     "completeConfirm": "Questo completerà la revisione. Continuare?",
+    "completeLosesReasons": "Un motivo che hai digitato non è salvato e andrà perso.",
+    "completeTitle": "Completare {{name}}?",
     "selectUser": "Seleziona {{name}}",
     "completeWithRevocations": "Questo completerà la revisione e revocherà l'accesso per {{count}} utente/i. Continuare?",
     "failedToFetchAccessReviews": "Recupero revisioni accessi non riuscito",
@@ -5610,8 +5616,7 @@
     "expiration": "Scadenza",
     "neverExpires": "Non scade mai",
     "rateLimitRequestsPerHour": "Limite di frequenza (richieste all'ora)",
-    "leaveEmptyForDefault": "Lascia vuoto per il valore predefinito",
-    "optionalLeaveEmptyToUseTheDefaultRateLimit": "Opzionale. Lascia vuoto per usare il limite di frequenza predefinito.",
+    "rateLimitHint": "Facoltativo. Se lasciato vuoto, la chiave può fare {{limit}} richieste all’ora.",
     "scopes": "Ambiti",
     "selectAll": "Seleziona tutto",
     "clearAll": "Deseleziona tutto",
@@ -5945,7 +5950,7 @@
   },
   "changePasswordForm": {
     "currentPasswordIsRequired": "La password attuale è obbligatoria",
-    "passwordMustBeAtLeast8Characters": "La password deve contenere almeno 8 caratteri",
+    "passwordRule": "Usa da 8 a 128 caratteri, con una lettera minuscola, una lettera maiuscola e un numero.",
     "confirmYourNewPassword": "Conferma la nuova password",
     "passwordsDoNotMatch": "Le password non corrispondono",
     "newPasswordMustBeDifferentFromCurrentPassword": "La nuova password deve essere diversa da quella attuale",
@@ -5956,7 +5961,7 @@
     "strong": "Forte",
     "enterAPassword": "Inserisci una password",
     "changePassword": "Cambia password",
-    "updateYourPasswordToKeepYourAccountSecure": "Aggiorna la password per mantenere sicuro il tuo account.",
+    "signsYouOut": "Se cambi la password vieni disconnesso ovunque, anche qui, e le tue sessioni remote attive vengono chiuse.",
     "currentPassword": "Password attuale",
     "enterYourCurrentPassword": "Inserisci la password attuale",
     "newPassword": "Nuova password",
@@ -5992,10 +5997,11 @@
     "loadingConnectedApps": "Caricamento app connesse…",
     "redirectingToSignIn": "Reindirizzamento all'accesso…",
     "noConnectedAppsYet": "Nessuna app connessa finora",
-    "whenSomeoneAuthorizesAnMCPClientClaudeAiChatGPTCursorAga": "Quando qualcuno autorizza un client MCP (Claude.ai, ChatGPT, Cursor, …) sul tuo tenant, apparirà qui così potrai revocare l'accesso in qualsiasi momento.",
+    "emptyHint": "Quando qualcuno autorizza un client MCP (Claude.ai, ChatGPT, Cursor, …) ad accedere ai dati del tuo partner, apparirà qui così potrai revocare l’accesso in qualsiasi momento.",
     "app": "App",
     "registered": "Registrata",
     "lastUsed": "Ultimo utilizzo",
+    "never": "Mai",
     "actions": "Azioni",
     "requestFailed": "Richiesta non riuscita ({{status}})",
     "notEnabledTitle": "Le app connesse non sono abilitate su questo server",
@@ -6147,11 +6153,12 @@
     "name": "Nome",
     "yourName": "Il tuo nome",
     "email": "email",
-    "emailCannotBeChangedContactSupportForAssistance": "L'email non può essere modificata. Contatta l'assistenza.",
+    "emailCannotBeChangedHere": "Il tuo indirizzo email non può essere modificato in questa pagina.",
     "passkeys": "Passkey",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Gestisci le passkey utilizzabili come autenticazione a più fattori per il tuo account.",
     "loadingPasskeys": "Caricamento passkey...",
     "lastUsedAt": "Ultimo utilizzo: {{date}}",
+    "neverUsed": "Mai usata",
     "rename": "Rinomina",
     "noPasskeysAreRegisteredForThisAccount": "Nessuna passkey è registrata per questo account.",
     "addPasskey": "Aggiungi passkey",
@@ -6165,7 +6172,7 @@
     "failedToLoadProfileData": "Caricamento dati profilo non riuscito",
     "profileUpdatedSuccessfully": "Profilo aggiornato correttamente",
     "avatarSavedButNameUpdateFailed": "La modifica dell'immagine è stata salvata, ma il nome non è stato aggiornato: {{error}}",
-    "passwordChangedSuccessfully": "Password modificata correttamente",
+    "passwordChanged": "Password cambiata. Sei stato disconnesso ovunque, anche qui. Accedi con la nuova password.",
     "multiFactorAuthenticationEnabledSuccessfully": "Autenticazione a più fattori abilitata correttamente",
     "multiFactorAuthenticationDisabled": "Autenticazione a più fattori disabilitata",
     "newRecoveryCodesGenerated": "Nuovi codici di recupero generati",
@@ -6339,6 +6346,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Caricamento ruoli...",
+    "accessDenied": "Non hai l'autorizzazione per gestire i ruoli.",
     "tryAgain": "Riprova",
     "roles": "Ruoli",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Gestisci ruoli e autorizzazioni degli utenti. I ruoli di sistema non possono essere modificati.",
@@ -6354,6 +6362,8 @@
     "failedToCreateRole": "Impossibile creare il ruolo",
     "failedToUpdateRole": "Impossibile aggiornare il ruolo",
     "failedToCloneRole": "Impossibile clonare il ruolo",
+    "cannotCloneWildcard": "\"{{name}}\" non può essere clonato: ha autorizzazioni per tutto (*), mentre un ruolo personalizzato elenca ogni autorizzazione. Crea invece un nuovo ruolo.",
+    "cannotCloneNotHeld": "Non puoi clonare \"{{name}}\": ha autorizzazioni che non possiedi ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Ruolo clonato, ma l'applicazione delle autorizzazioni modificate non è riuscita. Modifica il nuovo ruolo per riprovare.",
     "failedToDeleteRole": "Impossibile eliminare il ruolo",
     "anErrorOccurred": "Si è verificato un errore",
@@ -8180,7 +8190,7 @@
       "invite": "Invita utente",
       "resendInvite": "Reinvia invito",
       "manageMobileDevices": "Gestisci i dispositivi mobili di questo utente",
-      "devices": "Dispositivi",
+      "mobileDevices": "Dispositivi mobili",
       "resetMfa": "Reimposta MFA"
     },
     "searchLabel": "Cerca utenti",
@@ -8190,6 +8200,12 @@
       "all": "Tutti i siti",
       "count_one": "{{count}} sito",
       "count_other": "{{count}} siti"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organizzazione",
+      "count_other": "{{count}} organizzazioni",
+      "unnamed_one": "{{count}} che non è nel tuo elenco",
+      "unnamed_other": "{{count}} che non sono nel tuo elenco"
     },
     "columns": {
       "siteAccess": "Accesso ai siti",
@@ -8208,8 +8224,7 @@
     "status": {
       "active": "Attivo",
       "invited": "Invitato",
-      "suspended": "Sospeso",
-      "pending": "In sospeso"
+      "disabled": "Disabilitato"
     },
     "empty": "Nessun utente corrisponde alla ricerca.",
     "partnerTitle": "Personale del partner",
@@ -8227,9 +8242,7 @@
     "never": "Mai",
     "actions": {
       "tryAgain": "Riprova",
-      "saveChanges": "Salva modifiche",
-      "removing": "Rimozione...",
-      "resetting": "Reimpostazione..."
+      "saveChanges": "Salva modifiche"
     },
     "errors": {
       "fetchUsers": "Impossibile recuperare gli utenti",
@@ -8257,8 +8270,7 @@
     },
     "remove": {
       "title": "Rimuovi utente",
-      "messagePrefix": "Vuoi davvero rimuovere",
-      "messageSuffix": " Perderà immediatamente l'accesso."
+      "message": "Rimuovere {{name}} ({{email}})? Perde subito l'accesso."
     },
     "toasts": {
       "noInviteLink": "Nessun invito è stato inviato a {{email}}: non è stato possibile creare il link. Reinvia l'invito più tardi.",
@@ -8275,8 +8287,7 @@
     },
     "resetMfa": {
       "title": "Reimpostare MFA?",
-      "messagePrefix": "Questo rimuove il secondo fattore per",
-      "messageSuffix": " Accederà solo con la password, gli verrà richiesto di configurare di nuovo l'MFA e tutte le sessioni attive verranno disconnesse.",
+      "message": "Questo rimuove il secondo fattore per {{name}} ({{email}}). Accederà solo con la password, gli verrà richiesto di configurare di nuovo l'MFA e tutte le sessioni attive verranno disconnesse.",
       "confirm": "Reimposta MFA"
     }
   },
@@ -8354,6 +8365,8 @@
     "title": "Variabili",
     "description": "Definisci un valore una sola volta — un token di sito di un fornitore, l'URL di un repository interno — e richiamalo dagli script invece di scriverlo per ogni cliente.",
     "loading": "Caricamento delle variabili…",
+    "valueUnreadable": "Il valore salvato non è leggibile. Inseriscilo di nuovo.",
+    "replacedByOwn": "Non usato per {{organization}}, che ha un proprio valore.",
     "actions": {
       "add": "Nuova variabile",
       "save": "Salva",
@@ -8378,13 +8391,14 @@
       "scopeLegend": "Si applica a",
       "allOrgs": "Tutte le organizzazioni",
       "allOrgsHint": "Disponibile per ogni cliente che gestisci.",
-      "thisOrg": "Questa organizzazione"
+      "thisOrg": "Questa organizzazione",
+      "oneOrg": "Una sola organizzazione"
     },
     "issues": {
       "key": "Inserisci una chiave composta da lettere minuscole, cifre e trattini bassi, che inizi con una lettera.",
       "value": "Inserisci un valore.",
       "unsecret": "Inserisci un nuovo valore per non trattare più questa variabile come segreta.",
-      "org": "Seleziona un'organizzazione prima di creare una variabile con ambito organizzazione."
+      "org": "Scegli l'organizzazione a cui è destinata la variabile."
     },
     "empty": {
       "title": "Ancora nessuna variabile",
@@ -8405,6 +8419,7 @@
     },
     "toasts": {
       "saved": "Variabile salvata",
+      "savedForOrg": "Variabile salvata per {{organization}}. Seleziona quell'organizzazione per vederla nell'elenco.",
       "saveFailed": "Impossibile salvare la variabile",
       "deleted": "Variabile eliminata",
       "deleteFailed": "Impossibile eliminare la variabile"

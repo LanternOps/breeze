@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import Breadcrumbs from "../layout/Breadcrumbs";
 import { useJwtClaims } from "@/lib/authScope";
@@ -5,6 +6,7 @@ import { usePermissions } from "@/lib/permissions";
 import { extractApiError } from "@/lib/apiError";
 import { parseHashGrammar } from "@/lib/hashParams";
 import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
+import { navigateTo } from "@/lib/navigation";
 import { useHashState } from "@/lib/useHashState";
 import { orgAgnosticListHash } from "@/lib/useListUrlState";
 import { fetchWithAuth, useAuthStore } from "../../stores/auth";
@@ -37,6 +39,7 @@ import OutrankedLine from './page/OutrankedLine';
 import { usePolicyPrecedence } from './page/usePolicyPrecedence';
 import { POLICIES_HREF, policyBreadcrumbs, policyHeader } from './page/PolicyHeader';
 import PolicyRereadNotice from './page/PolicyRereadNotice';
+import DeletePolicyDialog from './page/DeletePolicyDialog';
 import PolicyDetailsForm, { type PolicyDetails } from './page/PolicyDetailsForm';
 import { usePolicyStateActions } from './page/PolicyStateActions';
 import type { PolicyStatus } from './page/PolicyHeader';
@@ -669,6 +672,7 @@ export default function ConfigPolicyDetailPage({
   const isGatedFeature = (ft: FeatureType) =>
     isPartnerWide && ORG_SCOPED_ONLY_FEATURE_TYPES.has(ft);
   const { can } = usePermissions();
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const stateActions = usePolicyStateActions({
     policyId: id,
     status: policyStatus,
@@ -780,6 +784,7 @@ export default function ConfigPolicyDetailPage({
             stateError: stateActions.error,
             showFixedNote: !readOnly,
             onCopy: canCopy ? () => setCopyOpen("source") : undefined,
+            onDelete: readOnly ? undefined : () => setDeleteOpen(true),
           })}
           breadcrumbs={policyBreadcrumbs(current.name)}
           can={can}
@@ -787,6 +792,21 @@ export default function ConfigPolicyDetailPage({
         />
       )}
       {stateActions.dialog}
+      {deleteOpen && !readOnly && id && (
+        <DeletePolicyDialog
+          policy={{ id, name: current.name, status: current.status }}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            // What was typed here belonged to the policy that is gone: leaving does not ask about it.
+            flushSync(() => {
+              setFeatureDirty(false);
+              setDetailsDirty(false);
+              setDeleteOpen(false);
+            });
+            void navigateTo(POLICIES_HREF, { replace: true });
+          }}
+        />
+      )}
       {/* The open drawer covers the page, so the notice is drawn in it. */}
       {!drawerOpen && rereadNotice}
 

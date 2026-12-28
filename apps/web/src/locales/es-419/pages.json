@@ -39,8 +39,8 @@
     "alerts": "Alertas",
     "analytics": "Analítica",
     "approvals": "Aprobaciones de acciones",
-    "auditBaselinesDetail": "Línea base de auditoría",
-    "auditBaselines": "Líneas base de auditoría",
+    "auditBaselinesDetail": "Línea base de cumplimiento",
+    "auditBaselines": "Líneas base de cumplimiento",
     "audit": "Pista de auditoría",
     "auth": "Inicia sesión o crea una cuenta",
     "authConnectSso": "Conecta tu acceso",
@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Aplicaciones conectadas",
-    "description": "Clientes de IA que han sido autorizados para acceder a tu tenant mediante OAuth. Revoca el acceso en cualquier momento: el token de la aplicación será rechazado en un plazo de 10 minutos."
+    "description": "Clientes de IA autorizados para acceder a los datos de tu partner mediante OAuth. Revoca el acceso en cualquier momento: el token de la aplicación será rechazado en un plazo de 10 minutos."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Configuración de la organización",

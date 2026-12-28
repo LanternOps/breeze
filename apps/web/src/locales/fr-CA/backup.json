@@ -42,6 +42,13 @@
     "entry_mismatch": "Le nombre de fichiers ne correspond pas à celui du point de restauration précédent. Relancez la sauvegarde pour créer un point de restauration.",
     "newer_backup": "Une sauvegarde plus récente s’est terminée en premier. Breeze a conservé le résultat le plus récent. Aucune action n’est nécessaire."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Recommencée depuis le début",
+    "startedOver": "La sauvegarde précédente, inachevée, datait de plus de 4,5 jours et n’a pas pu être poursuivie. Cette sauvegarde est repartie du début.",
+    "startedOverHelp": "Ce qui aide : lancer plus tôt l’exécution suivante (planification plus fréquente ou « {{button}} »), sauvegarder moins de données, utiliser une connexion plus rapide, redémarrer moins souvent l’appareil.",
+    "willNotFinishLabel": "Pas assez de temps pour terminer",
+    "willNotFinish": "À la vitesse actuelle, cette sauvegarde a encore besoin d’environ {{need}}, mais la dernière exécution qui peut la poursuivre doit démarrer d’ici {{left}} et peut durer 24 heures au maximum."
+  },
   "seedJobs": {
     "checkpointed": "Point de contrôle téléversé",
     "uploading": "Envoi en cours",
