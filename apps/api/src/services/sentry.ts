@@ -852,6 +852,8 @@ export function createEventThrottle(options: { burst: number; refillMs: number; 
         bucket.tokens = Math.min(options.burst, bucket.tokens + refill);
         bucket.updatedAt += refill * options.refillMs;
       }
+      // A full bucket earns nothing, so its next refill counts from this event.
+      if (bucket.tokens === options.burst) bucket.updatedAt = now;
       buckets.delete(key);
     } else {
       bucket = { tokens: options.burst, updatedAt: now, suppressed: 0 };
@@ -909,20 +911,20 @@ export function createEventBudget(options: { perDay: number }) {
     tryCharge(): boolean {
       const now = Date.now();
       while (sentAt.length > 0 && now - sentAt[0]! >= DAY_MS) sentAt.shift();
-      if (sentAt.length < options.perDay) {
-        sentAt.push(now);
-        return true;
-      }
-      dropped += 1;
-      if (lastWarnedAt === null || now - lastWarnedAt >= EVENT_BUDGET_WARN_INTERVAL_MS) {
+      const accepted = sentAt.length < options.perDay;
+      if (accepted) sentAt.push(now);
+      else dropped += 1;
+      // Checked on accepted events too, so the tail of an outage is still counted
+      // when nothing was refused after the last warning's hour was up.
+      if (dropped > 0 && (lastWarnedAt === null || now - lastWarnedAt >= EVENT_BUDGET_WARN_INTERVAL_MS)) {
         console.warn(
-          `[sentry] this process has spent its error-event budget (${options.perDay} in 24 hours); `
+          `[sentry] this process reached its error-event budget (${options.perDay} in 24 hours); `
             + `${dropped} event(s) not sent since the last warning.`,
         );
         lastWarnedAt = now;
         dropped = 0;
       }
-      return false;
+      return accepted;
     },
   };
 }

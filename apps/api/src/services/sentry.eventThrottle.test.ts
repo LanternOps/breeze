@@ -99,6 +99,18 @@ describe('createEventThrottle', () => {
     expect(sent).toBe(10 + 11);
   });
 
+  it('starts the refill clock at the burst, not at an old sighting', () => {
+    const throttle = createEventThrottle({ burst: 2, refillMs: 60_000 });
+    expect(throttle(errorEvent('a', 1))).not.toBeNull();
+    vi.advanceTimersByTime(5 * 60_000 - 1);
+    expect(throttle(errorEvent('a', 1))).not.toBeNull();
+    expect(throttle(errorEvent('a', 1))).not.toBeNull();
+    vi.advanceTimersByTime(59_999);
+    expect(throttle(errorEvent('a', 1))).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(throttle(errorEvent('a', 1))).not.toBeNull();
+  });
+
   it('throttles each signature independently', () => {
     const throttle = createEventThrottle({ burst: 1, refillMs: 60_000 });
     expect(throttle(errorEvent('a', 1))).not.toBeNull();
@@ -141,9 +153,26 @@ describe('createEventBudget', () => {
     // cannot bound because every one of them is new to it.
     for (let i = 0; i < 5000; i += 1) if (budget.tryCharge()) sent += 1;
     expect(sent).toBe(100);
-    // Dropping silently would hide the outage's size; the log says it once.
+    // One log line, not 4,900.
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toContain('[sentry]');
+  });
+
+  it('logs every refused event in a count, at most hourly', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const budget = createEventBudget({ perDay: 1 });
+    const lines = () => warn.mock.calls.map(([line]) => /; (\d+) event/.exec(String(line))?.[1]);
+    budget.tryCharge();
+    for (let i = 0; i < 10; i += 1) budget.tryCharge();
+    expect(lines()).toEqual(['1']);
+    vi.advanceTimersByTime(60 * 60_000);
+    budget.tryCharge();
+    expect(lines()).toEqual(['1', '10']);
+    for (let i = 0; i < 7; i += 1) budget.tryCharge();
+    // Then quiet until there is room: the event that is sent reports the rest.
+    vi.advanceTimersByTime(24 * 60 * 60_000);
+    expect(budget.tryCharge()).toBe(true);
+    expect(lines()).toEqual(['1', '10', '7']);
   });
 
   it('gives each send back exactly 24 hours after it, never above the cap', () => {
@@ -215,8 +244,8 @@ describe('initSentry wiring', () => {
         if (beforeSend({ level: 'warning', tags: { event_code: 'db_context_held_too_long' } })) sent += 1;
         vi.advanceTimersByTime(5 * 60_000);
       }
-      expect(sent).toBeGreaterThanOrEqual(7);
-      expect(sent).toBeLessThanOrEqual(40);
+      // The burst of 5, then one at each 6 h mark; the last tick is 5 min short of day 7.
+      expect(sent).toBe(5 + 27);
     } finally {
       vi.useRealTimers();
     }
