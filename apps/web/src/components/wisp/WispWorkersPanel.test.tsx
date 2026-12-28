@@ -73,6 +73,17 @@ describe('WispWorkersPanel', () => {
     expect((await screen.findByTestId('wisp-workers-empty')).textContent).toBe('No specialists running.');
   });
 
+  it('reads no further page once the panel is gone', async () => {
+    let answer: (v: unknown) => void = () => {};
+    h.fetch.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    const { unmount } = render(<WispWorkersPanel threadId="t1" />);
+    await waitFor(() => expect(h.fetch).toHaveBeenCalledTimes(1));
+    unmount();
+    answer({ items: [mk('c', 'concern')], nextCursor: 'p2', current: null });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('refetches when refreshKey changes and ignores the stale response', async () => {
     let resolveFirst: (v: unknown) => void = () => {};
     h.fetch.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }));
