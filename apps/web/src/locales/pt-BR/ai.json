@@ -1365,7 +1365,8 @@
     "untitled": "Conversa sem título",
     "loadFailed": "Não foi possível carregar a conversa",
     "notFound": "Esta conversa não está mais disponível para você.",
-    "empty": "Esta conversa não tem mensagens."
+    "empty": "Esta conversa não tem mensagens.",
+    "titlesFailed": "Não foi possível carregar alguns títulos de conversas. A lista mostra os IDs no lugar."
   },
   "aiErrorBanner": {
     "timedOut": "Esta resposta excedeu o tempo limite",

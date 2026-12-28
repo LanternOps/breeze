@@ -1365,7 +1365,8 @@
     "untitled": "Başlıksız konuşma",
     "loadFailed": "Konuşma yüklenemedi",
     "notFound": "Bu konuşmaya artık erişemiyorsunuz.",
-    "empty": "Bu konuşmada mesaj yok."
+    "empty": "Bu konuşmada mesaj yok.",
+    "titlesFailed": "Bazı konuşma başlıkları yüklenemedi. Liste bunların yerine kimliklerini gösteriyor."
   },
   "aiErrorBanner": {
     "timedOut": "Bu yanıt zaman aşımına uğradı",

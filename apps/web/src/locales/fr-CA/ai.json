@@ -1365,7 +1365,8 @@
     "untitled": "Conversation sans titre",
     "loadFailed": "Impossible de charger la conversation",
     "notFound": "Cette conversation ne vous est plus accessible.",
-    "empty": "Cette conversation ne contient aucun message."
+    "empty": "Cette conversation ne contient aucun message.",
+    "titlesFailed": "Certains titres de conversation n'ont pas pu être chargés. La liste affiche leurs identifiants à la place."
   },
   "aiErrorBanner": {
     "timedOut": "Cette réponse a expiré",

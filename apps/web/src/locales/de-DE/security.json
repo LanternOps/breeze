@@ -183,6 +183,8 @@
     "error": "Fehler",
     "failed": "Fehlgeschlagen",
     "noRejectionsOrDenialsFound": "Keine abgelehnten, blockierten oder fehlgeschlagenen Aktionen unter den Aufrufen und Anfragen gefunden, die Sie sehen können.",
+    "noMatch": "Kein Eintrag entspricht Ihrer Suche.",
+    "titlesIncomplete": "Nicht jeder Unterhaltungstitel ist bekannt, daher kann hier ein Eintrag fehlen.",
     "rejected": "Abgelehnt",
     "rejectionsAndDenials": "Abgelehnt und blockiert",
     "stopped": "Gestoppt",

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
@@ -252,6 +252,90 @@ describe('AiRiskDashboard says what was read', () => {
       render(<AiRiskDashboard />);
       expect(await screen.findByRole('button', { name: 'Printer offline' })).toBeInTheDocument();
       expect(screen.queryByText(/exec-999/)).not.toBeInTheDocument();
+    });
+
+    const page = (n: number) => Array.from({ length: 100 }, (_, i) => ({ id: `filler-${n}-${i}`, userId: 'someone', title: 'x' }));
+    const twoPages = (second: () => Response) =>
+      fetchWithAuthMock.mockImplementation(async (url: string) =>
+        url.startsWith('/ai/admin/sessions') ? (url.includes('offset=100') ? second() : res(200, { data: [conversations[0], ...page(1).slice(1)] }))
+        : url.includes('security-events') || url.includes('action-requests') ? res(200, { data: [] })
+        : res(200, executions([
+          execution({ id: 'a', sessionId: 'own-0001-aaaa', status: 'failed' }),
+          execution({ id: 'b', sessionId: 'other-001-bbbb', status: 'failed' }),
+        ])));
+
+    it('keeps the titles of the first page when the second cannot be read, says so, and Retry reads the rest', async () => {
+      window.location.hash = '#denials';
+      twoPages(() => res(500, {}));
+      render(<AiRiskDashboard />);
+      expect(await screen.findByRole('button', { name: 'Printer offline' })).toBeInTheDocument();
+      expect(screen.getByTestId('ai-risk-titles-failed')).toHaveTextContent('Some conversation titles could not be loaded');
+
+      // A title that was not read may be the one searched for.
+      fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'disk' } });
+      expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
+      expect(screen.getByTestId('ai-risk-denials-no-match')).toHaveTextContent('Not every conversation title is known');
+
+      twoPages(() => res(200, { data: [conversations[1]] }));
+      fireEvent.click(screen.getByTestId('ai-risk-titles-retry'));
+      expect(await screen.findByText('Disk full')).toBeInTheDocument();
+      expect(screen.queryByTestId('ai-risk-titles-failed')).not.toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'nothing like it' } });
+      expect(screen.getByTestId('ai-risk-denials-no-match')).not.toHaveTextContent('Not every conversation title');
+    });
+
+    it('keeps the titles it has when Retry fails too', async () => {
+      window.location.hash = '#denials';
+      twoPages(() => res(500, {}));
+      render(<AiRiskDashboard />);
+      const retry = await screen.findByTestId('ai-risk-titles-retry');
+      const before = calls().length;
+      answer([], [], () => res(500, {}));
+      fireEvent.click(retry);
+      await waitFor(() => expect(calls().length).toBeGreaterThan(before));
+      await waitFor(() => expect(screen.getByTestId('ai-risk-titles-retry')).not.toHaveAttribute('aria-disabled'));
+      expect(screen.getByRole('button', { name: 'Printer offline' })).toBeInTheDocument();
+    });
+
+    it('is in the address while it is open, and Back closes it on the same tab', async () => {
+      window.location.hash = '#denials';
+      answer([execution({ id: 'a', sessionId: 'own-0001-aaaa', status: 'failed' })]);
+      render(<AiRiskDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Printer offline' }));
+      await screen.findByRole('dialog', { name: 'Printer offline' });
+      expect(window.location.hash).toBe('#denials&conversation=own-0001-aaaa');
+      act(() => window.history.back());
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(window.location.hash).toBe('#denials');
+      expect(screen.getByTestId('ai-risk-conversation-a')).toBeInTheDocument();
+    });
+
+    it('takes its history entry back when it is closed', async () => {
+      window.location.hash = '#denials';
+      answer([execution({ id: 'a', sessionId: 'own-0001-aaaa', status: 'failed' })]);
+      render(<AiRiskDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Printer offline' }));
+      const entries = window.history.length;
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).toBe('#denials'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(window.history.length).toBe(entries);
+    });
+
+    it('opens from a link when it is the viewer\'s own, and not when it is another person\'s', async () => {
+      window.location.hash = '#denials&conversation=own-0001-aaaa';
+      answer([]);
+      const view = render(<AiRiskDashboard />);
+      expect(await screen.findByRole('dialog', { name: 'Printer offline' })).toBeInTheDocument();
+      view.unmount();
+
+      fetchWithAuthMock.mockClear();
+      window.location.hash = '#denials&conversation=other-001-bbbb';
+      answer([execution({ id: 'b', sessionId: 'other-001-bbbb', status: 'failed' })]);
+      render(<AiRiskDashboard />);
+      expect(await screen.findByText('Disk full')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(calls().filter((u) => u.startsWith('/ai/sessions/'))).toEqual([]);
     });
   });
 });

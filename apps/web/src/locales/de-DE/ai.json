@@ -1365,7 +1365,8 @@
     "untitled": "Unterhaltung ohne Titel",
     "loadFailed": "Die Unterhaltung konnte nicht geladen werden",
     "notFound": "Diese Unterhaltung ist für Sie nicht mehr verfügbar.",
-    "empty": "Diese Unterhaltung enthält keine Nachrichten."
+    "empty": "Diese Unterhaltung enthält keine Nachrichten.",
+    "titlesFailed": "Einige Unterhaltungstitel konnten nicht geladen werden. Die Liste zeigt stattdessen ihre IDs."
   },
   "aiErrorBanner": {
     "timedOut": "Diese Antwort hat das Zeitlimit überschritten",

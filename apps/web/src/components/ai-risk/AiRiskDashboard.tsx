@@ -24,7 +24,8 @@ import { ScriptProposalsPanel } from "./ScriptProposalsPanel";
 import type { ScriptProposalsMetrics } from "./ScriptProposalsPanel";
 import { ToolDiscoveryPanel } from "./ToolDiscoveryPanel";
 import { useConversations } from "./useConversations";
-import { useHashTab } from "@/lib/useHashState";
+import { parseHashGrammar } from "@/lib/hashParams";
+import { useHashState } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 type TimeRange = "24h" | "7d" | "30d";
@@ -204,13 +205,13 @@ export default function AiRiskDashboard() {
   usePageHistory();
   const { t } = useTranslation("security");
   // The selected tab lives in the URL hash (`#discovery`, ...); an empty or
-  // unknown hash keeps the guardrails default.
-  const [activeTab, setActiveTab] = useHashTab<Tab>(TAB_IDS, "guardrails");
+  // unknown hash keeps the guardrails default. An open conversation stands beside it.
+  const [activeTab, setActiveTab] = useHashState<Tab>("guardrails", (hash) => (parseHashGrammar(hash, TAB_IDS).tab as Tab | null) ?? undefined);
   const selectTab = (tab: Tab) => {
     window.location.hash = tab;
     setActiveTab(tab);
   };
-  // The hash names only a tab, so choosing an organization keeps it.
+  // Choosing an organization keeps the tab, and leaves an open conversation behind.
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   useEffect(() => keepHashAcrossOrgSwitch(() => activeTabRef.current), []);
@@ -261,13 +262,14 @@ export default function AiRiskDashboard() {
   );
 
   // The conversations behind the actions listed now.
-  const { conversationOf, drawer } = useConversations(
+  const { conversationOf, drawer, notice, titlesIncomplete } = useConversations(
     activeTab === "approvals" ? (approvals.data?.executions ?? []).map((e) => e.sessionId)
     : activeTab === "denials" ? [
         ...(denials.data?.executions ?? []).map((e) => e.sessionId),
         ...(blocked.data?.data ?? []).flatMap((e) => sessionOfEvent(e) ?? []),
       ]
-    : [],
+    : null,
+    TAB_IDS,
   );
 
   const executionSource = (execution: Read<ToolExecData>, testId: string): TabSource => ({
@@ -341,6 +343,7 @@ export default function AiRiskDashboard() {
                 testId={source.testId}
               />
             ))}
+            {notice}
             {draw({
               pending: sources.some((source) => source.read.loading && source.read.data === null),
               incomplete: failed.length > 0,
@@ -501,6 +504,7 @@ export default function AiRiskDashboard() {
             filter={denialStatus}
             onFilterChange={setDenialStatus}
             conversationOf={conversationOf}
+            titlesIncomplete={titlesIncomplete}
           />
         ))}
 
