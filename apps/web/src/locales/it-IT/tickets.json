@@ -408,6 +408,7 @@
     "deviceOptional": "Dispositivo (facoltativo)",
     "deviceChecking": "Il dispositivo è ancora in fase di verifica.",
     "deviceUnread": "Impossibile verificare il dispositivo scelto. Riprova oppure rimuovi il dispositivo.",
+    "linkedDeviceLost": "Impossibile caricare il dispositivo collegato per questa organizzazione. Il ticket non ha un dispositivo finché non ne colleghi uno.",
     "removeDevice": "Rimuovi dispositivo",
     "category": "Categoria",
     "categoriesFailed": "Impossibile caricare le categorie.",

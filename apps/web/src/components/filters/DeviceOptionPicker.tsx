@@ -77,7 +77,8 @@ export function DeviceOptionPicker({
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder={t('deviceOptionPicker.search')}
-          disabled={disabled || result.state === 'loading'}
+          // Open while devices load: the person may be typing, or was just brought here.
+          disabled={disabled}
           className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>

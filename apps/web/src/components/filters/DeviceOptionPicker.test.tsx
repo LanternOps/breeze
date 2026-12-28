@@ -44,7 +44,8 @@ describe('DeviceOptionPicker', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent(/loading devices/i);
     expect(screen.queryByText(/no devices found/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: /search devices/i })).toBeDisabled();
+    // A search that finds nothing goes back to loading at the next key: the box must keep the focus.
+    expect(screen.getByRole('searchbox', { name: /search devices/i })).toBeEnabled();
   });
 
   it('renders an accessible error with retry', () => {

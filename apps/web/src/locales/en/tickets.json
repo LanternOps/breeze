@@ -408,6 +408,7 @@
     "deviceOptional": "Device (optional)",
     "deviceChecking": "The device is still being checked.",
     "deviceUnread": "The chosen device could not be checked. Retry, or remove the device.",
+    "linkedDeviceLost": "The linked device could not be loaded for this organization. The ticket has no device until you link one.",
     "removeDevice": "Remove device",
     "category": "Category",
     "categoriesFailed": "Categories could not be loaded.",

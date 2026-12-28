@@ -6,12 +6,12 @@ type Issue = { code: string; maximum?: unknown };
 
 /** The shared validator speaks English only, so its issue codes are put into words here. */
 function answerError(t: TFunction<'tickets'>, field: TicketFormField | undefined, answer: unknown, issue: Issue): string {
-  if (answer === undefined || field?.type === 'checkbox') return t('createTicketPage.answerErrors.required');
-  if (issue.code === 'too_big' && typeof issue.maximum === 'number') return t('createTicketPage.answerErrors.tooLong', { max: formatNumber(issue.maximum) });
-  if (field?.type === 'number') return t('createTicketPage.answerErrors.number');
-  if (field?.type === 'date') return t('createTicketPage.answerErrors.date');
-  if (field?.type === 'select') return t('createTicketPage.answerErrors.choice');
-  return t('createTicketPage.answerErrors.form');
+  if (answer === undefined || field?.type === 'checkbox') return t('tickets:createTicketPage.answerErrors.required');
+  if (issue.code === 'too_big' && typeof issue.maximum === 'number') return t('tickets:createTicketPage.answerErrors.tooLong', { max: formatNumber(issue.maximum) });
+  if (field?.type === 'number') return t('tickets:createTicketPage.answerErrors.number');
+  if (field?.type === 'date') return t('tickets:createTicketPage.answerErrors.date');
+  if (field?.type === 'select') return t('tickets:createTicketPage.answerErrors.choice');
+  return t('tickets:createTicketPage.answerErrors.form');
 }
 
 /**
@@ -30,6 +30,6 @@ export function checkFormAnswers(
     const key = String(issue.path[0] ?? '');
     if (key && !errors[key]) errors[key] = answerError(t, fields.find((f) => f.key === key), answers[key], issue as Issue);
   }
-  if (Object.keys(errors).length === 0) errors.__form = t('createTicketPage.answerErrors.form');
+  if (Object.keys(errors).length === 0) errors.__form = t('tickets:createTicketPage.answerErrors.form');
   return { errors };
 }

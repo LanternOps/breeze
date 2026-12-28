@@ -7,8 +7,11 @@ import { i18n, loadLocale } from '../../lib/i18n';
 import { confirmLeave } from '../../lib/unsavedWork';
 import type { OrgScopeState } from '../../hooks/useOrgScope';
 
+const auth = vi.hoisted(() => ({ permissions: undefined as Array<{ resource: string; action: string }> | undefined }));
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u-1', permissions: auth.permissions } }),
 }));
 
 const mockUseOrgScope = vi.fn<() => OrgScopeState>();
@@ -317,6 +320,7 @@ describe('CreateTicketPage', () => {
       await waitFor(() => expect(screen.getByTestId('create-ticket-device-open')).not.toBeDisabled());
       await waitFor(() => expect(readDevices()).toBe(true));
       expect(chosenDevice()).toBe('');
+      expect(screen.getByRole('alert')).toHaveTextContent('The linked device could not be loaded for this organization. The ticket has no device until you link one.');
       expect(await submittedBody()).not.toHaveProperty('deviceId');
     });
 
@@ -1043,6 +1047,48 @@ describe('CreateTicketPage', () => {
       expect(screen.queryByTestId('create-ticket-org-change')).toBeNull();
       expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b');
       expect(screen.getByTestId('create-ticket-subject-input')).toHaveValue('Printer down');
+    });
+  });
+
+  describe('choosing a device', () => {
+    const openDevices = async () => {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      chooseOrg('org-a');
+      fireEvent.click(screen.getByTestId('create-ticket-device-open'));
+      return screen.findByRole('radio', { name: /PC-1/ });
+    };
+
+    it('Enter in the device search does not create the ticket', async () => {
+      await openDevices();
+      // `false`: the browser does not go on to submit the form.
+      expect(fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search devices' }), { key: 'Enter' })).toBe(false);
+      expect(screen.getByRole('searchbox', { name: 'Search devices' })).toBeInTheDocument();
+    });
+
+    it('an arrow key chooses without closing the list; Enter closes it and gives the focus back', async () => {
+      const radio = await openDevices();
+      fireEvent.keyDown(radio, { key: 'ArrowDown' });
+      fireEvent.click(radio);
+      expect(screen.getByTestId('create-ticket-device-name')).toHaveTextContent('PC-1');
+      const still = screen.getByRole('radio', { name: /PC-1/ });
+      fireEvent.keyDown(still, { key: 'Enter' });
+      expect(screen.queryByRole('radio')).toBeNull();
+      expect(screen.getByTestId('create-ticket-device-open')).toHaveFocus();
+    });
+
+    it('is not offered to a person who may not read devices', async () => {
+      auth.permissions = [{ resource: 'tickets', action: 'write' }];
+      try {
+        mockOptionsApi();
+        render(<CreateTicketPage />);
+        await screen.findByRole('option', { name: 'Org A' });
+        chooseOrg('org-a');
+        expect(screen.queryByTestId('create-ticket-device-open')).toBeNull();
+      } finally {
+        auth.permissions = undefined;
+      }
     });
   });
 

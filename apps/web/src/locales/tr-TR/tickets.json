@@ -408,6 +408,7 @@
     "deviceOptional": "Cihaz (isteğe bağlı)",
     "deviceChecking": "Cihaz hâlâ denetleniyor.",
     "deviceUnread": "Seçilen cihaz denetlenemedi. Tekrar deneyin veya cihazı kaldırın.",
+    "linkedDeviceLost": "Bağlantılı cihaz bu kuruluş için yüklenemedi. Siz bir cihaz bağlayana kadar bilette cihaz olmaz.",
     "removeDevice": "Cihazı kaldır",
     "category": "Kategori",
     "categoriesFailed": "Kategoriler yüklenemedi.",

@@ -408,6 +408,7 @@
     "deviceOptional": "Dispositivo (opcional)",
     "deviceChecking": "O dispositivo ainda está sendo verificado.",
     "deviceUnread": "Não foi possível verificar o dispositivo escolhido. Tente novamente ou remova o dispositivo.",
+    "linkedDeviceLost": "Não foi possível carregar o dispositivo vinculado para esta organização. O chamado fica sem dispositivo até você vincular um.",
     "removeDevice": "Remover dispositivo",
     "category": "Categoria",
     "categoriesFailed": "Não foi possível carregar as categorias.",

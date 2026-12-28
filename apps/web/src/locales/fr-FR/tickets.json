@@ -408,6 +408,7 @@
     "deviceOptional": "Appareil (optionnel)",
     "deviceChecking": "L’appareil est encore en cours de vérification.",
     "deviceUnread": "Impossible de vérifier l’appareil choisi. Réessayez ou retirez l’appareil.",
+    "linkedDeviceLost": "L’appareil lié n’a pas pu être chargé pour cette organisation. Le ticket n’a aucun appareil tant que vous n’en liez pas un.",
     "removeDevice": "Retirer l’appareil",
     "category": "Catégorie",
     "categoriesFailed": "Impossible de charger les catégories.",

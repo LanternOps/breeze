@@ -408,6 +408,7 @@
     "deviceOptional": "Gerät (optional)",
     "deviceChecking": "Das Gerät wird noch geprüft.",
     "deviceUnread": "Das gewählte Gerät konnte nicht geprüft werden. Versuchen Sie es erneut oder entfernen Sie das Gerät.",
+    "linkedDeviceLost": "Das verknüpfte Gerät konnte für diese Organisation nicht geladen werden. Das Ticket hat kein Gerät, bis Sie eines verknüpfen.",
     "removeDevice": "Gerät entfernen",
     "category": "Kategorie",
     "categoriesFailed": "Die Kategorien konnten nicht geladen werden.",

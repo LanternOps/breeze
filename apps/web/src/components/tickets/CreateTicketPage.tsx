@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '../../lib/permissions';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
 import { runAction, ActionError } from '../../lib/runAction';
@@ -114,6 +115,10 @@ export default function CreateTicketPage() {
   // The device that a link chose: nobody loses work with it.
   const [prefilledDeviceId, setPrefilledDeviceId] = useState('');
   const [created, setCreated] = useState(false);
+  const [deviceLinkFailed, setDeviceLinkFailed] = useState(false);
+  // Without it the device list is refused, so no device is offered.
+  const { permissions, can } = usePermissions();
+  const mayLinkDevice = !permissions || can('devices', 'read');
   const selectedForm = forms.find((f) => f.id === formId) ?? null;
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
@@ -205,6 +210,7 @@ export default function CreateTicketPage() {
     // submit a cross-org device.
     setDeviceId('');
     setPrefilledDeviceId('');
+    setDeviceLinkFailed(false);
   }, [orgId]);
 
   // Resolve the linked device against the current organization's options:
@@ -214,6 +220,7 @@ export default function CreateTicketPage() {
   //   blocked until now), so the field is cleared rather than left on an
   //   earlier choice;
   // - 'error' gives the link up, so the field does not stay locked.
+  // Both say that the ticket has no device.
   // 'loading' and 'stale' still show the previous query's options and decide
   // nothing. In the pass where the organization changes, even the state is
   // the previous organization's, so that pass is skipped.
@@ -229,6 +236,7 @@ export default function CreateTicketPage() {
     if (!found && state !== 'truncated' && state !== 'error') return;
     setDeviceId(found ? linkedDeviceId : '');
     setPrefilledDeviceId(found ? linkedDeviceId : '');
+    setDeviceLinkFailed(!found);
     setLinkedDeviceId('');
   }, [orgId, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
 
@@ -494,16 +502,17 @@ export default function CreateTicketPage() {
           </div>
         )}
       </StateRegion>
-      <CreateTicketDeviceField
+      {(mayLinkDevice || deviceLinkFailed) && <CreateTicketDeviceField
         key={orgId}
         options={deviceOptions}
         deviceId={deviceId}
         onChange={setDeviceId}
         search={deviceSearch}
         onSearchChange={setDeviceSearch}
-        disabled={!orgId}
+        disabled={!orgId || !mayLinkDevice}
         checking={!!orgId && !!linkedDeviceId}
-      />
+        linkFailed={deviceLinkFailed}
+      />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StateRegion label={t('createTicketPage.category')}>
           <label className="text-sm font-medium" htmlFor="ct-cat">{t('createTicketPage.category')}</label>
