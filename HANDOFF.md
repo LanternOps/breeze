@@ -1,6 +1,6 @@
 # Handoff: DNS security, peripherals, sensitive data, detection rules
 
-**PR:** #15557, https://github.com/LanternOps/breeze/pull/15557, branch `fix/security-tool-pages-say-more`, last commit `e0b3674a95`. `main` was merged twice; at the last push the branch was not behind.
+**PR:** #15557, https://github.com/LanternOps/breeze/pull/15557, branch `fix/security-tool-pages-say-more`, last commit `f739fd60dc`. At the last push the branch was not behind `main`. **Round 2 is at the end and wins where the text above it says something else.**
 
 The six commits of the first worker are kept. The two baseline files hold only the lines that both sides had. Size without locale files: 2,377 lines added, 676 removed.
 
@@ -36,7 +36,7 @@ The six commits of the first worker are kept. The two baseline files hold only t
 | 26 | dns F8 delete, rename, switch off a policy | **needs the API** |
 | 27 | dns F9 event filters | **fixed** |
 | 28 | dns F10 allow or block from an event | **fixed** |
-| 29 | peripherals F7 allow from an event | **fixed** |
+| 29 | peripherals F7 allow from an event | **left**: taken out in round 2 until a check on real machines (owner's default); the link from the event to its policy stays |
 | 30 | sensitive data F12 open a scan | **left** (`GET /sensitive-data/scans/:id` exists) |
 | 31 | sensitive data F13 search all findings | **needs the API**; the footer already says "on this page" |
 | 32 | detection rules F6 rule set is a link | **left** |
@@ -79,7 +79,7 @@ The six commits of the first worker are kept. The two baseline files hold only t
 | `/dns-security#policies` | A policy open with typed domains, then another tab (asks); remove a domain |
 | `/dns-security#integrations` | One with a partial sync; delete one |
 | `/peripherals` | Policies: switch off and on, open, edit, close, open again, browser Back with typed text |
-| `/peripherals#activity` | A blocked event: Allow; the device menu and Connect; no dates, one date, more than 90 days |
+| `/peripherals#activity` | A blocked event: the link to its policy; the device menu and Connect; no dates, one date, more than 90 days |
 | `/sensitive-data` | Chart titles, "Last seen", start a scan, switch a policy |
 | `/security/detection-rules` | An editable rule set: the auto-quarantine text beside the switch |
 
@@ -116,4 +116,52 @@ In-session reviewer subagent, read only: ten findings (1 must fix, 5 should fix,
 
 ## Release note
 
-DNS security, Peripherals, Sensitive data and Detection rules: numbers open the events behind them, filters stay in the address, domains and peripherals can be allowed from an event, peripheral policies can be switched off from the list, and deletions ask first.
+DNS security, Peripherals, Sensitive data and Detection rules: numbers open the events behind them, filters stay in the address, domains can be allowed or blocked from an event, peripheral policies can be switched off from the list, and deletions ask first. Not included: allowing a blocked peripheral from its event.
+
+## Round 2
+
+On the same branch and PR, last commit `f739fd60dc`. "Red" means that the new test failed against the code of `e0b3674a95`.
+
+| Point | Result | Red first |
+|---|---|---|
+| 1 A quiet period | **fixed**: 0; "Not stored" only for allowed traffic, and only when the answer says that none is kept | yes |
+| 2 Allow on a blocked peripheral | **taken out**: dialog, button, tests, texts in 8 locales, one sentence of the docs, one entry of the mutation guard's list | yes |
+| 3 Exceptions of a policy | **fixed**: sent only when changed in the form. An untouched list is not checked for blank entries either | yes |
+| 4 New DNS policy | **fixed**, and the other forms too: DNS integration (new, and what it stores), sensitive data policy and scan, rule set (new, name), rule, pasted indicators. Their dialogs ask on Escape and Cancel as well | yes, except the name of a rule set, what an integration stores, and Escape and Cancel of the DNS and scan dialogs, which have no test of their own |
+| 5 Unknown values in the address | **fixed** for policies, activity (also dates, page, texts that are too long) and DNS events. One part does not hold: the server takes any peripheral type up to 40 characters, so an unknown type is asked for, finds nothing and can be cleared; only a longer one is dropped | yes |
+| 6 A policy for all organizations | **fixed**: says so and who can change it. This and "could not be opened" now stand above the table | yes |
+| 7 The DNS dialog | **fixed**: no sentence about older events while a list says the opposite | yes |
+| 8 A blocked domain opens more events | **said** in the link's title and accessible name; an exact filter needs the API | yes |
+| 9 `limit=500` | **test added** | yes, with the limit changed to 100 |
+| 10 The same address twice | **fixed** for a policy opened from the list: closing it steps back to the list. Opened from an event or an outside link, closing stays as it was | yes |
+
+One more fault met on the way: after a rule set was created, the new registration could ask about the text that was just saved. The page now changes its view before the address. An existing test failed on it once; the page and peripheral tests then passed four times in a row.
+
+### Checks, on `f739fd60dc`
+
+| Check | Result |
+|---|---|
+| `npx vitest run` on `components/{dnsSecurity,peripherals,sensitiveData,security}` | 93 files, 1,483 passed |
+| `npx vitest run` on `components/{shared,settings}`, `lib/__tests__`, `lib/i18n`, `locales` | 484 files, 7,980 passed, 1 todo |
+| `pnpm pre-pr`, complete | 61 passed, 0 failed, 0 skipped. A first run was stopped by my own time limit; this is the second |
+| Whole web suite, all API suites | left to CI |
+
+`no-silent-mutations` was red once, because its list still named the removed dialog.
+
+### Needs the API, added
+
+- An exact domain filter for `/dns-security/events`: today it means "contains".
+
+### Not verified
+
+- The changes of this round were not opened in a browser. Worth a look: closing a policy opened from the list and then Back; a link to a policy for all organizations as a person who may change only those of an organization; the quiet period; a rule or pasted indicators, then another tab.
+- The browser's Back with typed text: not claimed in the PR, left to the guard's own PR. The new registrations rely on it.
+- No live API, DNS provider or agent. New texts were not read by native speakers.
+- No second independent review of this round's changes.
+
+### Left, for the owner
+
+- The policy form still sends name, class, action and "active" each time, so a colleague's change to those while the form is open is replaced. Only the exceptions were in the list.
+- "New policy" or "Edit" on another row of the sensitive data policies replaces the open form without a question.
+
+**Refused calls:** none.
