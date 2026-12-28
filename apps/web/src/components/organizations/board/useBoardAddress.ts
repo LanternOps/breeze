@@ -26,8 +26,11 @@ export interface BoardAddress {
   /** An organization the address named (`#<uuid>`), to be shown once. */
   named: string | null;
   setNamed(organizationId: string | null): void;
-  /** Shows the page on which the organization at `index` of the partner's own order is, with nothing filtered. */
-  showPageOf(index: number, total: number): void;
+  /**
+   * Shows the page on which the organization at `index` of the partner's own order is, with nothing filtered.
+   * Where the list cannot be in that order, `name` finds it instead.
+   */
+  showPageOf(index: number, total: number, name?: string): void;
 }
 
 export function useBoardAddress(): BoardAddress {
@@ -53,14 +56,15 @@ export function useBoardAddress(): BoardAddress {
     return () => window.removeEventListener('hashchange', translate, true);
   }, []);
 
-  const showPageOf = useCallback((index: number, total: number) => {
+  const showPageOf = useCallback((index: number, total: number, name?: string) => {
     const { pageSize, sort } = parseListHash(window.location.hash);
     const size = pageSize ?? DEFAULT_PAGE_SIZE;
     // On a single page it is there in any order; else only the partner's own order says where.
     const reorder = total > size && sort !== null && !(sort.key === 'order' && sort.dir === 'asc');
-    const page = total > size ? Math.floor(index / size) + 1 : 1;
+    const byName = reorder && name !== undefined;
+    const page = total > size && !byName ? Math.floor(index / size) + 1 : 1;
     replaceHash(writeHashKeys(window.location.hash, {
-      filters: null, q: null, page: page > 1 ? [String(page)] : null, ...(reorder ? { sort: ['order.asc'] } : {}),
+      filters: null, q: byName ? [name] : null, page: page > 1 ? [String(page)] : null, ...(reorder && !byName ? { sort: ['order.asc'] } : {}),
     }, []));
     // The list reads its address on this event only.
     window.dispatchEvent(new HashChangeEvent('hashchange'));

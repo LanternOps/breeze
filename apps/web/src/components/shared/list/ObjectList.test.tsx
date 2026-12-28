@@ -1084,6 +1084,16 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
     expect(window.location.hash).not.toContain('sort=');
     expect(calls.at(-1)!.query.sort).toBeNull();
   });
+
+  it('after a reset the address names the sort of the list again, as it does on load', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, defaultSort: { key: 'kind', dir: 'asc' } });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).toContain('sort=kind.asc');
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(window.location.hash).toContain('sort=kind.asc');
+  });
 });
 
 describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {

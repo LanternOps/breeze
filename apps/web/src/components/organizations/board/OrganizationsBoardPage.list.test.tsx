@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage, { ROW_HIGHLIGHT_MS } from './OrganizationsBoardPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { parseListHash } from '@/components/shared/list';
+import { encodeListFilter } from '@/components/shared/list/listFilterCodec';
 import { ALL_CAPS, ALPHA, ARCHIVED_ORG, BETA, GAMMA, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds, signInForBoard } from './boardTestKit';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -147,6 +148,94 @@ describe('organizations list: columns', () => {
     first.unmount();
     await open();
     check();
+  });
+});
+
+describe('organizations list: the order stays the partner\'s', () => {
+  it('after the columns were reset the rows can still be put in order', async () => {
+    mockBoardApi(fetchMock);
+    await open();
+    await click('org-board-columns-trigger');
+    await click('org-board-columns-reset');
+    expect(desktop().getAllByTestId('org-board-drag-handle')).toHaveLength(3);
+  });
+
+  it('an organization named while the page is open is found with another number of rows per page', async () => {
+    mockBoardApi(fetchMock, { orgs: MANY });
+    const first = await open();
+    fireEvent.change(screen.getByRole('combobox', { name: /per page/i }), { target: { value: '25' } });
+    await flush(400);
+    first.unmount();
+    await open();
+    expect(renderedRowIds()).toHaveLength(25);
+    window.location.hash = `#${MANY[29]!.id}`;
+    await flush(400);
+    expect(desktop().getByTestId(`org-board-table-row-${MANY[29]!.id}`)).toHaveAttribute('data-highlighted', 'true');
+  });
+
+  it('an organization named in the address is still shown after the first read failed', async () => {
+    mockBoardApi(fetchMock);
+    const route = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => jsonResponse({}, false, 500));
+    await open(`#${BETA.id}`);
+    fetchMock.mockImplementation(route);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await flush(400);
+    expect(desktop().getByTestId(`org-board-table-row-${BETA.id}`)).toHaveAttribute('data-highlighted', 'true');
+  });
+});
+
+describe('organizations list: answers still on their way', () => {
+  const link = (filter: object, page = 1) => `#filters=${encodeListFilter(filter as never)}${page > 1 ? `&page=${page}` : ''}`;
+  const status = (value: string[]) => ({ operator: 'AND', conditions: [{ field: 'status', operator: 'in', value }] });
+
+  it('does not show the live ones as the whole answer while the archive is read', async () => {
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG] });
+    const route = fetchMock.getMockImplementation()!;
+    let answer: () => void = () => {};
+    const read = new Promise<void>((resolve) => { answer = resolve; });
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes('includeArchived')) await read;
+      return route(input, init);
+    });
+    await open(link(status(['trial', 'archived'])));
+    await flush(400);
+    expect(screen.getByTestId('org-board-state-loading')).toBeInTheDocument();
+    answer();
+    await flush(400);
+    expect(renderedRowIds()).toEqual([BETA.id, ARCHIVED_ORG.id]);
+  });
+
+  it('a link to a later page keeps it while only a part of the organizations is checked', async () => {
+    const orgs = Array.from({ length: 260 }, (_, i) => ({ ...ALPHA, id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, name: `Org ${i}` }));
+    let answer: () => void = () => {};
+    const read = new Promise<void>((resolve) => { answer = resolve; });
+    const incomplete = Object.fromEntries(orgs.map((org) => [org.id, readinessFor(org, { setup: { sites: 0 } })]));
+    mockBoardApi(fetchMock, {
+      orgs, readiness: incomplete,
+      onReadiness: (ids, call) => (call === 1 ? undefined : read.then(() => jsonResponse({
+        partnerId: 'partner-1', capabilities: ALL_CAPS, serviceManagementMode: 'native', orgs: ids.map((id) => incomplete[id]),
+      }))),
+    });
+    await open(link({ operator: 'AND', conditions: [{ field: 'setupIncomplete', operator: 'equals', value: true }] }, 6));
+    answer();
+    await flush(400);
+    expect(address().page).toBe(6);
+    expect(renderedRowIds()).toHaveLength(10);
+  });
+
+  it('an organization that is archived moves to the archived ones that are shown', async () => {
+    const archivedOrgs = [ARCHIVED_ORG];
+    const api = mockBoardApi(fetchMock, { archivedOrgs });
+    await open(link(status(['active', 'archived'])));
+    fireEvent.click(desktop().getByTestId(`org-board-menu-${ALPHA.id}`));
+    fireEvent.click(screen.getByTestId(`org-board-action-archive-${ALPHA.id}`));
+    await flush();
+    archivedOrgs.push({ ...ALPHA, status: 'offboarding', archived: true, purgeAt: null } as never);
+    api.state.orgs = [BETA, GAMMA];
+    fireEvent.click(screen.getByTestId('org-archive-submit'));
+    await flush(400);
+    expect(within(desktop().getByTestId(`org-board-table-row-${ALPHA.id}`)).getByTestId('org-board-archived-badge')).toBeInTheDocument();
   });
 });
 

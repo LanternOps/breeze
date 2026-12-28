@@ -295,7 +295,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   );
   const shownIds = useMemo(() => new Set(shown.map((c) => c.id)), [shown]);
 
-  // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12).
+  // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12),
+  // also after something took them out of the address (a reset, a link opened on the page).
+  const hashNamesAll = hash.pageSize !== null && hash.sort !== null;
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
@@ -303,7 +305,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
+  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already

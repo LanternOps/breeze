@@ -216,7 +216,8 @@ export default function OrganizationsBoardPage() {
     if (!archivedAsked) return rows;
     // Archived somewhere else since the live ones were read: the archive is right.
     const gone = new Set(archivedRows.map(rowId));
-    return [...rows.filter((row) => !gone.has(row.org.id)), ...archivedRows];
+    // A system session finds them, without the mark, among the live ones too.
+    return [...rows.filter(({ org }) => !gone.has(org.id) && org.status !== 'archived'), ...archivedRows];
   }, [rows, archivedRows, archivedAsked]);
 
   /** By the partner's own order, all of it: only then does moving a row mean something, for a person who may. */
@@ -289,7 +290,7 @@ export default function OrganizationsBoardPage() {
 
   // An organization to be shown: named in the address, or just added.
   useEffect(() => {
-    if (!named || loading) return;
+    if (!named || loading || error) return;
     const org = organizations.find((o) => o.id === named);
     if (org && isSystem && org.partnerId !== partnerId) {
       setSelectedPartnerId(org.partnerId);
@@ -297,9 +298,9 @@ export default function OrganizationsBoardPage() {
     }
     setNamed(null);
     if (!org) return;
-    showPageOf(boardOrganizations.indexOf(org), boardOrganizations.length);
+    showPageOf(boardOrganizations.indexOf(org), boardOrganizations.length, isSystem ? org.name : undefined);
     setHighlightedOrgId(named);
-  }, [named, loading, organizations, boardOrganizations, isSystem, partnerId, setNamed, showPageOf]);
+  }, [named, loading, error, organizations, boardOrganizations, isSystem, partnerId, setNamed, showPageOf]);
   useEffect(() => {
     if (!highlightedOrgId) return;
     const timer = window.setTimeout(() => setHighlightedOrgId(null), ROW_HIGHLIGHT_MS);
@@ -358,6 +359,7 @@ export default function OrganizationsBoardPage() {
   /** LIST-STATE UPDATE ONLY: the modal stays open on its own `done` phase. */
   const handleArchiveComplete = (archivedId: string) => {
     setOrganizations((prev) => prev.filter((o) => o.id !== archivedId));
+    if (archived.loaded || archivedAsked) archived.retry(); // it is one of those now
     // Header org switcher reads the global store; without this it keeps listing the archived org (#8371).
     useOrgStore
       .getState()
@@ -435,7 +437,7 @@ export default function OrganizationsBoardPage() {
       const restoredStatus = data.status as Organization['status'];
       const restoredOrg: Organization = { ...org, status: restoredStatus, archived: undefined, purgeAt: undefined, offboardingTarget: undefined };
       archived.remove(org.id);
-      setOrganizations((prev) => [...prev, restoredOrg]);
+      setOrganizations((prev) => [...prev.filter((o) => o.id !== org.id), restoredOrg]);
       useOrgStore
         .getState()
         .fetchOrganizations()
@@ -500,8 +502,9 @@ export default function OrganizationsBoardPage() {
     onMove: moveRow,
     focusHandleOf,
   });
-  const awaitsCheck = !shown.any && shown.pending > 0;
-  const awaitsArchive = archivedAsked && !shown.any && !archived.error && (archived.loading || !archived.loaded);
+  // Rows still to come would make the list look complete, and take a later page of it out of the address.
+  const awaitsCheck = shown.pending > 0 && (!shown.any || query.page > 1);
+  const awaitsArchive = archivedAsked && !archived.error && (!archived.loaded || (archived.loading && !shown.any));
   const source = useMemo((): ListSource<BoardRow, never> => ({
     kind: 'static',
     // Not "nothing matches" while an answer that decides it is on its way.

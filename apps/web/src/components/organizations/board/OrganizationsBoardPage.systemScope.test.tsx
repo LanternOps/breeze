@@ -4,7 +4,7 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { useEventStream } from '@/hooks/useEventStream';
-import { ALPHA, BETA, GAMMA, ALL_CAPS, readinessFor, jsonResponse, signInForBoard } from './boardTestKit';
+import { ARCHIVED_ORG, ALPHA, BETA, GAMMA, ALL_CAPS, readinessFor, jsonResponse, signInForBoard } from './boardTestKit';
 
 // Same mocking convention as W02's page tests. If W02's boardTestKit.ts exports a
 // fetch router (`mockBoardApi` or similar), use it instead of `mockApi` below so
@@ -110,4 +110,37 @@ it('selects the first partner and refetches only the selected partner organizati
   await waitFor(() => expect(requests('/events/ws-ticket').at(-1)?.searchParams.get('partnerId')).toBe(P2));
   expect(screen.queryAllByTestId(`org-board-table-row-${ALPHA.id}`)).toHaveLength(0);
   expect(screen.getAllByTestId(`org-board-table-row-${BETA.id}`).length).toBeGreaterThan(0);
+});
+it('a restored organization is there once, and no longer among the archived ones', async () => {
+  // For a system session the plain list holds the archived ones too, without the mark.
+  const archived = { ...ARCHIVED_ORG, partnerId: P1 };
+  fetchMock.mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (init?.method === 'POST' && url.pathname.endsWith('/restore')) return jsonResponse({ status: 'active', recreateRequired: [] });
+    if (url.pathname === '/orgs/organizations') {
+      const { archived: _mark, ...plain } = archived;
+      const data = [{ ...ALPHA, partnerId: P1 }, url.searchParams.has('includeArchived') ? archived : plain];
+      return jsonResponse({ data, pagination: { page: 1, limit: 100, total: 2 } });
+    }
+    return jsonResponse({ capabilities: ALL_CAPS, serviceManagementMode: 'native', orgs: [readinessFor(ALPHA)] });
+  });
+  render(<OrganizationsBoardPage />);
+  await screen.findByTestId('org-board-table');
+  fireEvent.click(screen.getByTestId('org-board-filter-archived'));
+  await waitFor(() => expect(screen.getAllByTestId('org-board-archived-badge').length).toBeGreaterThan(0));
+  fireEvent.click(screen.getAllByTestId(`org-board-menu-${archived.id}`)[0]!);
+  fireEvent.click(screen.getByTestId(`org-board-action-restore-${archived.id}`));
+  await waitFor(() => expect(screen.queryAllByTestId(`org-board-table-row-${archived.id}`)).toHaveLength(0));
+  fireEvent.click(screen.getByTestId('org-board-band-all'));
+  await waitFor(() => expect(screen.getAllByTestId(`org-board-table-row-${archived.id}`)).toHaveLength(1));
+});
+it('a link to an organization on a later page shows it, also where the list is kept sorted by name', async () => {
+  const orgs = Array.from({ length: 60 }, (_, i) => ({ ...ALPHA, partnerId: P1, id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, name: `Org ${99 - i}` }));
+  fetchMock.mockImplementation(async (input) => String(input).startsWith('/orgs/organizations')
+    ? jsonResponse({ data: orgs, pagination: { page: 1, limit: 100, total: 60 } })
+    : jsonResponse({ capabilities: ALL_CAPS, serviceManagementMode: 'native', orgs: orgs.map((org) => readinessFor(org)) }));
+  window.localStorage.setItem('breeze.list.u-1.organizations', JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }], pageSize: 50, sort: { key: 'name', dir: 'asc' } }));
+  window.location.hash = `#${orgs[58]!.id}`;
+  render(<OrganizationsBoardPage />);
+  await waitFor(() => expect(screen.getByTestId(`org-board-table-row-${orgs[58]!.id}`)).toHaveAttribute('data-highlighted', 'true'));
 });
