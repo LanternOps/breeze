@@ -242,7 +242,7 @@
   },
   "settingsIndex": {
     "heading": "Configuración",
-    "description": "Gestiona la configuración, los usuarios y los sitios de tu organización.",
+    "description": "Cuentas, facturación, dispositivos, IA e integraciones: todas las páginas de configuración, agrupadas y con búsqueda.",
     "cards": {
       "ticketing": {
         "title": "Tickets",
@@ -256,6 +256,9 @@
         "title": "Facturación",
         "description": "Moneda de facturación, impuestos, numeración, términos y pie de página predeterminados."
       },
+      "billingPayments": {
+        "description": "Recordatorios de pago, pago automático y comisiones de tarjeta."
+      },
       "organizations": {
         "title": "Organizaciones",
         "description": "Gestiona organizaciones, contratos y configuración de cuentas."
@@ -263,6 +266,9 @@
       "users": {
         "title": "Usuarios",
         "description": "Invita usuarios, gestiona roles y controla los permisos de acceso."
+      },
+      "roles": {
+        "description": "Define qué puede ver y cambiar cada rol."
       },
       "sso": {
         "title": "Inicio de sesión único",
@@ -276,6 +282,9 @@
         "title": "Aplicaciones conectadas",
         "description": "Revisa y revoca los clientes de IA autorizados para acceder a tu tenant."
       },
+      "integrations": {
+        "description": "Conecte Microsoft 365, contabilidad, seguridad, copias de seguridad y otros servicios."
+      },
       "officeAddinBindings": {
         "title": "Vínculos del complemento de Outlook",
         "description": "Gestiona los técnicos vinculados al complemento de Outlook y revoca el acceso."
@@ -288,18 +297,30 @@
         "title": "Plantillas de entregables",
         "description": "Define un nivel de servicio una vez y aplica sus entregables a cualquier cliente."
       },
+      "enrollmentKeys": {
+        "description": "Claves que agregan dispositivos nuevos a un sitio al instalar el agente."
+      },
+      "customFields": {
+        "description": "Campos adicionales para sus dispositivos, como una etiqueta de activo o una fecha de compra."
+      },
+      "variables": {
+        "description": "Valores y secretos que los scripts leen al ejecutarse."
+      },
       "ticketChecklistTemplates": {
         "title": "Plantillas de lista de verificación de tickets",
         "description": "Listas de pasos reutilizables que tus técnicos pueden aplicar a cualquier ticket."
       },
       "profile": {
-        "title": "Mi perfil"
+        "title": "Mi perfil",
+        "description": "Su nombre, contraseña, verificación en dos pasos, idioma y dispositivos de aprobación."
       },
       "apiKeys": {
-        "title": "Claves de API"
+        "title": "Claves de API",
+        "description": "Cree y revoque claves que los scripts y otros sistemas usan para llamar a la API de Breeze."
       },
       "partnerServicePrincipals": {
-        "title": "Entidades de servicio"
+        "title": "Entidades de servicio",
+        "description": "Cuentas para software que trabaja en sus organizaciones sin que una persona inicie sesión."
       },
       "plan": {
         "title": "Plan y funciones",
@@ -308,6 +329,24 @@
       "wispMemory": {
         "title": "Memoria de Wisp",
         "description": "Revisa, confirma y retira lo que Wisp recuerda."
+      },
+      "aiAgents": {
+        "description": "Active o desactive agentes de IA y defina qué pueden hacer por su cuenta."
+      },
+      "aiUsage": {
+        "description": "Mensajes, tokens y costo de IA, por organización."
+      },
+      "aiModels": {
+        "description": "Conecte proveedores de IA, defina precios de modelos y elija el modelo predeterminado."
+      },
+      "aiScriptAuthoring": {
+        "description": "Qué puede hacer la IA al escribir y ejecutar scripts."
+      },
+      "toolSources": {
+        "description": "Conecte herramientas externas que los agentes de IA y los flujos pueden usar."
+      },
+      "knowledgeSources": {
+        "description": "Documentos y páginas web que la IA lee para responder preguntas."
       },
       "flowLimits": {
         "title": "Límites de flujos",
@@ -326,7 +365,9 @@
       "label": "Buscar configuraciones",
       "placeholder": "Buscar configuraciones…"
     },
-    "noResults": "Ninguna configuración coincide con tu búsqueda."
+    "noResults": "Ninguna configuración coincide con tu búsqueda.",
+    "noResultsAi": "Ninguna configuración de IA coincide con la búsqueda.",
+    "openAll": "Abrir toda la configuración"
   },
   "settingsBillingPage": {
     "heading": "Configuración de facturación",

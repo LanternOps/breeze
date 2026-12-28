@@ -242,7 +242,7 @@
   },
   "settingsIndex": {
     "heading": "Impostazioni",
-    "description": "Gestisci le impostazioni, gli utenti e le sedi della tua organizzazione.",
+    "description": "Account, fatturazione, dispositivi, IA e integrazioni: tutte le pagine delle impostazioni, raggruppate e ricercabili.",
     "cards": {
       "ticketing": {
         "title": "Ticketing",
@@ -256,6 +256,9 @@
         "title": "Fatturazione",
         "description": "Valuta di fatturazione, imposte, numerazione, termini e piè di pagina predefiniti."
       },
+      "billingPayments": {
+        "description": "Promemoria di pagamento, pagamento automatico e commissioni sulle carte."
+      },
       "organizations": {
         "title": "Organizzazioni",
         "description": "Gestisci organizzazioni, contratti e impostazioni account."
@@ -263,6 +266,9 @@
       "users": {
         "title": "Utenti",
         "description": "Invita utenti, gestisci ruoli e controlla i permessi di accesso."
+      },
+      "roles": {
+        "description": "Definisci cosa può vedere e modificare ogni ruolo."
       },
       "sso": {
         "title": "Single Sign-On",
@@ -276,6 +282,9 @@
         "title": "App connesse",
         "description": "Rivedi e revoca i client AI autorizzati ad accedere al tuo tenant."
       },
+      "integrations": {
+        "description": "Collega Microsoft 365, contabilità, sicurezza, backup e altri servizi."
+      },
       "officeAddinBindings": {
         "title": "Associazioni componente aggiuntivo Outlook",
         "description": "Gestisci i tecnici associati al componente aggiuntivo di Outlook e revoca l'accesso."
@@ -288,18 +297,30 @@
         "title": "Modelli di deliverable",
         "description": "Definisci un livello di servizio una volta e applica i suoi deliverable a qualsiasi cliente."
       },
+      "enrollmentKeys": {
+        "description": "Chiavi che aggiungono nuovi dispositivi a un sito quando si installa l’agente."
+      },
+      "customFields": {
+        "description": "Campi aggiuntivi per i dispositivi, come un’etichetta di inventario o una data di acquisto."
+      },
+      "variables": {
+        "description": "Valori e segreti che gli script leggono durante l’esecuzione."
+      },
       "ticketChecklistTemplates": {
         "title": "Modelli di checklist per i ticket",
         "description": "Elenchi di passaggi riutilizzabili che i tuoi tecnici possono applicare a qualsiasi ticket."
       },
       "profile": {
-        "title": "Il mio profilo"
+        "title": "Il mio profilo",
+        "description": "Il tuo nome, password, accesso a due fattori, lingua e dispositivi di approvazione."
       },
       "apiKeys": {
-        "title": "Chiavi API"
+        "title": "Chiavi API",
+        "description": "Crea e revoca le chiavi con cui script e altri sistemi chiamano l’API di Breeze."
       },
       "partnerServicePrincipals": {
-        "title": "Entità servizio"
+        "title": "Entità servizio",
+        "description": "Account per software che operano nelle tue organizzazioni senza l’accesso di una persona."
       },
       "plan": {
         "title": "Piano e funzionalità",
@@ -308,6 +329,24 @@
       "wispMemory": {
         "title": "Memoria di Wisp",
         "description": "Controlla, conferma e ritira ciò che Wisp ricorda."
+      },
+      "aiAgents": {
+        "description": "Attiva o disattiva gli agenti IA e definisci cosa possono fare da soli."
+      },
+      "aiUsage": {
+        "description": "Messaggi, token e costi dell’IA, per organizzazione."
+      },
+      "aiModels": {
+        "description": "Collega i provider IA, imposta i prezzi dei modelli e scegli il modello predefinito."
+      },
+      "aiScriptAuthoring": {
+        "description": "Cosa può fare l’IA quando scrive ed esegue gli script."
+      },
+      "toolSources": {
+        "description": "Collega strumenti esterni che agenti IA e flussi possono usare."
+      },
+      "knowledgeSources": {
+        "description": "Documenti e pagine web che l’IA legge per rispondere alle domande."
       },
       "flowLimits": {
         "title": "Limiti dei flussi",
@@ -326,7 +365,9 @@
       "label": "Cerca impostazioni",
       "placeholder": "Cerca impostazioni…"
     },
-    "noResults": "Nessuna impostazione corrisponde alla ricerca."
+    "noResults": "Nessuna impostazione corrisponde alla ricerca.",
+    "noResultsAi": "Nessuna impostazione IA corrisponde alla ricerca.",
+    "openAll": "Apri tutte le impostazioni"
   },
   "settingsBillingPage": {
     "heading": "Impostazioni di fatturazione",
