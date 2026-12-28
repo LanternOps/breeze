@@ -205,10 +205,12 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
           ))}
         </div>
 
-        {!needsConfirm && !rehearsalBlocked && size && (
+        {!needsConfirm && !rehearsalBlocked && (
           <div className="mt-4 space-y-1 text-sm">
             <p className="font-medium text-foreground">
-              {t('dRDashboard.runFacts', { type: drTypeLabel(t, executionType), plan: plan.name, count: size.devices })}
+              {size
+                ? t('dRDashboard.runFacts', { type: drTypeLabel(t, executionType), plan: plan.name, count: size.devices })
+                : t('dRDashboard.runFactsUncounted', { type: drTypeLabel(t, executionType), plan: plan.name })}
             </p>
             <p className="text-muted-foreground">{t('dRDashboard.rehearsalEffect')}</p>
           </div>

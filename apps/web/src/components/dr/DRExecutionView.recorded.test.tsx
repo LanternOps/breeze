@@ -149,6 +149,20 @@ describe('opening another execution (#14917 F5)', () => {
     expect(screen.getByText('Plan of e-2')).toBeInTheDocument();
   });
 
+  it('never lets an older answer of the same execution replace a newer one', async () => {
+    const pending: Array<(response: Response) => void> = [];
+    let hold = false;
+    serve({ '/dr/executions/e-1': () => (hold ? new Promise<Response>((resolve) => { pending.push(resolve); }) : json({ data: execution('e-1') })) });
+    render(<DRExecutionView open executionId="e-1" onClose={() => {}} />);
+    await screen.findByText('Plan of e-1');
+    hold = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await act(async () => pending[1]!(json({ data: execution('e-1', { status: 'aborted' }) })));
+    await act(async () => pending[0]!(json({ data: execution('e-1', { status: 'running' }) })));
+    expect(screen.getByTestId('dr-execution-status')).toHaveTextContent('Aborted');
+  });
+
   it('keeps the execution and says it is not current when a refresh fails', async () => {
     let broken = false;
     serve({ '/dr/executions/e-1': () => (broken ? json({}, 500) : json({ data: execution('e-1') })) });

@@ -220,6 +220,8 @@ export default function DRPlanEditor({
   const [description, setDescription] = useState('');
   const [rpoTargetMinutes, setRpoTargetMinutes] = useState('60');
   const [rtoTargetMinutes, setRtoTargetMinutes] = useState('240');
+  /** The status as it is stored: only a change of it is sent. */
+  const [storedStatus, setStoredStatus] = useState<string>();
   const [status, setStatus] = useState<'draft' | 'active' | 'archived'>('draft');
   const [groups, setGroups] = useState<DRGroupForm[]>([createEmptyGroup()]);
   const [groupReadiness, setGroupReadiness] = useState<Record<string, boolean>>({});
@@ -277,6 +279,7 @@ export default function DRPlanEditor({
         if (cancelled) return;
         setName(plan.name ?? '');
         setDescription(plan.description ?? '');
+        setStoredStatus(plan.status);
         setStatus((plan.status as 'draft' | 'active' | 'archived') ?? 'draft');
         setRpoTargetMinutes(plan.rpoTargetMinutes ? `${plan.rpoTargetMinutes}` : '');
         setRtoTargetMinutes(plan.rtoTargetMinutes ? `${plan.rtoTargetMinutes}` : '');
@@ -416,7 +419,7 @@ export default function DRPlanEditor({
     };
 
     // A new plan and its groups are one request and one transaction: a refusal
-    // leaves nothing behind, so saving the same form again makes the one plan.
+    // leaves nothing behind, so saving the same form after one makes the one plan.
     if (!planId) {
       try {
         setSaving(true);
@@ -459,11 +462,12 @@ export default function DRPlanEditor({
         request: () =>
           fetchWithAuth(`/dr/plans/${planId}`, {
             method: 'PATCH',
-            body: JSON.stringify({ ...planBody, status }),
+            body: JSON.stringify({ ...planBody, ...(status !== storedStatus && { status }) }),
           }),
         errorFallback: 'Failed to update plan',
       });
       wroteSomething = true;
+      setStoredStatus(status);
 
       // Ids of the groups in this form that exist, by form key. A removed group is
       // not among them, so nothing keeps depending on it.
@@ -572,6 +576,7 @@ export default function DRPlanEditor({
     rpoTargetMinutes,
     rtoTargetMinutes,
     status,
+    storedStatus,
     t,
   ]);
 

@@ -264,6 +264,22 @@ describe('saving changes to a recovery plan (#14917 F1, F2)', () => {
     });
   });
 
+  it('writes the status only when it was changed here, so a plan archived meanwhile stays archived', async () => {
+    const writes = serve({ '/dr/plans/plan-1': () => json({ data: plan() }) });
+    const onSaved = vi.fn();
+    render(<DRPlanEditor open planId="plan-1" onClose={vi.fn()} onSaved={onSaved} />);
+    fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'Corrected' } });
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(writes[0]!.body).toMatchObject({ description: 'Corrected' });
+    expect(writes[0]!.body).not.toHaveProperty('status');
+
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'active' } });
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    expect(writes[1]!.body).toMatchObject({ status: 'active' });
+  });
+
   it('drops the dependency on a group that is removed', async () => {
     const writes = serve({
       '/dr/plans/plan-1': () => json({ data: plan([group(1), group(2, { dependsOnGroupId: 'group-1' })]) }),

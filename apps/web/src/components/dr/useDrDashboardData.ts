@@ -79,7 +79,7 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   const [more, setMore] = useState<'idle' | 'loading' | 'failed' | 'nothing'>('idle');
 
   // Reads overlap (polling, Refresh, a save): an older answer never replaces a newer one.
-  const planReads = useRef({ started: 0, applied: 0 });
+  const planReads = useRef({ started: 0, applied: 0, listed: 0 });
   const executionReads = useRef({ started: 0, applied: 0 });
   const heldRows = useRef(0);
   heldRows.current = executions.data?.rows.length ?? 0;
@@ -107,11 +107,13 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     }
     if (!supersedes()) return;
     planReads.current.applied = read;
+    planReads.current.listed = read;
     setPlans({ data: rows, error: null, readAt: new Date().toISOString() });
 
     // Not awaited: the plans are shown while their groups are counted.
     void Promise.allSettled(rows.map((plan) => readPlanSize(plan.id))).then((sizes) => {
-      if (planReads.current.applied !== read) return;
+      // Of the list on screen, also when a later read of it failed.
+      if (planReads.current.listed !== read) return;
       setPlanSizes(Object.fromEntries(
         sizes.map((size, index) => [rows[index]!.id, size.status === 'fulfilled' ? size.value : null])
       ));

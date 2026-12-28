@@ -43,7 +43,7 @@ export function DRArchivePlanDialog({ plan, devices, onClose, onArchived }: {
       onClose={() => { if (!archiving) onClose(); }}
       onConfirm={() => void archive()}
       title={t('dRDashboard.archiveTitle')}
-      message={devices === undefined ? plan.name : t('dRDashboard.planFacts', { name: plan.name, count: devices })}
+      message={devices === undefined ? t('dRDashboard.planFactsUncounted', { name: plan.name }) : t('dRDashboard.planFacts', { name: plan.name, count: devices })}
       confirmLabel={t('dRDashboard.archive')}
       isLoading={archiving}
       dialogTestId="dr-archive-dialog"

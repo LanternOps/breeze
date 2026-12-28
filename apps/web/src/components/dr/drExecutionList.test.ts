@@ -16,6 +16,13 @@ describe('the loaded execution list', () => {
     expect(mergeRefreshed(list(rows(5, 1), 'after-1'), list(rows(6, 2), 'after-2'), 5)).toEqual(list(rows(6, 1), 'after-1'));
   });
 
+  // The server words the same place differently in each answer; a page asked for from the old words still fits.
+  it('keeps where to go on when the refresh ends at the same row', () => {
+    const held = list(rows(5, 1), 'after-1');
+    const refreshed = mergeRefreshed(held, list(rows(5, 1), 'after-1-again'), 5);
+    expect(appendExecutions(refreshed, 'after-1', list([row(0)], null))).toEqual(list(rows(5, 0), null));
+  });
+
   it('takes the fresh page alone when the two do not meet, or when it holds everything', () => {
     expect(mergeRefreshed(list(rows(5, 1), 'after-1'), list(rows(20, 16), 'after-16'), 5)).toEqual(list(rows(20, 16), 'after-16'));
     expect(mergeRefreshed(list(rows(5, 1), 'after-1'), list(rows(5, 3), null), 5)).toEqual(list(rows(5, 3), null));

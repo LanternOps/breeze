@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import backup from '../../locales/en/backup.json';
 
 // Source-reference assertions for Beta placements with no render harness: the
 // two `.astro` headers. They prove the placement exists, not that it renders.
@@ -46,7 +47,8 @@ describe('one Beta badge per feature on a screen', () => {
     const src = component('dr/DRDashboard.tsx');
     expect(badgeCount(src, 'dr_plans')).toBe(1);
     expect(src).not.toMatch(/<MaturityBadge[^>]*variant="banner"/);
-    expect(src).toContain('Disaster Recovery orchestration is in early access');
+    expect(src).toContain("t('dRDashboard.earlyAccess')");
+    expect(backup.dRDashboard.earlyAccess).toContain('Disaster Recovery orchestration is in early access');
   });
 });
 

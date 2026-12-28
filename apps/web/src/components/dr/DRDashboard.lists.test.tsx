@@ -122,6 +122,14 @@ describe('who started an execution (F14)', () => {
     expect(executionsTable().queryByText(/^user-/)).toBeNull();
   });
 
+  it('does not call a person unknown whose name could not be read', async () => {
+    answers['/users/user-ann'] = () => json({}, 500);
+    render(<DRDashboard />);
+    await openTab('Executions');
+    await waitFor(() => expect(startedBy('e-1').getByText('Name could not be loaded')).toBeInTheDocument());
+    expect(startedBy('e-4').getByText('Unknown user')).toBeInTheDocument();
+  });
+
   it('asks for no name the viewer may not read', async () => {
     state.permissions = [{ resource: 'devices', action: 'read' }];
     render(<DRDashboard />);
@@ -257,8 +265,67 @@ describe('on a phone', () => {
   });
 });
 
+describe('two reads of the same list', () => {
+  const deferred = () => {
+    let answer!: (response: Response) => void;
+    return { response: new Promise<Response>((resolve) => { answer = resolve; }), answer: (r: Response) => act(async () => answer(r)) };
+  };
+
+  it('never lets the older answer of the executions replace the newer one', async () => {
+    render(<DRDashboard />);
+    await openTab('Executions');
+    await screen.findByTestId('dr-executions-row-e-1');
+    const [older, newer] = [deferred(), deferred()];
+    for (const read of [older, newer]) {
+      answers[LIST] = () => read.response;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    }
+    await newer.answer(list(execution('e-1', HQ, { status: 'aborted' }))());
+    await older.answer(list(execution('e-1', HQ, { status: 'running' }))());
+    expect(executionsTable().getByText('Aborted')).toBeInTheDocument();
+    expect(executionsTable().queryByText('Running')).toBeNull();
+  });
+
+  it('never lets the older answer of the plans replace the newer one', async () => {
+    render(<DRDashboard />);
+    await screen.findByRole('table', { name: 'Plans' });
+    const [older, newer] = [deferred(), deferred()];
+    for (const read of [older, newer]) {
+      answers['/dr/plans'] = () => read.response;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    }
+    await newer.answer(json({ data: [plan(HQ, 'Renamed')] }));
+    await older.answer(json({ data: [plan(HQ, 'Head office')] }));
+    expect(plansTable().getByText('Renamed')).toBeInTheDocument();
+  });
+
+  it('keeps the group counts that are still being read when a refresh fails', async () => {
+    const size = deferred();
+    answers[`/dr/plans/${HQ}`] = () => size.response;
+    render(<DRDashboard />);
+    await screen.findByRole('table', { name: 'Plans' });
+    answers['/dr/plans'] = () => json({}, 503);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByTestId('dr-plans-stale');
+    await size.answer(json({ data: { groups: [{ id: 'g-1', name: 'One', devices: ['d-1'], restoreConfig: REBUILD }] } }));
+    await waitFor(() => expect(planRow('Head office').getByTestId('dr-plan-group-count')).toHaveTextContent('1'));
+  });
+});
+
 describe('the address', () => {
-  it('opens the execution it names, and Back or Close leaves the list as it was', async () => {
+  it('goes Back from an open execution to the filtered list it was opened from', async () => {
+    answers[`${LIST}&planId=${HQ}`] = list(execution('e-1', HQ));
+    window.history.replaceState(null, '', `/dr#executions&plan=${HQ}`);
+    render(<DRDashboard />);
+    fireEvent.click(within(await screen.findByTestId('dr-executions-row-e-1')).getByRole('button', { name: 'View' }));
+    expect(window.location.hash).toBe(`#executions/e-1&plan=${HQ}`);
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByText('Viewing e-1')).toBeNull());
+    expect(window.location.hash).toBe(`#executions&plan=${HQ}`);
+    expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(HQ);
+  });
+
+  it('opens the execution it names, and Close leaves the list as it was', async () => {
     window.history.replaceState(null, '', '/dr#executions/e-1');
     render(<DRDashboard />);
     expect(await screen.findByText('Viewing e-1')).toBeInTheDocument();
@@ -353,6 +420,20 @@ describe('the start of a run says what it reaches', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/Rehearsal.*Head office.*3 devices/)).toBeInTheDocument();
     expect(dialog.getByText(/Nothing is restored onto the devices of the plan/)).toBeInTheDocument();
+  });
+
+  it('says that the number of devices is not known, before a rehearsal and before archiving', async () => {
+    answers[`/dr/plans/${HQ}`] = () => json({}, 500);
+    render(<DRDashboard />);
+    await screen.findByTestId('dr-plan-groups-failed');
+    fireEvent.click(planRow('Head office').getByRole('button', { name: 'Execute' }));
+    const start = within(await screen.findByRole('dialog'));
+    expect(start.getByText('Rehearsal, plan "Head office". The number of its devices is not known.')).toBeInTheDocument();
+    expect(start.getByText(/Nothing is restored onto the devices of the plan/)).toBeInTheDocument();
+    fireEvent.click(start.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(menuOf('Head office').getByRole('menuitem', { name: 'Archive' }));
+    const archive = within(await screen.findByRole('dialog', { name: 'Archive this plan?' }));
+    expect(archive.getByText('Plan "Head office". The number of its devices is not known.')).toBeInTheDocument();
   });
 
   it('says before a failover how many of the devices are offline', async () => {

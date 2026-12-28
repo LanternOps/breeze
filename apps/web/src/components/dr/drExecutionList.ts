@@ -11,7 +11,7 @@ export const EXECUTION_PAGE_SIZE = 100;
 /** The most rows the list answers at once. */
 const EXECUTION_MAX_LIMIT = 500;
 
-/** A refresh covers every row on screen, so that none of them goes stale. */
+/** A refresh covers the rows on screen, as far as the server answers at once. */
 export const refreshLimit = (loaded: number): number =>
   Math.min(EXECUTION_MAX_LIMIT, Math.max(EXECUTION_PAGE_SIZE, loaded));
 
@@ -37,8 +37,10 @@ export function mergeRefreshed<T extends Row>(
     older = held.rows.filter((row) => !known.has(row.id) && (!last || Date.parse(row.createdAt) <= Date.parse(last.createdAt)));
   } else {
     const meetsAt = held.rows.findIndex((row) => row.id === last?.id);
-    older = meetsAt === -1 ? [] : held.rows.slice(meetsAt + 1);
-    if (older.length === 0) return fresh;
+    if (meetsAt === -1 || !held.nextCursor) return fresh;
+    // Also where they end at the same row: the server words one place differently
+    // each time, and a page under way was asked for with the held words.
+    older = held.rows.slice(meetsAt + 1);
   }
   return { rows: [...fresh.rows, ...older], hasMore: held.hasMore, nextCursor: held.nextCursor };
 }

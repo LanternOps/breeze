@@ -132,7 +132,7 @@ function DRDashboardInner() {
             {plans?.some((plan) => planSizes[plan.id] === null) && (
               <ErrorState testId="dr-plan-groups-failed" title={t('dRDashboard.someGroupsUnread')} onRetry={() => void fetchPlans()} />
             )}
-            {!plans && !planRead.error && <LoadingState layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />}
+            {!plans && !planRead.error && <LoadingState testId="dr-plans-loading" layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />}
             {plans?.length === 0 && (
               <EmptyState title={t('dRDashboard.noPlansTitle')} description={canWrite ? t('dRDashboard.noPlansHint') : undefined} />
             )}
@@ -190,7 +190,7 @@ function DRDashboardInner() {
               {statusFilter(EXECUTION_STATUSES)}
             </div>
             {!executions && !executionRead.error && (
-              <LoadingState layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />
+              <LoadingState testId="dr-executions-loading" layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />
             )}
             {executions?.rows.length === 0 && (executions.hasMore ? (
               <EmptyState title={t('dRDashboard.executionsSearchedInPart')} />
