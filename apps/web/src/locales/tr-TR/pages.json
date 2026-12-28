@@ -49,7 +49,7 @@
     "jobsDetail": "İşi Düzenle",
     "jobs": "İşler",
     "jobsNew": "Yeni İş",
-    "backup": "Yedekleme",
+    "backup": "Cihaz Yedekleme",
     "billingInvoices": "Faturalar",
     "billingInvoicesDetail": "Fatura",
     "billingQuotes": "Teklifler",
@@ -342,7 +342,6 @@
     "description": "Bu organizasyonun faturalarında kullanılan vergi kimliği ve fatura adresi."
   },
   "alertsCorrelationsPage": {
-    "heading": "Uyarı Korelasyonları",
     "description": "Gruplandırılmış uyarı olaylarını, paylaşılan kanıtları ve talep üzerine kök neden analizini (RCA) inceleyin."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Bu özellik beta aşamasındadır. Çalışır, ancak değişebilir ve her yapılandırmada test edilmemiştir."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Teslimat"
   }
 }

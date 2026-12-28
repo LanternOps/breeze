@@ -213,7 +213,6 @@
     "storageUsageTrendByProviderOverTime": "Tendance de l’utilisation du stockage par fournisseur au fil du temps",
     "providerUsageHistoryChart": "Graphique historique d’utilisation des fournisseurs",
     "total": "Total",
-    "backupOverview": "Aperçu de la sauvegarde",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Surveillez la couverture de protection, les tendances de stockage et l’activité récente.",
     "runAllBackups": "Faites fonctionner toutes les sauvegardes",
     "noBackupMetricsYetConfigureABackupPolicy": "Pas encore de métriques de sauvegarde. Configurez une politique de sauvegarde pour commencer à suivre la couverture de protection.",

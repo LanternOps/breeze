@@ -1,74 +1,110 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Retired BullMQ queues (portal registration W10 #11387, plan D4): deleting a
-// repeatable job's code leaves its repeat key (and the next delayed
-// occurrence) in Redis. The cleanup removes both, idempotently, at boot.
-
+/** What it does to real queues: `__tests__/integration/retiredQueues.integration.test.ts`. */
 const h = vi.hoisted(() => ({
-  repeatables: new Map<string, Array<{ name: string; key: string }>>(),
-  removed: [] as Array<{ queue: string; key: string }>,
-  drained: [] as Array<{ queue: string; delayed: boolean }>,
+  opened: [] as string[],
   closed: [] as string[],
   failQueue: null as string | null,
+  /** Answers of `exists`, first the look before the cleanup. */
+  leftovers: [] as number[],
 }));
 
 vi.mock('bullmq', () => ({
   Queue: class {
-    constructor(public name: string) {}
-    async getRepeatableJobs() {
-      if (h.failQueue === this.name) throw new Error('redis down');
-      return h.repeatables.get(this.name) ?? [];
+    constructor(public name: string) { h.opened.push(name); }
+    get client() {
+      return h.failQueue === this.name
+        ? Promise.reject(new Error('redis down'))
+        : Promise.resolve({ exists: async () => h.leftovers.shift() ?? 0 });
     }
-    async removeRepeatableByKey(key: string) {
-      h.removed.push({ queue: this.name, key });
-      h.repeatables.set(this.name, (h.repeatables.get(this.name) ?? []).filter((r) => r.key !== key));
-      return true;
-    }
-    async drain(delayed: boolean) { h.drained.push({ queue: this.name, delayed }); }
+    toKey(type: string) { return `bull:${this.name}:${type}`; }
+    async getRepeatableJobs() { return []; }
+    async getJobCountByTypes() { return 7; }
+    async obliterate() { throw new Error('Cannot obliterate non-paused queue'); }
     async close() { h.closed.push(this.name); }
   },
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
 
-import { RETIRED_QUEUES, cleanupRetiredQueues } from './retiredQueues';
+import { RETIRED_QUEUES, cleanupRetiredQueues, initializeRetiredQueueCleanup, shutdownRetiredQueueCleanup } from './retiredQueues';
+
+const NAMES = RETIRED_QUEUES.map(({ name }) => name);
 
 beforeEach(() => {
-  h.repeatables.clear();
-  h.removed = [];
-  h.drained = [];
+  h.opened = [];
   h.closed = [];
   h.failQueue = null;
+  h.leftovers = [];
 });
 
 describe('retired BullMQ queues', () => {
-  it('lists the W10 portal identity drift report queue', () => {
-    expect(RETIRED_QUEUES.map((q) => q.name)).toContain('portal-identity-reconcile');
+  it('lists the deleted drift report and the five queues nobody reads, each with a reason', () => {
+    expect(NAMES).toEqual([
+      'portal-identity-reconcile',
+      'invoice-events', 'quote-events', 'catalog-events', 'time-entry-events', 'agreement-events',
+    ]);
     for (const q of RETIRED_QUEUES) expect(q.reason.length, q.name).toBeGreaterThan(10);
   });
 
-  it('removes every repeatable, drains waiting + delayed jobs and closes the queue', async () => {
-    h.repeatables.set('portal-identity-reconcile', [{ name: 'portal-identity-reconcile', key: 'k1' }, { name: 'other', key: 'k2' }]);
-    const result = await cleanupRetiredQueues();
-    expect(h.removed).toEqual([
-      { queue: 'portal-identity-reconcile', key: 'k1' },
-      { queue: 'portal-identity-reconcile', key: 'k2' },
-    ]);
-    expect(h.drained).toContainEqual({ queue: 'portal-identity-reconcile', delayed: true });
-    expect(h.closed).toContain('portal-identity-reconcile');
-    expect(result).toContainEqual({ queue: 'portal-identity-reconcile', repeatablesRemoved: 2 });
+  it('no other API code names one of them', () => {
+    const root = resolve(__dirname, '..');
+    const naming: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (!['node_modules', 'dist', '__tests__'].includes(entry.name)) walk(path);
+        } else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.test.ts') && !path.endsWith('jobs/retiredQueues.ts')) {
+          const text = readFileSync(path, 'utf8');
+          if (NAMES.some((name) => text.includes(`'${name}'`) || text.includes(`"${name}"`))) naming.push(path.slice(root.length + 1));
+        }
+      }
+    };
+    walk(root);
+    expect(naming).toEqual([]);
   });
 
-  it('is idempotent: a second run removes nothing and still succeeds', async () => {
-    h.repeatables.set('portal-identity-reconcile', [{ name: 'portal-identity-reconcile', key: 'k1' }]);
-    await cleanupRetiredQueues();
-    const second = await cleanupRetiredQueues();
-    expect(second).toContainEqual({ queue: 'portal-identity-reconcile', repeatablesRemoved: 0 });
+  it('a Redis failure on one queue is reported, never thrown, and every queue is closed', async () => {
+    h.failQueue = 'invoice-events';
+    const result = await cleanupRetiredQueues();
+    expect(result).toHaveLength(NAMES.length);
+    expect(result).toContainEqual({ queue: 'invoice-events', repeatablesRemoved: 0, jobsRemoved: 0, error: 'redis down' });
+    expect(result.filter(({ error }) => error)).toHaveLength(1);
+    expect(h.closed).toEqual(NAMES);
+  });
+});
+
+describe('a cleanup step that fails', () => {
+  it('is fine when another process has emptied the queue meanwhile', async () => {
+    h.leftovers = [1, 0];
+    expect((await cleanupRetiredQueues())[0]).toEqual({ queue: NAMES[0], repeatablesRemoved: 0, jobsRemoved: 7 });
   });
 
-  it('a Redis failure on one queue is reported, never thrown (boot continues), and the queue is closed', async () => {
-    h.failQueue = 'portal-identity-reconcile';
-    const result = await cleanupRetiredQueues();
-    expect(result).toContainEqual({ queue: 'portal-identity-reconcile', repeatablesRemoved: 0, error: 'redis down' });
-    expect(h.closed).toContain('portal-identity-reconcile');
+  it('is reported when something is left', async () => {
+    h.leftovers = [1, 1];
+    expect((await cleanupRetiredQueues())[0]).toEqual({
+      queue: NAMES[0], repeatablesRemoved: 0, jobsRemoved: 0, error: 'Cannot obliterate non-paused queue',
+    });
+  });
+});
+
+describe('the cleanup loop', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(async () => {
+    await shutdownRetiredQueueCleanup();
+    vi.useRealTimers();
+  });
+
+  it('does not hold up the start, runs again every hour, and stops at shutdown', async () => {
+    expect(initializeRetiredQueueCleanup()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.opened).toEqual(NAMES);
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(h.opened).toHaveLength(2 * NAMES.length);
+    await shutdownRetiredQueueCleanup();
+    await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000);
+    expect(h.opened).toHaveLength(2 * NAMES.length);
   });
 });

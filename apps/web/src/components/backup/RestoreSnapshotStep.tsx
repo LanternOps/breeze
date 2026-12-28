@@ -236,7 +236,7 @@ export default function RestoreSnapshotStep({
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectASnapshot')}</h3>
+        <h3 className="text-base font-semibold text-foreground">{t('restoreWizard.selectASnapshot')}</h3>
         <p className="text-sm text-muted-foreground">
           {t('restoreWizard.chooseTheRecoveryPointYouWantToRestore')} </p>
       </div>
