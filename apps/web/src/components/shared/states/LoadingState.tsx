@@ -42,6 +42,8 @@ export interface LoadingStateProps {
   layout: 'rows' | 'record' | 'cards' | 'block';
   /** Cells per row; `rows` only. */
   columns?: number;
+  /** The header is a card, as `RecordHeader` draws it; `record` only. */
+  framed?: boolean;
   /** Rows, cards, or lines of a block. */
   rows?: number;
   /** What is loading, for screen readers. Defaults to "Loading…". */
@@ -53,7 +55,7 @@ export interface LoadingStateProps {
  * The first load of a region. Draws nothing for the first 300 ms, so a fast
  * answer never flashes a skeleton; after a Retry in a `StateRegion` it is drawn at once.
  */
-export function LoadingState({ layout, columns = 4, rows, label, testId }: LoadingStateProps): JSX.Element | null {
+export function LoadingState({ layout, columns = 4, rows, framed = false, label, testId }: LoadingStateProps): JSX.Element | null {
   const { t } = useTranslation('common');
   const region = useStateRegion();
   const [retrying] = useState(() => region?.isRetrying() ?? false);
@@ -62,7 +64,7 @@ export function LoadingState({ layout, columns = 4, rows, label, testId }: Loadi
   if (layout === 'rows') return <ListSkeleton columnCount={columns} rows={rows} label={label} testId={testId} />;
   return (
     <div role="status" aria-label={label ?? t('stateParts.loading')} data-state-loading="" data-testid={testId}>
-      {SHAPES[layout](testId, rows)}
+      {SHAPES[layout](testId, rows, framed)}
     </div>
   );
 }
@@ -75,11 +77,11 @@ const block = (testId: string, rows = 3): ReactNode => (
   </div>
 );
 
-const SHAPES: Record<'record' | 'cards' | 'block', (testId: string, rows?: number) => ReactNode> = {
+const SHAPES: Record<'record' | 'cards' | 'block', (testId: string, rows?: number, framed?: boolean) => ReactNode> = {
   // Title, identity line and one action; the tab strip; the first panel.
-  record: (testId, rows) => (
+  record: (testId, rows, framed) => (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4" data-testid={`${testId}-header`}>
+      <div className={`flex items-start justify-between gap-4${framed ? ' rounded-lg border bg-card p-6 shadow-xs max-md:p-4' : ''}`} data-testid={`${testId}-header`}>
         <div className="min-w-0 flex-1 space-y-2">
           <div className={`h-7 w-64 max-w-full ${BONE}`} />
           <div className={`h-4 w-40 max-w-full ${BONE}`} />

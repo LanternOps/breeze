@@ -35,6 +35,9 @@ import { useBulkSelection } from '../billing/bulk/useBulkSelection';
 import { BulkActionBar } from '../billing/bulk/BulkActionBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
+import { ActionMenu } from '../shared/ActionMenu';
 import { useStableT } from '@/lib/i18n/useStableT';
 import HashLink from '@/components/shared/HashLink';
 
@@ -271,29 +274,46 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
     );
   }
 
+  const headerActions = (
+    <>
+      {can('contracts', 'write') && (
+        <a
+          href={newContractHref}
+          data-testid="new-contract-btn"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+        >
+          {t('contracts.contractsList.newContract')}
+        </a>
+      )}
+      {/* Inside an organization's record the host owns the hash that opens the report. */}
+      {!lockedOrgId && (
+        <ActionMenu
+          label={t('common:recordPage.moreActions')}
+          testId="contracts-menu"
+          items={[{
+            id: 'currency-mismatches',
+            label: t('contracts.currencyMismatches.title'),
+            testId: 'contracts-menu-currency-mismatches',
+            onSelect: () => { window.location.hash = 'tab=currency-mismatches'; },
+          }]}
+        />
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-6" data-testid="contracts-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          {lockedOrgId ? (
+      {lockedOrgId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
             <h2 className="text-lg font-semibold">{t('contracts.contractsList.title')}</h2>
-          ) : (
-            <h1 className="text-xl font-semibold">{t('contracts.contractsList.title')}</h1>
-          )}
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('contracts.contractsList.description')}
-          </p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('contracts.contractsList.description')}</p>
+          </div>
+          <div className="flex items-center gap-2">{headerActions}</div>
         </div>
-        {can('contracts', 'write') && (
-          <a
-            href={newContractHref}
-            data-testid="new-contract-btn"
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            {t('contracts.contractsList.newContract')}
-          </a>
-        )}
-      </div>
+      ) : (
+        <PageHeader title={t('contracts.contractsList.title')} description={t('contracts.contractsList.description')} actions={headerActions} headingTestId="contracts-heading" />
+      )}
 
       {mismatches && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
@@ -484,7 +504,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
                           </a>
                         )}
                       </td>
-                      {!lockedOrgId && <td className="px-3 py-3">{orgName(ctr.orgId)}</td>}
+                      {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={ctr.orgId} name={orgName(ctr.orgId)} tone="muted" /></td>}
                       <td className="px-3 py-3">
                         <StatusPill
                           role={CONTRACT_STATUS_ROLES[ctr.status].role}
@@ -536,7 +556,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       <ConfirmDialog
         open={cancelOpen}
         onClose={() => setCancelOpen(false)}
-        onConfirm={() => { setCancelOpen(false); void runBulkContracts('/contracts/bulk-cancel', 'cancelled'); }}
+        onConfirm={() => { setCancelOpen(false); void runBulkContracts('/contracts/bulk-cancel', t('contracts.contractsList.toast.cancelledVerb')); }}
         title={t('contracts.contractsList.cancelConfirm.title')}
         message={t('contracts.contractsList.cancelConfirm.message', { count: bulk.size })}
         confirmLabel={t('contracts.contractsList.cancelConfirm.confirm')}
@@ -546,7 +566,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       <ConfirmDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        onConfirm={() => { setDeleteOpen(false); void runBulkContracts('/contracts/bulk-delete', 'deleted'); }}
+        onConfirm={() => { setDeleteOpen(false); void runBulkContracts('/contracts/bulk-delete', t('contracts.contractsList.toast.deletedVerb')); }}
         title={t('contracts.contractsList.deleteConfirm.title')}
         message={t('contracts.contractsList.deleteConfirm.message', {
           count: selectedDraftCount,

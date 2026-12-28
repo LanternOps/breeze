@@ -18,6 +18,11 @@ import type { ContractDetail as ContractDetailData, ContractStatus } from '../..
 type Perm = { resource: string; action: string };
 const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
+const sharedDialog = vi.hoisted(() => vi.fn());
+vi.mock('../billing/ChangeCurrencyDialog', async (importOriginal) => {
+  const { default: Real } = await importOriginal<typeof import('../billing/ChangeCurrencyDialog')>();
+  return { default: (props: Parameters<typeof Real>[0]) => { sharedDialog(props); return <Real {...props} />; } };
+});
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
@@ -84,6 +89,12 @@ beforeEach(() => {
 });
 
 describe('ContractDetail — active-contract currency restamp (#3778)', () => {
+  it('asks in the dialog that invoices and quotes use', async () => {
+    render(<ContractDetail detail={detail('active')} onChanged={vi.fn()} />);
+    await openDialog();
+    expect(sharedDialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, testIdPrefix: 'contract-currency' }));
+  });
+
   it('hides the action without contracts:manage', async () => {
     state.permissions = [{ resource: 'contracts', action: 'write' }];
     render(<ContractDetail detail={detail('active')} onChanged={vi.fn()} />);

@@ -23,6 +23,8 @@ import { SortableTh } from './shared/SortableTh';
 import { ApproximateMoneyLine } from './shared/ApproximateMoneyLine';
 import { DataCard, CardField } from '../shared/ResponsiveTable';
 import AccessDenied from '../shared/AccessDenied';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import {
   type InvoiceStatus,
   type InvoiceSummary,
@@ -390,7 +392,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         const { succeeded, skipped, failed } = result.data;
         showToast(
           skipped + failed > 0
-            ? { type: 'warning', message: t('invoicesPage.bulk.partial', { succeeded, verb, skipped, failedText: failed ? `, ${failed} failed` : '' }) }
+            ? { type: 'warning', message: t('invoicesPage.bulk.partial', { succeeded, verb, skipped, failedText: failed ? t('invoicesPage.bulk.failedSuffix', { failed }) : '' }) }
             : { type: 'success', message: t('invoicesPage.bulk.success', { succeeded, verb }) },
         );
         bulk.clear();
@@ -481,42 +483,44 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     );
   }
 
+  const headerActions = (
+    <>
+      {!lockedOrgId && !isOrgScoped && can('tickets', 'read') && can('time_entries', 'read') && (
+        <button
+          type="button"
+          onClick={() => setExportOpen(true)}
+          data-testid="invoices-export-billables-open"
+          className="inline-flex h-10 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-muted/40"
+        >
+          {t('invoicesPage.exportBillables')}
+        </button>
+      )}
+      {can('invoices', 'write') && (
+        <button
+          type="button"
+          onClick={openAssemble}
+          data-testid="invoices-assemble-open"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+        >
+          {t('invoicesPage.newInvoice')}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-5" data-testid="invoices-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          {lockedOrgId ? (
+      {lockedOrgId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
             <h2 className="text-lg font-semibold">{t('invoicesPage.title')}</h2>
-          ) : (
-            <h1 className="text-xl font-semibold">{t('invoicesPage.title')}</h1>
-          )}
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('invoicesPage.subtitle')}
-          </p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('invoicesPage.subtitle')}</p>
+          </div>
+          <div className="flex items-center gap-2">{headerActions}</div>
         </div>
-        <div className="flex items-center gap-2">
-          {!lockedOrgId && !isOrgScoped && can('tickets', 'read') && can('time_entries', 'read') && (
-            <button
-              type="button"
-              onClick={() => setExportOpen(true)}
-              data-testid="invoices-export-billables-open"
-              className="inline-flex h-10 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-muted/40"
-            >
-              {t('invoicesPage.exportBillables')}
-            </button>
-          )}
-          {can('invoices', 'write') && (
-            <button
-              type="button"
-              onClick={openAssemble}
-              data-testid="invoices-assemble-open"
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-            >
-              {t('invoicesPage.newInvoice')}
-            </button>
-          )}
-        </div>
-      </div>
+      ) : (
+        <PageHeader title={t('invoicesPage.title')} description={t('invoicesPage.subtitle')} actions={headerActions} headingTestId="invoices-heading" />
+      )}
 
       {/* Outstanding summary */}
       <StateRegion label={t('invoicesPage.stats.outstanding')} className="empty:hidden">
@@ -728,7 +732,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                             </a>
                           </span>
                         </td>
-                        {!lockedOrgId && <td className="px-3 py-3">{orgName(inv.orgId)}</td>}
+                        {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></td>}
                         <td className="px-3 py-3 text-muted-foreground">{formatDate(inv.issueDate)}</td>
                         <td className={`px-3 py-3 ${overdue ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>
                           {formatDate(inv.dueDate)}
@@ -821,7 +825,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                       </div>
                     </div>
                     <div className="mt-3 space-y-1.5">
-                      {!lockedOrgId && <CardField label={t('common:labels.organization')}>{orgName(inv.orgId)}</CardField>}
+                      {!lockedOrgId && <CardField label={t('common:labels.organization')}><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></CardField>}
                       <CardField label={t('invoicesPage.table.issued')}>{formatDate(inv.issueDate)}</CardField>
                       <CardField label={t('invoicesPage.table.due')}>
                         <span className={overdue ? 'font-medium text-destructive' : undefined}>{formatDate(inv.dueDate)}</span>
