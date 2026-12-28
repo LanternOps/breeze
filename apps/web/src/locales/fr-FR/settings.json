@@ -7934,7 +7934,7 @@
   },
   "customFieldsPage": {
     "title": "Champs personnalisés",
-    "description": "Définissez des attributs personnalisés pour suivre des informations supplémentaires sur les appareils.",
+    "description": "Définissez des champs personnalisés pour suivre des informations supplémentaires sur les appareils.",
     "searchPlaceholder": "Rechercher des champs...",
     "allTypes": "Tous types",
     "allOrganizations": "Toutes les organisations",
@@ -7951,7 +7951,6 @@
       "addChoice": "Ajouter un choix",
       "createField": "Créer un champ",
       "saveChanges": "Enregistrer les modifications",
-      "deleting": "Suppression…",
       "deleteField": "Supprimer le champ",
       "importFromRmm": "Importer depuis un autre RMM"
     },
@@ -7969,7 +7968,7 @@
     },
     "empty": {
       "filtered": "Aucun champ personnalisé ne correspond à vos filtres",
-      "none": "Aucun champ personnalisé n’est encore défini. Ajoutez-en un pour commencer à suivre les attributs personnalisés des appareils."
+      "none": "Aucun champ personnalisé n’est encore défini. Ajoutez-en un pour suivre plus d’informations sur vos appareils."
     },
     "columns": {
       "key": "Clé",
@@ -8006,7 +8005,7 @@
     "modal": {
       "addTitle": "Ajouter un champ personnalisé",
       "editTitle": "Modifier le champ personnalisé",
-      "addDescription": "Définissez un nouvel attribut personnalisé pour les appareils.",
+      "addDescription": "Définissez un nouveau champ personnalisé pour les appareils.",
       "editDescription": "Mettez à jour la configuration personnalisée du champ."
     },
     "form": {
@@ -8035,8 +8034,7 @@
     },
     "delete": {
       "title": "Supprimer le champ personnalisé",
-      "messagePrefix": "Êtes-vous sûr de vouloir supprimer ?",
-      "messageSuffix": " Cela supprimera la définition du champ et toutes les valeurs stockées sur les appareils."
+      "message": "Supprimer {{name}} ? Le champ et toutes les valeurs qu’il contient sur les appareils seront supprimés."
     },
     "typeFilterLabel": "Type de champ",
     "toasts": {

@@ -7997,7 +7997,7 @@
       "deleted": "Custom field deleted"
     },
     "title": "Custom Fields",
-    "description": "Define custom attributes to track additional information on devices.",
+    "description": "Define custom fields to track additional information on devices.",
     "searchPlaceholder": "Search fields...",
     "allTypes": "All Types",
     "allOrganizations": "All organizations",
@@ -8015,7 +8015,6 @@
       "addChoice": "Add Choice",
       "createField": "Create Field",
       "saveChanges": "Save Changes",
-      "deleting": "Deleting...",
       "deleteField": "Delete Field"
     },
     "errors": {
@@ -8032,7 +8031,7 @@
     },
     "empty": {
       "filtered": "No custom fields match your filters",
-      "none": "No custom fields defined yet. Add one to start tracking custom device attributes."
+      "none": "No custom fields defined yet. Add one to track more information on your devices."
     },
     "columns": {
       "key": "Key",
@@ -8069,7 +8068,7 @@
     "modal": {
       "addTitle": "Add Custom Field",
       "editTitle": "Edit Custom Field",
-      "addDescription": "Define a new custom attribute for devices.",
+      "addDescription": "Define a new custom field for devices.",
       "editDescription": "Update the custom field configuration."
     },
     "form": {
@@ -8098,8 +8097,7 @@
     },
     "delete": {
       "title": "Delete Custom Field",
-      "messagePrefix": "Are you sure you want to delete",
-      "messageSuffix": " This will remove the field definition and all stored values on devices."
+      "message": "Delete {{name}}? This removes the field and every value stored in it on devices."
     },
     "typeFilterLabel": "Field type"
   },

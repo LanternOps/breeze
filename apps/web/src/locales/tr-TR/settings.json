@@ -7997,7 +7997,7 @@
   },
   "customFieldsPage": {
     "title": "Özel Alanlar",
-    "description": "Cihazlardaki ek bilgileri izlemek için özel öznitelikler tanımlayın.",
+    "description": "Cihazlardaki ek bilgileri izlemek için özel alanlar tanımlayın.",
     "searchPlaceholder": "Arama alanları...",
     "allTypes": "Tüm Türler",
     "allOrganizations": "Tüm kuruluşlar",
@@ -8014,7 +8014,6 @@
       "addChoice": "Seçim Ekle",
       "createField": "Alan Oluştur",
       "saveChanges": "Değişiklikleri Kaydet",
-      "deleting": "Siliniyor...",
       "deleteField": "Alanı Sil",
       "importFromRmm": "Başka bir RMM'den içe aktar"
     },
@@ -8032,7 +8031,7 @@
     },
     "empty": {
       "filtered": "Filtrelerinizle eşleşen özel alan yok",
-      "none": "Henüz tanımlanmış özel alan yok. Özel cihaz özelliklerini izlemeye başlamak için bir tane ekleyin."
+      "none": "Henüz tanımlanmış özel alan yok. Cihazlarınız hakkında daha fazla bilgi izlemek için bir tane ekleyin."
     },
     "columns": {
       "key": "Anahtar",
@@ -8069,7 +8068,7 @@
     "modal": {
       "addTitle": "Özel Alan Ekle",
       "editTitle": "Özel Alanı Düzenle",
-      "addDescription": "Cihazlar için yeni bir özel nitelik tanımlayın.",
+      "addDescription": "Cihazlar için yeni bir özel alan tanımlayın.",
       "editDescription": "Özel alan yapılandırmasını güncelleyin."
     },
     "form": {
@@ -8098,8 +8097,7 @@
     },
     "delete": {
       "title": "Özel Alanı Sil",
-      "messagePrefix": "Silmek istediğinizden emin misiniz?",
-      "messageSuffix": "Bu, alan tanımını ve cihazlarda depolanan tüm değerleri kaldıracaktır."
+      "message": "{{name}} silinsin mi? Alan ve cihazlarda bu alanda saklanan tüm değerler kaldırılır."
     },
     "typeFilterLabel": "Alan türü",
     "toasts": {

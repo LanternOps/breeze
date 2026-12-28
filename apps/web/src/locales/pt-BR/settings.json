@@ -7997,7 +7997,7 @@
   },
   "customFieldsPage": {
     "title": "Campos personalizados",
-    "description": "Defina atributos personalizados para rastrear informações adicionais sobre dispositivos.",
+    "description": "Defina campos personalizados para registrar informações adicionais dos dispositivos.",
     "searchPlaceholder": "Pesquisar campos...",
     "allTypes": "Todos os tipos",
     "allOrganizations": "Todas as organizações",
@@ -8014,7 +8014,6 @@
       "addChoice": "Adicionar escolha",
       "createField": "Criar campo",
       "saveChanges": "Salvar alterações",
-      "deleting": "Excluindo...",
       "deleteField": "Excluir campo",
       "importFromRmm": "Importar de outro RMM"
     },
@@ -8032,7 +8031,7 @@
     },
     "empty": {
       "filtered": "Nenhum campo personalizado corresponde aos seus filtros",
-      "none": "Nenhum campo personalizado definido ainda. Adicione um para começar a rastrear atributos personalizados do dispositivo."
+      "none": "Nenhum campo personalizado definido ainda. Adicione um para registrar mais informações dos dispositivos."
     },
     "columns": {
       "key": "Chave",
@@ -8069,7 +8068,7 @@
     "modal": {
       "addTitle": "Adicionar campo personalizado",
       "editTitle": "Editar campo personalizado",
-      "addDescription": "Defina um novo atributo personalizado para dispositivos.",
+      "addDescription": "Defina um novo campo personalizado para dispositivos.",
       "editDescription": "Atualize a configuração do campo personalizado."
     },
     "form": {
@@ -8098,8 +8097,7 @@
     },
     "delete": {
       "title": "Excluir campo personalizado",
-      "messagePrefix": "Tem certeza de que deseja excluir",
-      "messageSuffix": "Isto removerá a definição do campo e todos os valores armazenados nos dispositivos."
+      "message": "Excluir {{name}}? Isso remove o campo e todos os valores armazenados nele nos dispositivos."
     },
     "typeFilterLabel": "Tipo de campo",
     "toasts": {

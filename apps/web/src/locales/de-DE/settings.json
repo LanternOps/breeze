@@ -7934,7 +7934,7 @@
   },
   "customFieldsPage": {
     "title": "Benutzerdefinierte Felder",
-    "description": "Definieren Sie benutzerdefinierte Attribute, um zusätzliche Informationen zu Geräten zu verfolgen.",
+    "description": "Definieren Sie benutzerdefinierte Felder, um zusätzliche Informationen zu Geräten zu erfassen.",
     "searchPlaceholder": "Felder suchen...",
     "allTypes": "Alle Typen",
     "allOrganizations": "Alle Organisationen",
@@ -7952,7 +7952,6 @@
       "addChoice": "Auswahl hinzufügen",
       "createField": "Feld erstellen",
       "saveChanges": "Änderungen speichern",
-      "deleting": "Löschen...",
       "deleteField": "Feld löschen"
     },
     "errors": {
@@ -7969,7 +7968,7 @@
     },
     "empty": {
       "filtered": "Keine benutzerdefinierten Felder entsprechen Ihren Filtern",
-      "none": "Noch keine benutzerdefinierten Felder definiert. Fügen Sie eines hinzu, um mit der Verfolgung benutzerdefinierter Geräteattribute zu beginnen."
+      "none": "Noch keine benutzerdefinierten Felder definiert. Fügen Sie eines hinzu, um mehr Informationen zu Ihren Geräten zu erfassen."
     },
     "columns": {
       "key": "Schlüssel",
@@ -8006,7 +8005,7 @@
     "modal": {
       "addTitle": "Benutzerdefiniertes Feld hinzufügen",
       "editTitle": "Benutzerdefiniertes Feld bearbeiten",
-      "addDescription": "Definieren Sie ein neues benutzerdefiniertes Attribut für Geräte.",
+      "addDescription": "Definieren Sie ein neues benutzerdefiniertes Feld für Geräte.",
       "editDescription": "Aktualisieren Sie die benutzerdefinierte Feldkonfiguration."
     },
     "form": {
@@ -8035,8 +8034,7 @@
     },
     "delete": {
       "title": "Benutzerdefiniertes Feld löschen",
-      "messagePrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "messageSuffix": "Dadurch werden die Felddefinition und alle auf den Geräten gespeicherten Werte entfernt."
+      "message": "{{name}} löschen? Das Feld und alle darin auf Geräten gespeicherten Werte werden entfernt."
     },
     "typeFilterLabel": "Feldtyp",
     "toasts": {

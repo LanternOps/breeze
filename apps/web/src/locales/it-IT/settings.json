@@ -7987,7 +7987,7 @@
   },
   "customFieldsPage": {
     "title": "Campi personalizzati",
-    "description": "Definisci attributi personalizzati per tracciare informazioni aggiuntive sui dispositivi.",
+    "description": "Definisci campi personalizzati per registrare informazioni aggiuntive sui dispositivi.",
     "searchPlaceholder": "Cerca campi...",
     "allTypes": "Tutti i tipi",
     "allOrganizations": "Tutte le organizzazioni",
@@ -8004,7 +8004,6 @@
       "addChoice": "Aggiungi scelta",
       "createField": "Crea campo",
       "saveChanges": "Salva modifiche",
-      "deleting": "Eliminazione in corso...",
       "deleteField": "Elimina campo",
       "importFromRmm": "Importa da un altro RMM"
     },
@@ -8022,7 +8021,7 @@
     },
     "empty": {
       "filtered": "Nessun campo personalizzato corrisponde ai filtri",
-      "none": "Nessun campo personalizzato ancora definito. Aggiungine uno per iniziare a tracciare attributi dispositivo personalizzati."
+      "none": "Nessun campo personalizzato ancora definito. Aggiungine uno per registrare più informazioni sui dispositivi."
     },
     "columns": {
       "key": "Chiave",
@@ -8059,7 +8058,7 @@
     "modal": {
       "addTitle": "Aggiungi campo personalizzato",
       "editTitle": "Modifica campo personalizzato",
-      "addDescription": "Definisci un nuovo attributo personalizzato per i dispositivi.",
+      "addDescription": "Definisci un nuovo campo personalizzato per i dispositivi.",
       "editDescription": "Aggiorna la configurazione del campo personalizzato."
     },
     "form": {
@@ -8088,8 +8087,7 @@
     },
     "delete": {
       "title": "Elimina campo personalizzato",
-      "messagePrefix": "Sei sicuro di voler eliminare",
-      "messageSuffix": " Questo rimuoverà la definizione del campo e tutti i valori archiviati sui dispositivi."
+      "message": "Eliminare {{name}}? Il campo e tutti i valori salvati al suo interno sui dispositivi verranno rimossi."
     },
     "typeFilterLabel": "Tipo di campo",
     "toasts": {
