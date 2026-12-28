@@ -16,6 +16,8 @@ import { useOrgStore } from "../../stores/orgStore";
 import { toCsv } from "../../lib/csvExport";
 import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
+import { EntityLink } from "../shared/EntityLink";
+import { PageHeader } from "../shared/PageHeader";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
 import { parseHashGrammar } from "../../lib/hashParams";
@@ -24,7 +26,6 @@ import { FleetPostureDrillDown } from "./FleetPostureDrillDown";
 import { FleetPostureScanList } from "./FleetPostureScanList";
 import { clearPostureListHash, postureStatusLabel, type PostureScanSet } from "./fleetPostureList";
 import {
-  CATEGORY_LABELS,
   STATUS_BADGE,
   competesWithBreeze,
   isCategoryKey,
@@ -110,7 +111,7 @@ export default function FleetPostureReport() {
   // SSR-safe hash-derived tab state (#2421): starts from the default and
   // adopts the hash pre-paint. The category is the hash's tab: the drill-down
   // list writes its own `posture.*` keys after it. isCategoryKey does an
-  // own-property check — a plain `raw in CATEGORY_LABELS` would also match
+  // own-property check — a plain `in` check would also match
   // inherited keys like '#toString' and wedge the page on an invalid category.
   const [category, setCategory] = useHashState<CategoryKey>("rmm", (raw) => {
     const tab = parseHashGrammar(raw, CATEGORY_ORDER).tab;
@@ -188,26 +189,29 @@ export default function FleetPostureReport() {
     if (typeof window !== "undefined") window.location.hash = next;
   };
 
+  const categoryLabel = (key: CategoryKey) => t(/* i18n-dynamic */ `fleetPosture.categories.${key}`);
+
   const exportCsv = () => {
     if (!summary) return;
     const header = [
-      "Organization",
-      "Category",
-      "Metric",
-      "Detection status",
-      "Devices",
-      `Fresh (<= ${summary.stalenessDays}d)`,
+      t("common:labels.organization"),
+      t("fleetPosture.labelCategory"),
+      t("fleetPosture.csvMetric"),
+      t("fleetPosture.colDetectionStatus"),
+      t("fleetPosture.colDevices"),
+      t("fleetPosture.csvFresh", { days: summary.stalenessDays }),
     ];
+    const name = categoryLabel(summary.category);
     const rows: (string | number)[][] = [];
     for (const org of summary.orgs) {
       const orgName = orgNames.get(org.orgId) ?? org.orgId;
-      rows.push([orgName, summary.category, "Total devices", "", org.totalDevices, ""]);
-      rows.push([orgName, summary.category, "Never scanned (posture unknown)", "", org.neverScanned, ""]);
-      rows.push([orgName, summary.category, "Stale scan", "", org.stale, ""]);
-      rows.push([orgName, summary.category, "Scanned, none detected", "", org.scannedNoneDetected, ""]);
-      rows.push([orgName, summary.category, "Detected devices", "", org.detectedDevices, org.freshDetectedDevices]);
+      rows.push([orgName, name, t("fleetPosture.totalDevices"), "", org.totalDevices, ""]);
+      rows.push([orgName, name, t("fleetPosture.neverScanned"), "", org.neverScanned, ""]);
+      rows.push([orgName, name, t("fleetPosture.stale"), "", org.stale, ""]);
+      rows.push([orgName, name, t("fleetPosture.cleanFresh"), "", org.scannedNoneDetected, ""]);
+      rows.push([orgName, name, t("fleetPosture.productDetected"), "", org.detectedDevices, org.freshDetectedDevices]);
       for (const p of org.products) {
-        rows.push([orgName, summary.category, p.product, p.status, p.deviceCount, p.freshDeviceCount]);
+        rows.push([orgName, name, p.product, postureStatusLabel(t, p.status), p.deviceCount, p.freshDeviceCount]);
       }
     }
     const csv = toCsv(header, rows);
@@ -233,14 +237,10 @@ export default function FleetPostureReport() {
 
   return (
     <div className="space-y-4" data-testid="fleet-posture-report">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">{t("fleetPosture.title")}</h1>
-          <p className="text-sm text-muted-foreground">
-            {competing ? t("fleetPosture.subtitle") : t("fleetPosture.subtitleDetected")}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeader
+        title={t("fleetPosture.title")}
+        description={competing ? t("fleetPosture.subtitle") : t("fleetPosture.subtitleDetected")}
+        actions={<>
           <label className="text-sm text-muted-foreground" htmlFor="posture-category">
             {t("fleetPosture.labelCategory")}
           </label>
@@ -253,7 +253,7 @@ export default function FleetPostureReport() {
           >
             {CATEGORY_ORDER.map((c) => (
               <option key={c} value={c}>
-                {CATEGORY_LABELS[c]}
+                {categoryLabel(c)}
               </option>
             ))}
           </select>
@@ -285,15 +285,16 @@ export default function FleetPostureReport() {
           <button
             type="button"
             onClick={exportCsv}
-            disabled={!summary}
+            disabled={loading || !summary}
+            title={loading ? t("fleetPosture.exportLoading") : !summary ? t("fleetPosture.exportNothing") : undefined}
             className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
             data-testid="posture-export-csv"
           >
             <Download className="h-4 w-4" />
             {t("fleetPosture.exportCsv")}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {loading && (
         <div className="flex items-center gap-2 py-10 text-muted-foreground">
@@ -415,13 +416,13 @@ export default function FleetPostureReport() {
               </p>
               <ul className="mt-2 space-y-1 text-sm">
                 {foundRemoteAccess.map((p) => (
-                  <li key={`${p.orgId}-${p.product}-${p.status}`} className="flex items-center gap-2">
+                  <li key={`${p.orgId}-${p.product}-${p.status}`} className="flex flex-wrap items-center gap-2">
                     <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(p.status)}`}>
                       {postureStatusLabel(t, p.status)}
                     </span>
                     <span className="font-medium">{p.product}</span>
-                    <span className="text-muted-foreground">
-                      · {orgNames.get(p.orgId) ?? p.orgId} ·{" "}
+                    <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                      · <EntityLink kind="org" id={p.orgId} name={orgNames.get(p.orgId) ?? p.orgId} tone="muted" /> ·{" "}
                       {t("fleetPosture.deviceCount", { count: p.deviceCount })}
                     </span>
                   </li>
@@ -433,7 +434,9 @@ export default function FleetPostureReport() {
           {summary.orgs.map((org) => (
             <div key={org.orgId} className="rounded-md border border-border" data-testid="posture-org-section">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
-                <h2 className="font-medium">{orgNames.get(org.orgId) ?? org.orgId}</h2>
+                <h2 className="min-w-0 font-medium">
+                  <EntityLink kind="org" id={org.orgId} name={orgNames.get(org.orgId) ?? org.orgId} />
+                </h2>
                 {/* Per-org migration progress. The three non-enrolled chips
                     PARTITION the fleet (fresh-detected + fresh-clean +
                     unknown == total): the raw coverage buckets overlap on
@@ -467,7 +470,7 @@ export default function FleetPostureReport() {
               </div>
               {org.products.length === 0 ? (
                 <p className="p-3 text-sm text-muted-foreground" data-testid="posture-org-empty">
-                  {t("fleetPosture.noDetections", { category: CATEGORY_LABELS[summary.category] })}{" "}
+                  {t("fleetPosture.noDetections", { category: categoryLabel(summary.category) })}{" "}
                   {org.neverScanned + org.stale > 0 &&
                     unknownCaveat(org.neverScanned + org.stale)}
                 </p>
