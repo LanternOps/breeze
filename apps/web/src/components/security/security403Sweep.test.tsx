@@ -23,6 +23,7 @@ vi.mock('../../lib/featureFlags', async (importOriginal) => ({
   ENABLE_EDR_INTEGRATIONS: true,
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
@@ -211,6 +212,8 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
   });
 
   it('VulnerabilitiesPage: a failed bulk action stays on screen through the refetch', async () => {
+    // Threats are ticked by people who may run commands on devices.
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }] } } as never);
     // The bug: the catch called setError(), then the unconditional fetchData()
     // opened with setError(undefined) — React batched both and the user saw
     // NOTHING while the threat stayed listed as active.
