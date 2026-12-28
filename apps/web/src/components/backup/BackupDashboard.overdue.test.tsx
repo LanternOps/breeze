@@ -598,7 +598,7 @@ describe('Run overdue', () => {
     it('says in the list which device is offline and which has a backup under way', async () => {
       overdue = [device(1), offline(2), running(3)];
       render(<BackupDashboard />);
-      const row = async (name: string) => (await screen.findByText(name)).parentElement!;
+      const row = async (name: string) => (await screen.findByText(name)).closest('div')!;
       expect(await row('PC-1')).not.toHaveTextContent(/offline|already running/i);
       expect(await row('PC-2')).toHaveTextContent('Device offline');
       expect(await row('PC-3')).toHaveTextContent('A backup is already running');

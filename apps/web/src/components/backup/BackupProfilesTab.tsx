@@ -22,6 +22,7 @@ import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { scrollErrorIntoView } from "@/lib/scrollToError";
 import { i18n } from "@/lib/i18n";
 import type { HypervBackupMethod } from "@breeze/shared";
+import { EntityLink } from "../shared/EntityLink";
 import { useHypervCheckpointAvailability } from "../../hooks/useHypervCheckpointAvailability";
 import {
   ToggleRow,
@@ -770,11 +771,21 @@ export default function BackupProfilesTab() {
                 {deleteTarget?.id === profile.id && (
                   <div className="w-full rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
                     {profile.inUseByPolicies > 0 || deleteBlockedBy ? (
-                      <p className="text-xs">
-                        {i18n.t("backup:profiles.deleteInUse", {
-                          count: profile.inUseByPolicies,
-                        })}
-                      </p>
+                      <div className="space-y-1 text-xs">
+                        <p>
+                          {i18n.t("backup:profiles.deleteInUse", {
+                            count: Math.max(profile.inUseByPolicies, deleteBlockedBy?.length ?? 0),
+                          })}
+                        </p>
+                        {deleteBlockedBy && deleteBlockedBy.length > 0 && (
+                          <p data-testid="backup-profile-used-by" className="flex flex-wrap items-center gap-x-2">
+                            <span>{i18n.t("backup:profiles.usedByPolicies")}</span>
+                            {deleteBlockedBy.map((policy) => (
+                              <EntityLink key={policy.policyId} kind="policy" id={policy.policyId} name={policy.policyName} />
+                            ))}
+                          </p>
+                        )}
+                      </div>
                     ) : (
                       <>
                         <p className="text-xs">

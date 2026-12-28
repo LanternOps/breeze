@@ -688,6 +688,36 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Run backups/i }));
   };
 
+  it('asks before "Run all" in a named window with Cancel, which starts nothing (SF8)', async () => {
+    serveRunAll({ created: 2, notStarted: [] });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
+    const question = await screen.findByRole('dialog', { name: 'Run all backups' });
+    expect(question).toHaveTextContent('This will start manual backup jobs for 2 devices.');
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/jobs/run-all')).toEqual([]);
+  });
+
+  it('opens the list of all jobs from the tile that counts them (F44), and links the devices (SF9)', async () => {
+    const job = (id: string, status: string) => ({ id, type: 'file', deviceId: `d-${id}`, deviceName: `PC-${id}`, configName: 'Nightly', status, startedAt: null, completedAt: null, errorCount: 0 });
+    const jobs = [job('1', 'failed'), job('2', 'completed'), job('3', 'cancelled')];
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({ data: { totals: { jobs: 3, snapshots: 1 }, recentJobs: [jobs[0]], overdueDevices: [{ id: 'd-9', name: 'PC-9' }], attentionItems: [] } });
+      }
+      return makeJsonResponse({ data: url === '/backup/jobs' ? jobs : { points: [] } });
+    });
+    render(<BackupDashboard />);
+    expect(await screen.findByRole('link', { name: 'PC-1' })).toHaveAttribute('href', '/devices/d-1');
+    expect(screen.getByRole('link', { name: 'PC-9' })).toHaveAttribute('href', '/devices/d-9');
+    fireEvent.click(within(screen.getByTestId('backup-stat-total_backups')).getByRole('link'));
+    const list = within(await within(screen.getByTestId('backup-jobs-card')).findByRole('table'));
+    await waitFor(() => expect(list.getAllByRole('row')).toHaveLength(1 + 3));
+    expect(within(screen.getByTestId('backup-stat-snapshots')).queryByRole('link')).toBeNull();
+  });
+
   it('is not green when no backup started, and names the devices with the reason (F21)', async () => {
     serveRunAll({
       created: 0,

@@ -29,6 +29,12 @@ import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replac
 import { writeHashKeys } from '../../lib/hashParams';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
+import HashLink from '../shared/HashLink';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { usePermissions } from '@/lib/permissions';
+import { useStableT } from '@/lib/i18n/useStableT';
+import { buildRestoreHash } from './restoreHash';
+import { mayReadTab } from './backupTabAccess';
 import { useHashState } from '../../lib/useHashState';
 import BackupJobFilterBar from './BackupJobFilterBar';
 import { BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOnJobLink, matchesBackupJob } from './backupJobFilter';
@@ -288,11 +294,13 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   };
 }
 
-const LIST_FAILED = 'Failed to fetch backup jobs';
-
 /** Another `readAgain` reads the list again. `onFirstRead` is called once, when the first read has ended and the list has its height. */
 export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: number; onFirstRead?: () => void }) {
   const { t } = useTranslation('backup');
+  const stableT = useStableT(t);
+  // The restore tab works for one organization, and only for a role that may read backups.
+  const { permissions, can } = usePermissions();
+  const mayOpenRestore = useOrgScope().scope === 'org' && (!permissions || mayReadTab('restore', can));
   // Labels live here rather than on the module-scope `statusConfig` so they
   // resolve against the active locale on every render instead of freezing
   // whatever language happened to be loaded at import time.
@@ -338,7 +346,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
     askedForRef.current = linked;
     const mine = ++readsRef.current.asked;
     const isOld = () => mine < readsRef.current.shown;
-    let failure: LoadError = { kind: 'error', message: LIST_FAILED, retryable: true };
+    let failure: LoadError = { kind: 'error', message: stableT('backupJobList.listFailed'), retryable: true };
     try {
       setLoading(true);
       setLoadError((prev) => (prev?.kind === 'forbidden' ? prev : null));
@@ -347,11 +355,11 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
         const read = loadErrorFromStatus(response.status, await response.json().catch(() => null));
         // The filter runs here and is not part of the request, so the advice of the
         // time-out state, to narrow the filter, would not help: a plain failure.
-        if (read) failure = { ...read, kind: read.kind === 'timeout' ? 'error' : read.kind, message: read.kind === 'forbidden' ? undefined : read.message ?? LIST_FAILED };
-        throw new Error(LIST_FAILED);
+        if (read) failure = { ...read, kind: read.kind === 'timeout' ? 'error' : read.kind, message: read.kind === 'forbidden' ? undefined : read.message ?? stableT('backupJobList.listFailed') };
+        throw new Error('The answer has no list of backup jobs');
       }
       const payload = await response.json();
-      if (!hasList(payload)) throw new Error(LIST_FAILED);
+      if (!hasList(payload)) throw new Error('The answer has no list of backup jobs');
       if (isOld()) return;
       readsRef.current.shown = mine;
       const data = asList(payload);
@@ -469,7 +477,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       const response = await fetchWithAuth(`/backup/jobs/${jobId}`);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? 'Failed to fetch backup job details');
+        throw new Error(body?.error ?? stableT('backupJobList.detailsFailed'));
       }
 
       const payload = await response.json();
@@ -481,7 +489,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       // The panel was closed or shows another job, or an earlier request brought these details.
       if (mine !== detailsAskedRef.current || jobOfHash(window.location.hash) !== jobId || jobDetailsRef.current[jobId]) return;
       writeOwnHashKeys({ job: null });
-      setDetailsError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
+      setDetailsError(err instanceof Error ? err.message : stableT('backupJobList.detailsFailed'));
     } finally {
       if (mine === detailsAskedRef.current) setLoadingDetailsId(null);
     }
@@ -861,6 +869,16 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
                     <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
+                    {details.snapshotId && mayOpenRestore && (
+                      <HashLink
+                        data-testid="backup-job-restore-link"
+                        // The restore tab knows a snapshot by the job that made it, too.
+                        hash={buildRestoreHash(job.id, [])}
+                        className="mt-1 inline-block font-medium text-primary hover:underline"
+                      >
+                        {t('backupJobList.restoreFromSnapshot')}
+                      </HashLink>
+                    )}
                   </div>
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.policyId')}</p>
@@ -910,7 +928,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                       </div>
                     )}
                     <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-foreground">
-                      {detailNotes.diagnostic ?? 'No error log recorded.'}
+                      {detailNotes.diagnostic ?? t('backupJobList.noErrorLog')}
                     </pre>
                   </div>
                 ) : (
@@ -933,7 +951,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                         job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning-ink' : 'text-foreground'
                       )}
                     >
-                      {detailText ?? 'No error log recorded.'}
+                      {detailText ?? t('backupJobList.noErrorLog')}
                     </pre>
                   </div>
                 )}

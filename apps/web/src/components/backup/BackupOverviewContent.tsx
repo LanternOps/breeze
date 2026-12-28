@@ -1,6 +1,6 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { phaseWithWait, translateSeedLog } from './backupJobProgress';
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -13,6 +13,9 @@ import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
+import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
+import HashLink from '../shared/HashLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
 import { OverdueDeviceRow } from './OverdueDeviceRow';
@@ -190,7 +193,6 @@ export type BackupOverviewContentProps = {
   runAllLoading: boolean;
   runAllPreview: RunAllPreview | null;
   overdueRun: OverdueRun;
-  runAllDialogRef: RefObject<HTMLDialogElement | null>;
   handleRunAllClick: () => void;
   handleRunAllConfirm: () => void;
   handleRunAllCancel: () => void;
@@ -231,7 +233,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
     usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, onJobsFirstRead, error,
-    runAllResult, runAllLoading, runAllPreview, overdueRun, runAllDialogRef,
+    runAllResult, runAllLoading, runAllPreview, overdueRun,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
     fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
@@ -322,9 +324,20 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   {STAT_IDS.includes(stat.id ?? '') ? t(/* i18n-dynamic */ `stats.${stat.id}`) : stat.name}
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-semibold text-foreground">
-                    {stat.value ?? '--'}
-                  </span>
+                  {/* The only tile whose number a list shows row by row: every job there is. */}
+                  {stat.id === 'total_backups' && stat.value != null ? (
+                    <HashLink
+                      hash="overview&page=1"
+                      aria-label={t('backupOverviewContent.openAllJobs', { value: stat.value })}
+                      className="text-2xl font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
+                    >
+                      {stat.value}
+                    </HashLink>
+                  ) : (
+                    <span className="text-2xl font-semibold text-foreground">
+                      {stat.value ?? '--'}
+                    </span>
+                  )}
                   <span
                     className={cn(
                       'text-xs font-medium',
@@ -412,7 +425,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                           <StatusIcon className="h-4 w-4" />
                         </span>
                         <div>
-                          <p className="text-sm font-semibold text-foreground">{resolveJobDevice(job)}</p>
+                          <p className="text-sm font-semibold text-foreground">{job.deviceId ? <EntityLink kind="device" id={job.deviceId} name={resolveJobDevice(job)} /> : resolveJobDevice(job)}</p>
                           <p className="text-xs text-muted-foreground">{resolveJobConfig(job)}</p>
                           {phase && <p className="text-xs text-muted-foreground">{phase}</p>}
                         </div>
@@ -686,71 +699,56 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       </ConfirmDialog>
       {showAllOverdue && <OverdueDevicesDialog orgId={healthOrgId ?? undefined} onClose={() => setShowAllOverdue(false)} />}
 
-      <dialog
-        ref={runAllDialogRef}
-        className="rounded-lg border bg-card p-6 shadow-lg backdrop:bg-black/40"
+      <Dialog
+        open={runAllPreview?.deviceCount === 0}
         onClose={handleRunAllCancel}
+        title={t('backupOverviewContent.runAllBackups')}
+        className="p-6"
       >
-        <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.runAllBackups')}</h3>
-        {runAllPreview && runAllPreview.deviceCount === 0 ? (
-          <>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('backupOverviewContent.noEligibleDevicesAreReadyForAManual')} </p>
-            {runAllLeftOut}
-            <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-              {!runAllPreview.leftOut && runAllPreview.alreadyRunning > 0 && (
-                <p>{t('backupOverviewContent.alreadyRunningCount', { count: runAllPreview.alreadyRunning })}</p>
-              )}
-              {!runAllPreview.leftOut && runAllPreview.offline > 0 && (
-                <p>{t('backupOverviewContent.offlineCount', { count: runAllPreview.offline })}</p>
-              )}
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={handleRunAllCancel}
-                className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-              >
-                {t('backupOverviewContent.close')} </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="mt-2 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">
-                {t('backupOverviewContent.runAllDescription', { count: runAllPreview?.deviceCount ?? 0 })}
-              </span>
-            </p>
-            {runAllLeftOut}
-            {!runAllPreview?.leftOut && ((runAllPreview?.alreadyRunning ?? 0) > 0 || (runAllPreview?.offline ?? 0) > 0) && (
-              <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-                {(runAllPreview?.alreadyRunning ?? 0) > 0 && (
-                  <p>{t('backupOverviewContent.alreadyRunningSkipped', { count: runAllPreview?.alreadyRunning ?? 0 })}</p>
-                )}
-                {(runAllPreview?.offline ?? 0) > 0 && (
-                  <p>{t('backupOverviewContent.offlineSkipped', { count: runAllPreview?.offline ?? 0 })}</p>
-                )}
-              </div>
-            )}
-            <div className="mt-4 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleRunAllCancel}
-                className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-              >
-                {t('backupOverviewContent.cancel')} </button>
-              <button
-                type="button"
-                onClick={handleRunAllConfirm}
-                disabled={runAllLoading}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-              >
-                {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-                {t('backupOverviewContent.runBackups')} </button>
-            </div>
-          </>
+        <h2 className="text-lg font-semibold">{t('backupOverviewContent.runAllBackups')}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t('backupOverviewContent.noEligibleDevicesAreReadyForAManual')} </p>
+        {runAllLeftOut}
+        <div className="mt-3 space-y-1 text-sm text-muted-foreground">
+          {!runAllPreview?.leftOut && (runAllPreview?.alreadyRunning ?? 0) > 0 && (
+            <p>{t('backupOverviewContent.alreadyRunningCount', { count: runAllPreview?.alreadyRunning ?? 0 })}</p>
+          )}
+          {!runAllPreview?.leftOut && (runAllPreview?.offline ?? 0) > 0 && (
+            <p>{t('backupOverviewContent.offlineCount', { count: runAllPreview?.offline ?? 0 })}</p>
+          )}
+        </div>
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={handleRunAllCancel}
+            className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
+          >
+            {t('backupOverviewContent.close')} </button>
+        </div>
+      </Dialog>
+      <ConfirmDialog
+        open={runAllPreview !== null && runAllPreview.deviceCount !== 0}
+        onClose={handleRunAllCancel}
+        onConfirm={handleRunAllConfirm}
+        variant="warning"
+        title={t('backupOverviewContent.runAllBackups')}
+        message={t('backupOverviewContent.runAllDescription', { count: runAllPreview?.deviceCount ?? 0 })}
+        confirmLabel={t('backupOverviewContent.runBackups')}
+        confirmTestId="backup-run-all-confirm"
+        dialogTestId="backup-run-all-dialog"
+      >
+        {runAllLeftOut}
+        {!runAllPreview?.leftOut && (runAllPreview?.alreadyRunning ?? 0) > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.alreadyRunningSkipped', { count: runAllPreview?.alreadyRunning ?? 0 })}
+          </p>
         )}
-      </dialog>
+        {!runAllPreview?.leftOut && (runAllPreview?.offline ?? 0) > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.offlineSkipped', { count: runAllPreview?.offline ?? 0 })}
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

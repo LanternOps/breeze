@@ -9,6 +9,7 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { JOB_LIST_KEYS, jobListAcrossOrgSwitch } from './backupJobFilter';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
@@ -115,6 +116,7 @@ function useMayReadTab(): (tab: BackupTab) => boolean {
 
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
+  const stableT = useStableT(t);
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
   const { activeTab, ...tabs } = useBackupTab();
@@ -172,7 +174,6 @@ function BackupDashboardInner() {
   const [runAllPreview, setRunAllPreview] = useState<RunAllPreview | null>(null);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [runAllResult, setRunAllResult] = useState<BackupRunOutcome>();
-  const runAllDialogRef = useRef<HTMLDialogElement>(null);
 
   // Once there is something to show, the overview is read again behind it.
   const shown = useRef(false);
@@ -187,7 +188,7 @@ function BackupDashboardInner() {
       const response = await fetchWithAuth('/backup/dashboard');
       if (mine === latest.current) setDenied(response.status === 403);
       if (!response.ok) {
-        throw new Error('Failed to fetch backup overview');
+        throw new Error(`Backup overview: ${response.status}`);
       }
       const payload = await response.json();
       if (mine !== latest.current) return; // a newer read answers for this one
@@ -271,7 +272,7 @@ function BackupDashboardInner() {
       try {
         const usageResponse = await fetchWithAuth('/backup/usage-history?days=14');
         if (!usageResponse.ok) {
-          throw new Error('Usage history is currently unavailable');
+          throw new Error(`Backup usage history: ${usageResponse.status}`);
         }
 
         const usagePayload = await usageResponse.json();
@@ -280,9 +281,8 @@ function BackupDashboardInner() {
       } catch (usageErr) {
         if (mine !== latest.current) return;
         setUsageHistory([]);
-        setUsageHistoryError(
-          usageErr instanceof Error ? usageErr.message : 'Usage history is currently unavailable'
-        );
+        console.error('[BackupDashboard] usage history:', usageErr);
+        setUsageHistoryError(stableT('backupDashboard.usageFailed'));
       }
       shown.current = true;
     } catch (err) {
@@ -291,14 +291,14 @@ function BackupDashboardInner() {
       // What an earlier read found no longer says that all is well now.
       setAttentionUnknown(true);
       setOverdueUnknown(true);
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(stableT('backupDashboard.overviewFailed'));
     } finally {
       if (mine === latest.current) {
         setLoading(false);
         setReads((n) => n + 1);
       }
     }
-  }, []);
+  }, [stableT]);
 
   useEffect(() => {
     fetchOverview();
@@ -316,23 +316,22 @@ function BackupDashboardInner() {
       setRunAllLoading(true);
       setRunAllResult(undefined);
       const response = await fetchWithAuth('/backup/jobs/run-all/preview');
-      if (!response.ok) throw new Error('Failed to check backup readiness');
+      if (!response.ok) throw new Error(`Backup readiness: ${response.status}`);
       const payload = await response.json();
       const preview = payload?.data ?? payload;
       setRunAllPreview(preview);
-      runAllDialogRef.current?.showModal();
     } catch (err) {
       console.error('[BackupDashboard] handleRunAllClick:', err);
-      setError(err instanceof Error ? err.message : 'Failed to check backup readiness');
+      setError(stableT('backupDashboard.readinessFailed'));
     } finally {
       setRunAllLoading(false);
     }
-  }, []);
+  }, [stableT]);
 
   const handleRunAllConfirm = useCallback(async () => {
     try {
       setRunAllLoading(true);
-      runAllDialogRef.current?.close();
+      setRunAllPreview(null);
       setRunAllResult(undefined);
       const payload = await runAction<{ data?: Record<string, unknown> } & Record<string, unknown>>({
         request: () => fetchWithAuth('/backup/jobs/run-all', { method: 'POST' }),
@@ -349,7 +348,6 @@ function BackupDashboardInner() {
   }, [fetchOverview, t]);
 
   const handleRunAllCancel = useCallback(() => {
-    runAllDialogRef.current?.close();
     setRunAllPreview(null);
   }, []);
 
@@ -475,7 +473,6 @@ function BackupDashboardInner() {
           runAllLoading={runAllLoading}
           runAllPreview={runAllPreview}
           overdueRun={overdueRun}
-          runAllDialogRef={runAllDialogRef}
           handleRunAllClick={handleRunAllClick}
           handleRunAllConfirm={handleRunAllConfirm}
           handleRunAllCancel={handleRunAllCancel}

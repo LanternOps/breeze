@@ -5,6 +5,7 @@ import { parseListHash } from '../shared/list/useListHashState';
 import BackupJobList from './BackupJobList';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -362,6 +363,24 @@ describe('BackupJobList', () => {
     expect(body).toHaveClass('flex-1', 'overflow-y-auto', 'px-5', 'py-4');
     expect(screen.getByRole('dialog')).toContainElement(body);
     expect(within(body).getByText(/Full restore dispatch failed: queue unavailable/i)).toBeTruthy();
+  });
+
+  it.each([
+    ['one organization is open', { currentOrgId: 'org-1', allOrgs: false }, 'read', true],
+    ['all organizations are in view', { currentOrgId: null, allOrgs: true }, 'read', false],
+    ['the role may not read backups', { currentOrgId: 'org-1', allOrgs: false }, 'none', false],
+  ])('leads from the snapshot of a job to its restore only where that tab opens: %s (F41)', async (_name, scope, action, offered) => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'read' }, { resource: 'backup', action }] } } as never);
+    useOrgStore.setState({ ...scope, organizations: [{ id: 'org-1', name: 'Contoso' }] } as never);
+    const job = { id: 'job-1', type: 'file', deviceId: 'device-1', deviceName: 'Alpha Workstation', configName: 'Nightly', status: 'completed', startedAt: null, completedAt: null, errorCount: 0 };
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [job] } : { ...job, snapshotId: 'snapshot-1' }));
+    render(<BackupJobList />);
+    await screen.findByText('Alpha Workstation');
+    await viewDetails('Alpha Workstation');
+    await screen.findByText('snapshot-1');
+    const link = screen.queryByRole('link', { name: 'Restore from this snapshot' });
+    if (offered) expect(link).toHaveAttribute('href', '#restore?snapshot=job-1');
+    else expect(link).toBeNull();
   });
 
   it('shows an error when job details cannot be loaded', async () => {

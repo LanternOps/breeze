@@ -34,7 +34,6 @@ const providerRow = (o: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   fetchMock.mockResolvedValue(res({ data: [providerRow()] }));
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
 describe('ExternalBackupCard', () => {
@@ -91,6 +90,7 @@ describe('ExternalBackupCard', () => {
     const onUnlinked = vi.fn();
     render(<ExternalBackupCard deviceId="device-1" onUnlinked={onUnlinked} />);
     fireEvent.click(await screen.findByTestId('external-backup-unlink'));
+    fireEvent.click(await screen.findByTestId('external-backup-unlink-confirm'));
 
     await waitFor(() => expect(onUnlinked).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls.at(-1)!;
@@ -99,10 +99,13 @@ describe('ExternalBackupCard', () => {
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({ deviceId: null });
   });
 
-  it('does not unlink when the confirm is dismissed', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it('asks in the page, names the vendor device, and does not unlink on Cancel (SF8)', async () => {
     render(<ExternalBackupCard deviceId="device-1" />);
     fireEvent.click(await screen.findByTestId('external-backup-unlink'));
+    const question = await screen.findByTestId('external-backup-unlink-dialog');
+    expect(question).toHaveTextContent(`Unlink ${providerRow().vendorDeviceName}?`);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('external-backup-unlink-dialog')).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1); // the initial GET only
   });
 
@@ -115,6 +118,7 @@ describe('ExternalBackupCard', () => {
     const onUnlinked = vi.fn();
     render(<ExternalBackupCard deviceId="device-1" onUnlinked={onUnlinked} />);
     fireEvent.click(await screen.findByTestId('external-backup-unlink'));
+    fireEvent.click(await screen.findByTestId('external-backup-unlink-confirm'));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/backup/providers/devices/row-1/link', expect.objectContaining({ method: 'PUT' })));
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
