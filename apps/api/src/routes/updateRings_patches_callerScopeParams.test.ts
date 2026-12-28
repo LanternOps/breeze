@@ -173,4 +173,38 @@ describe('GET /update-rings/:id/patches caller org scope parameters', () => {
     expect(packageId.params).toEqual(version.params);
     expect(packageId.sql).toContain('"devices"."org_id" = ANY(');
   });
+
+  it('answers 400 to a sort key, a search or a filter the list does not know', async () => {
+    setPartnerAuth(orgIds(1));
+    const app = new Hono();
+    app.route('/update-rings', updateRingRoutes);
+    for (const query of ['sortBy=devices', `search=${'x'.repeat(201)}`, 'filter=%7B', 'view=all']) {
+      expect((await app.request(`/update-rings/${RING_ID}/patches?${query}`)).status, query).toBe(400);
+    }
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('reads the catalog view inside the caller\'s organizations, and stays under the bind parameter limit', async () => {
+    setPartnerAuth(orgIds(9000));
+    vi.mocked(resolveRingDeviceIdsWithWarnings).mockResolvedValueOnce({ deviceIds: [RING_DEVICE_ID], warnings: [] } as any);
+    const where = vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) });
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: RING_ID, partnerId: PARTNER_ID }]) }) }) } as any)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) } as any);
+    const app = new Hono();
+    app.route('/update-rings', updateRingRoutes);
+
+    const res = await app.request(`/update-rings/${RING_ID}/patches?view=catalog&search=50%25&sortBy=title`);
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).pagination).toEqual({ page: 1, limit: 50, total: 0, catalogTotal: 0 });
+    // The ring and one read of its rows: no statement for the count, none for the page without rows.
+    expect(db.select).toHaveBeenCalledTimes(2);
+    const { matches } = vi.mocked(db.select).mock.calls[1]![0] as unknown as { matches: SQL };
+    const statement = new PgDialect().sqlToQuery(sql.join([matches, where.mock.calls[0]![0] as SQL], sql`, `));
+    expect(statement.params).toContain('%50\\%%');
+    expect(statement.params.length).toBeLessThan(PG_MAX_BIND_PARAMS);
+    expect(statement.sql).toContain('"devices"."org_id" = ANY(');
+    expect(new PgDialect().sqlToQuery(where.mock.calls[0]![0] as SQL).sql).toContain('EXISTS (SELECT 1');
+  });
 });

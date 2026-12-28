@@ -1,15 +1,80 @@
 import { z } from 'zod';
+import { withFilterBounds } from '@breeze/shared/validators';
 import { COMPLIANCE_DEVICE_STATUSES, COMPLIANCE_DEVICES_MAX_LIMIT } from './complianceDevices';
 
 // Whitelisted sortable columns for the patches list. Never feed raw user input
-// into orderBy — list.ts maps these keys to real columns (issue #1316).
+// into orderBy — list.ts maps these keys to real expressions (issue #1316).
 export const PATCH_SORT_KEYS = [
   'title',
   'severity',
   'source',
   'releaseDate',
-  'createdAt'
+  'createdAt',
+  'os',
+  'approvalStatus'
 ] as const;
+
+/** Longest text one patch search takes. */
+export const PATCH_SEARCH_MAX_LENGTH = 200;
+/** Longest `filter` parameter, in characters. */
+const PATCH_FILTER_MAX_LENGTH = 8_000;
+
+/** The fields the patch list can be filtered by, each with the values it knows. */
+const PATCH_FILTER_VALUES = {
+  severity: ['critical', 'important', 'moderate', 'low', 'unknown'],
+  approvalStatus: ['pending', 'approved', 'rejected', 'deferred'],
+  os: ['windows', 'macos', 'linux', 'unknown'],
+  source: ['microsoft', 'apple', 'linux', 'third_party', 'custom']
+} as const;
+
+export type PatchFilterField = keyof typeof PATCH_FILTER_VALUES;
+export type PatchFilterCondition =
+  | { field: PatchFilterField; operator: 'equals' | 'notEquals'; value: string }
+  | { field: PatchFilterField; operator: 'in' | 'notIn'; value: string[] };
+export type PatchFilterGroup = { operator: 'AND' | 'OR'; conditions: Array<PatchFilterCondition | PatchFilterGroup> };
+
+const conditionsOn = <F extends PatchFilterField>(field: F) => {
+  const value = z.enum(PATCH_FILTER_VALUES[field] as readonly [string, ...string[]]);
+  return [
+    z.strictObject({ field: z.literal(field), operator: z.enum(['equals', 'notEquals']), value }),
+    z.strictObject({ field: z.literal(field), operator: z.enum(['in', 'notIn']), value: z.array(value).min(1).max(PATCH_FILTER_VALUES[field].length) })
+  ] as const;
+};
+
+const patchFilterGroupSchema: z.ZodType<PatchFilterGroup> = z.lazy(() => z.strictObject({
+  operator: z.enum(['AND', 'OR']),
+  conditions: z.array(z.union([
+    ...conditionsOn('severity'),
+    ...conditionsOn('approvalStatus'),
+    ...conditionsOn('os'),
+    ...conditionsOn('source'),
+    patchFilterGroupSchema
+  ])).min(1)
+})) as z.ZodType<PatchFilterGroup>;
+
+/**
+ * How a list page asks for the catalog, on GET /patches and on
+ * GET /update-rings/:id/patches. Sending any of `view`, `search` and `filter`
+ * (or, where the route did not sort by it before, a sort key) reads the
+ * catalog view (`catalogViewTerms` in list.ts); without them both routes answer
+ * as they always did.
+ */
+export const catalogViewQueryShape = {
+  /** Reads the catalog view also without a search or a filter. */
+  view: z.literal('catalog').optional(),
+  search: z.string().trim().max(PATCH_SEARCH_MAX_LENGTH).optional(),
+  /** A `PatchFilterGroup` as JSON. */
+  filter: z.string().max(PATCH_FILTER_MAX_LENGTH).transform((raw, ctx): unknown => {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'The filter is not valid JSON' });
+      return z.NEVER;
+    }
+  }).pipe(withFilterBounds(patchFilterGroupSchema)).optional(),
+  sortBy: z.enum(PATCH_SORT_KEYS).optional(),
+  sortDir: z.enum(['asc', 'desc']).optional()
+};
 
 export const listPatchesSchema = z.object({
   page: z.string().optional(),
@@ -19,8 +84,7 @@ export const listPatchesSchema = z.object({
   source: z.enum(['microsoft', 'apple', 'linux', 'third_party', 'custom']).optional(),
   severity: z.enum(['critical', 'important', 'moderate', 'low', 'unknown']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
-  sortBy: z.enum(PATCH_SORT_KEYS).optional(),
-  sortDir: z.enum(['asc', 'desc']).optional()
+  ...catalogViewQueryShape
 });
 
 export const listPatchDevicesSchema = z.object({

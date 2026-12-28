@@ -7,8 +7,16 @@ import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { db, getCurrentDbAccessContext } from '../../db';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
-import { patches, patchApprovals, devices, devicePatches } from '../../db/schema';
-import { listPatchDevicesSchema, listPatchesSchema, listSourcesSchema, patchIdParamSchema } from './schemas';
+import { patches, patchApprovals, devices, devicePatches, organizations, sites } from '../../db/schema';
+import { escapeLike } from '../../utils/sql';
+import {
+  listPatchDevicesSchema,
+  listPatchesSchema,
+  listSourcesSchema,
+  patchIdParamSchema,
+  type PatchFilterField,
+  type PatchFilterGroup
+} from './schemas';
 import { getPagination, inferPatchOs, resolvePartnerIdForOrg } from './helpers';
 import { listedApprovals } from '../../services/patchManualDecisions';
 import { loadPatchInstallFailures } from '../../services/patchInstallFailures';
@@ -37,16 +45,15 @@ import {
 // `severity` is not a column here: it sorts on the request's resolved severity
 // expression (see `resolvedSeverity` in the handler), so it is mapped there.
 //
-// NOTE (sort semantics — read before wiring the web to these params):
-//   - `severity` sorts on a `patch_severity` enum value, and Postgres orders
-//     enums by declaration order (critical, important, moderate, low, unknown),
-//     not alphabetically — so ascending is most-severe-first, the same order
-//     as the web's semantic rank (PatchList.tsx severityRank: critical=0,
-//     important=1, moderate=2, low=3). Keep the `::patch_severity` cast on the
-//     resolved expression or this silently becomes an alphabetical text sort.
-//   - The web also exposes `os` and `approvalStatus` as SortKeys with NO column
-//     in this map; they'd need server-side support (osTypes / patch_approvals
-//     join) before they can be pushed down.
+// `severity` sorts on a `patch_severity` enum value, and Postgres orders enums
+// by declaration order (critical, important, moderate, low, unknown), not
+// alphabetically, so ascending is most-severe-first. Keep the
+// `::patch_severity` cast on the resolved expression or this silently becomes
+// an alphabetical text sort.
+//
+// This is the order of a caller that sends none of the catalog view's
+// parameters. The view (`catalogViewTerms`) sorts by the keys of the patches
+// page, `os` and `approvalStatus` among them, with missing values last.
 const PATCH_SORT_COLUMNS: Record<string, Column> = {
   title: patches.title,
   source: patches.source,
@@ -115,6 +122,150 @@ function catalogListSelection(values: CatalogValues & { inferredOs: SQL<string |
   };
 }
 
+/**
+ * What a list page asks the catalog for (`catalogViewQueryShape`). GET /patches
+ * and GET /update-rings/:id/patches read it with the same terms, each over its
+ * own values and its own visible rows.
+ */
+export type CatalogView = {
+  search?: string;
+  filter?: PatchFilterGroup;
+  sortBy?: string;
+  sortDir?: 'asc' | 'desc';
+  /** The routes' single-value filters, which narrow the view as well. */
+  source?: string;
+  severity?: string;
+  osPredicate?: SQL;
+};
+
+export type CatalogDecisions = { approved: string[]; rejected: string[]; deferred: string[] };
+
+/** The values of one catalog row that the view searches, filters and sorts by: those the row shows. */
+export type CatalogViewValues = Pick<CatalogValues, 'title' | 'vendor' | 'packageId' | 'description' | 'releaseDate' | 'severity'> & {
+  inferredOs: SQL<string | null>;
+};
+
+const filterNames = (group: PatchFilterGroup, field: PatchFilterField): boolean =>
+  group.conditions.some((entry) => ('conditions' in entry ? filterNames(entry, field) : entry.field === field));
+
+/** Whether the view cannot be read without the decision on every visible patch. */
+export const catalogViewReadsDecisions = (view: CatalogView): boolean =>
+  view.sortBy === 'approvalStatus' || (view.filter !== undefined && filterNames(view.filter, 'approvalStatus'));
+
+const isOneOf = (ids: string[]): SQL => sql`${patches.id} = ANY(${sql.param(ids)}::uuid[])`;
+
+/** The rule of `inferPatchOs` (helpers.ts), which names the OS a row shows, in SQL. */
+function shownOsSql(inferredOs: SQL<string | null>): SQL {
+  const known = (value: SQL) => sql`CASE WHEN lower(${value}) IN ('windows', 'macos', 'linux') THEN lower(${value}) END`;
+  return sql`COALESCE(${known(sql`(${patches.osTypes})[1]`)}, ${known(sql`(${inferredOs})::text`)},
+    CASE ${patches.source}::text WHEN 'microsoft' THEN 'windows' WHEN 'apple' THEN 'macos' WHEN 'linux' THEN 'linux' ELSE 'unknown' END)`;
+}
+
+/** The OS of the caller's device that reported the patch last: over the grouped rows, or read for one catalog row. */
+const groupedLatestOsSql = () => sql<string | null>`(array_agg(${devices.osType} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC))[1]`;
+export function catalogLatestOsSql(deviceScope: SQL[] | null): SQL<string | null> {
+  if (!deviceScope) return sql<string | null>`NULL::text`;
+  // Nested once more, as in patchReportedAttributes.ts: a single-table select
+  // strips the table from the columns of a selected fragment's top level.
+  return sql<string | null>`${sql`(
+    SELECT ${devices.osType} FROM ${devicePatches}
+    INNER JOIN ${devices} ON ${devices.id} = ${devicePatches.deviceId}
+    WHERE ${and(eq(devicePatches.patchId, patches.id), ...deviceScope)}
+    ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC
+    LIMIT 1
+  )`}`;
+}
+
+/**
+ * The view's conditions and order over the values a row shows.
+ *
+ * `matches` holds the search and every filter except a choice of sources, which
+ * `sources` holds apart (null = all): the number beside each source then counts
+ * the rows that choosing it shows. "Is not" on a source is no such choice and
+ * stays in `matches`. In `orderBy` a missing value stands last in both
+ * directions, and the unique `id` breaks ties, so that pages never overlap.
+ */
+export function catalogViewTerms(view: CatalogView, values: CatalogViewValues, decisions: CatalogDecisions | null) {
+  const { approved, rejected, deferred } = decisions ?? { approved: [], rejected: [], deferred: [] };
+  const fields: Record<PatchFilterField, SQL> = {
+    severity: sql`(${values.severity})::text`,
+    os: shownOsSql(values.inferredOs),
+    source: sql`${patches.source}::text`,
+    approvalStatus: sql`CASE WHEN ${isOneOf(approved)} THEN 'approved' WHEN ${isOneOf(rejected)} THEN 'rejected' WHEN ${isOneOf(deferred)} THEN 'deferred' ELSE 'pending' END`,
+  };
+  const meets = (group: PatchFilterGroup): SQL => {
+    const parts = group.conditions.map((entry) => {
+      if ('conditions' in entry) return meets(entry);
+      const list = sql`${sql.param(Array.isArray(entry.value) ? entry.value : [entry.value])}::text[]`;
+      return entry.operator === 'equals' || entry.operator === 'in'
+        ? sql`${fields[entry.field]} = ANY(${list})`
+        : sql`${fields[entry.field]} <> ALL(${list})`;
+    });
+    return sql`(${parts.reduce((all, part) => (group.operator === 'OR' ? sql`${all} OR ${part}` : sql`${all} AND ${part}`))})`;
+  };
+
+  const conditions: SQL[] = [];
+  let sources: Set<string> | null = view.source ? new Set([view.source]) : null;
+  if (view.filter) {
+    const { operator, conditions: entries } = view.filter;
+    for (const entry of operator === 'AND' || entries.length === 1 ? entries : [view.filter]) {
+      if ('conditions' in entry || entry.field !== 'source' || entry.operator === 'notEquals' || entry.operator === 'notIn') {
+        conditions.push(meets('conditions' in entry ? entry : { operator: 'AND', conditions: [entry] }));
+        continue;
+      }
+      const chosen: string[] = Array.isArray(entry.value) ? entry.value : [entry.value];
+      sources = new Set(chosen.filter((source) => sources === null || sources.has(source)));
+    }
+  }
+  if (view.severity) conditions.push(sql`${fields.severity} = ${view.severity}`);
+  if (view.osPredicate) conditions.push(view.osPredicate);
+  if (view.search) {
+    const pattern = `%${escapeLike(view.search)}%`;
+    const texts = [values.title, values.vendor, values.packageId, sql`${patches.externalId}`, sql`array_to_string(${patches.cveIds}, ' ')`, values.description];
+    conditions.push(sql`(${texts.map((text) => sql`COALESCE(${text} ILIKE ${pattern}, false)`).reduce((any, one) => sql`${any} OR ${one}`)})`);
+  }
+
+  const sorts: Record<string, SQL> = {
+    title: sql`lower(${values.title})`,
+    severity: sql`NULLIF((${values.severity})::patch_severity, 'unknown')`,
+    source: fields.source,
+    os: sql`NULLIF(${fields.os}, 'unknown')`,
+    releaseDate: sql`${values.releaseDate}`,
+    approvalStatus: sql`CASE WHEN ${isOneOf(approved)} THEN 2 WHEN ${isOneOf(rejected)} THEN 3 WHEN ${isOneOf(deferred)} THEN 1 ELSE 0 END`,
+    createdAt: sql`${patches.createdAt}`,
+  };
+  const sort = sorts[view.sortBy ?? 'createdAt']!;
+  const orderBy = (view.sortDir ?? (view.sortBy ? 'asc' : 'desc')) === 'asc'
+    ? [sql`${sort} ASC NULLS LAST`, asc(patches.id)]
+    : [sql`${sort} DESC NULLS LAST`, desc(patches.id)];
+  const matches = conditions.length === 0
+    ? sql<boolean>`true`
+    : sql<boolean>`${sql`(${conditions.reduce((all, one) => sql`${all} AND ${one}`)})`}`;
+  return { matches, sources, orderBy };
+}
+
+/** One page, the counts and the totals, all taken from the same visible rows in list order. */
+export function pageOfCatalogView(
+  visible: ReadonlyArray<{ id: string; source: string; matches: boolean }>,
+  sources: ReadonlySet<string> | null,
+  { limit, offset }: { limit: number; offset: number },
+) {
+  const counts = emptySourceCounts();
+  const matching: string[] = [];
+  for (const row of visible) {
+    if (!row.matches) continue;
+    counts[row.source] = (counts[row.source] ?? 0) + 1;
+    if (sources === null || sources.has(row.source)) matching.push(row.id);
+  }
+  return { pageIds: matching.slice(offset, offset + limit), counts, total: matching.length, catalogTotal: visible.length };
+}
+
+/** `rows` in the order of `ids`; an id without a row is left out. */
+export function inOrderOf<Row extends { id: string }>(ids: readonly string[], rows: readonly Row[]): Row[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
 type CatalogListOptions = {
   deviceScope: SQL[] | null;
   severity?: string;
@@ -147,6 +298,13 @@ const emptySourceCounts = (): Record<string, number> => ({
   custom: 0,
 });
 
+/** A system-scope caller's ?orgId=: the rows a device of that organization reported. */
+const reportedInOrgSql = (orgId: string): SQL => sql`EXISTS (
+        SELECT 1 FROM ${devicePatches} dp
+        INNER JOIN ${devices} d ON d.id = dp.device_id
+        WHERE dp.patch_id = ${patches.id} AND d.org_id = ${orgId}
+      )`;
+
 /**
  * One page of the catalog for a system-scope caller: the whole catalog,
  * narrowed only by an explicit ?orgId=. Per-row values read the device scope
@@ -171,11 +329,7 @@ async function loadSystemCatalogPage(opts: CatalogListOptions & { orgId?: string
   if (opts.severity) conditions.push(sql`${resolvedSeverity} = ${opts.severity}`);
   if (opts.osPredicate) conditions.push(opts.osPredicate);
   if (opts.orgId) {
-    conditions.push(sql`EXISTS (
-        SELECT 1 FROM ${devicePatches} dp
-        INNER JOIN ${devices} d ON d.id = dp.device_id
-        WHERE dp.patch_id = ${patches.id} AND d.org_id = ${opts.orgId}
-      )`);
+    conditions.push(reportedInOrgSql(opts.orgId));
   }
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -264,26 +418,86 @@ async function loadScopedCatalogPage(opts: CatalogListOptions & { source?: strin
   const pageIds = matching.slice(opts.offset, opts.offset + opts.limit).map((row) => row.id);
   if (pageIds.length === 0) return { patchList: [], counts, total: matching.length };
 
-  // 2. The page's values, read over the same device scope.
+  const patchList = await readScopedCatalogRows(pageIds, deviceScope, inferredOsSql(rlsAccessibleOrgIds()));
+  return { patchList, counts, total: matching.length };
+}
+
+/** Statement 2 of the scoped paths: the values of the page's rows, over the same device scope, in the page's order. */
+async function readScopedCatalogRows(pageIds: string[], deviceScope: SQL[], inferredOs: SQL<string | null>) {
+  if (pageIds.length === 0) return [];
   const rows = await db
     .select(catalogListSelection({
-      ...grouped,
-      severity: resolvedSeverity,
+      ...groupedCatalogEffectiveValuesSql(),
+      severity: GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL,
       category: GROUPED_CATALOG_EFFECTIVE_PATCH_CATEGORY_SQL,
-      inferredOs: inferredOsSql(rlsAccessibleOrgIds()),
+      inferredOs,
     }))
     .from(patches)
     .innerJoin(devicePatches, eq(devicePatches.patchId, patches.id))
     .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
     .where(and(inArray(patches.id, pageIds), inArray(devicePatches.patchId, pageIds), ...deviceScope))
     .groupBy(patches.id);
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const patchList = pageIds.flatMap((id) => {
-    const row = byId.get(id);
-    return row ? [row] : [];
-  });
+  return inOrderOf(pageIds, rows);
+}
 
-  return { patchList, counts, total: matching.length };
+/**
+ * One page of the catalog view. Statement 1 reads every row the caller sees, in
+ * list order, each with whether the view's conditions hold for it; statement 2
+ * the values of the page. Which rows are visible is decided as on the paths
+ * above: by the caller's device scope, or for system scope the whole catalog.
+ */
+async function loadCatalogViewPage(opts: {
+  system: boolean;
+  deviceScope: SQL[] | null;
+  orgId?: string;
+  view: CatalogView;
+  decisions: CatalogDecisions | null;
+  limit: number;
+  offset: number;
+}) {
+  const { deviceScope } = opts;
+  if (!opts.system) {
+    if (!deviceScope) return { patchList: [], counts: emptySourceCounts(), total: 0, catalogTotal: 0 };
+    const terms = catalogViewTerms(opts.view, {
+      ...groupedCatalogEffectiveValuesSql(),
+      severity: GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL,
+      inferredOs: groupedLatestOsSql(),
+    }, opts.decisions);
+    const visible = await db
+      .select({ id: patches.id, source: patches.source, matches: terms.matches })
+      .from(patches)
+      .innerJoin(devicePatches, eq(devicePatches.patchId, patches.id))
+      .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
+      .where(and(...deviceScope))
+      .groupBy(patches.id)
+      .orderBy(...terms.orderBy);
+    const { pageIds, ...totals } = pageOfCatalogView(visible, terms.sources, opts);
+    return { patchList: await readScopedCatalogRows(pageIds, deviceScope, groupedLatestOsSql()), ...totals };
+  }
+
+  const values = {
+    ...catalogEffectiveIdentitySql(deviceScope),
+    description: catalogEffectiveDescriptionSql(deviceScope),
+    severity: catalogEffectivePatchSeveritySql(deviceScope),
+    inferredOs: catalogLatestOsSql(deviceScope),
+  };
+  const terms = catalogViewTerms(opts.view, values, opts.decisions);
+  const visible = await db
+    .select({ id: patches.id, source: patches.source, matches: terms.matches })
+    .from(patches)
+    .where(opts.orgId ? reportedInOrgSql(opts.orgId) : undefined)
+    .orderBy(...terms.orderBy);
+  const { pageIds, ...totals } = pageOfCatalogView(visible, terms.sources, opts);
+  if (pageIds.length === 0) return { patchList: [], ...totals };
+  const rows = await db
+    .select(catalogListSelection({
+      ...values,
+      requiresReboot: catalogEffectiveRequiresRebootSql(deviceScope),
+      category: catalogEffectivePatchCategorySql(deviceScope),
+    }))
+    .from(patches)
+    .where(inArray(patches.id, pageIds));
+  return { patchList: inOrderOf(pageIds, rows), ...totals };
 }
 
 export const listRoutes = new Hono();
@@ -323,13 +537,8 @@ listRoutes.get(
     // behavior when no sort params are supplied. query.sortBy is constrained
     // to the whitelist keys by listPatchesSchema.
     //
-    // sortBy/sortDir are API-ready but NOT yet consumed by the web client: the
-    // patches page (apps/web/.../PatchesPage.tsx) walks pages at `limit=200`
-    // (up to its own cap) and then sorts/paginates entirely client-side, so
-    // this server-side ordering is currently exercised only by direct API
-    // callers. Wiring the web to send these (and thereby drop the page walk) is
-    // a follow-up — see the severity NOTE on PATCH_SORT_COLUMNS
-    // above before doing so.
+    // This order is for callers that send none of the catalog view's
+    // parameters; the patches page reads the view (`catalogViewTerms`).
     // `severity` and `title` sort on the resolved expression the list
     // returns, so a row sits on the page its displayed value puts it.
     const sortDirection = query.sortDir ?? (query.sortBy ? 'asc' : 'desc');
@@ -351,23 +560,7 @@ listRoutes.get(
     const sourcePredicate = query.source ? eq(patches.source, query.source) : undefined;
     const osPredicate = query.os ? sql`${sql.param(query.os)} = ANY(${patches.osTypes})` : undefined;
 
-    // Visibility. `patches` is a global catalog with no `org_id`, and its rows
-    // exist because devices reported them, so which rows a tenant's devices
-    // carry is that tenant's data. Organization- and partner-scope callers see
-    // only rows a device in their device scope has reported (any status);
-    // `deviceScope` already carries ?orgId= and the site restriction. System
-    // scope can read every tenant's devices and keeps the whole catalog,
-    // narrowed only by an explicit ?orgId=.
-    //
-    // #13913: never automatically prepared. These statements bind the caller's
-    // whole org list as one `ANY($n::uuid[])`, so a one-org caller and a large
-    // MSP share SQL text, and a generic plan cannot fit both.
-    const catalogPage = await neverAutoPrepare(() => auth.scope === 'system'
-      ? loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })
-      : loadScopedCatalogPage({ deviceScope, severity: query.severity, source: query.source, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset }));
-    const { patchList, counts, total } = catalogPage;
-
-    // Resolve approval statuses (optionally ring-scoped). Approvals are
+    // Resolves the approval statuses (optionally ring-scoped). Approvals are
     // partner-scoped, so we need the caller's partner:
     //   - With ?orgId: resolve the org's partner (org access already checked above).
     //   - Without orgId (the "All orgs" partner-wide view): use the caller's own
@@ -378,22 +571,23 @@ listRoutes.get(
     // never widens tenant visibility. Without the no-orgId branch the all-orgs
     // list silently shows every patch as 'pending' on reload even though the
     // approval row exists (issue #2597).
-    let approvals = new Map<string, { status: string; deferUntil: string | null }>();
-    const approvalPartnerId = query.orgId
-      ? await resolvePartnerIdForOrg(query.orgId)
-      : (auth.scope !== 'organization' ? auth.partnerId : null);
-    // A partner-scoped token should always carry its own partnerId. If it
-    // doesn't, the read below is skipped and every patch renders 'pending' —
-    // the exact #2597 symptom via a different cause. Surface that invariant
-    // violation instead of failing invisibly. (Org scope with no orgId and
-    // system scope with no partnerId both legitimately yield null and are
-    // silent — only the partner case is unexpected.)
-    if (approvalPartnerId === null && auth.scope === 'partner') {
-      console.warn(
-        `[Patches] partner-scope token has null partnerId (user=${auth.user?.id ?? 'unknown'}); patch approvals will render as pending`
-      );
-    }
-    if (approvalPartnerId !== null) {
+    // Empty when no approvals apply (see the scope cases below).
+    const loadApprovals = async () => {
+      const approvalPartnerId = query.orgId
+        ? await resolvePartnerIdForOrg(query.orgId)
+        : (auth.scope !== 'organization' ? auth.partnerId : null);
+      // A partner-scoped token should always carry its own partnerId. If it
+      // doesn't, the read below is skipped and every patch renders 'pending' —
+      // the exact #2597 symptom via a different cause. Surface that invariant
+      // violation instead of failing invisibly. (Org scope with no orgId and
+      // system scope with no partnerId both legitimately yield null and are
+      // silent — only the partner case is unexpected.)
+      if (approvalPartnerId === null && auth.scope === 'partner') {
+        console.warn(
+          `[Patches] partner-scope token has null partnerId (user=${auth.user?.id ?? 'unknown'}); patch approvals will render as pending`
+        );
+      }
+      if (approvalPartnerId === null) return new Map<string, { status: string; deferUntil: string | null }>();
       const approvalConditions = [eq(patchApprovals.partnerId, approvalPartnerId)];
       if (query.ringId) {
         approvalConditions.push(eq(patchApprovals.ringId, query.ringId));
@@ -405,7 +599,7 @@ listRoutes.get(
       // second-connection system escape otherwise (#7663). The partner is
       // SERVER-DERIVED (from the access-checked org, or from the caller's own
       // token) and the query stays pinned to it.
-      approvals = listedApprovals(await readOwnPartnerAxisRows(approvalPartnerId, () =>
+      return listedApprovals(await readOwnPartnerAxisRows(approvalPartnerId, () =>
         db
           .select({
             patchId: patchApprovals.patchId,
@@ -417,9 +611,44 @@ listRoutes.get(
           .from(patchApprovals)
           .where(and(...approvalConditions))
       ));
-    }
-    // If approvalPartnerId is null (see the scope cases above) no approvals
-    // apply — leave approvals empty.
+    };
+
+    // `view`, `search`, `filter` and the sort keys the route did not know
+    // before ask for the catalog view. Every other request keeps its answer.
+    const asksView = query.view !== undefined || Boolean(query.search) || query.filter !== undefined
+      || query.sortBy === 'os' || query.sortBy === 'approvalStatus';
+    const view: CatalogView = {
+      search: query.search, filter: query.filter, sortBy: query.sortBy, sortDir: query.sortDir,
+      source: query.source, severity: query.severity, osPredicate,
+    };
+    // Read before the rows only where the view chooses or orders them by it.
+    const decided = asksView && catalogViewReadsDecisions(view) ? await loadApprovals() : null;
+    const withStatus = (status: string) => [...(decided ?? [])].filter(([, listed]) => listed.status === status).map(([id]) => id);
+
+    // Visibility. `patches` is a global catalog with no `org_id`, and its rows
+    // exist because devices reported them, so which rows a tenant's devices
+    // carry is that tenant's data. Organization- and partner-scope callers see
+    // only rows a device in their device scope has reported (any status);
+    // `deviceScope` already carries ?orgId= and the site restriction. System
+    // scope can read every tenant's devices and keeps the whole catalog,
+    // narrowed only by an explicit ?orgId=.
+    //
+    // #13913: never automatically prepared. These statements bind the caller's
+    // whole org list as one `ANY($n::uuid[])`, so a one-org caller and a large
+    // MSP share SQL text, and a generic plan cannot fit both.
+    const catalogPage = await neverAutoPrepare(() => {
+      if (asksView) {
+        return loadCatalogViewPage({
+          system: auth.scope === 'system', deviceScope, orgId: query.orgId, view, limit, offset,
+          decisions: decided && { approved: withStatus('approved'), rejected: withStatus('rejected'), deferred: withStatus('deferred') },
+        });
+      }
+      return auth.scope === 'system'
+        ? loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })
+        : loadScopedCatalogPage({ deviceScope, severity: query.severity, source: query.source, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset });
+    });
+    const { patchList, counts, total } = catalogPage;
+    const approvals = decided ?? await loadApprovals();
 
     // Deployment axis (#4223): approval alone cannot say that the last install
     // attempt failed on a device (e.g. the agent's battery preflight), so the
@@ -463,7 +692,8 @@ listRoutes.get(
     return c.json({
       data,
       counts,
-      pagination: { page, limit, total }
+      // In the view also how many rows there are before the search and the filter.
+      pagination: { page, limit, total, ...('catalogTotal' in catalogPage ? { catalogTotal: catalogPage.catalogTotal } : {}) }
     });
   }
 );
@@ -526,8 +756,27 @@ listRoutes.get(
       return c.json({ error: 'Patch not found' }, 404);
     }
 
+    // The page's devices by the names a list shows, read once for all of them
+    // and inside the same device scope.
+    const deviceIds = result.devices.map((device) => device.deviceId);
+    const named = deviceIds.length === 0 ? [] : await db
+      .select({
+        deviceId: devices.id,
+        displayName: devices.displayName,
+        siteId: devices.siteId,
+        siteName: sites.name,
+        orgId: devices.orgId,
+        orgName: organizations.name
+      })
+      .from(devicePatches)
+      .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
+      .leftJoin(sites, eq(sites.id, devices.siteId))
+      .leftJoin(organizations, eq(organizations.id, devices.orgId))
+      .where(and(eq(devicePatches.patchId, id), inArray(devices.id, deviceIds), ...deviceScope));
+    const nameOf = new Map(named.map(({ deviceId, ...names }) => [deviceId, names]));
+
     return c.json({
-      data: result.devices,
+      data: result.devices.map((device) => ({ ...device, ...nameOf.get(device.deviceId) })),
       pagination: { page, limit, total: result.total }
     });
   }
