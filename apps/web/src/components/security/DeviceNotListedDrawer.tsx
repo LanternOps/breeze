@@ -1,0 +1,17 @@
+import { useTranslation } from "react-i18next";
+import "@/lib/i18n";
+import { Drawer } from "../shared/Drawer";
+import { entityHref } from "../shared/EntityLink";
+
+/** A link to the details of a device that the list in the same link does not show. */
+export default function DeviceNotListedDrawer({ deviceId, title, onClose }: { deviceId: string; title: string; onClose(): void }) {
+  const { t } = useTranslation("security");
+  return (
+    <Drawer open onClose={onClose} title={title} dataTestId="security-details-not-listed">
+      <p className="text-sm text-muted-foreground">{t("securityDeviceList.detailsNotListed")}</p>
+      <a href={entityHref("device", deviceId)} className="mt-3 inline-block text-sm text-primary hover:underline">
+        {t("securityDeviceList.openDevice")}
+      </a>
+    </Drawer>
+  );
+}

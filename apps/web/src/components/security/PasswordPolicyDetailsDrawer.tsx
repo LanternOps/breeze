@@ -2,9 +2,12 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import type { DeviceListPasswordPolicyCheck } from "@breeze/shared";
 import { Drawer } from "../shared/Drawer";
+import { EntityLink } from "../shared/EntityLink";
 import { MissingValue } from "../shared/states/MissingValue";
+import { passwordRuleLabel, passwordValueLabel } from "./passwordPolicyLabels";
 
 export interface PasswordPolicyDetailsDrawerProps {
+  deviceId: string;
   deviceName: string;
   /** The checks the `securityStatus` projection carries for the device. */
   checks: DeviceListPasswordPolicyCheck[];
@@ -12,10 +15,10 @@ export interface PasswordPolicyDetailsDrawerProps {
 }
 
 /** One device's password policy checks, opened from the Password policy page's row. */
-export default function PasswordPolicyDetailsDrawer({ deviceName, checks, onClose }: PasswordPolicyDetailsDrawerProps) {
+export default function PasswordPolicyDetailsDrawer({ deviceId, deviceName, checks, onClose }: PasswordPolicyDetailsDrawerProps) {
   const { t } = useTranslation("security");
   return (
-    <Drawer open onClose={onClose} title={deviceName} dataTestId="password-policy-details">
+    <Drawer open onClose={onClose} title={<EntityLink kind="device" id={deviceId} name={deviceName} />} dataTestId="password-policy-details">
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -29,7 +32,7 @@ export default function PasswordPolicyDetailsDrawer({ deviceName, checks, onClos
           <tbody>
             {checks.map((c) => (
               <tr key={c.key} data-testid={`password-check-${c.key}`}>
-                <td className="py-1">{c.rule}</td>
+                <td className="py-1">{passwordRuleLabel(c.rule, t)}</td>
                 <td className="py-1">
                   {c.result === "unknown" ? (
                     <span className="text-muted-foreground">{t("securityPasswordPolicyPage.unknown")}</span>
@@ -39,8 +42,8 @@ export default function PasswordPolicyDetailsDrawer({ deviceName, checks, onClos
                     <span className="text-destructive-ink">{t("securityPasswordPolicyPage.fail")}</span>
                   )}
                 </td>
-                <td className="py-1 text-muted-foreground">{c.current ?? <MissingValue reason="notReported" filterable />}</td>
-                <td className="py-1 text-muted-foreground">{c.required ?? <MissingValue reason="notReported" filterable />}</td>
+                <td className="py-1 text-muted-foreground">{passwordValueLabel(c.current, t) ?? <MissingValue reason="notReported" filterable />}</td>
+                <td className="py-1 text-muted-foreground">{passwordValueLabel(c.required, t) ?? <MissingValue reason="notReported" filterable />}</td>
               </tr>
             ))}
           </tbody>
