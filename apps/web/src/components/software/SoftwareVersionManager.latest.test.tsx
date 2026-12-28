@@ -68,7 +68,7 @@ describe('Set as latest', () => {
     ask('1.0.0');
     const dialog = await screen.findByTestId('version-latest-confirm');
     expect(dialog).toHaveTextContent('Version 1.0.0 of Acme Reader becomes the latest in place of 2.0.0.');
-    expect(dialog).toHaveTextContent('policies that install this package');
+    expect(dialog).toHaveTextContent('policies and automations');
     expect(promotions()).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
@@ -166,4 +166,41 @@ describe('A saved version', () => {
       expect.objectContaining({ type: 'success', message: 'Version 1.0.1 was saved' }),
     ));
   });
+});
+
+describe('The question about the latest version', () => {
+  it('names the architecture when two versions have the same number', async () => {
+    versions = [NEW, { ...OLD, version: '2.0.0', architecture: 'arm64' }];
+    render(<SoftwareVersionManager catalogId="cat-1" packageName="Acme Reader" embedded />);
+    fireEvent.click(await screen.findByTestId('version-set-latest-v-old'));
+    const question = screen.getByRole('dialog');
+    expect(question).toHaveTextContent('Make version 2.0.0 (arm64) the latest?');
+    expect(question).toHaveTextContent('in place of 2.0.0 (x64)');
+    fireEvent.click(screen.getByTestId('version-latest-confirm-submit'));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Version 2.0.0 (arm64) is now the latest' })));
+  });
+
+  it('names the automations, and cannot be left while the change runs', async () => {
+    let answer!: (response: Response) => void;
+    promote = () => new Promise((resolve) => { answer = resolve; });
+    render(<SoftwareVersionManager catalogId="cat-1" packageName="Acme Reader" embedded />);
+    fireEvent.click(await screen.findByTestId('version-set-latest-v-old'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('policies and automations');
+    fireEvent.click(screen.getByTestId('version-latest-confirm-submit'));
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.keyDown(screen.getByTestId('version-latest-confirm-submit'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await act(async () => { answer(json({ data: OLD })); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+it('says once what the server refused in an upload', async () => {
+  uploadMock.mockResolvedValue(json({ error: 'version: Too long', details: { formErrors: [], fieldErrors: { version: ['Too long'] } } }, 400));
+  await renderLoaded();
+  fireEvent.click(screen.getByRole('button', { name: /add version/i }));
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.msi')] } });
+  fireEvent.submit(screen.getByPlaceholderText('e.g. 1.0.0').closest('form')!);
+  await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+  expect(toastMock.mock.calls.at(-1)![0].message).toBe('Version: Too long');
 });

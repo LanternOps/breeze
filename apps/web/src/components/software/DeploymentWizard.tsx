@@ -293,6 +293,8 @@ function parseFleetResult(data: unknown): FleetCreateResult {
     organizations: body.organizations,
   };
 }
+const LEFT_OUT_CLASS =
+  "mb-4 rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400";
 /** A deployment goes to one organization: without one, and outside fleet mode, that is asked before the first step. */
 export default function DeploymentWizard({ onOrganizationChosen, ...props }: DeploymentWizardProps = {}) {
   const { t } = useTranslation("policies");
@@ -302,7 +304,7 @@ export default function DeploymentWizard({ onOrganizationChosen, ...props }: Dep
   if (!fleet.active && status === "needsOrg") {
     return fleet.pending
       ? <LoadingState layout="rows" label={t("software.deploymentWizard.loadingDeploymentOptions")} testId="deployment-mode-loading" />
-      : <OrganizationStep onChosen={onOrganizationChosen} />;
+      : <OrganizationStep devicesChosen={Boolean(props.initialDeviceIds?.length)} onChosen={onOrganizationChosen} />;
   }
   return <DeploymentWizardSteps {...props} />;
 }
@@ -423,19 +425,26 @@ function DeploymentWizardSteps({
   // Preselected devices that are quarantined are taken out of the selection once
   // their options load (#14388): the picker leaves quarantined devices out, but
   // it still hydrates a selected id whatever its status. One line on the
-  // targets step says how many were left out.
+  // targets step says how many were left out. The same goes for those that the
+  // settled options do not name: of another organization, or gone. The server
+  // would leave them out without a word.
   const [leftOutDeviceIds, setLeftOutDeviceIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [notFoundDeviceIds, setNotFoundDeviceIds] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     if (!initialDeviceIds?.length) return;
-    const initial = new Set(initialDeviceIds);
+    const initial = new Set(initialDeviceIds.filter((id) => selectedDevices.has(id)));
     const quarantined = deviceOptions.options
       .filter((option) => option.status === "quarantined" && initial.has(option.id))
       .map((option) => option.id);
-    if (quarantined.length === 0) return;
+    const named = new Set(deviceOptions.options.map((option) => option.id));
+    // "truncated": the read is over, and a selected id is still without a name.
+    const notFound = deviceOptions.state === "truncated" ? [...initial].filter((id) => !named.has(id)) : [];
+    if (quarantined.length === 0 && notFound.length === 0) return;
+    if (notFound.length > 0) setNotFoundDeviceIds((current) => new Set([...current, ...notFound]));
     setLeftOutDeviceIds((current) =>
       quarantined.every((id) => current.has(id)) ? current : new Set([...current, ...quarantined]),
     );
-    const drop = new Set(quarantined);
+    const drop = new Set([...quarantined, ...notFound]);
     setSelectedDevices((current) =>
       [...current].some((id) => drop.has(id))
         ? new Set([...current].filter((id) => !drop.has(id)))
@@ -446,7 +455,7 @@ function DeploymentWizardSteps({
         ? { ...current, deviceIds: current.deviceIds.filter((id) => !drop.has(id)) }
         : current,
     );
-  }, [deviceOptions.options, initialDeviceIds]);
+  }, [deviceOptions.options, deviceOptions.state, initialDeviceIds, selectedDevices]);
   // What the picker offers: never a quarantined device, even one still loaded
   // from the preselection.
   const pickerOptions = useMemo(
@@ -770,18 +779,24 @@ function DeploymentWizardSteps({
         ))}
       </div>
     ) : null;
-  const leftOutNotice =
-    leftOutDeviceIds.size > 0 ? (
-      <p
-        role="status"
-        data-testid="deployment-preselect-left-out"
-        className="mb-4 rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400"
-      >
-        {i18n.t("policies:software.deploymentWizard.preselectedQuarantinedLeftOut", {
-          count: leftOutDeviceIds.size,
-        })}
-      </p>
-    ) : null;
+  const leftOutNotice = (
+    <>
+      {leftOutDeviceIds.size > 0 && (
+        <p role="status" data-testid="deployment-preselect-left-out" className={LEFT_OUT_CLASS}>
+          {i18n.t("policies:software.deploymentWizard.preselectedQuarantinedLeftOut", {
+            count: leftOutDeviceIds.size,
+          })}
+        </p>
+      )}
+      {notFoundDeviceIds.size > 0 && (
+        <p role="status" data-testid="deployment-preselect-not-found" className={LEFT_OUT_CLASS}>
+          {i18n.t("policies:software.deploymentWizard.preselectedNotFoundLeftOut", {
+            count: notFoundDeviceIds.size,
+          })}
+        </p>
+      )}
+    </>
+  );
   // Why Next refused the advanced target's filter (#14360); cleared once the target changes.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   const handleTargetConfigChange = useCallback(
@@ -1202,6 +1217,7 @@ function DeploymentWizardSteps({
     setTargetConfig({ type: "devices", deviceIds: [] });
     // The next deployment starts with no preselection, so nothing was left out of it.
     setLeftOutDeviceIds(new Set());
+    setNotFoundDeviceIds(new Set());
   };
   if (loading) {
     return (

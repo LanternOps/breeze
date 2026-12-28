@@ -94,4 +94,39 @@ describe('Deploying with all organizations in view', () => {
     expect(await screen.findByTestId('org-load-failed-state')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
   });
+
+  it('says before and after the choice that devices of other organizations are left out', async () => {
+    const [HERE, THERE] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (!String(url).startsWith('/devices/options?')) return answer(url, init);
+      // The server names only the ids of the asked organization.
+      const data = [{ id: HERE, hostname: 'host-here', displayName: null, osType: 'windows', status: 'online', siteId: null, siteName: null }];
+      return new Response(JSON.stringify({ data, page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } }), { status: 200 });
+    });
+    render(<DeploymentWizard initialCatalogId="cat-9" initialDeviceIds={[HERE, THERE]} />);
+    expect(await screen.findByTestId('deployment-needs-org')).toHaveTextContent('Of the devices you selected, only those of this organization stay selected.');
+    fireEvent.change(screen.getByLabelText('Organization'), { target: { value: 'org-9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByTestId('deployment-preselect-not-found')).toHaveTextContent(
+      /^1 preselected device was left out: it was not found in this organization\.$/,
+    );
+    expect(screen.getByRole('checkbox', { name: /host-here/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url]) => url === '/software/deployments');
+      expect(JSON.parse(String(call?.[1]?.body)).targetIds).toEqual([HERE]);
+    });
+  });
+
+  it('says that there is no organization to choose', async () => {
+    store({ organizations: [] });
+    render(<DeploymentWizard />);
+    expect(await screen.findByTestId('deployment-needs-org')).toHaveTextContent('No organizations available');
+    expect(screen.queryByText(/Choose it before/)).toBeNull();
+  });
 });

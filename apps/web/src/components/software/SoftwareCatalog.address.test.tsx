@@ -11,7 +11,7 @@ vi.mock('../../stores/auth', () => ({
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
 vi.mock('./DeploymentWizard', () => ({ default: ({ initialCatalogId }: { initialCatalogId?: string }) => <div data-testid="wizard">{initialCatalogId}</div> }));
-vi.mock('./AddPackageModal', () => ({ default: () => null }));
+vi.mock('./AddPackageModal', () => ({ default: ({ onCreated }: { onCreated: (pkg: unknown) => void }) => <button data-testid="created" onClick={() => onCreated({ id: 'cat-a', name: 'Alpha' })} /> }));
 vi.mock('./SoftwareVersionManager', () => ({ default: ({ catalogId }: { catalogId: string }) => <div data-testid="versions">{catalogId}</div> }));
 vi.mock('./DeploymentList', () => ({ default: () => <div data-testid="deployments" /> }));
 vi.mock('./DeploymentSummaryCards', () => ({ default: () => null }));
@@ -134,7 +134,7 @@ describe('the open package', () => {
   it('is said to be gone when it is, and leaves the address', async () => {
     await go('#catalog&search=alp&package=cat-gone');
     render(<SoftwareCatalog />);
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'This package is no longer in the library' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'This package is not in the library' }));
     expect(window.location.hash).toBe('#catalog&search=alp');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -168,4 +168,68 @@ describe('the open package', () => {
     expect(screen.getByTestId('wizard')).toHaveTextContent('cat-a');
     expect(window.location.hash).toBe('#catalog');
   });
+});
+
+describe('the history of the page', () => {
+  it('Back closes the package and keeps what was typed just before it was opened', async () => {
+    window.history.replaceState({ index: 0, scrollX: 0, scrollY: 0 }, '', '/software#catalog');
+    render(<SoftwareCatalog />);
+    await screen.findByTestId('catalog-card-cat-a');
+    fireEvent.change(search(), { target: { value: 'alp' } });
+    fireEvent.click(screen.getByTestId('catalog-card-cat-a'));
+    expect(window.location.hash).toBe('#catalog&search=alp&package=cat-a');
+    // Without a state the router ignores the entry: Back from another page would show that page's content.
+    await waitFor(() => expect(window.history.state).not.toBeNull());
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe('#catalog&search=alp');
+    expect(search().value).toBe('alp');
+  });
+
+  it('leads back to the deployments after a package was added from there', async () => {
+    await go('#deployments');
+    render(<SoftwareCatalog />);
+    const before = window.history.length;
+    fireEvent.click(screen.getByTestId('created'));
+    expect(window.location.hash).toBe('#catalog&search=Alpha');
+    expect(window.history.length).toBe(before + 1);
+  });
+});
+
+describe('a package that cannot be read', () => {
+  it('is not asked for again while the person goes on in the list', async () => {
+    byId = () => json({ error: 'boom' }, 500);
+    await go('#catalog&package=cat-far');
+    render(<SoftwareCatalog />);
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    fireEvent.change(search(), { target: { value: 'alp' } });
+    await waitFor(() => expect(listReads().at(-1)!.get('search')).toBe('alp'));
+    await screen.findByTestId('catalog-card-cat-a');
+    await act(async () => {});
+    expect(vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => url === '/software/catalog/cat-far')).toHaveLength(1);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[403, "You don't have permission to view this."], [400, 'This package is not in the library']])('leaves the address when a reload cannot help (%i)', async (status, message) => {
+    byId = () => json({ error: 'no' }, status);
+    await go('#catalog&package=cat-far');
+    render(<SoftwareCatalog />);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message }));
+    expect(window.location.hash).toBe('#catalog');
+  });
+});
+
+it('a question about a deletion cannot be left while the deletion runs', async () => {
+  const reads = vi.mocked(fetchWithAuth).getMockImplementation()!;
+  let answer!: (response: Response) => void;
+  vi.mocked(fetchWithAuth).mockImplementation((url, init) => (init?.method === 'DELETE' ? new Promise((resolve) => { answer = resolve; }) : reads(url, init)));
+  render(<SoftwareCatalog />);
+  fireEvent.click(await screen.findByTestId('catalog-card-cat-a'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Delete/ }));
+  fireEvent.click(screen.getByTestId('package-delete-confirm'));
+  await waitFor(() => expect(answer).toBeDefined());
+  fireEvent.keyDown(screen.getByTestId('package-delete-confirm'), { key: 'Escape' });
+  expect(screen.getByTestId('package-delete-confirm')).toBeInTheDocument();
+  await act(async () => { answer(json({ success: true })); });
+  expect(screen.queryByTestId('package-delete-confirm')).toBeNull();
 });

@@ -10,7 +10,11 @@ import { useOrgStore } from "../../../stores/orgStore";
  * and none is chosen. The header moves to it and the page stays, so the package
  * and the devices the wizard was opened with are kept.
  */
-export default function OrganizationStep({ onChosen }: { onChosen?: () => void }) {
+export default function OrganizationStep({ devicesChosen = false, onChosen }: {
+  /** The wizard was opened with devices, possibly of several organizations. */
+  devicesChosen?: boolean;
+  onChosen?: () => void;
+}) {
   const { t } = useTranslation(["policies", "common", "scripts"]);
   const selectId = useId();
   const organizations = useOrgStore((s) => s.organizations);
@@ -41,7 +45,11 @@ export default function OrganizationStep({ onChosen }: { onChosen?: () => void }
       <Building2 className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
       <h3 className="mt-3 text-base font-semibold">{t("common:layout.orgRequired.title")}</h3>
       <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        {t("policies:software.deploymentWizard.allOrgsSelectOrganization")}
+        {organizations.length === 0
+          ? t("common:layout.org.noneAvailable")
+          : devicesChosen
+            ? t("policies:software.deploymentWizard.allOrgsDevicesChosen")
+            : t("policies:software.deploymentWizard.allOrgsSelectOrganization")}
       </p>
       {organizations.length > 0 && (
         <form onSubmit={goOn} className="mt-5 flex w-full max-w-md flex-col gap-3 text-left sm:flex-row sm:items-end">

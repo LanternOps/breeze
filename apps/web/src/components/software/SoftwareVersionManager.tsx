@@ -153,11 +153,13 @@ function toPercent(sentBytes: number, totalBytes: number): number {
  * A failed upload always names its HTTP status: a body without a reason means
  * the answer was not the API's (a proxy's 413/502/504 page), and the status is
  * then the only hint (#2794). The uploader's own messages, e.g.
- * upload_instance_mismatch, pass through as they are.
+ * upload_instance_mismatch, pass through as they are, and so does a refusal
+ * with `details`, which name the fields.
  */
 async function withHttpStatus(response: Response): Promise<Response> {
   if (response.ok || response.status === 401) return response;
   const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (body?.details) return new Response(JSON.stringify(body), { status: response.status });
   const detail = [body?.error, body?.message].find((text) => typeof text === "string")
     ?? i18n.t("policies:software.softwareVersionManager.failedToUploadVersion");
   const status = `HTTP ${response.status}`;
@@ -625,6 +627,11 @@ export default function SoftwareVersionManager({
     setIsFormOpen(true);
   };
 
+  // The same number can stand once for each architecture.
+  const versionName = ({ version, architecture }: VersionEntry) =>
+    versions.some((other) => other.version === version && other.architecture !== architecture)
+      ? `${version} (${architecture})`
+      : version;
   const confirmLatest = async () => {
     if (!latestQuestion || promoting) return;
     const { catalogId: askedCatalogId, versionId, version } = latestQuestion;
@@ -1617,8 +1624,8 @@ export default function SoftwareVersionManager({
                             setLatestQuestion({
                               catalogId,
                               versionId: entry.id,
-                              version: entry.version,
-                              current: latestVersion?.version ?? "",
+                              version: versionName(entry),
+                              current: latestVersion ? versionName(latestVersion) : "",
                             })
                           }
                           className="whitespace-nowrap text-sm font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
@@ -1753,7 +1760,9 @@ export default function SoftwareVersionManager({
         <ConfirmDialog
           open
           variant="warning"
-          onClose={() => setLatestQuestion(null)}
+          onClose={() => {
+            if (!promoting) setLatestQuestion(null);
+          }}
           onConfirm={() => void confirmLatest()}
           isLoading={promoting}
           title={i18n.t(

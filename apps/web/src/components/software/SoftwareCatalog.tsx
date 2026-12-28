@@ -46,6 +46,7 @@ import { useDefaultOwnerScope } from "../../hooks/useDefaultOwnerScope";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { replaceUrl } from '../../lib/replaceUrl';
+import { usePageHistory } from '../../lib/usePageHistory';
 import { usePermissions } from "../../lib/permissions";
 import { parseDeployHash, takeSelection, type HandoffSelection } from "../../lib/selectionHandoff";
 import type { DeviceListQuery, ListPageSize } from "@breeze/shared";
@@ -233,6 +234,7 @@ async function readLibrary(url: string): Promise<LibraryAnswer> {
 
 export default function SoftwareCatalog() {
   useTranslation("policies");
+  usePageHistory();
   const { t: tDevices } = useTranslation("devices");
   const { can, permissions } = usePermissions();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
@@ -268,15 +270,22 @@ export default function SoftwareCatalog() {
   const { source: sourceFilter, search, category, packageTab } = lastCatalogView.current;
   const openPackageId = view.tab === "catalog" ? view.packageId : undefined;
   const selectedSoftware = openedPackage && openedPackage.id === openPackageId ? openedPackage : null;
+  // What is typed and not yet in the address.
+  const pendingSearch = useRef<string | undefined>(undefined);
   /** Changes the library's address. `push`: Back returns to how it was before. */
   const changeCatalog = useCallback((change: Partial<CatalogListView>, { push = false } = {}) => {
-    const { source, search, category, packageId, packageTab } = {
-      ...(parseCatalogHash(window.location.hash) ?? lastCatalogView.current),
-      ...change,
-    };
+    const replace = (to: CatalogListView) =>
+      replaceUrl(window.location.pathname + window.location.search + catalogHash(to));
+    let from = parseCatalogHash(window.location.hash) ?? lastCatalogView.current;
+    if (push && pendingSearch.current !== undefined) {
+      // Back returns to the list with the typed text, also when typing had not paused.
+      from = { ...from, search: pendingSearch.current };
+      replace(from);
+    }
+    const { source, search, category, packageId, packageTab } = { ...from, ...change };
     const next = { source, search, category, packageId, packageTab };
     if (push) window.location.hash = catalogHash(next);
-    else replaceUrl(window.location.pathname + window.location.search + catalogHash(next));
+    else replace(next);
     setView({ tab: "catalog", ...next });
   }, [setView]);
   const openPackage = (item: SoftwareItem) => {
@@ -424,6 +433,7 @@ export default function SoftwareCatalog() {
   // The typed text, unless the address has moved on to another search since.
   const query = draft && draft.over === search ? draft.text : search;
   const onCatalog = view.tab === "catalog";
+  pendingSearch.current = onCatalog && query.trim() !== search ? query.trim() : undefined;
   useEffect(() => {
     const typed = query.trim();
     if (typed === search || !onCatalog) return undefined;
@@ -528,9 +538,12 @@ export default function SoftwareCatalog() {
   const librarySettled = library.data !== null || library.error !== null;
   const libraryItems = useRef(items);
   libraryItems.current = items;
+  // The package that could not be read: said once, not with each new list.
+  const unreadPackage = useRef<string | undefined>(undefined);
   // An address that names a package, e.g. after a reload: the row of the list,
   // else read by its id, because the list is one page of the library.
   useEffect(() => {
+    if (unreadPackage.current !== openPackageId) unreadPackage.current = undefined;
     if (!openPackageId) {
       setOpenedPackage(null);
       return undefined;
@@ -541,22 +554,30 @@ export default function SoftwareCatalog() {
       setOpenedPackage(loaded);
       return undefined;
     }
+    if (unreadPackage.current === openPackageId) return undefined;
     let live = true;
     void (async () => {
       try {
-        const response = await fetchWithAuth(`/software/catalog/${encodeURIComponent(openPackageId)}`);
-        if (!live) return;
-        if (response.status === 404) {
-          showToast({ type: "warning", message: i18n.t("policies:software.softwareCatalog.packageGone") });
-          changeCatalog({ packageId: undefined, packageTab: "details" });
-          return;
-        }
-        const body = await readBody<{ data?: unknown }>(response);
+        const body = await readBody<{ data?: unknown }>(
+          await fetchWithAuth(`/software/catalog/${encodeURIComponent(openPackageId)}`),
+        );
         if (!body?.data || typeof body.data !== "object") throw new Error("software package: malformed response");
         if (live) setOpenedPackage(toSoftwareItem(body.data as Record<string, unknown>));
       } catch (err) {
+        const failure = loadErrorFromThrown(err);
         // Null: the session ended and the auth redirect takes over.
-        if (!live || !loadErrorFromThrown(err)) return;
+        if (!live || !failure) return;
+        if (!failure.retryable) {
+          showToast({
+            type: "warning",
+            message: failure.kind === "forbidden"
+              ? i18n.t("common:shared.accessDenied.message")
+              : i18n.t("policies:software.softwareCatalog.packageGone"),
+          });
+          changeCatalog({ packageId: undefined, packageTab: "details" });
+          return;
+        }
+        unreadPackage.current = openPackageId;
         showToast({ type: "error", message: i18n.t("policies:software.softwareCatalog.packageNotLoaded") });
       }
     })();
@@ -604,7 +625,7 @@ export default function SoftwareCatalog() {
     // The package has its place in the order of the names, often on another
     // page: search for it, so that it is on screen.
     setDraft(null);
-    changeCatalog({ ...FIRST_CATALOG_VIEW, source: undefined, packageId: undefined, search: pkg.name.trim() });
+    changeCatalog({ ...FIRST_CATALOG_VIEW, source: undefined, packageId: undefined, search: pkg.name.trim() }, { push: view.tab === "deployments" });
     rereadLibrary();
     setShowAddModal(false);
   };
@@ -1205,7 +1226,9 @@ export default function SoftwareCatalog() {
       {confirmDelete && (
         <ConfirmDialog
           open
-          onClose={() => setConfirmDelete(null)}
+          onClose={() => {
+            if (!deleting) setConfirmDelete(null);
+          }}
           onConfirm={() => void handleDeletePackage(confirmDelete)}
           isLoading={deleting}
           title={i18n.t("policies:software.softwareCatalog.deletePackage")}
