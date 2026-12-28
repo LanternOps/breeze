@@ -66,6 +66,17 @@ async function storedPorts(f: Fixture) {
   return row!.openPorts;
 }
 
+async function types(f: Fixture) {
+  const [row] = await sys(() => db.select({
+    type: discoveredAssets.assetType, detected: discoveredAssets.detectedAssetType, source: discoveredAssets.detectedTypeSource,
+  }).from(discoveredAssets).where(and(eq(discoveredAssets.orgId, f.orgId), sql`${discoveredAssets.ipAddress} = ${IP}`)));
+  return row!;
+}
+
+/** Changes the stored asset directly, for a state no scan writes. */
+const setAsset = (f: Fixture, set: Partial<typeof discoveredAssets.$inferInsert>) =>
+  sys(() => db.update(discoveredAssets).set(set).where(eq(discoveredAssets.orgId, f.orgId)));
+
 const setMethods = (f: Fixture, methods: Methods) =>
   sys(() => db.update(discoveryProfiles).set({ methods }).where(eq(discoveryProfiles.id, f.profileId)));
 
@@ -280,7 +291,7 @@ describe('an address that belongs to another device now (real DB)', () => {
   const OTHER = { mac: 'aa:bb:cc:00:00:99' };
   const PARTIAL = { openPortsPartial: true, openPorts: [{ port: 22, service: 'ssh' }] };
 
-  const changedPorts = (f: Fixture) => sys(() => db.select({ state: networkChangeEvents.currentState }).from(networkChangeEvents)
+  const changedEvents = (f: Fixture) => sys(() => db.select({ state: networkChangeEvents.currentState, type: networkChangeEvents.assetType }).from(networkChangeEvents)
     .where(and(eq(networkChangeEvents.orgId, f.orgId), eq(networkChangeEvents.eventType, 'device_changed'))));
 
   it.each([
@@ -292,7 +303,7 @@ describe('an address that belongs to another device now (real DB)', () => {
     await scan(f, { openPorts: PORTS });
     await scan(f, { ...host, ...OTHER });
     expect(await storedPorts(f)).toEqual(expected);
-    const changed = await changedPorts(f);
+    const changed = await changedEvents(f);
     expect(changed).toHaveLength(1);
     expect((changed[0]!.state as { openPorts: unknown }).openPorts).toEqual(expected ?? []);
   });
@@ -314,36 +325,111 @@ describe('an address that belongs to another device now (real DB)', () => {
       }
     });
 
-  it('the same MAC written another way is the same device', async () => {
+  const NOTATIONS = ['aa:bb:cc:00:00:05', 'AA-BB-CC-00-00-05', 'aabbcc000005', 'aabb.cc00.0005'];
+
+  it.each(NOTATIONS.flatMap((stored) => NOTATIONS.map((incoming) => [stored, incoming] as const)))(
+    'stored %j and reported %j are the same device', async (stored, incoming) => {
+      const f = await seed();
+      await scan(f, { openPorts: PORTS });
+      await setAsset(f, { macAddress: stored });
+      await scan(f, { openPorts: null, mac: incoming });
+      expect(await storedPorts(f)).toEqual(PORTS);
+    });
+
+  it('another MAC is another device in every notation, and so is a value that is no MAC', async () => {
+    for (const mac of ['AA-BB-CC-00-00-99', 'aabbcc000099', 'aabb.cc00.0099', 'aabbcc00000']) {
+      const f = await seed();
+      await scan(f, { openPorts: PORTS });
+      await scan(f, { openPorts: null, mac });
+      expect(await storedPorts(f)).toBeNull();
+    }
+  });
+
+  // No vendor hint: the OUI of these addresses is unknown.
+  it.each([['a complete list', { openPorts: [] }], ['a partial list', { openPortsPartial: true, openPorts: [{ port: 80, service: 'http' }] }], ['null', { openPorts: null }]])(
+    'takes no type over when the new device has none, after %s, and the event does not name it', async (_name, host) => {
+      const f = await seed();
+      await scan(f, { assetType: 'server', openPorts: PORTS });
+      await scan(f, { ...host, ...OTHER, assetType: 'unknown' });
+      expect(await types(f)).toEqual({ type: 'unknown', detected: null, source: null });
+      const changed = await changedEvents(f);
+      expect(changed).toHaveLength(1);
+      expect(changed[0]).toMatchObject({ type: 'unknown', state: { assetType: 'unknown' } });
+    });
+
+  it('keeps a type a person set, without the scan type behind it', async () => {
     const f = await seed();
-    await scan(f, { openPorts: PORTS });
-    await scan(f, { openPorts: null, mac: 'AA-BB-CC-00-00-05' });
-    expect(await storedPorts(f)).toEqual(PORTS);
+    await scan(f, { assetType: 'server', openPorts: PORTS });
+    await setAsset(f, { assetType: 'nas', typeSource: 'manual' });
+    await scan(f, { ...OTHER, openPorts: null, assetType: 'unknown' });
+    expect(await types(f)).toEqual({ type: 'nas', detected: null, source: null });
+    expect((await changedEvents(f))[0]).toMatchObject({ type: 'unknown', state: { assetType: 'unknown' } });
+  });
+
+  it('takes the new device\'s own answer although the earlier one came from a stronger source', async () => {
+    for (const [host, expected] of [
+      [{ assetType: 'workstation' }, { type: 'workstation', detected: 'workstation', source: 'agent_scan' }],
+      [{ assetType: 'unknown', manufacturer: 'Synology' }, { type: 'nas', detected: 'nas', source: 'vendor_oui' }],
+    ] as const) {
+      const f = await seed();
+      await scan(f, { openPorts: PORTS });
+      await setAsset(f, { assetType: 'switch', detectedAssetType: 'switch', detectedTypeSource: 'unifi_controller' });
+      await scan(f, { ...OTHER, openPorts: [], ...host });
+      expect(await types(f)).toEqual(expected);
+    }
+  });
+
+  it('an unknown type of the same device, or of one whose MAC is unknown, erases nothing', async () => {
+    for (const mac of ['AABB.CC00.0005', undefined]) {
+      const f = await seed();
+      await scan(f, { assetType: 'server', openPorts: PORTS });
+      await scan(f, { openPorts: [], assetType: 'unknown', mac });
+      expect(await types(f)).toEqual({ type: 'server', detected: 'server', source: 'agent_scan' });
+    }
   });
 });
 
 describe('the device type after an incomplete port list (real DB)', () => {
-  const types = async (f: Fixture) => {
-    const [row] = await sys(() => db.select({
-      type: discoveredAssets.assetType, detected: discoveredAssets.detectedAssetType, source: discoveredAssets.detectedTypeSource,
-    }).from(discoveredAssets).where(and(eq(discoveredAssets.orgId, f.orgId), sql`${discoveredAssets.ipAddress} = ${IP}`)));
-    return row!;
-  };
   const FEWER = { openPortsPartial: true, openPorts: [{ port: 22, service: 'ssh' }] };
 
-  it.each([['a partial list', FEWER], ['null', { openPorts: null }]])('%s does not change a type an earlier scan gave', async (_name, host) => {
+  it('a partial list does not turn a server into a workstation, and raises no event', async () => {
     const f = await seed();
     await scan(f, { assetType: 'server', openPorts: [{ port: 22, service: 'ssh' }, { port: 5432, service: 'postgresql' }] });
     const before = await events(f);
-    await scan(f, { ...host, assetType: 'workstation' });
+    await scan(f, { ...FEWER, assetType: 'workstation' });
     expect(await types(f)).toEqual({ type: 'server', detected: 'server', source: 'agent_scan' });
     expect(await events(f)).toEqual(before);
     await scan(f, { assetType: 'workstation', openPorts: FEWER.openPorts }); // a complete list decides again
     expect(await types(f)).toMatchObject({ type: 'workstation', detected: 'workstation' });
   });
 
-  const setTypes = (f: Fixture, set: Partial<typeof discoveredAssets.$inferInsert>) =>
-    sys(() => db.update(discoveredAssets).set(set).where(eq(discoveredAssets.orgId, f.orgId)));
+  const SNMP = { sysDescr: 'Example Firewall 7', sysObjectId: '1.3.6.1.4.1.99999.1', sysName: 'gw' };
+
+  it('null with SNMP data gives a gateway stored as router its real type', async () => {
+    const f = await seed();
+    await scan(f, { assetType: 'router', openPorts: [{ port: 443, service: 'https' }] });
+    await scan(f, { openPorts: null, assetType: 'firewall', snmpData: SNMP });
+    expect(await types(f)).toEqual({ type: 'firewall', detected: 'firewall', source: 'agent_scan' });
+  });
+
+  it('a partial list that shows more ports turns a workstation into a server', async () => {
+    const f = await seed();
+    await scan(f, { ...FEWER, assetType: 'workstation' });
+    await scan(f, { openPortsPartial: true, openPorts: [...FEWER.openPorts, { port: 5432, service: 'postgresql' }], assetType: 'server' });
+    expect(await types(f)).toEqual({ type: 'server', detected: 'server', source: 'agent_scan' });
+  });
+
+  it.each([
+    ['router without SNMP data', { assetType: 'router' }, 'server'],
+    ['router with SNMP data', { assetType: 'router', snmpData: SNMP }, 'router'],
+    ['workstation with SNMP data', { assetType: 'workstation', snmpData: SNMP }, 'workstation'],
+    ['printer', { assetType: 'printer' }, 'printer'],
+  ])('a stored server after a partial list and %s', async (_name, host, expected) => {
+    const f = await seed();
+    await scan(f, { assetType: 'server', openPorts: FEWER.openPorts });
+    await scan(f, { ...FEWER, ...host });
+    expect(await types(f)).toMatchObject({ type: expected, detected: expected });
+  });
 
   it.each([
     ['holds a manual type and the scan type behind it', { assetType: 'nas', typeSource: 'manual' }, { type: 'nas', detected: 'server', source: 'agent_scan' }],
@@ -354,7 +440,7 @@ describe('the device type after an incomplete port list (real DB)', () => {
   ] as const)('%s', async (_name, stored, expected) => {
     const f = await seed();
     await scan(f, { assetType: 'server', openPorts: FEWER.openPorts });
-    await setTypes(f, stored);
+    await setAsset(f, stored);
     await scan(f, { ...FEWER, assetType: 'workstation' });
     expect(await types(f)).toEqual(expected);
   });

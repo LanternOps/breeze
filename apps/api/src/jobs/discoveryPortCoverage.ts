@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { discoveredAssets } from '../db/schema';
+import type { DiscoveredAssetDetectionSource } from '../services/discoveredAssetClassification';
 import type { DiscoveredHostResult } from './discoveryWorker';
 
 type HostPorts = Pick<DiscoveredHostResult, 'openPorts' | 'openPortsPartial'>;
@@ -50,32 +51,54 @@ function mergePartialPorts(ports: StoredPorts): SQL {
 }
 
 /**
- * True when the stored and the incoming MAC are both known and differ, so the
- * address belongs to another device now. Same canonical form as the worker's
- * `nicMacMatches`. Null when the incoming MAC is unknown.
+ * A MAC address in the form that is compared: the rule of `macComparisonKey`
+ * (services/assetApproval.ts) in SQL, so every usual notation of one address is equal.
  */
-function otherDeviceSql(mac: string | undefined): SQL | null {
-  const incoming = mac?.trim().toLowerCase().replace(/-/g, ':');
-  if (!incoming) return null;
-  const stored = sql`lower(replace(trim(${discoveredAssets.macAddress}), '-', ':'))`;
-  return sql`coalesce(${stored} <> '' and ${stored} <> ${incoming}, false)`;
+function macKeySql(mac: SQL): SQL {
+  const plain = sql`lower(trim(${mac}))`;
+  const compact = sql`regexp_replace(${plain}, '[:.-]', '', 'g')`;
+  return sql`(case when ${compact} ~ '^[0-9a-f]{12}$' then ${compact} else ${plain} end)`;
 }
 
 /**
- * Adjusts a scan's UPDATE set for a host whose ports were not all scanned.
- * Every condition is evaluated by Postgres against the stored row, so what
- * another scan writes meanwhile is not lost.
+ * True when the stored and the incoming MAC are both known and differ, so the
+ * address belongs to another device now. Null when the incoming MAC is unknown.
+ */
+function otherDeviceSql(mac: string | undefined): SQL | null {
+  const incoming = mac?.trim();
+  if (!incoming) return null;
+  const stored = macKeySql(sql`${discoveredAssets.macAddress}`);
+  return sql`coalesce(${stored} <> '' and ${stored} <> ${macKeySql(sql`${incoming}::text`)}, false)`;
+}
+
+/**
+ * The types the agent gives a host because a port is absent (`classifyType` in
+ * agent/internal/discovery/classify.go): a workstation shows no server port, and
+ * a gateway address is a router while it shows no SSH or RDP.
+ */
+const TYPES_FROM_ABSENT_PORTS: readonly string[] = ['workstation', 'router'];
+
+/**
+ * Adjusts a scan's UPDATE set for what the scan knows about the host's ports
+ * and for an address that belongs to another device now. Every condition is
+ * evaluated by Postgres against the stored row, so what another scan writes
+ * meanwhile is not lost.
  *
- * - Ports: kept or merged, unless the address belongs to another device now.
- * - Type: the agent derives it partly from the ports, so after a partial list
- *   or null it may be a guess from fewer ports. A type an earlier scan stored
- *   is held; an unknown one, or another device's, takes the new type. A type
- *   from the vendor name alone is no scan result and can still be improved.
+ * - Ports: kept or merged, unless the address belongs to another device.
+ * - Type after a partial list: a type an earlier scan stored is held against
+ *   one that a port not tried may contradict. SNMP data makes the new type an
+ *   observation, so it is taken; so is a type for an unknown one, or for one
+ *   that came from the vendor name alone. After null the ports gave no type,
+ *   so a new one is an observation too.
+ * - Type of another device: this scan's own answer, 'unknown' when it has none.
+ *   The stored detection, however strong its source, was about the earlier
+ *   device. Only a type a person set stays.
  */
 export function applyPortCoverage(
   updateSet: PgUpdateSetSource<typeof discoveredAssets>,
-  host: HostPorts & Pick<DiscoveredHostResult, 'mac'>,
+  host: HostPorts & Pick<DiscoveredHostResult, 'mac' | 'assetType' | 'snmpData'>,
   methods: readonly string[] | null | undefined,
+  classification: { type: (typeof discoveredAssets.$inferSelect)['assetType']; source: DiscoveredAssetDetectionSource } | null,
 ): void {
   const otherDevice = otherDeviceSql(host.mac);
   const ports = portsToStore(host);
@@ -89,12 +112,22 @@ export function applyPortCoverage(
       : merged;
   }
 
-  if (!host.openPortsPartial && host.openPorts !== null) return;
-  const held = sql`coalesce(${discoveredAssets.detectedAssetType}::text, 'unknown') <> 'unknown'
-    and coalesce(${discoveredAssets.detectedTypeSource}::text, 'agent_scan') <> 'vendor_oui'
-    and not ${otherDevice ?? sql`false`}`;
-  for (const column of ['assetType', 'detectedAssetType', 'detectedTypeSource'] as const) {
-    const proposed = updateSet[column];
-    if (proposed !== undefined) updateSet[column] = sql`case when ${held} then ${discoveredAssets[column]} else ${proposed} end`;
+  const typeColumns = ['assetType', 'detectedAssetType', 'detectedTypeSource'] as const;
+  if (host.openPortsPartial && !host.snmpData && TYPES_FROM_ABSENT_PORTS.includes(host.assetType)) {
+    const held = sql`coalesce(${discoveredAssets.detectedAssetType}::text, 'unknown') <> 'unknown'
+      and coalesce(${discoveredAssets.detectedTypeSource}::text, 'agent_scan') <> 'vendor_oui'`;
+    for (const column of typeColumns) {
+      updateSet[column] = sql`case when ${held} then ${discoveredAssets[column]} else ${updateSet[column]} end`;
+    }
+  }
+  if (otherDevice) {
+    const own = {
+      assetType: sql`case when ${discoveredAssets.typeSource} = 'manual' then ${discoveredAssets.assetType} else ${classification?.type ?? 'unknown'} end`,
+      detectedAssetType: sql`${classification?.type ?? null}`,
+      detectedTypeSource: sql`${classification?.source ?? null}`,
+    };
+    for (const column of typeColumns) {
+      updateSet[column] = sql`case when ${otherDevice} then ${own[column]} else ${updateSet[column] ?? discoveredAssets[column]} end`;
+    }
   }
 }

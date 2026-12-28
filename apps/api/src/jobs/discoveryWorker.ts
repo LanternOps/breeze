@@ -1481,6 +1481,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       .select({
         id: discoveredAssets.id,
         siteId: discoveredAssets.siteId,
+        assetType: discoveredAssets.assetType,
         typeSource: discoveredAssets.typeSource,
         detectedTypeSource: discoveredAssets.detectedTypeSource,
         autoLinkSuppressedAt: discoveredAssets.autoLinkSuppressedAt,
@@ -1579,7 +1580,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       // was moved to a sibling site must not drag it back.
       const updateSet = buildScanUpdateSet(assetData, classification);
       // What an earlier scan found stands where this one did not try every port (#15481).
-      applyPortCoverage(updateSet, host, scanMethods);
+      applyPortCoverage(updateSet, host, scanMethods, classification);
       // A verified guarded scan stamps the sighting with its network (#12369),
       // and counts an asset it last saw on a different network within the window.
       if (scanNetworkId) {
@@ -1674,6 +1675,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
               ));
             // Undo the role this link propagated (see the propagation below):
             // only a discovery-owned role that still equals this asset's type
+            // (now, or before this scan gave it the new device's)
             // and that no other asset linked to the device also carries. Back
             // to 'auto' so the heartbeat re-applies the agent's role — except
             // 'server', which the heartbeat never promotes to on its own
@@ -1686,7 +1688,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
               .where(and(
                 eq(devices.id, linkedDeviceId),
                 eq(devices.deviceRoleSource, 'discovery'),
-                sql`${devices.deviceRole}::text = (select ${discoveredAssets.assetType}::text from ${discoveredAssets} where ${discoveredAssets.id} = ${existing.id})`,
+                sql`${devices.deviceRole}::text in (${existing.assetType}::text, (select ${discoveredAssets.assetType}::text from ${discoveredAssets} where ${discoveredAssets.id} = ${existing.id}))`,
                 sql`not exists (select 1 from ${discoveredAssets} where ${discoveredAssets.linkedDeviceId} = ${linkedDeviceId}
                   and ${discoveredAssets.id} <> ${existing.id} and ${discoveredAssets.assetType}::text = ${devices.deviceRole}::text)`,
               ));

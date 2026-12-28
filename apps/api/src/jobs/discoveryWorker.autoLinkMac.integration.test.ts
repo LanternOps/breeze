@@ -132,6 +132,15 @@ describe('re-scan repairs auto-links the MAC does not support', () => {
     expect(await deviceRow(t.workstation.id)).toMatchObject({ deviceRole: 'unknown', deviceRoleSource: 'auto' });
   });
 
+  it('hands the role back also when the new device at the address has no type yet', async () => {
+    const t = await tenantWithWorkstation({ deviceRole: 'printer', deviceRoleSource: 'discovery' });
+    await addNic(t, t.workstation.id, { mac: WORKSTATION_MAC, ip: SHARED_IP });
+    await seedLinkedPrinter(t, t.workstation.id, 'auto');
+
+    expect(await scan(t, { mac: '02:00:00:00:00:99', assetType: 'unknown' })).toMatchObject({ linkedDeviceId: null, assetType: 'unknown' });
+    expect(await deviceRow(t.workstation.id)).toMatchObject({ deviceRole: 'unknown', deviceRoleSource: 'auto' });
+  });
+
   it('re-links to the device that actually owns the MAC', async () => {
     const t = await tenantWithWorkstation();
     const printerHost = await addDevice(t, 'PRINT-SERVER');

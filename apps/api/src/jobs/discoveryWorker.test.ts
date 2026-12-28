@@ -576,6 +576,11 @@ describe('processResults — type_source', () => {
     expect(merge.params).toContain(JSON.stringify([{ port: 22, service: 'ssh' }]));
     expect(renderSqlQuery(partial.assetType).sql).not.toBe(ASSET_TYPE_CASE_SQL);
 
+    // The type is held only where a port that was not tried may have changed it.
+    for (const extra of [{ openPorts: null }, { openPortsPartial: true, snmpData: { sysDescr: 'x' } }, { openPortsPartial: true, assetType: 'server' }] as const) {
+      expect(renderSqlQuery((await run(extra)).assetType).sql).toBe(ASSET_TYPE_CASE_SQL);
+    }
+
     const complete = await run({});
     expect(complete.openPorts).toEqual([{ port: 22, service: 'ssh' }]);
     expect(renderSqlQuery(complete.assetType).sql).toBe(ASSET_TYPE_CASE_SQL);
