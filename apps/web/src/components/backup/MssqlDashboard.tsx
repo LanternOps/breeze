@@ -97,9 +97,9 @@ const deviceName = (device: DeviceSummary) => device.displayName ?? device.hostn
 type InstanceStatus = 'online' | 'offline' | 'unknown';
 
 const instanceStatusConfig: Record<InstanceStatus, { labelKey: string; className: string }> = {
-  online: { labelKey: 'mssqlDashboard.statusOnline', className: 'text-success-ink bg-success/10' },
-  offline: { labelKey: 'mssqlDashboard.statusOffline', className: 'text-destructive-ink bg-destructive/10' },
-  unknown: { labelKey: 'mssqlDashboard.statusUnknown', className: 'text-muted-foreground bg-muted' },
+  online: { labelKey: 'common:states.online', className: 'text-success-ink bg-success/10' },
+  offline: { labelKey: 'common:states.offline', className: 'text-destructive-ink bg-destructive/10' },
+  unknown: { labelKey: 'common:states.unknown', className: 'text-muted-foreground bg-muted' },
 };
 
 function normalizeInstanceStatus(status?: string): InstanceStatus {
@@ -120,7 +120,7 @@ interface MssqlDashboardProps {
 }
 
 export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps) {
-  const { t } = useTranslation('backup');
+  const { t } = useTranslation(['backup', 'common']);
   const stableT = useStableT(t);
   const [instances, setInstances] = useState<MssqlInstance[]>([]);
   /** Null until the server answered with a list: that is unknown, not "no chain". */
@@ -623,7 +623,7 @@ function InstanceRow({
   onBackupDb,
   backingUp,
 }: InstanceRowProps) {
-  const { t } = useTranslation('backup');
+  const { t } = useTranslation(['backup', 'common']);
   return (
     <>
       <tr className="text-sm text-foreground">

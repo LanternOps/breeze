@@ -240,6 +240,10 @@ describe('HypervDashboard', () => {
       discovery = answer;
       await act();
       expect(await screen.findByTestId('hyperv-state-not-refreshed')).toHaveTextContent('still shows the state');
+      // The opened machine covers the page: its state, and that it may be old, stand beside its buttons too.
+      const opened = within(screen.getByTestId('hyperv-vm-details'));
+      expect(opened.getByTestId('hyperv-state-time')).toHaveTextContent(/As of .*2026/);
+      expect(opened.getByRole('alert')).toHaveTextContent('still shows the state');
       expect(shownState()).toHaveTextContent('Running');
     });
 

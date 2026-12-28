@@ -1019,6 +1019,35 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
     }
   });
 
+  it.each(['full', 'rebuild'])('does not start a %s restore with an emptied size, also when Review is opened directly (F46)', async (mode) => {
+    mockWithSnapshots([windowsSnapshot]);
+    render(<VMRestoreWizard orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Windows Server Snapshot/i }));
+    if (mode === 'rebuild') {
+      fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+      fireEvent.click(await screen.findByTestId('vm-restore-engine-rebuild'));
+      fireEvent.click(await screen.findByRole('radio', { name: /hv-rebuild-01/i }));
+      fireEvent.change(screen.getByTestId('vm-restore-hyperv-vm-name'), { target: { value: 'srv-01-restored' } });
+      fireEvent.change(screen.getByTestId('vm-restore-rebuild-output-path'), { target: { value: 'C:\\Rebuild\\srv-01.vhdx' } });
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: /3\. Target/i }));
+      fireEvent.click((await screen.findAllByRole('radio'))[0]!);
+      fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+      fireEvent.change(screen.getByLabelText(/VM Name/i), { target: { value: 'srv-01-restored' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: /\d\. VM Specs/i }));
+    const memory = () => screen.getByLabelText(/Memory/i);
+    await waitFor(() => expect(memory()).toHaveValue(8192));
+    const start = () => screen.getByRole('button', { name: /^Start/ });
+    fireEvent.click(screen.getByRole('button', { name: /\d\. Review/i }));
+    expect(start()).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /\d\. VM Specs/i }));
+    fireEvent.change(memory(), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /\d\. Review/i }));
+    expect(start()).toBeDisabled();
+    expect(screen.getByTestId('vm-restore-missing')).toHaveTextContent('512 MB of memory');
+  });
+
   it('never sends an odd hyperv.memoryMb (Hyper-V needs a multiple of 2 MB; the API refuses it)', async () => {
     mockWithSnapshots([windowsSnapshot]);
     render(<VMRestoreWizard orgId="org-1" />);

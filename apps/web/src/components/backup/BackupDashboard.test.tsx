@@ -424,7 +424,7 @@ describe('BackupDashboard usage history chart', () => {
     const overviewReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/dashboard').length;
     window.location.hash = 'mssql';
     render(<BackupDashboard />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Show the databases of/ }));
     fireEvent.click(screen.getByRole('button', { name: /Backup Now/ }));
     const link = await screen.findByRole('link', { name: 'View backup jobs' });
     expect(overviewReads()).toBe(1);
@@ -698,9 +698,24 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
     const question = await screen.findByRole('dialog', { name: 'Run all backups' });
     expect(question).toHaveTextContent('This will start manual backup jobs for 2 devices.');
+    await waitFor(() => expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus());
     fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/jobs/run-all')).toEqual([]);
+  });
+
+  it('does not ask about "Run all" when the person went to another tab before the answer came', async () => {
+    let answer = (_: Response) => {};
+    serveRunAll({ created: 2, notStarted: [] });
+    const serve = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => (String(url) === '/backup/jobs/run-all/preview' ? new Promise((resolve) => { answer = resolve; }) : serve(url, init)));
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Snapshots' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await act(async () => answer(await serve('/backup/jobs/run-all/preview', undefined) as Response));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: /Run all backups/i })).toBeEnabled();
   });
 
   it('opens the list of all jobs from the tile that counts them (F44), and links the devices (SF9)', async () => {

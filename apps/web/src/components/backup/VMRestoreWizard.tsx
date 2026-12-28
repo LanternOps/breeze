@@ -984,7 +984,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || unanswered !== null || !canSubmit || waitingForEstimate}
+                disabled={restoring || unanswered !== null || !canSubmit || missing !== null || waitingForEstimate}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {restoring ? (

@@ -44,7 +44,8 @@ const namespaceDuplicateBaselines = {
     // every locale.
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 67,
+    // +1 #14986: "Host" (the machine a Hyper-V VM is on) is the word this locale uses, too.
+    'backup.json': 68,
     // +4: contract-template format strings + Portuguese cognate ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Status")
     // legitimately identical to English.
@@ -240,7 +241,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +3 (backup page details): "SQL Server", "Hyper-V" (job kinds) are product names, "Incremental" is the Spanish word, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 46,
+    // +1 #14986: "Host" (the machine a Hyper-V VM is on) is the word this locale uses, too.
+    'backup.json': 47,
     // +3: contract-template format strings ("v{{number}} · {{status}}",
     // "v{{number}}", "{{name}} — v{{number}}") that are legitimately identical
     // to English in es-419.
@@ -884,7 +886,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +2 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 81,
+    // +1 #14986: "Host" (the machine a Hyper-V VM is on) is the word this locale uses, too.
+    'backup.json': 82,
     // +6: contract-template format strings + German cognates ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Name", "Status")
     // that are legitimately identical to English in de-DE.
@@ -1094,7 +1097,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +2 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 62,
+    // +1 #14986: "Host" (the machine a Hyper-V VM is on) is the word this locale uses, too.
+    'backup.json': 63,
     // +1: unassigned.qtyPrice "{{qty}} × {{price}}" is two interpolations plus a
     // multiplication sign with no wording to translate.
     // +1: order breakdown — "SKU" is a locale-invariant acronym.

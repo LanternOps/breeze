@@ -92,7 +92,6 @@ const VM_KEY = 'vm';
 export default function HypervDashboard({ orgId }: { orgId: string }) {
   const { t } = useTranslation(['backup', 'common']);
   const stableT = useStableT(t);
-  const actionLabel = useVmActionLabel();
   const instantBoot = useFeatureAvailable('backup_instant_boot');
   const [vms, setVms] = useState<HypervVm[]>([]);
   const [discoveryTargets, setDiscoveryTargets] = useState<DeviceSummary[]>([]);
@@ -137,6 +136,8 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
           const devicePayload = await deviceResponse.json();
           const rawTargets = asList(devicePayload);
           const targets = Array.isArray(rawTargets) ? rawTargets as DeviceSummary[] : [];
+          const laterTargets = overtaken();
+          if (laterTargets) return await laterTargets;
           setDiscoveryTargets(targets);
           setDiscoverTargetDeviceId((current) => {
             if (current && targets.some((device) => device.id === current)) {
@@ -232,10 +233,9 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
 
   const columns = useMemo(() => vmColumns({
     t,
-    actionLabel,
     isRefreshing: (deviceId) => refreshingHosts.includes(deviceId),
     pendingAction: (vmId) => pending[vmId] ?? null,
-  }), [t, actionLabel, refreshingHosts, pending]);
+  }), [t, refreshingHosts, pending]);
   const rowActions = useMemo<ObjectAction<VmListRow, unknown>[]>(() => [{
     id: 'manage',
     label: t('hypervDashboard.manage'),
@@ -409,7 +409,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
             onClick={fetchData}
             className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} aria-hidden="true" />
             {t('hypervDashboard.refresh')} </button>
         </div>
       </div>
@@ -465,6 +465,12 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
       <Drawer open={!!openVm} onClose={() => setOpenVmId('')} title={openVm?.name ?? ''} width="max-w-2xl" dataTestId="hyperv-vm-details">
         {openVm && (
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <VmStateNow vm={openVm} refreshing={refreshingHosts.includes(openVm.deviceId)} running={pending[openVm.id] ?? null} />
+            {staleHosts.includes(openVm.deviceId) && (
+              <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
+                {t('hypervDashboard.stateNotRefreshed')}
+              </p>
+            )}
             {outcomeUnknown(openVm)}
             <HypervVMActions
               key={`actions-${openVm.id}`}
@@ -493,13 +499,41 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
   );
 }
 
+// ── State ─────────────────────────────────────────────────────────
+
+/** The state from the last discovery, when that was, and the action under way. */
+function VmStateNow({ vm, refreshing, running }: { vm: HypervVm; refreshing: boolean; running: VmActionKey | null }) {
+  const { t } = useTranslation(['backup', 'common']);
+  const actionLabel = useVmActionLabel();
+  const state = normalizeVmState(vm.state);
+  return (
+    <div>
+      <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium', vmStateClass[state])}>
+        {vmStateLabels(t)[state]}
+      </span>
+      <p data-testid="hyperv-state-time" className="mt-1 text-xs text-muted-foreground">
+        {refreshing
+          ? t('hypervDashboard.refreshingState')
+          : vm.lastDiscoveredAt
+            ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt) })
+            : t('hypervDashboard.stateTimeUnknown')}
+      </p>
+      {running && (
+        <p data-testid="hyperv-action-running" className="mt-1 flex items-center gap-1 text-xs text-primary-ink">
+          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          {t('hypervVMActions.waitingFor', { action: actionLabel(running) })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ── Columns ───────────────────────────────────────────────────────
 
 type VmListRow = HypervVm & { name: string; hostName: string };
 
-function vmColumns({ t, actionLabel, isRefreshing, pendingAction }: {
+function vmColumns({ t, isRefreshing, pendingAction }: {
   t: TFunction<['backup', 'common']>;
-  actionLabel: (key: VmActionKey) => string;
   isRefreshing: (deviceId: string) => boolean;
   pendingAction: (vmId: string) => VmActionKey | null;
 }): ListColumn<VmListRow>[] {
@@ -521,30 +555,7 @@ function vmColumns({ t, actionLabel, isRefreshing, pendingAction }: {
     },
     {
       id: 'state', label: t('hypervDashboard.state'), sortKey: 'state', card: 'field',
-      cell: (vm) => {
-        const state = normalizeVmState(vm.state);
-        const running = pendingAction(vm.id);
-        return (
-          <div>
-            <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium', vmStateClass[state])}>
-              {stateLabels[state]}
-            </span>
-            <p data-testid="hyperv-state-time" className="mt-1 text-xs text-muted-foreground">
-              {isRefreshing(vm.deviceId)
-                ? t('hypervDashboard.refreshingState')
-                : vm.lastDiscoveredAt
-                  ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt) })
-                  : t('hypervDashboard.stateTimeUnknown')}
-            </p>
-            {running && (
-              <p data-testid="hyperv-action-running" className="mt-1 flex items-center gap-1 text-xs text-primary-ink">
-                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                {t('hypervVMActions.waitingFor', { action: actionLabel(running) })}
-              </p>
-            )}
-          </div>
-        );
-      },
+      cell: (vm) => <VmStateNow vm={vm} refreshing={isRefreshing(vm.deviceId)} running={pendingAction(vm.id)} />,
       exportValue: (vm) => stateLabels[normalizeVmState(vm.state)],
     },
     { id: 'gen', label: t('hypervDashboard.gen'), sortKey: 'gen', card: 'field', cell: (vm) => plain(vm.generation), exportValue: (vm) => vm.generation ?? null },

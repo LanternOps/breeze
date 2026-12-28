@@ -311,7 +311,16 @@ function BackupDashboardInner() {
     void fetchOverview();
   }, [fetchOverview]);
 
+  // The question belongs to the press on this tab: leaving the tab drops it, asked or still on its way.
+  const runAllAsked = useRef(0);
+  useEffect(() => {
+    if (activeTab === 'overview') return;
+    runAllAsked.current += 1;
+    setRunAllPreview(null);
+  }, [activeTab]);
+
   const handleRunAllClick = useCallback(async () => {
+    const asked = ++runAllAsked.current;
     try {
       setRunAllLoading(true);
       setRunAllResult(undefined);
@@ -319,7 +328,7 @@ function BackupDashboardInner() {
       if (!response.ok) throw new Error(`Backup readiness: ${response.status}`);
       const payload = await response.json();
       const preview = payload?.data ?? payload;
-      setRunAllPreview(preview);
+      if (runAllAsked.current === asked) setRunAllPreview(preview);
     } catch (err) {
       console.error('[BackupDashboard] handleRunAllClick:', err);
       setError(stableT('backupDashboard.readinessFailed'));

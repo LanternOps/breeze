@@ -135,6 +135,8 @@ const POLL_MS = 5000;
 const QUEUED_POLL_MS = 15_000;
 // Statuses a job can no longer leave — used to reconcile optimistic cancels
 // against a possibly-stale poll response.
+/** A stopped or unfinished part keeps a snapshot, too, but none that the restore tab lists. */
+const RESTORABLE_STATUSES: readonly JobStatus[] = ['completed', 'partial', 'completed_with_errors'];
 const TERMINAL_STATUSES: readonly JobStatus[] = ['checkpointed', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'];
 
 type BackupJobDetails = BackupJobRaw & {
@@ -869,7 +871,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
                     <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
-                    {details.snapshotId && mayOpenRestore && (
+                    {details.snapshotId && mayOpenRestore && RESTORABLE_STATUSES.includes(job.status) && (
                       <HashLink
                         data-testid="backup-job-restore-link"
                         // The restore tab knows a snapshot by the job that made it, too.
