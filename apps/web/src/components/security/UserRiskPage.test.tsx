@@ -599,7 +599,8 @@ describe('UserRiskPage as a list of people', () => {
   it('searches on the server, keeps the search in the address, and never shows an older answer over a newer one', async () => {
     serve({ hold: 'slow' });
     render(<UserRiskPage />);
-    await screen.findByRole('heading', { name: 'Alice Admin' });
+    // Read once the page has mounted: the box then keeps what is typed.
+    await screen.findByText('Critical 88');
     const box = screen.getByTestId('user-risk-search');
     fireEvent.change(box, { target: { value: 'slow' } });
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -664,6 +665,7 @@ describe('UserRiskPage as a list of people', () => {
     render(<UserRiskPage />);
     // The first of the list, as without a person in the address.
     expect(await screen.findByRole('heading', { name: 'Alice Admin' })).toBeInTheDocument();
+    await screen.findByText('Critical 88');
     expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/user-risk/users/')))
       .toEqual([`/user-risk/users/${ALICE}?orgId=${ORG}`]);
   });
@@ -682,6 +684,7 @@ describe('UserRiskPage as a list of people', () => {
     serve();
     render(<UserRiskPage />);
     expect(await screen.findByRole('heading', { name: 'Alice Admin' })).toBeInTheDocument();
+    await screen.findByText('Critical 88');
     const box = screen.getByTestId('user-risk-search');
     fireEvent.change(box, { target: { value: 'bob' } });
     fireEvent.keyDown(box, { key: 'Enter' });
