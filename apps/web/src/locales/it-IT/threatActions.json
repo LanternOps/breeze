@@ -8,7 +8,8 @@
     "noAnswer": "Non è arrivata alcuna risposta",
     "unclear": "{{reason}} – la richiesta potrebbe essere stata inviata",
     "notStarted": "Impossibile inviare la richiesta. Riprova tra poco.",
-    "unmatched": "Breeze non ha trovato questa minaccia nell'account SentinelOne connesso"
+    "unmatched": "Breeze non ha trovato questa minaccia nell'account SentinelOne connesso",
+    "changed": "È cambiata dopo la domanda. Controllala di nuovo."
   },
   "held": {
     "sent": "Già inviata. Se sul dispositivo non cambia nulla, ricarica la pagina per inviarla di nuovo.",

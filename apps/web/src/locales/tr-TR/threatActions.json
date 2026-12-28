@@ -8,7 +8,8 @@
     "noAnswer": "Yanıt gelmedi",
     "unclear": "{{reason}} – istek gönderilmiş olabilir",
     "notStarted": "İstek gönderilemedi. Biraz sonra yeniden deneyin.",
-    "unmatched": "Breeze bu tehdidi bağlı SentinelOne hesabında bulamadı"
+    "unmatched": "Breeze bu tehdidi bağlı SentinelOne hesabında bulamadı",
+    "changed": "Size sorulduktan sonra değişti. Yeniden bakın."
   },
   "held": {
     "sent": "Zaten gönderildi. Cihazda bir şey değişmezse yeniden göndermek için sayfayı yenileyin.",
