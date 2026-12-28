@@ -338,3 +338,107 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     expect(server.queries).toHaveLength(0);
   });
 });
+
+describe('the window and the opened list are in the address (SF3)', () => {
+  const counted = { ...totals, neverScanned: 4, stale: 3 };
+
+  /** Answers the summary for the category and the window it was asked for. */
+  function serveReport() {
+    return serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 2 }), (url) => {
+      if (!url.startsWith('/devices/management-posture/summary')) return json({ data: [] });
+      const params = new URLSearchParams(url.split('?')[1]);
+      const data = SUMMARY(params.get('category') ?? 'rmm').data;
+      return json({ data: { ...data, stalenessDays: Number(params.get('stalenessDays')), totals: counted } });
+    });
+  }
+  const summaries = (server: ReturnType<typeof serveReport>) =>
+    server.calls.filter((c) => c.url.includes('/summary?category=rmm')).map((c) => c.url);
+
+  it('a reload shows the same window and the same product of the same organization', async () => {
+    serveReport();
+    const first = render(<FleetPostureReport />);
+    fireEvent.change(await screen.findByTestId('posture-window-select'), { target: { value: '30' } });
+    await waitFor(() => expect(window.location.hash).toBe('#window=30'));
+    fireEvent.click((await productRows())[2]!);
+    await table();
+    first.unmount();
+
+    fetchMock.mockReset();
+    const server = serveReport();
+    render(<FleetPostureReport />);
+    await table();
+    expect(screen.getByTestId('posture-window-select')).toHaveValue('30');
+    expect(summaries(server).at(-1)).toContain('stalenessDays=30');
+    expect(lastQuery(server)).toMatchObject({
+      scope: { orgIds: [ORG_B] },
+      include: [{ name: 'managementPosture', args: { category: 'rmm', product: 'Datto RMM', status: 'active' } }],
+    });
+  });
+
+  it('a reload keeps the page and the sort of the opened list', async () => {
+    window.history.replaceState(
+      null, '', `/devices/posture#rmm&open=${ORG_A},NinjaOne,installed&posture.sort=managementPosture.version.desc`,
+    );
+    const server = serveReport();
+    render(<FleetPostureReport />);
+    await table();
+    expect(lastQuery(server).sort).toEqual({ key: 'managementPosture.version', dir: 'desc' });
+    expect(window.location.hash).toContain('posture.sort=');
+  });
+
+  it('a link opens the devices behind "Stale scans", counted with its window', async () => {
+    window.history.replaceState(null, '', '/devices/posture#rmm&window=90&open=stale');
+    serveReport();
+    render(<FleetPostureReport />);
+    await screen.findByTestId('posture-scan-list-table');
+    expect(screen.getByTestId('posture-scan-list-preset')).toHaveTextContent('Last scan more than 90 days ago');
+  });
+
+  it('Refresh reads the numbers again and leaves the opened product open', async () => {
+    const server = serveReport();
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    fireEvent.click(screen.getByTestId('posture-refresh'));
+    await waitFor(() => expect(summaries(server)).toHaveLength(2));
+    await table();
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (Active)');
+  });
+
+  it('another window closes the list that was counted with the former one', async () => {
+    serveReport();
+    render(<FleetPostureReport />);
+    fireEvent.click(await screen.findByTestId('posture-total-stale'));
+    await screen.findByTestId('posture-scan-list-table');
+    fireEvent.change(screen.getByTestId('posture-window-select'), { target: { value: '14' } });
+    await productRows();
+    expect(screen.queryByTestId('posture-scan-list-stale')).toBeNull();
+    expect(window.location.hash).toBe('#window=14');
+  });
+
+  it('another category keeps the window, and Back opens the product again', async () => {
+    window.history.replaceState(null, '', `/devices/posture#rmm&window=30&open=${ORG_A},NinjaOne,installed`);
+    serveReport();
+    render(<FleetPostureReport />);
+    await table();
+    fireEvent.change(screen.getByTestId('posture-category-select'), { target: { value: 'mdm' } });
+    await waitFor(() => expect(window.location.hash).toBe('#mdm&window=30'));
+    await productRows();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(screen.getByTestId('posture-window-select')).toHaveValue('30');
+    window.history.back();
+    await table();
+    expect(screen.getByTestId('posture-category-select')).toHaveValue('rmm');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('NinjaOne (Installed)');
+  });
+
+  it('a window the page does not offer, and a product that is not there, open the plain report', async () => {
+    window.history.replaceState(null, '', `/devices/posture#rmm&window=5&open=${ORG_A},Gone,active`);
+    const server = serveReport();
+    render(<FleetPostureReport />);
+    await productRows();
+    expect(screen.getByTestId('posture-window-select')).toHaveValue('7');
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(server.queries).toEqual([]);
+  });
+});
