@@ -25,10 +25,11 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: h.navigate }));
 import AlertDetailPage from './AlertDetailPage';
 import { recordAction } from './alertRecordActions.testHost';
 
-const alert = { id: 'alert-1', orgId: 'org-1', title: 'CPU high', message: 'CPU over 90%', severity: 'critical', status: 'acknowledged', deviceId: 'device-1', deviceName: 'web-01', triggeredAt: '2026-10-29T00:00:00Z' };
+const alert: Record<string, unknown> & { id: string; title: string } = { id: 'alert-1', orgId: 'org-1', title: 'CPU high', message: 'CPU over 90%', severity: 'critical', status: 'acknowledged', deviceId: 'device-1', deviceName: 'web-01', triggeredAt: '2026-10-29T00:00:00Z' };
 const psaTicket = { source: 'psa', partnerServicePrincipalId: null, externalId: '42', externalNumber: 'CW-42', externalUrl: 'https://psa.example/42', state: 'created' };
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 let refs: unknown[];
+let status: string;
 let post: () => Promise<Response>;
 
 beforeEach(() => {
@@ -36,12 +37,13 @@ beforeEach(() => {
   h.mode = 'external';
   h.ticketsWrite = true;
   refs = [];
+  status = 'acknowledged';
   post = async () => { refs = [psaTicket]; return response({ status: 'admitted' }, 202); };
   h.fetch.mockImplementation(async (url: string, options?: RequestInit) => {
     if (options?.method === 'POST') return post();
     if (url.endsWith('/external-tickets')) return response({ data: refs });
     if (url.endsWith('/tickets')) return response({ data: [] });
-    return response(alert);
+    return response({ ...alert, status });
   });
 });
 
@@ -57,6 +59,15 @@ describe('AlertDetailPage manual PSA ticket', () => {
     await screen.findByRole('heading', { name: alert.title });
     expect(recordAction('Create PSA ticket')).toBeNull();
   });
+
+  // POST /alerts/:id/psa-ticket takes only an open alert.
+  it.each([['active', true], ['acknowledged', true], ['suppressed', false], ['resolved', false], ['dismissed', false]])(
+    'an alert that is %s: offered = %s', async (now, offered) => {
+      status = now;
+      render(<AlertDetailPage alertId={alert.id} />);
+      await screen.findByRole('heading', { name: alert.title });
+      expect(recordAction('Create PSA ticket') !== null).toBe(offered);
+    });
 
   it('requires tickets:write in external mode', async () => {
     h.ticketsWrite = false;

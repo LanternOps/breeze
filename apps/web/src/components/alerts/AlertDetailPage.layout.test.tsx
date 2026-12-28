@@ -44,7 +44,7 @@ const open = async (id = 'a-1') => {
   return view;
 };
 const inFront = () => within(screen.getByTestId('alert-detail-actions')).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
-const NAMES = ['Acknowledge', 'Resolve', 'End suppression', 'Suppress', 'Create ticket', 'Create PSA ticket', 'Dismiss'];
+const NAMES = ['Acknowledge', 'Resolve', 'End suppression', 'Suppress', 'Change suppression', 'Create ticket', 'Create PSA ticket', 'Dismiss'];
 const more = () => {
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   return screen.getAllByRole('menuitem').map((item) => NAMES.find((name) => screen.queryByRole('menuitem', { name }) === item) ?? item.textContent);
@@ -55,7 +55,7 @@ describe('AlertDetailPage: the header of the record', () => {
   it.each([
     ['active', 'Acknowledge', ['Resolve', 'Suppress', 'Create ticket', 'Dismiss']],
     ['acknowledged', 'Resolve', ['Suppress', 'Create ticket', 'Dismiss']],
-    ['suppressed', 'End suppression', ['Create ticket', 'Dismiss']],
+    ['suppressed', 'End suppression', ['Resolve', 'Change suppression', 'Create ticket', 'Dismiss']],
   ])('an alert that is %s has %s in front and the rest under More, Dismiss last', async (status, front, rest) => {
     alerts['a-1'] = make('a-1', { status });
     await open();

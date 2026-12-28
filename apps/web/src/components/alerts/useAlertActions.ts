@@ -7,7 +7,7 @@ import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
 
 /** Minimum alert shape the single-alert actions need. */
-export type ActionableAlert = { id: string; title: string; status: string };
+export type ActionableAlert = { id: string; title: string; status: string; suppressedUntil?: string | null };
 
 export type AlertAction = 'acknowledge' | 'resolve' | 'suppress' | 'unsuppress' | 'dismiss';
 
@@ -186,14 +186,31 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
     });
     if (!accepted) return;
     const before = alert.status;
+    const message = t('alertsPage.alertSuppressed', { title: alert.title });
+    // Undo of a changed suppression puts back its former end; one that is over, or not known, cannot be.
+    const formerEnd = alert.suppressedUntil;
+    if (before === 'suppressed' && (formerEnd === undefined || (formerEnd !== null && Date.parse(formerEnd) <= Date.now()))) {
+      showToast({ message, type: 'success' });
+      return;
+    }
     let undone = false;
     showToast({
-      message: t('alertsPage.alertSuppressed', { title: alert.title }),
+      message,
       type: 'undo',
       onUndo: () => {
         // A second press would be refused (409) for an Undo that worked.
         if (undone) return;
         undone = true;
+        if (before === 'suppressed') {
+          void send(alert, {
+            action: 'suppress',
+            body: formerEnd ? { until: formerEnd } : {},
+            errorFallback: t('alertsPage.failedToSuppressAlert'),
+            rereadWhenRefused: true,
+            patch: () => ({ status: 'suppressed', suppressedUntil: formerEnd }),
+          });
+          return;
+        }
         void endSuppression(alert, before === 'active' || before === 'acknowledged' ? { restoreStatus: before } : {});
       },
       duration: 5000,

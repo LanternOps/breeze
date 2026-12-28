@@ -483,6 +483,9 @@
     "failedBulkAction": "{{action}} Warnungen konnten nicht erstellt werden",
     "skippedCount": "{{count}} übersprungen",
     "failedCount": "{{count}} fehlgeschlagen",
+    "changedCount": "{{count}} ausgelassen: von jemand anderem geändert",
+    "bulkNothingSent": "Es wurde nichts gesendet: Diese Alarme wurden inzwischen von jemand anderem geändert.",
+    "bulkCheckFailed": "Es wurde nichts gesendet: Breeze konnte nicht prüfen, ob sich die Alarme geändert haben. Versuchen Sie es erneut.",
     "noAlertsBulkActioned": "Keine Warnungen {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} Alarm {{action}}{{extras}}",
     "bulkAction": {
@@ -1112,6 +1115,8 @@
     "endSuppression": "Unterdrückung beenden",
     "endSuppressionFor": "Unterdrückung beenden: {{title}}",
     "endSuppressionHint": "Unterdrückung beenden; der Alarm ist dann wieder offen",
+    "changeSuppression": "Unterdrückung ändern",
+    "changeSuppressionHint": "Ein anderes Ende für die Unterdrückung wählen",
     "suppressionEnded": "„{{title}}“ wird nicht mehr unterdrückt",
     "suppressionEndedStatus": "„{{title}}“ wird nicht mehr unterdrückt. Status: {{status}}",
     "suppressedUntil": "Unterdrückt bis {{date}}",

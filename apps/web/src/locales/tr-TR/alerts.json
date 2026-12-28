@@ -478,6 +478,9 @@
     "failedBulkAction": "{{action}} uyarıları alınamadı",
     "skippedCount": "{{count}} atlandı",
     "failedCount": "{{count}} başarısız oldu",
+    "changedCount": "{{count}} dışarıda bırakıldı: başka biri değiştirdi",
+    "bulkNothingSent": "Hiçbir şey gönderilmedi: bu uyarıları bu arada başka biri değiştirdi.",
+    "bulkCheckFailed": "Hiçbir şey gönderilmedi: Breeze uyarıların değişip değişmediğini denetleyemedi. Yeniden deneyin.",
     "noAlertsBulkActioned": "Uyarı yok {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} uyarısı {{action}}{{extras}}",
     "bulkAction": {
@@ -1112,6 +1115,8 @@
     "endSuppression": "Bastırmayı sonlandır",
     "endSuppressionFor": "Bastırmayı sonlandır: {{title}}",
     "endSuppressionHint": "Bastırmayı sonlandır; uyarı yeniden açık olur",
+    "changeSuppression": "Bastırmayı değiştir",
+    "changeSuppressionHint": "Bastırma için başka bir bitiş zamanı seçin",
     "suppressionEnded": "“{{title}}” artık bastırılmıyor",
     "suppressionEndedStatus": "“{{title}}” artık bastırılmıyor. Durum: {{status}}",
     "suppressedUntil": "{{date}} tarihine kadar bastırıldı",

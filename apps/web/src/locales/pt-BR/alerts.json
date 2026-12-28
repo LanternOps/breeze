@@ -483,6 +483,9 @@
     "failedBulkAction": "Falha ao {{action}} alertas",
     "skippedCount": "{{count}} ignorados",
     "failedCount": "{{count}} falharam",
+    "changedCount": "{{count}} de fora: alterados por outra pessoa",
+    "bulkNothingSent": "Nada foi enviado: outra pessoa alterou estes alertas nesse meio-tempo.",
+    "bulkCheckFailed": "Nada foi enviado: o Breeze não conseguiu verificar se os alertas mudaram. Tente novamente.",
     "noAlertsBulkActioned": "Nenhum alerta {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} alerta {{action}}{{extras}}",
     "bulkAction": {
@@ -1112,6 +1115,8 @@
     "endSuppression": "Encerrar supressão",
     "endSuppressionFor": "Encerrar supressão: {{title}}",
     "endSuppressionHint": "Encerrar a supressão; o alerta fica aberto novamente",
+    "changeSuppression": "Alterar supressão",
+    "changeSuppressionHint": "Escolher outro fim para a supressão",
     "suppressionEnded": "“{{title}}” não está mais suprimido",
     "suppressionEndedStatus": "“{{title}}” não está mais suprimido. Status: {{status}}",
     "suppressedUntil": "Suprimido até {{date}}",

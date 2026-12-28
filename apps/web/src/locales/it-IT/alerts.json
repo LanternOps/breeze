@@ -483,6 +483,9 @@
     "failedBulkAction": "Impossibile {{action}} gli avvisi",
     "skippedCount": "{{count}} ignorati",
     "failedCount": "{{count}} non riusciti",
+    "changedCount": "{{count}} esclusi: modificati da qualcun altro",
+    "bulkNothingSent": "Non è stato inviato nulla: nel frattempo qualcun altro ha modificato questi avvisi.",
+    "bulkCheckFailed": "Non è stato inviato nulla: Breeze non ha potuto verificare se gli avvisi sono cambiati. Riprova.",
     "noAlertsBulkActioned": "Nessun avviso {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} avviso {{action}}{{extras}}",
     "bulkAction": {
@@ -1112,6 +1115,8 @@
     "endSuppression": "Termina soppressione",
     "endSuppressionFor": "Termina soppressione: {{title}}",
     "endSuppressionHint": "Termina la soppressione; l'avviso è di nuovo aperto",
+    "changeSuppression": "Modifica soppressione",
+    "changeSuppressionHint": "Scegli un'altra fine per la soppressione",
     "suppressionEnded": "“{{title}}” non è più soppresso",
     "suppressionEndedStatus": "“{{title}}” non è più soppresso. Stato: {{status}}",
     "suppressedUntil": "Soppresso fino al {{date}}",

@@ -326,15 +326,15 @@ export default function AlertDetails({
             {t('alertDetails.createTicket')}
           </button>
           )}
-          {canWrite && alert.status !== 'suppressed' && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
+          {canWrite && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
             <button
               type="button"
               onClick={() => onSuppress?.(alert)}
               disabled={submitting}
-              title={t('alertDetails.silenceThisAlertStopsNotificationsWithoutResolving')}
+              title={alert.status === 'suppressed' ? t('alertActions.changeSuppressionHint') : t('alertDetails.silenceThisAlertStopsNotificationsWithoutResolving')}
               className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
-              {t('alertDetails.suppress')}
+              {alert.status === 'suppressed' ? t('alertActions.changeSuppression') : t('alertDetails.suppress')}
             </button>
           )}
           {canWrite && alert.status === 'suppressed' && (
@@ -380,7 +380,7 @@ export default function AlertDetails({
               )}
             </button>
           )}
-          {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && (
+          {canWrite && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
             <ResolveButton
               alertTitle={alert.title}
               look="bar"

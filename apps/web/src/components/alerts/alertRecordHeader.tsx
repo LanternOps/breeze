@@ -96,6 +96,7 @@ function alertRecordActions(
   const always = { surfaces: ['record' as const], appliesTo: () => true as const };
   const step = { ...always, permission: 'alerts:write', busy: actions.submittingIds.has(alert.id) };
   const open = alert.status === 'active' || alert.status === 'acknowledged';
+  const suppressed = alert.status === 'suppressed';
   return [
     {
       ...step,
@@ -111,8 +112,9 @@ function alertRecordActions(
       id: 'resolve',
       label: t('alerts:alertList.resolve'),
       hint: t('alerts:alertList.closeThisAlertMarksTheIssueAs'),
-      primary: true,
-      visibleFor: () => open,
+      // A suppressed alert has the end of its suppression in front.
+      primary: !suppressed,
+      visibleFor: () => open || suppressed,
       confirm: 'warning',
       confirmation: 'own',
       run: async () => actions.requestResolve(alert),
@@ -123,15 +125,15 @@ function alertRecordActions(
       label: t('alerts:alertActions.endSuppression'),
       hint: t('alerts:alertActions.endSuppressionHint'),
       primary: true,
-      visibleFor: () => alert.status === 'suppressed',
+      visibleFor: () => suppressed,
       run: async () => void (await actions.unsuppress(alert)),
     },
     {
       ...step,
       id: 'suppress',
-      label: t('alerts:alertDetails.suppress'),
-      hint: t('alerts:alertDetails.silenceThisAlertStopsNotificationsWithoutResolving'),
-      visibleFor: () => open,
+      label: suppressed ? t('alerts:alertActions.changeSuppression') : t('alerts:alertDetails.suppress'),
+      hint: suppressed ? t('alerts:alertActions.changeSuppressionHint') : t('alerts:alertDetails.silenceThisAlertStopsNotificationsWithoutResolving'),
+      visibleFor: () => open || suppressed,
       confirm: 'warning',
       confirmation: 'own',
       run: async () => actions.requestSuppress(alert),
@@ -151,7 +153,8 @@ function alertRecordActions(
       id: 'create-psa-ticket',
       label: t('alerts:alertDetailPage.createPsaTicket'),
       permission: 'tickets:write',
-      visibleFor: () => ticketMode === 'external',
+      // The route refuses it for an alert that is not open.
+      visibleFor: () => ticketMode === 'external' && open,
       busy: psaTicketPending,
       run: onCreatePsaTicket,
       testId: 'alert-create-psa-ticket',

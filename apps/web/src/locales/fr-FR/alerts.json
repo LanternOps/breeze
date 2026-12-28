@@ -483,6 +483,9 @@
     "failedBulkAction": "Impossible de {{action}} alertes",
     "skippedCount": "{{count}} sauté",
     "failedCount": "{{count}} échoué",
+    "changedCount": "{{count}} hors de l’action : modification par quelqu’un d’autre",
+    "bulkNothingSent": "Rien n’a été envoyé : quelqu’un d’autre a modifié ces alertes entre-temps.",
+    "bulkCheckFailed": "Rien n’a été envoyé : Breeze n’a pas pu vérifier si les alertes ont changé. Réessayez.",
     "noAlertsBulkActioned": "Pas d’alertes {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} alerte {{action}}{{extras}}",
     "bulkAction": {
@@ -1112,6 +1115,8 @@
     "endSuppression": "Ne plus masquer",
     "endSuppressionFor": "Ne plus masquer : {{title}}",
     "endSuppressionHint": "Ne plus masquer ; l’alerte est de nouveau ouverte",
+    "changeSuppression": "Modifier le masquage",
+    "changeSuppressionHint": "Choisir une autre fin pour le masquage",
     "suppressionEnded": "« {{title}} » n’est plus masquée",
     "suppressionEndedStatus": "« {{title}} » n’est plus masquée. État : {{status}}",
     "suppressedUntil": "Masquée jusqu’au {{date}}",

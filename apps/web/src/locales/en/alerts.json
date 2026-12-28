@@ -483,6 +483,9 @@
     "failedBulkAction": "Failed to {{action}} alerts",
     "skippedCount": "{{count}} skipped",
     "failedCount": "{{count}} failed",
+    "changedCount": "{{count}} left out: changed by someone else",
+    "bulkNothingSent": "Nothing was sent: these alerts were changed by someone else in the meantime.",
+    "bulkCheckFailed": "Nothing was sent: Breeze couldn't check whether the alerts have changed. Try again.",
     "noAlertsBulkActioned": "No alerts {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} alert {{action}}{{extras}}",
     "bulkAction": {
@@ -1112,6 +1115,8 @@
     "endSuppression": "End suppression",
     "endSuppressionFor": "End suppression: {{title}}",
     "endSuppressionHint": "End the suppression; the alert is open again",
+    "changeSuppression": "Change suppression",
+    "changeSuppressionHint": "Choose another end for the suppression",
     "suppressionEnded": "“{{title}}” is no longer suppressed",
     "suppressionEndedStatus": "“{{title}}” is no longer suppressed. Status: {{status}}",
     "suppressedUntil": "Suppressed until {{date}}",
