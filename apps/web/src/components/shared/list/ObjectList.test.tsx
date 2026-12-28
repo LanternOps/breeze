@@ -834,6 +834,44 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('2 selected');
   });
 
+  it('with allMatching={false} a fully ticked page offers no "select all matching"', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], allMatching: false });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('50 selected');
+    expect(screen.getByTestId('fruit-list-bulk-action-Peel')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-list-page-selected')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-select-all-matching')).toBeNull();
+  });
+
+  it.each([{}, { allMatching: true }])('without the prop the offer is still there (%j)', async (overrides) => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], ...overrides });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-select-all-matching')).toHaveAccessibleName('Select all 3,214 matching');
+  });
+
+  it('with allMatching={false} ticks stay when the page changes, and the action gets exactly those rows', async () => {
+    const { source, calls } = serverSource();
+    const peel = action({ id: 'Peel' });
+    renderList({ source, actions: [peel], allMatching: false });
+    await settle(calls[0]!, { rows: fruits(50), total: 100 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('50 selected');
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('100 selected');
+    expect(screen.queryByTestId('fruit-list-select-all-matching')).toBeNull();
+    fireEvent.click(screen.getByTestId('fruit-list-bulk-action-Peel'));
+    await waitFor(() => expect(peel.run).toHaveBeenCalledTimes(1));
+    const targets = vi.mocked(peel.run).mock.calls[0]![0];
+    expect(targets.mode).toBe('ids');
+    expect(targets).toMatchObject({ ids: fruits(100).map((row) => row.id) });
+  });
+
   it('each row carries its menu and its inline primary action; an action without its permission is absent', async () => {
     const user = userEvent.setup();
     useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'fruit', action: 'read' }] } } as never);
