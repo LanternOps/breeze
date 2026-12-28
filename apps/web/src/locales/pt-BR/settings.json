@@ -9347,9 +9347,8 @@
       "users": "Técnicos"
     },
     "empty": "Ainda não há blocos de memória aqui.",
-    "loading": "Carregando memória…",
     "loadFailed": "Falha ao carregar a memória.",
-    "retry": "Tentar novamente",
+    "truncated": "Apenas as {{count}} memórias atualizadas mais recentemente são listadas.",
     "columns": {
       "subject": "Assunto",
       "type": "Tipo",
@@ -9379,6 +9378,10 @@
     },
     "confirm": "Confirmar",
     "retract": "Retirar",
+    "retractConfirm": {
+      "title": "Retirar esta memória?",
+      "message": "O Wisp deixa de usar “{{subject}}” imediatamente. Não é possível desfazer isso aqui: uma memória retirada não pode ser confirmada novamente."
+    },
     "confirmed": "Memória confirmada.",
     "retracted": "Memória retirada.",
     "confirmFailed": "Falha ao confirmar a memória.",
@@ -9386,10 +9389,38 @@
     "fromConversation": "Da conversa",
     "pickOrg": "Selecione um cliente",
     "pickUser": "Selecione um técnico",
+    "pickedUnavailable": "Não disponível",
+    "technician": "Técnico:",
     "pickPrompt": "Escolha uma opção acima para ver a memória.",
     "showContent": "Mostrar conteúdo",
-    "subjectFallback": "Instrução permanente",
     "hideContent": "Ocultar conteúdo",
+    "noDetails": "Não há mais nada a mostrar.",
+    "deviceGone": "O dispositivo não está mais disponível.",
+    "field": {
+      "text": "Texto",
+      "said": "O que foi dito",
+      "summary": "Resumo",
+      "outcome": "Resultado",
+      "severity": "Gravidade",
+      "resolvedBy": "Resolvido por",
+      "condition": "Aplica-se quando",
+      "until": "Válido até",
+      "effect": "Regra",
+      "verb": "Ação",
+      "targetLabels": "Dispositivos",
+      "evidence": "Registros relacionados"
+    },
+    "effectValue": {
+      "deny": "Não deve acontecer",
+      "prefer": "Preferido",
+      "require": "Obrigatório"
+    },
+    "severityValue": {
+      "info": "Informativa",
+      "low": "Baixa",
+      "medium": "Média",
+      "high": "Alta"
+    },
     "conversationUnavailable": "Esta conversa não está mais disponível.",
     "usersLoadFailed": "Não foi possível carregar os técnicos."
   },

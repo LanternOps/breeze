@@ -9347,9 +9347,8 @@
       "users": "Teknisyenler"
     },
     "empty": "Burada henüz bellek bloğu yok.",
-    "loading": "Bellek yükleniyor…",
     "loadFailed": "Bellek yüklenemedi.",
-    "retry": "Tekrar dene",
+    "truncated": "Yalnızca en son güncellenen {{count}} bellek listelenir.",
     "columns": {
       "subject": "Konu",
       "type": "Tür",
@@ -9379,6 +9378,10 @@
     },
     "confirm": "Onayla",
     "retract": "Geri çek",
+    "retractConfirm": {
+      "title": "Bu bellek geri çekilsin mi?",
+      "message": "Wisp “{{subject}}” belleğini hemen kullanmayı bırakır. Bu işlem burada geri alınamaz: geri çekilen bir bellek yeniden onaylanamaz."
+    },
     "confirmed": "Bellek onaylandı.",
     "retracted": "Bellek geri çekildi.",
     "confirmFailed": "Bellek onaylanamadı.",
@@ -9386,10 +9389,38 @@
     "fromConversation": "Görüşmeden",
     "pickOrg": "Bir müşteri seçin",
     "pickUser": "Bir teknisyen seçin",
+    "pickedUnavailable": "Kullanılamıyor",
+    "technician": "Teknisyen:",
     "pickPrompt": "Belleği görmek için yukarıdan seçim yapın.",
     "showContent": "İçeriği göster",
-    "subjectFallback": "Kalıcı talimat",
     "hideContent": "İçeriği gizle",
+    "noDetails": "Gösterilecek başka bir şey yok.",
+    "deviceGone": "Cihaz artık kullanılamıyor.",
+    "field": {
+      "text": "Metin",
+      "said": "Söylenen",
+      "summary": "Özet",
+      "outcome": "Sonuç",
+      "severity": "Önem derecesi",
+      "resolvedBy": "Çözen",
+      "condition": "Geçerli olduğu durum",
+      "until": "Geçerlilik sonu",
+      "effect": "Kural",
+      "verb": "İşlem",
+      "targetLabels": "Cihazlar",
+      "evidence": "İlgili kayıtlar"
+    },
+    "effectValue": {
+      "deny": "Yapılmamalı",
+      "prefer": "Tercih edilir",
+      "require": "Zorunlu"
+    },
+    "severityValue": {
+      "info": "Bilgi amaçlı",
+      "low": "Düşük",
+      "medium": "Orta",
+      "high": "Yüksek"
+    },
     "conversationUnavailable": "Bu konuşma artık kullanılamıyor.",
     "usersLoadFailed": "Teknisyenler yüklenemedi."
   },

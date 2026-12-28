@@ -9347,9 +9347,8 @@
       "users": "Techniciens"
     },
     "empty": "Aucun bloc de mémoire pour le moment.",
-    "loading": "Chargement de la mémoire…",
     "loadFailed": "Échec du chargement de la mémoire.",
-    "retry": "Réessayer",
+    "truncated": "Seules les {{count}} mémoires mises à jour le plus récemment sont affichées.",
     "columns": {
       "subject": "Sujet",
       "type": "Type",
@@ -9379,6 +9378,10 @@
     },
     "confirm": "Confirmer",
     "retract": "Retirer",
+    "retractConfirm": {
+      "title": "Retirer cette mémoire ?",
+      "message": "Wisp cesse immédiatement d’utiliser « {{subject}} ». Vous ne pouvez pas annuler cette action ici : une mémoire retirée ne peut plus être confirmée."
+    },
     "confirmed": "Mémoire confirmée.",
     "retracted": "Mémoire retirée.",
     "confirmFailed": "Échec de la confirmation de la mémoire.",
@@ -9386,10 +9389,38 @@
     "fromConversation": "Depuis la conversation",
     "pickOrg": "Sélectionner un client",
     "pickUser": "Sélectionner un technicien",
+    "pickedUnavailable": "Non disponible",
+    "technician": "Technicien :",
     "pickPrompt": "Faites un choix ci-dessus pour voir sa mémoire.",
     "showContent": "Afficher le contenu",
-    "subjectFallback": "Consigne permanente",
     "hideContent": "Masquer le contenu",
+    "noDetails": "Il n’y a rien d’autre à afficher.",
+    "deviceGone": "L’appareil n’est plus disponible.",
+    "field": {
+      "text": "Formulation",
+      "said": "Ce qui a été dit",
+      "summary": "Résumé",
+      "outcome": "Résultat",
+      "severity": "Gravité",
+      "resolvedBy": "Résolu par",
+      "condition": "S’applique quand",
+      "until": "Valable jusqu’au",
+      "effect": "Règle",
+      "verb": "Opération",
+      "targetLabels": "Appareils",
+      "evidence": "Enregistrements associés"
+    },
+    "effectValue": {
+      "deny": "Ne doit pas avoir lieu",
+      "prefer": "Préféré",
+      "require": "Obligatoire"
+    },
+    "severityValue": {
+      "info": "À titre informatif",
+      "low": "Faible",
+      "medium": "Moyenne",
+      "high": "Élevée"
+    },
     "conversationUnavailable": "Cette conversation n'est plus disponible.",
     "usersLoadFailed": "Impossible de charger les techniciens."
   },

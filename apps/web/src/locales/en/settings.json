@@ -9347,9 +9347,8 @@
       "users": "Technicians"
     },
     "empty": "No memory blocks here yet.",
-    "loading": "Loading memory…",
     "loadFailed": "Failed to load memory.",
-    "retry": "Try again",
+    "truncated": "Only the {{count}} most recently updated memories are listed.",
     "columns": {
       "subject": "Subject",
       "type": "Type",
@@ -9379,6 +9378,10 @@
     },
     "confirm": "Confirm",
     "retract": "Retract",
+    "retractConfirm": {
+      "title": "Retract this memory?",
+      "message": "Wisp stops using “{{subject}}” at once. You can’t undo this here: a retracted memory can’t be confirmed again."
+    },
     "confirmed": "Memory confirmed.",
     "retracted": "Memory retracted.",
     "confirmFailed": "Failed to confirm memory.",
@@ -9386,10 +9389,38 @@
     "fromConversation": "From conversation",
     "pickOrg": "Select a client",
     "pickUser": "Select a technician",
+    "pickedUnavailable": "Not available",
+    "technician": "Technician:",
     "pickPrompt": "Choose one above to see its memory.",
     "showContent": "Show content",
-    "subjectFallback": "Standing instruction",
     "hideContent": "Hide content",
+    "noDetails": "There is nothing more to show.",
+    "deviceGone": "The device is no longer available.",
+    "field": {
+      "text": "Wording",
+      "said": "What was said",
+      "summary": "Summary",
+      "outcome": "Outcome",
+      "severity": "Severity",
+      "resolvedBy": "Resolved by",
+      "condition": "Applies when",
+      "until": "Valid until",
+      "effect": "Rule",
+      "verb": "Action",
+      "targetLabels": "Devices",
+      "evidence": "Related records"
+    },
+    "effectValue": {
+      "deny": "Must not happen",
+      "prefer": "Preferred",
+      "require": "Required"
+    },
+    "severityValue": {
+      "info": "For information",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
     "conversationUnavailable": "This conversation is no longer available.",
     "usersLoadFailed": "Couldn't load technicians."
   },

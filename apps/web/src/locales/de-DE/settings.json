@@ -9347,9 +9347,8 @@
       "users": "Techniker"
     },
     "empty": "Hier gibt es noch keine Gedächtniseinträge.",
-    "loading": "Gedächtnis wird geladen…",
     "loadFailed": "Das Gedächtnis konnte nicht geladen werden.",
-    "retry": "Erneut versuchen",
+    "truncated": "Nur die {{count}} zuletzt aktualisierten Einträge werden aufgeführt.",
     "columns": {
       "subject": "Betreff",
       "type": "Typ",
@@ -9379,6 +9378,10 @@
     },
     "confirm": "Bestätigen",
     "retract": "Widerrufen",
+    "retractConfirm": {
+      "title": "Diesen Eintrag widerrufen?",
+      "message": "Wisp verwendet „{{subject}}“ ab sofort nicht mehr. Das lässt sich hier nicht rückgängig machen: Ein widerrufener Eintrag kann nicht wieder bestätigt werden."
+    },
     "confirmed": "Eintrag bestätigt.",
     "retracted": "Eintrag widerrufen.",
     "confirmFailed": "Der Eintrag konnte nicht bestätigt werden.",
@@ -9386,10 +9389,38 @@
     "fromConversation": "Aus Unterhaltung",
     "pickOrg": "Kunden auswählen",
     "pickUser": "Techniker auswählen",
+    "pickedUnavailable": "Nicht verfügbar",
+    "technician": "Techniker:",
     "pickPrompt": "Wählen Sie oben eine Option, um das Gedächtnis zu sehen.",
     "showContent": "Inhalt anzeigen",
-    "subjectFallback": "Dauerhafte Anweisung",
     "hideContent": "Inhalt ausblenden",
+    "noDetails": "Es gibt nichts weiter anzuzeigen.",
+    "deviceGone": "Das Gerät ist nicht mehr verfügbar.",
+    "field": {
+      "text": "Wortlaut",
+      "said": "Was gesagt wurde",
+      "summary": "Zusammenfassung",
+      "outcome": "Ergebnis",
+      "severity": "Schweregrad",
+      "resolvedBy": "Gelöst von",
+      "condition": "Gilt, wenn",
+      "until": "Gültig bis",
+      "effect": "Regel",
+      "verb": "Aktion",
+      "targetLabels": "Geräte",
+      "evidence": "Zugehörige Datensätze"
+    },
+    "effectValue": {
+      "deny": "Darf nicht geschehen",
+      "prefer": "Bevorzugt",
+      "require": "Erforderlich"
+    },
+    "severityValue": {
+      "info": "Zur Information",
+      "low": "Niedrig",
+      "medium": "Mittel",
+      "high": "Hoch"
+    },
     "conversationUnavailable": "Diese Unterhaltung ist nicht mehr verfügbar.",
     "usersLoadFailed": "Techniker konnten nicht geladen werden."
   },
