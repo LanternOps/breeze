@@ -95,7 +95,7 @@ export function DeviceOptionPicker({
       )}
       {result.state === 'error' && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <span>{result.error?.message ?? t('deviceOptionPicker.failed')}</span>
+          <span>{t('deviceOptionPicker.failed')}</span>
           <button type="button" onClick={result.retry} className="font-medium underline underline-offset-2">
             {t('common:actions.retry')}
           </button>

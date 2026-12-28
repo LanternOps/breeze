@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { DeviceOption } from '@breeze/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
-import '@/lib/i18n';
+import { i18n } from '@/lib/i18n';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 
 function option(id: string, hostname = id): DeviceOption {
@@ -48,7 +48,7 @@ describe('DeviceOptionPicker', () => {
     expect(screen.getByRole('searchbox', { name: /search devices/i })).toBeEnabled();
   });
 
-  it('renders an accessible error with retry', () => {
+  it('says in the language of the page that the devices could not be loaded, with retry', () => {
     const retry = vi.fn();
     render(
       <DeviceOptionPicker
@@ -60,7 +60,8 @@ describe('DeviceOptionPicker', () => {
       />,
     );
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/network down/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.failed'));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('network down');
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
