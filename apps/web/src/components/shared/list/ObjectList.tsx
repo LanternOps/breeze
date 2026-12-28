@@ -284,9 +284,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   });
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
   const sortUsable = (s: ListSort | null): s is ListSort => s !== null && (!sortAllowed || sortAllowed(s.key));
-  const ownSortCandidate: ListSort | null = prefs.preferences.sort ?? defaultSort ?? null;
-  // A sort the host cannot use now is left out of the order; a saved one stays saved (`sortAllowed`).
-  const ownSort: ListSort | null = sortUsable(ownSortCandidate) ? ownSortCandidate : null;
+  const keptSort: ListSort | null = prefs.preferences.sort ?? null;
+  const keptSortUsable = sortUsable(keptSort);
+  // A saved sort the host cannot use now stays saved, and the default one stands in for it (`sortAllowed`).
+  const ownSort: ListSort | null = [keptSort, defaultSort ?? null].find(sortUsable) ?? null;
   const hashSortUsable = hash.sort === null || sortUsable(hash.sort);
   const sort: ListSort | null = (hashSortUsable ? hash.sort : null) ?? ownSort;
 
@@ -297,23 +298,35 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   );
   const shownIds = useMemo(() => new Set(shown.map((c) => c.id)), [shown]);
 
-  // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12).
+  // The default sort this list wrote into the address in place of the saved one.
+  const standIn = useRef<ListSort | null>(null);
+  // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12),
+  // also after something took them out of the address (a reset, a link opened on the page).
+  const hashNamesAll = hash.pageSize !== null && hash.sort !== null;
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
     if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
+    if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
+  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
   // leaves it out, so this sends no request of its own; preferences are kept.
   useIsomorphicLayoutEffect(() => {
     if (hashSortUsable) return;
+    if (ownSort && keptSort && !keptSortUsable) standIn.current = ownSort;
     update({ sort: ownSort });
   }, [hashSortUsable, ownSort?.key, ownSort?.dir, update]);
+  useIsomorphicLayoutEffect(() => {
+    if (!keptSortUsable || standIn.current === null) return;
+    const stoodIn = sameSort(hash.sort, standIn.current);
+    standIn.current = null;
+    if (stoodIn) update({ sort: keptSort });
+  }, [keptSortUsable, update]);
 
   // Another set of rows starts at page 1. A layout effect, so the request for
   // the new set (a passive effect) never carries the old page.
@@ -466,6 +479,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // `undefined`: nothing waiting; `null`: the natural order is waiting.
   const sortToSave = useRef<ListSort | null | undefined>(undefined);
   const setSort = (key: string) => {
+    standIn.current = null;
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
     // Another order starts at page 1. Only here, not in the hash state: the saved
     // sort written into a deep link on load must keep the page it names.
@@ -473,6 +487,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     sortToSave.current = next;
   };
   const setCardSort = (next: ListSort | null) => {
+    standIn.current = null;
     update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
