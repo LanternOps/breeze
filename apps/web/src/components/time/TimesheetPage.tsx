@@ -36,7 +36,6 @@ import { useHashState } from '@/lib/useHashState';
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './HeldEntryControls';
-import { laborHours, billedLaborMinutes } from '@breeze/shared';
 import { laborBreakdown } from './laborBreakdown';
 import UnapprovedEntries from './UnapprovedEntries';
 import { FRIENDLY, MAX_APPROVE, SelectAll, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
