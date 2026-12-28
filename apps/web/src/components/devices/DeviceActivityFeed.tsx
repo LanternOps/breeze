@@ -317,7 +317,7 @@ export default function DeviceActivityFeed({
                   // desktop. Without this the rail announced (and displayed) a
                   // bare "Activity" and nothing else — indistinguishable from
                   // still-loading (#3452).
-                  events.length === 0
+                  itemCount === 0
                   ? `, ${t("deviceActivityFeed.noRecentActionsOnThisDevice")}`
                   : // The count badge is aria-hidden (an aria-label on the
                     // button suppresses descendant text anyway), so without

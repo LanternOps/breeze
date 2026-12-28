@@ -77,7 +77,7 @@ describe('DeviceEventLogViewer: corrected and correcting audit entries', () => {
       const { correction: _a, corrects: _b, ...old } = e as Record<string, unknown>;
       return old;
     }],
-  ])('shows ordinary entries as before, %s', async (_name, shape) => {
+  ])('shows a failed entry as failed and a success unmarked, %s', async (_name, shape) => {
     const [bad, good] = await show(shape(failed), shape({ ...base, id: 'ok' }));
     expect(within(bad!).getByTestId('event-log-result-badge-failed')).toHaveTextContent('Failed');
     expect(within(bad!).getByText('The device refused it')).toBeInTheDocument();

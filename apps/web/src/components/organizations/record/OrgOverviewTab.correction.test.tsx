@@ -51,7 +51,7 @@ describe('OrgOverviewTab: corrected and correcting audit entries', () => {
     expect(row!.innerHTML).not.toContain('destructive');
   });
 
-  it('shows other entries as before, also when an older server sends no such fields', async () => {
+  it('shows other entries unmarked, also when an older server sends no such fields', async () => {
     const { correction: _a, corrects: _b, ...old } = base;
     const list = await rows({ ...base, id: 'ok' }, { ...base, id: 'bad', result: 'failure' }, { ...old, id: 'old' });
     expect(list).toHaveLength(3);

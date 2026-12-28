@@ -70,11 +70,11 @@ describe('DeviceActivityFeed: corrected and correcting audit entries', () => {
     expect(screen.getByTestId('activity-rail-collapsed')).toHaveAccessibleName('Activity, 2 recent actions');
   });
 
-  it('does not claim an empty record when only a correcting entry is listed', async () => {
+  it('announces no recent actions when only a correcting entry is listed', async () => {
     serve([correcting]);
     render(<DeviceActivityFeed deviceId="dev-1" collapsed />);
     expect(await screen.findByTestId('activity-rail-count')).toHaveTextContent(/^0$/);
-    expect(screen.getByTestId('activity-rail-collapsed')).toHaveAccessibleName('Activity, 0 recent actions');
+    expect(screen.getByTestId('activity-rail-collapsed')).toHaveAccessibleName('Activity, No recent actions on this device.');
   });
 
   it.each([
@@ -83,7 +83,7 @@ describe('DeviceActivityFeed: corrected and correcting audit entries', () => {
       const { correction: _a, corrects: _b, ...old } = e as Record<string, unknown>;
       return old;
     }],
-  ])('shows ordinary entries as before, %s', async (_name, shape) => {
+  ])('shows a failed entry as failed and a success unmarked, %s', async (_name, shape) => {
     serve([shape(failed), shape({ ...succeeded, action: 'device.maintenance.enable' })]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
     const bad = await row('Turned off maintenance mode');
