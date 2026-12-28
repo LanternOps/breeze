@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "Últimos 30 dias",
       "downtime": "Indisponibilidade {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Janelas de manutenção excluídas",
+        "maintenanceApplied": "Janelas de manutenção de políticas de configuração excluídas",
         "maintenanceSkipped": "Janelas de manutenção não excluídas: dispositivos demais para verificar",
         "maintenanceUnavailable": "Janelas de manutenção não excluídas: status indisponível",
         "none": "Nenhuma exclusão",
@@ -180,7 +180,7 @@
       },
       "form": {
         "cancel": "Cancelar",
-        "excludeMaintenance": "Excluir dispositivos em janela de manutenção",
+        "excludeMaintenance": "Excluir dispositivos em janela de manutenção de uma política de configuração",
         "excludeWeekends": "Excluir fins de semana",
         "measurementWindow": "Período de medição",
         "name": "Nome",
