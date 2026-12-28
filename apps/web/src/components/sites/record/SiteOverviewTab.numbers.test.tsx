@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SiteOverviewTab from './SiteOverviewTab';
+import { useSiteNumbers } from './useSiteNumbers';
 import { parseDiscoveryHash } from '@/components/discovery/discoveryHash';
 import { parseQueueHash } from '@/components/tickets/ticketsPageHash';
 import { useOrgStore } from '@/stores/orgStore';
@@ -119,20 +120,50 @@ describe('SiteOverviewTab: a number on each list the strip links', () => {
     );
   });
 
-  it('leaves out a number it could not read, keeps its link and shows the others', async () => {
+  it('says so when a number could not be read, keeps its link, and Retry reads that number alone again', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    answers['/tickets'] = refused(500);
-    answers['/network/baselines'] = ok({ data: [] }); // an answer without a total
-    answers['/monitoring/assets'] = ok({}); // an answer without a list
+    let down = true;
     fetchMock.mockImplementation(async (url: string) => {
-      if (url.startsWith('/software-inventory')) throw new Error('network');
-      return answers[url.split('?')[0]] ?? ok({});
+      const path = url.split('?')[0]!;
+      if (down && path === '/software-inventory') throw new Error('network');
+      if (down && path === '/tickets') return refused(500);
+      if (down && path === '/network/baselines') return refused(503);
+      return answers[path] ?? ok({});
     });
     render(<SiteOverviewTab site={site} />);
-    await waitFor(() => expect(number('networkChanges')).toBe('8'));
-    expect(number('printers')).toBe('2');
-    for (const id of ['siteDeviceTickets', 'networkBaselines', 'networkMonitoring', 'software']) {
+    const failed = ['siteDeviceTickets', 'networkBaselines', 'software'];
+    for (const id of failed) {
+      expect(await screen.findByTestId(`record-jump-off-${id}-retry`), id).toBeInTheDocument();
       expect(number(id), id).toBeNull();
+      expect(screen.getByTestId(`record-jump-off-${id}`)).toHaveAttribute('href');
+    }
+    expect(screen.getAllByText('Could not load')).toHaveLength(3);
+    await waitFor(() => expect(number('networkChanges')).toBe('8'));
+
+    // A second failure says so again.
+    fetchMock.mockClear();
+    fireEvent.click(screen.getByTestId('record-jump-off-siteDeviceTickets-retry'));
+    expect(screen.queryByTestId('record-jump-off-siteDeviceTickets-retry')).toBeNull();
+    fireEvent.click(await screen.findByTestId('record-jump-off-siteDeviceTickets-retry'));
+    await screen.findByTestId('record-jump-off-siteDeviceTickets-retry');
+
+    down = false;
+    fireEvent.click(screen.getByTestId('record-jump-off-siteDeviceTickets-retry'));
+    await waitFor(() => expect(number('siteDeviceTickets')).toBe('6'));
+    expect(screen.queryByTestId('record-jump-off-siteDeviceTickets-retry')).toBeNull();
+    expect(new Set(asked().map((u) => u.split('?')[0]))).toEqual(new Set(['/tickets']));
+    expect(screen.getByTestId('record-jump-off-software-retry')).toBeInTheDocument();
+  });
+
+  it.each([403, 404])('a %i leaves the tile without a number and without a complaint', async (status) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answers['/tickets'] = refused(status);
+    answers['/network/baselines'] = ok({ data: [] }); // an answer without a total
+    render(<SiteOverviewTab site={site} />);
+    await waitFor(() => expect(number('software')).toBe('120'));
+    for (const id of ['siteDeviceTickets', 'networkBaselines']) {
+      expect(number(id), id).toBeNull();
+      expect(screen.queryByTestId(`record-jump-off-${id}-retry`), id).toBeNull();
       expect(screen.getByTestId(`record-jump-off-${id}`)).toHaveAttribute('href');
     }
   });
@@ -158,6 +189,50 @@ describe('SiteOverviewTab: a number on each list the strip links', () => {
     expect(screen.getByTestId('site-overview-timezone')).toHaveTextContent('UTC');
     await waitFor(() => expect(number('software')).toBe('120'));
     expect(number('siteDeviceTickets')).toBeNull();
+  });
+
+  it('reads the numbers of a permission that arrives later', async () => {
+    granted.clear();
+    const view = render(<SiteOverviewTab site={site} />);
+    await waitFor(() => expect(asked()).toEqual([`/orgs/sites/${SITE_ID}/summary`]));
+    granted.add('devices:read').add('tickets:read');
+    view.rerender(<SiteOverviewTab site={{ ...site }} />);
+    await waitFor(() => expect(NUMBERS.map(number)).toEqual(['6', '3', '2', '5', '8', '120']));
+  });
+
+  it('no render of the next site has the numbers or the failures of the one before', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockImplementation(async (url: string) => (url.startsWith('/software-inventory') ? refused(500) : answers[url.split('?')[0]!] ?? ok({})));
+    const may = { tickets: true, devices: true };
+    const seen: Array<{ id: string; numbers: object; failed: object }> = [];
+    const { rerender } = renderHook(({ id }) => {
+      const { numbers, failed } = useSiteNumbers({ id, orgId: ORG_ID }, may);
+      seen.push({ id, numbers, failed });
+    }, { initialProps: { id: SITE_ID } });
+    await waitFor(() => expect(seen.at(-1)).toMatchObject({ numbers: { siteDeviceTickets: 6, networkChanges: 8 }, failed: { software: true } }));
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    rerender({ id: OTHER_SITE });
+    const next = seen.filter((r) => r.id === OTHER_SITE);
+    expect(next.length).toBeGreaterThan(0);
+    for (const r of next) expect(r).toEqual({ id: OTHER_SITE, numbers: {}, failed: {} });
+  });
+
+  it('a retry of the site left does not answer for the next one', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answers['/tickets'] = refused(500);
+    const view = render(<SiteOverviewTab site={site} />);
+    const retry = await screen.findByTestId('record-jump-off-siteDeviceTickets-retry');
+    let answerRetry: (v: unknown) => void = () => {};
+    fetchMock.mockImplementation((url: string) => {
+      const [path, query] = url.split('?');
+      if (path === '/tickets' && new URLSearchParams(query).get('siteId') === SITE_ID) return new Promise((resolve) => { answerRetry = resolve; });
+      return Promise.resolve(path === '/tickets' ? paged(1) : answers[path!] ?? ok({}));
+    });
+    fireEvent.click(retry);
+    view.rerender(<SiteOverviewTab site={{ ...site, id: OTHER_SITE }} />);
+    await waitFor(() => expect(number('siteDeviceTickets')).toBe('1'));
+    await act(async () => answerRetry(paged(99)));
+    expect(number('siteDeviceTickets')).toBe('1');
   });
 
   it('a late answer of the site left does not stand on the next one', async () => {
