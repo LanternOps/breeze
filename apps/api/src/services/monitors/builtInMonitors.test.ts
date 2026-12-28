@@ -25,23 +25,23 @@ describe('version 5 time and historical hardware defaults', () => {
   ];
   const imageKeys = ['container_image_out_of_date'];
   const backupKeys = ['backup_missed', 'backup_failing'];
+  const logonKeys = ['failed_logon_burst'];
 
   // #13090: an upgrade must raise no disk runway alert. The kind is only ever
-  // configured by a technician; the version is unchanged so no install
-  // re-provisions anything for it.
-  it('disk_runway is opt-in: no built-in default uses it and the version does not move', () => {
+  // configured by a technician, so no install provisions anything for it.
+  it('disk_runway is opt-in: no built-in default uses it', () => {
     expect(BUILT_IN_MONITOR_DEFAULTS.map((d) => d.kind)).not.toContain('disk_runway');
-    expect(BUILT_IN_MONITORS_VERSION).toBe(7);
   });
 
-  it('has fifteen valid defaults with preserved version gates', () => {
-    expect(BUILT_IN_MONITORS_VERSION).toBe(7);
-    expect(BUILT_IN_MONITOR_DEFAULTS).toHaveLength(15);
+  it('has sixteen valid defaults with preserved version gates', () => {
+    expect(BUILT_IN_MONITORS_VERSION).toBe(8);
+    expect(BUILT_IN_MONITOR_DEFAULTS).toHaveLength(16);
     expect(defaultsToProvision(2).map((d) => d.key)).toEqual([
       ...keys,
       ...timeKeys,
       ...imageKeys,
       ...backupKeys,
+      ...logonKeys,
     ]);
     for (const d of BUILT_IN_MONITOR_DEFAULTS) {
       expect(
@@ -52,23 +52,26 @@ describe('version 5 time and historical hardware defaults', () => {
   });
 
   it('preserves historical version gates', () => {
-    expect(defaultsToProvision(null)).toHaveLength(15);
+    expect(defaultsToProvision(null)).toHaveLength(16);
     expect(defaultsToProvision(1).map((d) => d.key)).toEqual([
       'patch_compliance_low',
       ...keys,
       ...timeKeys,
       ...imageKeys,
       ...backupKeys,
+      ...logonKeys,
     ]);
-    expect(defaultsToProvision(3).map((d) => d.key)).toEqual([...timeKeys, ...imageKeys, ...backupKeys]);
+    expect(defaultsToProvision(3).map((d) => d.key)).toEqual([...timeKeys, ...imageKeys, ...backupKeys, ...logonKeys]);
     expect(defaultsToProvision(4).map((d) => d.key)).toEqual([
       'time_policy_not_applied',
       ...imageKeys,
       ...backupKeys,
+      ...logonKeys,
     ]);
-    expect(defaultsToProvision(5).map((d) => d.key)).toEqual([...imageKeys, ...backupKeys]);
-    expect(defaultsToProvision(6).map((d) => d.key)).toEqual(backupKeys);
-    expect(defaultsToProvision(7)).toEqual([]);
+    expect(defaultsToProvision(5).map((d) => d.key)).toEqual([...imageKeys, ...backupKeys, ...logonKeys]);
+    expect(defaultsToProvision(6).map((d) => d.key)).toEqual([...backupKeys, ...logonKeys]);
+    expect(defaultsToProvision(7).map((d) => d.key)).toEqual(logonKeys);
+    expect(defaultsToProvision(8)).toEqual([]);
     expect(
       BUILT_IN_MONITOR_DEFAULTS.filter((d) => d.sinceVersion === 1).map(
         (d) => d.key,
