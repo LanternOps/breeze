@@ -18,6 +18,7 @@ import BuyCreditsLink from '../ai/BuyCreditsLink';
 import { useWispInstructionCaptureStore } from '@/stores/wispInstructionCaptureStore';
 import WispCheckInChip from './WispCheckInChip';
 import WispInstructionChip from './WispInstructionChip';
+import WispEndedConversations from './WispEndedConversations';
 import WispEntityPicker from './WispEntityPicker';
 import WispNextMoves from './WispNextMoves';
 import WispPost from './WispPost';
@@ -101,7 +102,8 @@ const noop = () => {};
  * the live session and paged backwards with Load earlier. `refreshKey` (the
  * page's poll signal) re-reads the newest page so new posts appear. A paused
  * grant, or a conversation that cannot be opened, shows its history read-only;
- * an ended grant reads nothing. There is no
+ * an ended grant reads no timeline (the server refuses it) and lists the
+ * person's own conversations instead. There is no
  * "New conversation": one thread per grant, so rotating the session would
  * change nothing on screen (the closed session's turns stay in the timeline).
  *
@@ -145,6 +147,7 @@ export default function WispHomeThread({
 }) {
   const { t } = useTranslation('ai');
   const active = wisp.status === 'active';
+  const ended = wisp.status === 'revoked' || wisp.status === 'expired';
   const [binding, setBinding] = useState<Binding>('binding');
   /** The server's reason when `binding` is 'failed', kept: other surfaces clear the store's error. */
   const [openError, setOpenError] = useState<string | null>(null);
@@ -218,7 +221,7 @@ export default function WispHomeThread({
 
   // Live: everything but the store's session. Paused, no model provider, or a
   // conversation that cannot be opened here: the whole history, read-only.
-  // Ended or still opening: nothing.
+  // Ended or still opening: no timeline.
   const live = active && binding === 'live' && showingThisThread;
   const notOpen = dropped || (active && binding === 'failed');
   const readOnly = wisp.status === 'paused' || notOpen || (active && (binding === 'not_configured' || binding === 'reopening'));
@@ -423,7 +426,10 @@ export default function WispHomeThread({
   const withoutChat = (footer: ReactNode) => (
     <>
       <div className="flex-1 overflow-y-auto px-4 py-6">
-        <div className={`${COLUMN} flex min-h-full flex-col justify-end space-y-5`}>{leading}</div>
+        <div className={`${COLUMN} flex min-h-full flex-col justify-end space-y-5`}>
+          {leading}
+          {ended && <WispEndedConversations threadId={wisp.threadId} />}
+        </div>
       </div>
       <div className={`${COLUMN} px-3 pb-3`}>{footer}</div>
     </>

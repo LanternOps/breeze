@@ -980,6 +980,10 @@
       "needsYouApprovals_other": "{{count}} esperan tu aprobación",
       "threadPaused": "Wisp está en pausa. Reanúdalo desde el encabezado para seguir conversando.",
       "threadEnded": "Este permiso terminó. Inicia uno nuevo para hablar con Wisp.",
+      "endedConversations": "Tus conversaciones con este permiso",
+      "endedConversationsEmpty": "No tuviste ninguna conversación con Wisp con este permiso.",
+      "endedConversationsFailed": "No se pudieron cargar tus conversaciones",
+      "endedConversationsOlder": "Mostrar conversaciones anteriores",
       "threadOpening": "Abriendo la conversación…",
       "threadOpenFailed": "No se pudo abrir la conversación.",
       "threadMoved": "El panel lateral ya no muestra esta conversación.",
@@ -1360,7 +1364,7 @@
   "conversationDrawer": {
     "untitled": "Conversación sin título",
     "loadFailed": "No se pudo cargar la conversación",
-    "notFound": "Esta conversación ya no está disponible para usted.",
+    "notFound": "Esta conversación ya no está disponible para ti.",
     "empty": "Esta conversación no tiene mensajes."
   },
   "aiErrorBanner": {

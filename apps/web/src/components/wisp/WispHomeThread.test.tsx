@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
 });
 vi.mock('@/stores/aiStore', () => ({ useAiStore: h.store }));
 const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchMock, registerOrgIdProvider: vi.fn() }));
 // W05 #10996: the check-in client is mocked (its own contract is wispCheckInsApi.test.ts).
 const checkInsApi = vi.hoisted(() => ({ listWispCheckIns: vi.fn(async () => [] as unknown[]), cancelWispCheckIn: vi.fn(async () => {}) }));
 vi.mock('@/lib/wispCheckInsApi', () => checkInsApi);
