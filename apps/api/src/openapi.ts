@@ -708,7 +708,9 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             description: 'Display name for resolvedBy. Null when the id no longer resolves to a user.'
           },
           resolutionNote: { type: 'string', nullable: true },
-          suppressedUntil: { type: 'string', format: 'date-time', nullable: true }
+          suppressedUntil: { type: 'string', format: 'date-time', nullable: true },
+          stale: { type: 'boolean', description: 'True for an open alert that gets no new readings because its device is offline. Returned by the list and the detail.' },
+          deviceOfflineSince: { type: 'string', format: 'date-time', nullable: true, description: 'Last contact with the device of a stale alert. Null when the alert is not stale, or the device was never seen.' }
         }
       },
       NotificationChannel: {
@@ -757,7 +759,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               suppressed: { type: 'integer' }
             }
           },
-          total: { type: 'integer' }
+          total: { type: 'integer' },
+          stale: { type: 'integer', description: 'Open alerts that get no new readings because their device is offline. Also counted in the other totals.' }
         }
       },
       ScriptAdmissionTarget: {
@@ -4463,6 +4466,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { name: 'status', in: 'query', schema: { type: 'string', enum: ['active', 'acknowledged', 'resolved', 'suppressed', 'dismissed'] } },
           { name: 'severity', in: 'query', schema: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'info'] } },
           { name: 'deviceId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'stale', in: 'query', description: 'true: only open alerts that get no new readings because their device is offline. false: every other alert.', schema: { type: 'string', enum: ['true', 'false'] } },
           { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date-time' } },
           { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date-time' } }
         ],
