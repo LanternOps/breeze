@@ -92,6 +92,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    * "select all matching" and no bulk bar. Row actions stay.
    */
   rowSelection?: boolean;
+  /**
+   * False for a list whose actions work on ticked rows only: a fully ticked page
+   * does not offer "select all matching". Ticks still stay over pages. Absent: true.
+   */
+  allMatching?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
   /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
@@ -231,6 +236,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     getRowFacts,
     isSelectable,
     rowSelection = true,
+    allMatching = true,
     bulkEmptyHint,
     bulkInlineCount,
     actions = [],
@@ -614,6 +620,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const matchingNote = hiddenMatching > 0 ? hiddenMatchingNote?.(hiddenMatching) : undefined;
   const offerMatching =
     rowSelection &&
+    allMatching &&
     rowsCurrent &&
     source.kind === 'server' &&
     data.query !== null &&
