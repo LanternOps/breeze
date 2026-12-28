@@ -8417,8 +8417,8 @@
       "noUndo": "Bunu geri alan tek bir işlem yoktur."
     },
     "keys": {
-      "heading": "Bu kişinin oluşturduğu etkin API anahtarları ({{total}})",
-      "note": "Bu liste hangi anahtarların bir hizmet sorumlusuna ait olduğunu göstermez. Onlar çalışmaya devam eder; diğerleri iptal edilir.",
+      "revoked": "Taşımayla iptal edilecek etkin API anahtarları ({{total}})",
+      "kept": "Bu kişinin oluşturduğu ve çalışmaya devam edecek etkin hizmet sorumlusu anahtarları ({{total}})",
       "error": "Bu kişinin oluşturduğu etkin API anahtarları yüklenemedi, bu yüzden burada listelenmiyor."
     },
     "noFactor": "Bu taşıma, kendi hesabınızda bir kimlik doğrulayıcı uygulaması veya geçiş anahtarı gerektirir ve hesabınızda ikisi de yok. Birini ayarlayıp yeniden deneyin.",
