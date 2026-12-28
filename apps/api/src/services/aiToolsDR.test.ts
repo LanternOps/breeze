@@ -609,6 +609,23 @@ describe('DR plan tools match the route', () => {
     expect(db.insert).not.toHaveBeenCalled();
   });
 
+  it('add_group and update_group refuse a predecessor that runs later', async () => {
+    const later = { id: OTHER_PLAN_GROUP, sequence: 3, dependsOnGroupId: null };
+    mockSelectSequence([[planRow], [{ id: DEVICE_ID }], [{ id: PLAN_ID }], [], [later]]);
+    const added = JSON.parse(await toolMap.get('manage_dr_plan')!.handler({
+      action: 'add_group', planId: PLAN_ID, name: 'g', devices: [DEVICE_ID], sequence: 1, dependsOnGroupId: OTHER_PLAN_GROUP,
+    }, makeAuth()));
+    expect(added.error).toMatch(/runs before it/);
+
+    mockSelectSequence([[{ id: GROUP_ID, orgId: ORG_ID, devices: [DEVICE_ID] }], [{ id: PLAN_ID }], [], [later, { id: GROUP_ID, sequence: 1, dependsOnGroupId: null }]]);
+    const updated = JSON.parse(await toolMap.get('manage_dr_plan')!.handler({
+      action: 'update_group', planId: PLAN_ID, groupId: GROUP_ID, dependsOnGroupId: OTHER_PLAN_GROUP,
+    }, makeAuth()));
+    expect(updated.error).toMatch(/runs before it/);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
   it('delete_group refuses a group another group depends on', async () => {
     mockSelectSequence([[{ id: GROUP_ID, orgId: ORG_ID, devices: [DEVICE_ID] }], [{ id: PLAN_ID }], [], [{ id: OTHER_PLAN_GROUP }]]);
     const result = JSON.parse(await toolMap.get('manage_dr_plan')!.handler({

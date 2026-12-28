@@ -1471,6 +1471,29 @@ describe('dr routes', () => {
       expect(updateMock).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['POST', `/dr/plans/${PLAN_ID}/groups`, { name: 'Tier 2', sequence: 0, dependsOnGroupId: OTHER_GROUP_ID }, planRow],
+      ['PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, { sequence: 0, dependsOnGroupId: OTHER_GROUP_ID }, groupRow],
+      ['POST', '/dr/plans', { name: 'New', groups: [{ name: 'a', sequence: 1 }, { name: 'b', sequence: 0, dependsOnIndex: 0 }] }, null],
+    ] as const)('%s %s refuses a predecessor that runs later', async (method, path, body, first) => {
+      if (first) {
+        selectMock.mockReturnValueOnce(chainMock([first]));
+        queuePlanWriteReads();
+        selectMock.mockReturnValueOnce(chainMock([{ id: OTHER_GROUP_ID, sequence: 1, dependsOnGroupId: null }]));
+      } else {
+        insertMock.mockImplementation(() => chainMock([{ id: OTHER_GROUP_ID, sequence: 1 }]));
+      }
+      const res = await app.request(path, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'group_dependency_runs_later', error: expect.stringMatching(/runs before it/) });
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
     it('refuses to delete a group another group depends on', async () => {
       selectMock.mockReturnValueOnce(chainMock([groupRow]));
       queuePlanWriteReads();
