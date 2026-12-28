@@ -153,6 +153,7 @@ const namespaceDuplicateBaselines = {
     // +3 #5288: automationsPage.title and automationEditPage.breadcrumb.
     // automations are both "Jobs" (same loanword in pt-BR); tabs.webhooks is
     // "Webhooks" in both languages.
+    'scriptSchedule.json': 0,
     'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +3 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 155, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, Adware); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
@@ -354,6 +355,7 @@ const namespaceDuplicateBaselines = {
     // (same cognate already accepted for nav.variables).
     // +1 #5288: automationsPage.tabs.webhooks — "Webhooks" is the same word
     // in es-419.
+    'scriptSchedule.json': 0,
     'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 125, // +5 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +1 (#9606): page title "CIS Benchmarks" is the product term, identical to nav; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
@@ -554,6 +556,7 @@ const namespaceDuplicateBaselines = {
     // (same cognate already accepted for nav.variables).
     // +1 #5288: automationsPage.tabs.webhooks — "Webhooks" is the same word
     // in fr-FR.
+    'scriptSchedule.json': 0,
     'scripts.json': 66, // +2 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 150, // +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
@@ -773,6 +776,7 @@ const namespaceDuplicateBaselines = {
     // (same cognate already accepted for nav.variables).
     // +1 #5288: automationsPage.tabs.webhooks — "Webhooks" is the same word
     // in fr-CA.
+    'scriptSchedule.json': 0,
     'scripts.json': 66, // +2 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 150, // +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
@@ -1007,6 +1011,7 @@ const namespaceDuplicateBaselines = {
     // loanword in this locale, same as the German "Status" used elsewhere.
     // +1 #5288: automationsPage.tabs.webhooks — "Webhooks" is the same word
     // in de-DE.
+    'scriptSchedule.json': 0,
     'scripts.json': 59, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +1 #6263 W01: securityScansPage.scansTab — "Scans" is the standard
     // German loanword in this locale, same root cause as "Status" above.
@@ -1186,6 +1191,7 @@ const namespaceDuplicateBaselines = {
     'restorePoints.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
+    'scriptSchedule.json': 0,
     'scripts.json': 62, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +3 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 178, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +2 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" and .targeted "{{devices}} in {{orgs}}" are placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
@@ -1340,6 +1346,7 @@ const namespaceDuplicateBaselines = {
     // +1: reports.series.recipients.ccPlaceholder (name@example.com, locale-invariant)
     'reports.json': 33, // +1 (#11018): reportPreview.slaPerformance.priorities.normal ("Normal" is the Turkish word).
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     'scripts.json': 41, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     'security.json': 95, // +1 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, PUP); +1 #12699: dnsSecurityAddDnsIntegrationModal.providers.dnsfilter.label "DNSFilter" product name (was a corrupted string); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4

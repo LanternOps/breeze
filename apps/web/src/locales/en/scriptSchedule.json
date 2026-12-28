@@ -1,0 +1,34 @@
+{
+  "button": "Schedule…",
+  "buttonFor": "Schedule {{script}}…",
+  "block": {
+    "no_permission": "Scheduling needs the permission to change automations.",
+    "several_owners": "A schedule belongs to one organization. Choose devices of one organization, or a partner-wide device group.",
+    "partner_forbidden": "Only people who manage partner-wide items can schedule on this group.",
+    "partner_script": "A partner-wide schedule takes only partner-wide and built-in scripts.",
+    "elevated": "A schedule cannot run a script elevated. Choose another identity."
+  },
+  "limitPerOrganization": "The limit of 500 counts for each organization when it runs.",
+  "checking": "Reading the organization of the devices…",
+  "checkFailed": "The organization of the devices could not be read. Try again.",
+  "storeFailed": "The browser did not store the choice, so the editor cannot open with it.",
+  "name": {
+    "item": "{{script}} on {{name}}",
+    "devices_one": "{{script}} on {{count}} device",
+    "devices_other": "{{script}} on {{count}} devices",
+    "groups_one": "{{script}} on {{count}} device group",
+    "groups_other": "{{script}} on {{count}} device groups"
+  },
+  "notice": {
+    "item": "Filled in from the run dialog: {{script}} on {{name}}.",
+    "devices_one": "Filled in from the run dialog: {{script}} on {{count}} device.",
+    "devices_other": "Filled in from the run dialog: {{script}} on {{count}} devices.",
+    "groups_one": "Filled in from the run dialog: {{script}} on {{count}} device group.",
+    "groups_other": "Filled in from the run dialog: {{script}} on {{count}} device groups.",
+    "next": "Choose when it runs, then Save and enable. Nothing runs before that.",
+    "approval": "In the last step, approve the script in advance, or every run waits for someone to approve it.",
+    "moved": "If one of these devices moves to another organization, nothing runs until you change the list. A device group follows changes.",
+    "gone": "The choice from the run dialog is no longer here."
+  },
+  "back": "Back to the page you came from"
+}

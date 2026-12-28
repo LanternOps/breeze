@@ -1,0 +1,34 @@
+{
+  "button": "Agendar…",
+  "buttonFor": "Agendar {{script}}…",
+  "block": {
+    "no_permission": "Para agendar, é necessária a permissão para alterar automações.",
+    "several_owners": "Um agendamento pertence a uma única organização. Escolha dispositivos de uma organização ou um grupo de dispositivos de todo o parceiro.",
+    "partner_forbidden": "Somente quem gerencia itens de todo o parceiro pode agendar neste grupo.",
+    "partner_script": "Um agendamento de todo o parceiro aceita somente scripts de todo o parceiro e integrados.",
+    "elevated": "Um agendamento não pode executar um script com privilégios elevados. Escolha outra identidade."
+  },
+  "limitPerOrganization": "O limite de 500 vale para cada organização no momento da execução.",
+  "checking": "Lendo a organização dos dispositivos…",
+  "checkFailed": "Não foi possível ler a organização dos dispositivos. Tente novamente.",
+  "storeFailed": "O navegador não armazenou a seleção, por isso o editor não pode ser aberto com ela.",
+  "name": {
+    "item": "{{script}} em {{name}}",
+    "devices_one": "{{script}} em {{count}} dispositivo",
+    "devices_other": "{{script}} em {{count}} dispositivos",
+    "groups_one": "{{script}} em {{count}} grupo de dispositivos",
+    "groups_other": "{{script}} em {{count}} grupos de dispositivos"
+  },
+  "notice": {
+    "item": "Preenchido a partir da janela de execução: {{script}} em {{name}}.",
+    "devices_one": "Preenchido a partir da janela de execução: {{script}} em {{count}} dispositivo.",
+    "devices_other": "Preenchido a partir da janela de execução: {{script}} em {{count}} dispositivos.",
+    "groups_one": "Preenchido a partir da janela de execução: {{script}} em {{count}} grupo de dispositivos.",
+    "groups_other": "Preenchido a partir da janela de execução: {{script}} em {{count}} grupos de dispositivos.",
+    "next": "Escolha quando ele é executado e depois Salvar e ativar. Nada é executado antes disso.",
+    "approval": "Na última etapa, aprove o script com antecedência; caso contrário, cada execução espera que alguém a aprove.",
+    "moved": "Se um destes dispositivos passar para outra organização, nada será executado até você alterar a lista. Um grupo de dispositivos acompanha as mudanças.",
+    "gone": "A seleção da janela de execução não está mais aqui."
+  },
+  "back": "Voltar à página anterior"
+}

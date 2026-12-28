@@ -22,7 +22,7 @@ import { parseHashGrammar } from './hashParams';
 
 export const FLOW_PREFILL_STORAGE_PREFIX = 'breeze.flowPrefill.';
 export const FLOW_PREFILL_TTL_MS = 24 * 60 * 60 * 1000;
-/** The longest flow name the API takes (`createFlowSchema`). */
+/** The longest name a flow document takes (`flowDocumentHead` in `@breeze/shared`). */
 export const FLOW_PREFILL_NAME_MAX = 120;
 
 export type FlowPrefillOwner = { scope: 'organization'; orgId: string } | { scope: 'partner' };

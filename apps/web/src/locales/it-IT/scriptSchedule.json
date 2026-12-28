@@ -1,0 +1,34 @@
+{
+  "button": "Pianifica…",
+  "buttonFor": "Pianifica {{script}}…",
+  "block": {
+    "no_permission": "Per pianificare serve l’autorizzazione a modificare le automazioni.",
+    "several_owners": "Una pianificazione appartiene a una sola organizzazione. Scegli dispositivi di una sola organizzazione o un gruppo di dispositivi a livello di partner.",
+    "partner_forbidden": "Solo chi gestisce gli elementi a livello di partner può pianificare su questo gruppo.",
+    "partner_script": "Una pianificazione a livello di partner accetta solo script a livello di partner e integrati.",
+    "elevated": "Una pianificazione non può eseguire uno script con privilegi elevati. Scegli un’altra identità."
+  },
+  "limitPerOrganization": "Il limite di 500 vale per ogni organizzazione al momento dell’esecuzione.",
+  "checking": "Lettura dell’organizzazione dei dispositivi…",
+  "checkFailed": "Impossibile leggere l’organizzazione dei dispositivi. Riprova.",
+  "storeFailed": "Il browser non ha salvato la selezione, quindi l’editor non può aprirsi con essa.",
+  "name": {
+    "item": "{{script}} su {{name}}",
+    "devices_one": "{{script}} su {{count}} dispositivo",
+    "devices_other": "{{script}} su {{count}} dispositivi",
+    "groups_one": "{{script}} su {{count}} gruppo di dispositivi",
+    "groups_other": "{{script}} su {{count}} gruppi di dispositivi"
+  },
+  "notice": {
+    "item": "Compilato dalla finestra di esecuzione: {{script}} su {{name}}.",
+    "devices_one": "Compilato dalla finestra di esecuzione: {{script}} su {{count}} dispositivo.",
+    "devices_other": "Compilato dalla finestra di esecuzione: {{script}} su {{count}} dispositivi.",
+    "groups_one": "Compilato dalla finestra di esecuzione: {{script}} su {{count}} gruppo di dispositivi.",
+    "groups_other": "Compilato dalla finestra di esecuzione: {{script}} su {{count}} gruppi di dispositivi.",
+    "next": "Scegli quando viene eseguito, poi Salva e abilita. Prima di allora non viene eseguito nulla.",
+    "approval": "Nell’ultimo passaggio approva lo script in anticipo, altrimenti ogni esecuzione attende che qualcuno la approvi.",
+    "moved": "Se uno di questi dispositivi passa a un’altra organizzazione, non viene eseguito nulla finché non modifichi l’elenco. Un gruppo di dispositivi segue le modifiche.",
+    "gone": "La selezione della finestra di esecuzione non è più disponibile."
+  },
+  "back": "Torna alla pagina precedente"
+}

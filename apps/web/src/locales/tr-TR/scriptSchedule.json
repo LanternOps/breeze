@@ -1,0 +1,34 @@
+{
+  "button": "Zamanla…",
+  "buttonFor": "Zamanla: {{script}}…",
+  "block": {
+    "no_permission": "Zamanlamak için otomasyonları değiştirme izni gerekir.",
+    "several_owners": "Bir zamanlama tek bir kuruluşa aittir. Tek bir kuruluşun cihazlarını veya iş ortağı genelinde bir cihaz grubunu seçin.",
+    "partner_forbidden": "Bu grupta yalnızca iş ortağı genelindeki öğeleri yönetenler zamanlama yapabilir.",
+    "partner_script": "İş ortağı genelinde bir zamanlama yalnızca iş ortağı genelindeki ve yerleşik betikleri kabul eder.",
+    "elevated": "Bir zamanlama, betiği yükseltilmiş yetkiyle çalıştıramaz. Başka bir kimlik seçin."
+  },
+  "limitPerOrganization": "500 sınırı, çalıştırma sırasında her kuruluş için ayrı sayılır.",
+  "checking": "Cihazların kuruluşu okunuyor…",
+  "checkFailed": "Cihazların kuruluşu okunamadı. Yeniden deneyin.",
+  "storeFailed": "Tarayıcı seçimi saklamadı, bu yüzden düzenleyici bu seçimle açılamıyor.",
+  "name": {
+    "item": "{{script}}: {{name}}",
+    "devices_one": "{{script}}: {{count}} cihaz",
+    "devices_other": "{{script}}: {{count}} cihaz",
+    "groups_one": "{{script}}: {{count}} cihaz grubu",
+    "groups_other": "{{script}}: {{count}} cihaz grubu"
+  },
+  "notice": {
+    "item": "Çalıştırma penceresinden dolduruldu: {{script}}, {{name}}.",
+    "devices_one": "Çalıştırma penceresinden dolduruldu: {{script}}, {{count}} cihaz.",
+    "devices_other": "Çalıştırma penceresinden dolduruldu: {{script}}, {{count}} cihaz.",
+    "groups_one": "Çalıştırma penceresinden dolduruldu: {{script}}, {{count}} cihaz grubu.",
+    "groups_other": "Çalıştırma penceresinden dolduruldu: {{script}}, {{count}} cihaz grubu.",
+    "next": "Ne zaman çalışacağını seçin, ardından Kaydet ve etkinleştir düğmesini kullanın. Bundan önce hiçbir şey çalışmaz.",
+    "approval": "Son adımda betiği önceden onaylayın; aksi halde her çalıştırma birinin onayını bekler.",
+    "moved": "Bu cihazlardan biri başka bir kuruluşa taşınırsa, siz listeyi değiştirene kadar hiçbir şey çalışmaz. Cihaz grubu değişiklikleri izler.",
+    "gone": "Çalıştırma penceresindeki seçim artık burada değil."
+  },
+  "back": "Önceki sayfaya dön"
+}

@@ -1,0 +1,34 @@
+{
+  "button": "Programar…",
+  "buttonFor": "Programar {{script}}…",
+  "block": {
+    "no_permission": "Para programar se necesita el permiso para cambiar automatizaciones.",
+    "several_owners": "Una programación pertenece a una sola organización. Elija dispositivos de una organización o un grupo de dispositivos de todo el socio.",
+    "partner_forbidden": "Solo quienes administran elementos de todo el socio pueden programar en este grupo.",
+    "partner_script": "Una programación de todo el socio solo admite scripts de todo el socio e integrados.",
+    "elevated": "Una programación no puede ejecutar un script con privilegios elevados. Elija otra identidad."
+  },
+  "limitPerOrganization": "El límite de 500 se cuenta por cada organización al ejecutarse.",
+  "checking": "Leyendo la organización de los dispositivos…",
+  "checkFailed": "No se pudo leer la organización de los dispositivos. Inténtelo de nuevo.",
+  "storeFailed": "El navegador no guardó la selección, así que el editor no puede abrirse con ella.",
+  "name": {
+    "item": "{{script}} en {{name}}",
+    "devices_one": "{{script}} en {{count}} dispositivo",
+    "devices_other": "{{script}} en {{count}} dispositivos",
+    "groups_one": "{{script}} en {{count}} grupo de dispositivos",
+    "groups_other": "{{script}} en {{count}} grupos de dispositivos"
+  },
+  "notice": {
+    "item": "Completado desde el diálogo de ejecución: {{script}} en {{name}}.",
+    "devices_one": "Completado desde el diálogo de ejecución: {{script}} en {{count}} dispositivo.",
+    "devices_other": "Completado desde el diálogo de ejecución: {{script}} en {{count}} dispositivos.",
+    "groups_one": "Completado desde el diálogo de ejecución: {{script}} en {{count}} grupo de dispositivos.",
+    "groups_other": "Completado desde el diálogo de ejecución: {{script}} en {{count}} grupos de dispositivos.",
+    "next": "Elija cuándo se ejecuta y luego Guardar y habilitar. No se ejecuta nada antes de eso.",
+    "approval": "En el último paso, apruebe el script por adelantado; de lo contrario, cada ejecución espera a que alguien la apruebe.",
+    "moved": "Si uno de estos dispositivos pasa a otra organización, no se ejecuta nada hasta que usted cambie la lista. Un grupo de dispositivos sigue los cambios.",
+    "gone": "La selección del diálogo de ejecución ya no está aquí."
+  },
+  "back": "Volver a la página anterior"
+}
