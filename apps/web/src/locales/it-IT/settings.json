@@ -9397,6 +9397,7 @@
     "pickedUnavailable": "Non disponibile",
     "technician": "Tecnico:",
     "pickPrompt": "Scegli un’opzione sopra per vedere la sua memoria.",
+    "ownerOnly": "Solo la persona può confermare o ritirare le proprie memorie.",
     "showContent": "Mostra contenuto",
     "hideContent": "Nascondi contenuto",
     "noDetails": "Non c’è altro da mostrare.",
@@ -9413,7 +9414,9 @@
       "effect": "Regola",
       "verb": "Azione",
       "targetLabels": "Dispositivi",
-      "evidence": "Record correlati"
+      "evidence": "Record correlati",
+      "useful": "Utile",
+      "note": "Nota"
     },
     "effectValue": {
       "deny": "Non deve avvenire",

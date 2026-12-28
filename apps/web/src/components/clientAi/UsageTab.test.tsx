@@ -151,6 +151,12 @@ describe('UsageTab', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake');
   });
 
+  it('says that its months are counted in UTC', async () => {
+    mockApi();
+    render(<UsageTab />);
+    expect(await screen.findByText(/Months are counted in UTC/)).toBeInTheDocument();
+  });
+
   it('says that the organizations could not be read, and reads them again', async () => {
     mockApi();
     const answer = fetchMock.getMockImplementation()!;

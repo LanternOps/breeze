@@ -333,43 +333,51 @@ describe('SessionsTab', () => {
     expect(screen.queryByTestId('ai-office-redaction-creditCard')).toBeNull();
   });
 
-  it('a flag that answers late leaves the session opened meanwhile, and its question, alone', async () => {
+  it.each([
+    ['flag', 'POST', null],
+    ['unflag', 'DELETE', '2026-06-11T00:00:00Z'],
+  ])('a late %s leaves the question about the session opened meanwhile open, and reads the list again', async (action, method, flaggedAt) => {
     const OTHER = '6f6f6f6f-1111-4222-8333-444455556666';
-    mockApi();
+    mockApi(LIST_ROW, { ...DETAIL, session: { ...DETAIL.session, flaggedAt } });
     const answer = fetchMock.getMockImplementation()!;
     let release = () => {};
     fetchMock.mockImplementation(async (input, init) => {
-      if (String(input) === `/client-ai/admin/sessions/${SESSION_ID}/flag`) await new Promise<void>((resolve) => { release = resolve; });
+      if (String(input) === `/client-ai/admin/sessions/${SESSION_ID}/flag` && init?.method === method) await new Promise<void>((resolve) => { release = resolve; });
       if (String(input) === `/client-ai/admin/sessions/${OTHER}`) {
-        return makeJsonResponse({ session: { ...DETAIL.session, id: OTHER, title: 'Payroll' }, messages: [], toolExecutions: [] });
+        return makeJsonResponse({ session: { ...DETAIL.session, id: OTHER, title: 'Payroll', flaggedAt }, messages: [], toolExecutions: [] });
       }
       return answer(input, init);
     });
+    const lists = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/client-ai/admin/sessions?')).length;
     const open = (id: string) => {
       window.history.replaceState(null, '', `/ai-for-office#sessions/${id}`);
       act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
     };
     render(<SessionsTab />);
     open(SESSION_ID);
-    fireEvent.click(await screen.findByTestId('ai-office-session-flag'));
-    fireEvent.click(screen.getByTestId('ai-office-flag-confirm'));
+    fireEvent.click(await screen.findByTestId(`ai-office-session-${action}`));
+    fireEvent.click(screen.getByTestId(`ai-office-${action}-confirm`));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/flag'))).toBe(true));
     open(OTHER);
     await screen.findByRole('heading', { name: 'Payroll' });
-    fireEvent.click(screen.getByTestId('ai-office-session-flag'));
-    fireEvent.change(screen.getByTestId('ai-office-flag-reason'), { target: { value: 'Card number' } });
+    fireEvent.click(screen.getByTestId(`ai-office-session-${action}`));
+    if (action === 'flag') fireEvent.change(screen.getByTestId('ai-office-flag-reason'), { target: { value: 'Card number' } });
+    const before = lists();
     await act(async () => { release(); });
-    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/client-ai/admin/sessions?')).length).toBeGreaterThan(1));
-    expect(screen.getByTestId('ai-office-flag-reason')).toHaveValue('Card number');
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    expect(screen.getByTestId(`ai-office-${action}-confirm`)).toBeInTheDocument();
+    if (action === 'flag') expect(screen.getByTestId('ai-office-flag-reason')).toHaveValue('Card number');
     expect(screen.getByRole('heading', { name: 'Payroll' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([u]) => u === `/client-ai/admin/sessions/${SESSION_ID}`)).toHaveLength(1);
   });
 
-  it('reads no session for an address that holds a path', async () => {
-    window.history.replaceState(null, '', '/ai-for-office#sessions/..%2Forgs');
+  it.each(['..%2Forgs', 'not-a-session', `${SESSION_ID}0`])('shows the list for an address without a session id (%s)', async (id) => {
+    window.history.replaceState(null, '', `/ai-for-office#sessions/${id}`);
     mockApi();
     render(<SessionsTab />);
     await screen.findByTestId(`ai-office-session-row-${SESSION_ID}`);
     expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/client-ai/admin/sessions/'))).toEqual([]);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('says that the organizations could not be read, and reads them again', async () => {

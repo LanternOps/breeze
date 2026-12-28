@@ -9397,6 +9397,7 @@
     "pickedUnavailable": "Nicht verfügbar",
     "technician": "Techniker:",
     "pickPrompt": "Wählen Sie oben eine Option, um das Gedächtnis zu sehen.",
+    "ownerOnly": "Nur die Person selbst kann ihre Einträge bestätigen oder widerrufen.",
     "showContent": "Inhalt anzeigen",
     "hideContent": "Inhalt ausblenden",
     "noDetails": "Es gibt nichts weiter anzuzeigen.",
@@ -9413,7 +9414,9 @@
       "effect": "Regel",
       "verb": "Aktion",
       "targetLabels": "Geräte",
-      "evidence": "Zugehörige Datensätze"
+      "evidence": "Zugehörige Datensätze",
+      "useful": "Hilfreich",
+      "note": "Notiz"
     },
     "effectValue": {
       "deny": "Darf nicht geschehen",

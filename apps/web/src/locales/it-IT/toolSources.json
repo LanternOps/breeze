@@ -138,6 +138,7 @@
     "created": "Fonte di strumenti aggiunta. Il rilevamento è stato messo in coda.",
     "saved": "Fonte di strumenti salvata.",
     "deleted": "Fonte di strumenti eliminata.",
+    "alreadyDeleted": "Questa fonte di strumenti era già stata eliminata.",
     "discoveryQueued": "Rilevamento messo in coda.",
     "rediscoveryNotQueued": "Impossibile mettere in coda il rilevamento. Riprova.",
     "toolUpdated": "Strumento aggiornato.",

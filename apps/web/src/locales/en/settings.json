@@ -9397,6 +9397,7 @@
     "pickedUnavailable": "Not available",
     "technician": "Technician:",
     "pickPrompt": "Choose one above to see its memory.",
+    "ownerOnly": "Only the person can confirm or retract their own memories.",
     "showContent": "Show content",
     "hideContent": "Hide content",
     "noDetails": "There is nothing more to show.",
@@ -9413,7 +9414,9 @@
       "effect": "Rule",
       "verb": "Action",
       "targetLabels": "Devices",
-      "evidence": "Related records"
+      "evidence": "Related records",
+      "useful": "Useful",
+      "note": "Note"
     },
     "effectValue": {
       "deny": "Must not happen",

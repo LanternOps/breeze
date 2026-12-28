@@ -533,6 +533,7 @@
     },
     "fromMonth": "Mês inicial",
     "toMonth": "Mês final",
+    "utcMonths": "Os meses são contados em UTC; por isso, o uso no início ou no fim de um mês pode cair no mês vizinho.",
     "allOrganizations": "Todas as organizações",
     "exporting": "Exportando…",
     "exportCsv": "Exportar CSV",

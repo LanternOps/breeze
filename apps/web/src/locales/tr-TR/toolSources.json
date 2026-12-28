@@ -138,6 +138,7 @@
     "created": "Araç kaynağı eklendi. Keşif kuyruğa alındı.",
     "saved": "Araç kaynağı kaydedildi.",
     "deleted": "Araç kaynağı silindi.",
+    "alreadyDeleted": "Bu araç kaynağı zaten silinmişti.",
     "discoveryQueued": "Keşif kuyruğa alındı.",
     "rediscoveryNotQueued": "Keşif kuyruğa alınamadı. Yeniden deneyin.",
     "toolUpdated": "Araç güncellendi.",

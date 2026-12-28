@@ -533,6 +533,7 @@
     },
     "fromMonth": "From month",
     "toMonth": "To month",
+    "utcMonths": "Months are counted in UTC, so usage near the start or end of a month can fall in the neighboring one.",
     "allOrganizations": "All organizations",
     "exporting": "Exporting…",
     "exportCsv": "Export CSV",

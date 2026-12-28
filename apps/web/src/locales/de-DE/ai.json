@@ -533,6 +533,7 @@
     },
     "fromMonth": "Startmonat",
     "toMonth": "Endmonat",
+    "utcMonths": "Monate werden in UTC gezählt. Nutzung am Anfang oder Ende eines Monats kann daher zum Nachbarmonat zählen.",
     "allOrganizations": "Alle Organisationen",
     "exporting": "Wird exportiert…",
     "exportCsv": "CSV exportieren",

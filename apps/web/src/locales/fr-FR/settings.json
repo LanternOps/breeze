@@ -9397,6 +9397,7 @@
     "pickedUnavailable": "Non disponible",
     "technician": "Technicien :",
     "pickPrompt": "Faites un choix ci-dessus pour voir sa mémoire.",
+    "ownerOnly": "Seule la personne concernée peut confirmer ou retirer ses propres mémoires.",
     "showContent": "Afficher le contenu",
     "hideContent": "Masquer le contenu",
     "noDetails": "Il n’y a rien d’autre à afficher.",
@@ -9413,7 +9414,9 @@
       "effect": "Règle",
       "verb": "Opération",
       "targetLabels": "Appareils",
-      "evidence": "Enregistrements associés"
+      "evidence": "Enregistrements associés",
+      "useful": "Utile",
+      "note": "Remarque"
     },
     "effectValue": {
       "deny": "Ne doit pas avoir lieu",

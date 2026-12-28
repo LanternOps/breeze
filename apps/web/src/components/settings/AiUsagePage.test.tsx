@@ -552,6 +552,28 @@ describe('AiUsagePage says what it shows', () => {
     expect(queryByTestId('ai-usage-sessions-truncated')).not.toBeInTheDocument();
   });
 
+  it('goes on from where the last part ended', async () => {
+    orgState.currentOrgId = 'org-9';
+    servePages(130);
+    const { findByTestId, container, queryByTestId } = renderPage();
+    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
+    await findByTestId('ai-usage-session-title-s99');
+    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
+    await findByTestId('ai-usage-session-title-s129');
+    expect(container.querySelectorAll('[data-testid^="ai-usage-session-title-"]')).toHaveLength(130);
+    expect(queryByTestId('ai-usage-sessions-more')).not.toBeInTheDocument();
+  });
+
+  it.each([[403, false], [500, true]])('says that the names could not be loaded only when Retry can help (%i)', async (status, said) => {
+    orgState.currentOrgId = 'org-9';
+    fetchWithAuth.mockImplementation((url: string) => Promise.resolve(
+      url === '/users' ? jsonRes({ error: 'x' }, status)
+        : jsonRes(url === '/ai/usage' ? usageBody() : { data: url.startsWith('/ai/admin/sessions') ? rows(1) : [] })));
+    const { findByText, queryByTestId } = renderPage();
+    await findByText('Name not available');
+    expect(queryByTestId('ai-usage-people-failed') !== null).toBe(said);
+  });
+
   it('lists a conversation once, also when a new one moved the others down', async () => {
     orgState.currentOrgId = 'org-9';
     servePages(70, (offset) => (offset > 0 ? Promise.resolve(jsonRes({ data: rows(70).slice(offset - 1, offset + 50) })) : undefined));
