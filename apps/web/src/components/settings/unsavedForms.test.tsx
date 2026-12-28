@@ -15,10 +15,11 @@ function Card({ name }: { name: string }) {
 
 function Page() {
   const [tab] = useHashTab(['one', 'two'] as const, 'one');
-  const { register, leaveViewDialog } = useUnsavedForms({ view: tab, viewOf: (hash) => (hash === 'two' ? 'two' : 'one') });
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: tab, viewOf: (hash) => (hash === 'two' ? 'two' : 'one') });
   return (
     <UnsavedFormsContext.Provider value={register}>
       <p data-testid="tab">{tab}</p>
+      <button type="button" onClick={() => leaveView(() => { window.location.hash = '#two'; })}>Show two</button>
       {tab === 'one' && <><Card name="First" /><Card name="Second" /></>}
       {leaveViewDialog}
     </UnsavedFormsContext.Provider>
@@ -96,6 +97,44 @@ describe('useUnsavedForms', () => {
         vi.restoreAllMocks();
         delete (window as { __breezeSamePageHistory?: unknown }).__breezeSamePageHistory;
       }
+    });
+
+    it('gives the entry that Back came to the state the router needs, before it rewrites the address', async () => {
+      render(<Page />);
+      type('First', 'a');
+      // A plain write makes an entry without a state.
+      act(() => { window.location.hash = '#two'; });
+      await screen.findByTestId('settings-discard-dialog');
+      expect(window.history.state).toMatchObject({ index: expect.any(Number) });
+    });
+
+    it('asks once when the page itself changes the view and the hash', async () => {
+      render(<Page />);
+      type('First', 'a');
+      fireEvent.click(screen.getByRole('button', { name: 'Show two' }));
+      const confirm = await screen.findByTestId('settings-discard-confirm');
+      const oldURL = window.location.href;
+      // Browsers report the new hash before React has drawn the other view, so the card still
+      // counts as edited. act() draws first; here the report comes at the end of the click.
+      document.addEventListener('click', () => {
+        window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
+      }, { once: true });
+      fireEvent.click(confirm);
+      expect(window.location.hash).toBe('#two');
+      await waitFor(() => expect(screen.getByTestId('tab')).toHaveTextContent('two'));
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+      expect(window.location.hash).toBe('#two');
+    });
+
+    it('asks again for the next change after a confirmed one', async () => {
+      render(<Page />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show two' }));
+      await waitFor(() => expect(screen.getByTestId('tab')).toHaveTextContent('two'));
+      act(() => { window.location.hash = '#one'; });
+      type('First', await screen.findByLabelText('First') && 'a');
+      act(() => { window.location.hash = '#two'; });
+      expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#one');
     });
 
     it('does not ask without edits', async () => {

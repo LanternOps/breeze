@@ -49,15 +49,20 @@ export function useUnsavedForms(options: {
       confirmLabel: t('discardChanges.confirm'),
     },
   });
+  // The hash whose change of view was confirmed.
+  const confirmed = useRef<string | null>(null);
   const leaveView = (changeView: () => void) => {
-    change.current = changeView;
+    change.current = () => {
+      const { hash } = window.location;
+      changeView();
+      // The browser reports it later, maybe before the cards have signed off: not a second question.
+      if (window.location.hash !== hash) confirmed.current = window.location.hash;
+    };
     requestClose();
   };
 
   const latest = useRef({ ...options, dirty: dirtyForms.length > 0, leaveView });
   latest.current = { ...options, dirty: dirtyForms.length > 0, leaveView };
-  // The hash whose change of view was confirmed.
-  const confirmed = useRef<string | null>(null);
   // A claim: before the page adopts the new hash, and the cards with their edits are gone.
   useEffect(() => claimHashChange((event) => {
     const { hash } = window.location;
@@ -69,7 +74,6 @@ export function useUnsavedForms(options: {
     seedRouterHistoryState();
     replaceUrl(event.oldURL);
     leave(() => {
-      confirmed.current = hash;
       window.location.hash = hash;
     });
     return true;
