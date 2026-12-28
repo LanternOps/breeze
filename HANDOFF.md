@@ -8,7 +8,7 @@ PR: #15514, https://github.com/LanternOps/breeze/pull/15514 (branch `fix/patch-p
 |---|---|---|---|
 | 1 | F1, install limited to the chosen patches | needs the API | `POST /patches/install` takes only `deviceIds`; the page already says that all approved patches are installed |
 | 2 | F8, open job and page of the job list in the URL | fixed | `#jobs&job=<id>` and `jobs.page` |
-| 3 | F9, organization of a job | fixed | A linked Organization column with all organizations selected. The open job itself does not name it: left, `PatchJobDetail.tsx` |
+| 3 | F9, organization of a job | fixed | A linked Organization column with all organizations selected, or when a listed job is of another one than the selected. The open job itself does not name it: left, `PatchJobDetail.tsx` |
 | 4 | F15, Compliance column of the rings always empty | fixed | The column is removed; a value in it needs the API |
 | 5 | F19, ring editor is a dialog | fixed | A view of its own at `#rings/<id>` and `#rings/new` |
 | 6 | F20, tables of their own, patch list loaded whole | needs the API | The tables of Rings and Jobs are left, see below |
@@ -19,6 +19,7 @@ None of the eight was fixed already.
 
 ## Needs the API
 
+- F9: `orgId` on `GET /patches/jobs`, so that the list is that of the selected organization.
 - F1: a list of patch ids in `POST /patches/install`.
 - F15: a compliance value in `GET /update-rings`. `GET /update-rings/:id/compliance` is no substitute: it counts only patches approved by hand, and answers 100% for a ring with no devices or no approved patches.
 - F20: a search, a filter on approval status and sorting by operating system and approval in `GET /patches`.
@@ -77,4 +78,46 @@ Refused calls: none.
 
 ## Release note
 
-Patches: an open patch job and an update ring now have an address you can share, the Jobs tab names the organization of each job, and the update ring editor is a full view that asks before it drops unsaved changes.
+Patches: an open patch job and an update ring now have an address you can share, the Jobs tab names the organization of each job when more than one is shown, and the update ring editor is a full view that asks before it drops unsaved changes.
+
+## Round 2
+
+Reviewed commit `44a85d9e55`; the fixes are in `75a6868cb3`, on the same branch and PR. All points held.
+
+| # | Point | Result |
+|---|---|---|
+| 1 | Jobs of other organizations with one selected | Fixed: the column also shows when a job is of another organization than the selected one. `orgId` on `GET /patches/jobs` is under "Needs the API", here and in the PR |
+| 2 | The chosen ring is lost through a job or the ring editor | Fixed: an address of a tab that carries no ring leaves the chosen one as it is; the patches are not read again |
+| 3 | The save waits for the read of the rings | Fixed: true as soon as the save is answered; the rings are read without waiting |
+| 4 | A save drops filter, search and sort of the Patches tab | Fixed as proposed. The new Discard would have dropped them too; it has a test of its own |
+| 5 | The next Back opens the discarded editor | Fixed: Discard replaces the entry. Cancel and the link to the list ask before they change the address, so they leave no second entry either |
+| 6 | The guard relies on being the first `hashchange` listener | Fixed with a `claimSamePageHistory` claim that goes first. It puts the address back at `popstate`, before any `hashchange`, so the order of those listeners no longer matters |
+| 7 | Tests | Real `history.back()` for the job links and for a job opened from the list; reload, change of organization and Back to another page with Stay for the ring editor |
+
+One case of point 5 remains: a link from outside the editor to another tab of the page, then Discard. Back then opens the editor once more, unchanged and without the discarded input, as an ordinary visited address.
+
+**Seen red first**
+
+- 1: the foreign row had no organization.
+- 2: three tests (job closed, job left by Back, editor cancelled): the address had lost the ring.
+- 3: the editor stayed open while the read of the rings hung.
+- 4: the search was gone after a save; the same for Discard, before its fix.
+- 5: three tests (Back, Cancel, link to the list): the next Back showed the editor.
+- 6: with `useHashState` used elsewhere first, no question came.
+- 7: green at once, all of them. They pin behaviour that held already.
+
+**Checks, on the final commit, with `main` merged in**
+
+| Check | Result |
+|---|---|
+| The named web suites, three shards | 259 files, 4,383 passed, 1 todo, 0 failed |
+| `pnpm pre-pr`, with eslint and `astro check` | 59 passed, 0 failed |
+| Chromium with made-up API answers, 1280 px | points 1 to 5, and Back to another page with Stay: as described above |
+
+**Not verified**
+
+- Point 6 with the real AI chat dock open in a browser; it is covered by a test only.
+- Nothing against a real API. Playwright specs not run. The whole web suite is left to CI.
+- No second review of these changes was run in this session.
+
+**Refused calls:** none.
