@@ -17,7 +17,9 @@ import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { ActionError } from '@/lib/runAction';
-import { useHashTab } from '@/lib/useHashState';
+import { dropFlowPrefill, updateFlowPrefill, type FlowPrefillOwner } from '@/lib/flowPrefill';
+import { parseHashGrammar } from '@/lib/hashParams';
+import { useHashState } from '@/lib/useHashState';
 import { useAuthStore } from '../../../stores/auth';
 import { useFlowsGate } from '../../../stores/featuresStore';
 import { useNewRecordOrg } from '../../../hooks/useNewRecordOrg';
@@ -44,11 +46,15 @@ import { useMayChangeFlow } from '../useMayChangeFlow';
 import { FlowDocumentTab } from './FlowDocumentTab';
 import { FlowFormView } from './FlowFormView';
 import { FlowOwnerSection, type FlowOwner } from './FlowOwnerSection';
+import { FlowPrefillGone, FlowPrefillNotice } from './FlowPrefillNotice';
 import {
   EDITOR_TABS,
   editorFromDocument,
+  editorFromText,
   editorFromValues,
   firstSaveAddition,
+  flowValuesFromPrefill,
+  hashWithTab,
   isEditableStatus,
   newFlowValues,
   parseDocumentText,
@@ -60,6 +66,7 @@ import {
   type EditorTab,
 } from './editorState';
 import type { TypedNames } from './scriptParameterNames';
+import { browserTimezone, useFlowPrefillEntry, type OpenedFlowPrefill } from './useFlowPrefillEntry';
 import { useFlowValidation } from './useFlowValidation';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -149,13 +156,10 @@ interface Loaded {
   validation: FlowValidationResult | null;
 }
 
-function browserTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
-}
+const tabOf = (hash: string): EditorTab | undefined => (parseHashGrammar(hash, EDITOR_TABS).tab as EditorTab | null) ?? undefined;
+
+/** The field for the time of the first trigger (`FlowTriggerList` in the form). */
+const TIME_FIELD_ID = 'flow-form-trigger-0-cron';
 
 function errorBody(err: ActionError): { error?: string; message?: string; validation?: FlowValidationResult } {
   const body = err.body;
@@ -175,19 +179,41 @@ function errorBody(err: ActionError): { error?: string; message?: string; valida
  *   because only `GET /flows/:id` computes pre-approval eligibility.
  * - Webhook flows are saved here and enabled from the flow's Webhook tab,
  *   after the secret is created.
+ * - `/flows/new#from=@<key>` opens a new flow with the choice of a run dialog
+ *   filled in (#15671). Each change goes back to that entry, so a reload, Back
+ *   and Forward show it as it was left. Nothing is saved before a press on Save.
  */
 export default function FlowEditorPage({ flowId }: { flowId?: string }) {
   usePageHistory();
   const { t } = useTranslation('flows');
+  const { view, onCreated } = useFlowPrefillEntry(flowId === undefined);
+  const { enabled } = useFlowsGate();
+  const entry = view.status === 'open' ? view.entry : undefined;
+  // Another entry, or another person, is another editor: nothing typed for the one before stays.
+  const editorKey = entry ? `${entry.key}:${entry.userId}` : view.status === 'gone' ? view.key : 'blank';
   return (
     <StateRegion label={t('flowRecord.object')}>
-      <FlowEditor flowId={flowId} />
+      {view.status === 'reading' && enabled ? (
+        <RecordState id="new" object={t('flowRecord.object')} home={{ href: '/flows', label: t('detail.back') }} status="loading" testId="flow" />
+      ) : (
+        <FlowEditor key={editorKey} flowId={flowId} entry={entry} entryGone={view.status === 'gone'} onCreated={onCreated} />
+      )}
     </StateRegion>
   );
 }
 
-function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
-  const { t } = useTranslation(['flows', 'scripts']);
+interface FlowEditorProps {
+  flowId?: string;
+  /** What a run dialog filled in. Read once: the editor mounts with it. */
+  entry?: OpenedFlowPrefill;
+  /** The address names such a choice, and it is not there. */
+  entryGone: boolean;
+  /** A new flow is stored: it is no longer the one the address or the entry names. */
+  onCreated: () => void;
+}
+
+function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: FlowEditorProps) {
+  const { t } = useTranslation(['flows', 'scripts', 'scriptSchedule']);
   const { enabled } = useFlowsGate();
   const { can } = usePermissions();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
@@ -200,17 +226,28 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const isNew = flowId === undefined;
   const [status, setStatus] = useState<'loading' | 'ready' | LoadError>(isNew ? 'ready' : 'loading');
   const [loadedState, setLoadedState] = useState<Loaded>({ flow: null, baseline: null, version: null, validation: null });
-  const [editor, setEditor] = useState<EditorState | null>(() => (isNew ? editorFromValues(newFlowValues(browserTimezone())) : null));
+  const [editor, setEditor] = useState<EditorState | null>(() => {
+    if (!isNew) return null;
+    if (entry?.draft) return editorFromText(entry.draft.text);
+    return editorFromValues(entry ? flowValuesFromPrefill(entry.prefill, entry.timezone) : newFlowValues(browserTimezone()));
+  });
   const [reloadSeq, setReloadSeq] = useState(0);
-  const [tab, setTab] = useHashTab<EditorTab>(EDITOR_TABS, 'form');
+  const [tab, setTab] = useHashState<EditorTab>('form', tabOf);
 
   const viewerScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   // A new flow belongs to the organization in view when the page opened, or to the one chosen in the form.
-  const newOrg = useNewRecordOrg(viewerScope === 'organization');
+  // One filled in from a run dialog belongs to the owner in its entry, never to the header's: `null` asks again.
+  const openedOwner = entry && (entry.draft ? entry.draft.owner : entry.prefill.owner);
+  const openedOrgId = openedOwner && (openedOwner.scope === 'organization' ? openedOwner.orgId : null);
+  const newOrg = useNewRecordOrg(viewerScope === 'organization', openedOrgId);
   const newOrgId = newOrg.orgId;
   // "All organizations" only when the person chooses it. Null: who the flow is for is not known yet.
-  const [chosenOwner, setChosenOwner] = useState<FlowOwner | null>(null);
-  const owner = chosenOwner ?? (canManagePartnerWide && !newOrg.openedForOrg ? null : 'organization');
+  const [initialOwner] = useState<FlowOwner | null>(openedOwner === undefined ? null : openedOwner?.scope ?? 'organization');
+  const [chosenOwner, setChosenOwner] = useState(initialOwner);
+  // The partner only for a person with that right, also when an entry names it: anyone else is asked for an organization.
+  const owner = chosenOwner === 'partner' && !canManagePartnerWide
+    ? 'organization'
+    : chosenOwner ?? (canManagePartnerWide && !newOrg.openedForOrg ? null : 'organization');
   // Nobody is chosen yet for whom the flow is.
   const ownerUnset = isNew && (owner === null || (owner === 'organization' && newOrg.asks && newOrgId === null));
   // A list the form offers could not be read. While the header shows another organization, Save waits for it.
@@ -219,9 +256,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const listsBlocked = isNew && owner === 'organization' && newOrg.elsewhere && listsFailed;
 
   // A new flow shows no validation issues until the person edits or presses Save.
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(entry?.draft?.edited === true);
   // Whether the document has been edited (Save pressed on an untouched form does not count).
-  const [edited, setEdited] = useState(false);
+  const [edited, setEdited] = useState(entry?.draft?.edited === true);
   const [saving, setSaving] = useState(false);
   // Held across a whole Save / Save-and-enable, including the navigation or reload that follows a create.
   const [busy, setBusy] = useState(false);
@@ -262,7 +299,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const ownerChange = useOwnerChangeQuestion();
 
   const openTab = (id: EditorTab) => {
-    window.location.hash = id;
+    window.location.hash = hashWithTab(window.location.hash, id);
     setTab(id);
   };
 
@@ -318,15 +355,17 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   // Nothing to check against until the flow's organization is known.
   const live = useFlowValidation(ownerUnset ? null : parsedDoc, ownerBody, flowId);
 
-  // A new flow is unsaved work once it differs from the empty form it opened with.
+  // A new flow is unsaved work once it differs from the form it opened with, or did so before a reload.
   const [openedText] = useState(editor?.text);
   const unsaved = isNew
-    ? (edited && editor?.text !== openedText) || (chosenOwner !== null && !(chosenOwner === 'organization' && newOrg.openedForOrg)) || newOrg.chosen
+    ? entry?.draft?.edited === true || (edited && editor?.text !== openedText)
+      || (chosenOwner !== initialOwner && !(chosenOwner === 'organization' && newOrg.openedForOrg)) || newOrg.chosen
     : edited && !sameFlowDocument(parsedDoc, baseline);
   useUnsavedGuard((unsaved || namesHeld) && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
   // Chosen in the form, or found by the header after the page opened: devices, groups, scripts
   // and channels of a different organization are chosen again.
-  const formOrg = useRef(newOrgId);
+  // A filled-in target belongs to the owner of the entry, so it is measured against that one.
+  const formOrg = useRef(entry ? openedOrgId : newOrgId);
   useEffect(() => {
     if (formOrg.current === newOrgId) return;
     formOrg.current = newOrgId;
@@ -340,9 +379,37 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       return values === now.formValues ? e : withFormValues(now, values);
     });
   }, [isNew, newOrgId]);
+
+  // Each change goes back to the entry, so that a reload shows it. A refused write is not the person's problem.
+  const entryOwner: FlowPrefillOwner | null = owner === 'partner'
+    ? { scope: 'partner' }
+    : owner === 'organization' && newOrgId ? { scope: 'organization', orgId: newOrgId } : null;
+  const draftNow = entry && isNew && editor ? JSON.stringify({ text: editor.text, owner: entryOwner, edited: unsaved }) : null;
+  const storedDraft = useRef(draftNow);
   useEffect(() => {
-    if (leaveTo !== null) void navigateTo(leaveTo);
-  }, [leaveTo]);
+    if (!entry || draftNow === null || draftNow === storedDraft.current || createdIdRef.current !== null) return;
+    storedDraft.current = draftNow;
+    updateFlowPrefill(entry.key, entry.userId, { draft: JSON.parse(draftNow) });
+  }, [entry, draftNow]);
+
+  // The time is what is left to choose: the focus starts there, once, unless the person has begun or is elsewhere.
+  const focusTime = useRef(entry !== undefined && entry.draft?.edited !== true);
+  useEffect(() => {
+    if (!focusTime.current) return;
+    const field = document.getElementById(TIME_FIELD_ID);
+    const elsewhere = document.activeElement !== null && document.activeElement !== document.body;
+    if (tabOf(window.location.hash) === 'document' || elsewhere) focusTime.current = false;
+    else if (field && !field.matches(':disabled')) {
+      focusTime.current = false;
+      field.focus();
+    }
+  });
+
+  useEffect(() => {
+    if (leaveTo === null) return;
+    // The entry in the address is gone: the stored flow takes its place in the history.
+    void (entry ? navigateTo(leaveTo, { replace: true }) : navigateTo(leaveTo));
+  }, [leaveTo, entry]);
 
   if (!enabled) return <FlowsUnavailable />;
   if (status !== 'ready' || !editor || !parsed) {
@@ -405,6 +472,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       if (isNew) {
         const res = await createFlowDraft({ document, ...ownerBody });
         createdIdRef.current = res.flow.id;
+        onCreated();
+        if (entry) dropFlowPrefill(entry.key);
         return { flow: res.flow, created: true };
       }
       const res = await updateFlowDraft(flowId as string, { document, expectedVersion: version as number });
@@ -621,8 +690,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
 
   return (
     <div className="space-y-6 p-4" data-testid="flow-editor">
-      <a className="text-sm text-primary hover:underline" href={savedFlowId ? `/flows/${savedFlowId}` : '/flows'} data-testid="flow-editor-back">
-        {savedFlowId ? t('flowEditor.backToFlow') : t('detail.back')}
+      <a className="text-sm text-primary hover:underline" href={savedFlowId ? `/flows/${savedFlowId}` : (entry?.prefill.from ?? '/flows')} data-testid="flow-editor-back">
+        {savedFlowId ? t('flowEditor.backToFlow') : entry ? t('scriptSchedule:back') : t('detail.back')}
       </a>
 
       <PageHeader
@@ -630,6 +699,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         headingTestId="flow-editor-title"
         description={t('flowEditor.subtitle')}
       />
+
+      {isNew && entry && <FlowPrefillNotice prefill={entry.prefill} canSave={editable} />}
+      {isNew && entryGone && <FlowPrefillGone />}
 
       {isShadow && (
         <p role="status" className="max-w-2xl text-sm text-muted-foreground" data-testid="flow-editor-shadow-line">
@@ -642,7 +714,11 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
           owner={owner}
           onOwnerChange={(next) => askThenChange(() => changeOwner(next))}
           canOwnPartnerWide={canManagePartnerWide}
-          org={{ ...newOrg, choose: (id) => askThenChange(() => newOrg.choose(id)) }}
+          org={{ ...newOrg, choose: (id) => askThenChange(() => {
+            // The person chose an organization: the partner of an entry is not taken once the right for it is known.
+            setChosenOwner((c) => (c === 'partner' ? 'organization' : c));
+            newOrg.choose(id);
+          }) }}
           unsetHeld={ownerUnsetHeld}
           ownerRef={ownerRef}
           orgRef={orgRef}

@@ -17,9 +17,15 @@ import {
   type FlowStatus,
   QUIET_PERIOD_MINUTES,
 } from '@breeze/shared';
+import type { FlowPrefill } from '@/lib/flowPrefill';
 
 export type EditorTab = 'form' | 'document';
 export const EDITOR_TABS: readonly EditorTab[] = ['form', 'document'];
+
+/** The hash with this tab in front, and its other keys (`from=@…`) as they are. */
+export function hashWithTab(hash: string, tab: EditorTab): string {
+  return `#${[tab, ...hash.replace(/^#/, '').split('&').filter((part) => part.includes('='))].join('&')}`;
+}
 
 export type FormLockReason = Extract<FlowFormRecognition, { formShaped: false }>['reason'];
 
@@ -69,6 +75,26 @@ export function newFlowValues(timezone: string): FlowFormValues {
   };
 }
 
+/** A new flow with the choice of a run dialog filled in (#15671). */
+export function flowValuesFromPrefill(prefill: FlowPrefill, timezone: string): FlowFormValues {
+  const { script, parameters, runAs, target } = prefill;
+  const ids = target.items.map((item) => item.id);
+  return {
+    ...newFlowValues(timezone),
+    name: prefill.flowName,
+    target: ids.length === 0
+      ? { kind: 'unset' }
+      : { kind: 'target', target: target.type === 'devices' ? { type: 'devices', deviceIds: ids } : { type: 'groups', groupIds: ids } },
+    actions: [{
+      type: 'run_script',
+      scriptId: script.id,
+      ...(parameters && Object.keys(parameters).length > 0 ? { parameters } : {}),
+      ...(runAs ? { runAs } : {}),
+      whenOffline: 'queue',
+    }],
+  };
+}
+
 export function editorFromValues(values: FlowFormValues): EditorState {
   const text = documentToText(compileFlowForm(values));
   return { text, formValues: values, formLocked: null, formText: text };
@@ -80,6 +106,14 @@ export function editorFromDocument(doc: unknown): EditorState {
   return recognized.formShaped
     ? { text, formValues: recognized.values, formLocked: null, formText: text }
     : { text, formValues: null, formLocked: recognized.reason, formText: null };
+}
+
+/** A text kept from before a reload, as it was typed: also one that is not JSON. */
+export function editorFromText(text: string): EditorState {
+  const parsed = parseDocumentText(text);
+  if (!parsed.ok) return { text, formValues: null, formLocked: 'invalid_document', formText: null };
+  const state = editorFromDocument(parsed.value);
+  return { ...state, text, formText: state.formValues && text };
 }
 
 export function withFormValues(state: EditorState, values: FlowFormValues): EditorState {
