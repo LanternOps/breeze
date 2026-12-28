@@ -1,15 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import type { FleetDesignOutcome } from '@breeze/shared';
-
-const auth = vi.hoisted(() => ({ permissions: undefined as Array<{ resource: string; action: string }> | undefined }));
-vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { permissions: auth.permissions } }),
-}));
-
-import { fetchWithAuth } from '../../stores/auth';
 import FleetDesignViewer from './FleetDesignViewer';
 import { useDesignSelection } from './useDesignSelection';
 
@@ -18,7 +9,7 @@ import { useDesignSelection } from './useDesignSelection';
  *  exercises the actual auto-select rules, not a mock of them. */
 function Harness({ outcome, unavailable, deviceNames }: { outcome: FleetDesignOutcome; unavailable?: string[]; deviceNames?: Record<string, string> }) {
   const selection = useDesignSelection(new Set());
-  return <FleetDesignViewer orgId="org-1" outcome={outcome} selection={selection} unavailable={unavailable} deviceNames={deviceNames} />;
+  return <FleetDesignViewer outcome={outcome} selection={selection} unavailable={unavailable} deviceNames={deviceNames} />;
 }
 
 const OUTCOME: FleetDesignOutcome = {
@@ -234,71 +225,5 @@ describe('monitor-shaped rule proposals (W05c2 Task 15)', () => {
     // Not sent (gone, or not for this reader): a word, never the id.
     expect(screen.getByRole('link', { name: 'A device', hidden: true })).toHaveAttribute('href', '/devices/d5');
     expect(screen.queryByText('d5')).toBeNull();
-  });
-});
-
-describe('FleetDesignViewer devices of a role', () => {
-  const f = vi.mocked(fetchWithAuth);
-  const page = (data: unknown[], nextCursor: string | null = null) =>
-    ({ ok: true, status: 200, json: async () => ({ data, pagination: { nextCursor, limit: 200, total: 3 } }) }) as unknown as Response;
-  const device = (id: string, hostname: string, displayName: string | null = null) => ({ id, hostname, displayName });
-  const withKiosk = () => {
-    const outcome = structuredClone(OUTCOME);
-    outcome.sections.unsure.lowConfidenceFunctions = [{ functionKey: 'custom:kiosk', label: 'Kiosk', deviceIds: ['d3'], confidence: 0.4, evidence: [] }];
-    return outcome;
-  };
-  const open = (key: string) => {
-    const details = screen.getByTestId(`fleet-design-role-devices-${key}`) as HTMLDetailsElement;
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-    return details;
-  };
-  beforeEach(() => { f.mockReset(); auth.permissions = undefined; });
-
-  it('opens the devices behind the number, by name, each with a link', async () => {
-    f.mockResolvedValueOnce(page([device('d2', 'WS-02'), device('other', 'WS-99')], 'CUR'));
-    f.mockResolvedValueOnce(page([device('d1', 'WS-01', 'Reception')]));
-    render(<Harness outcome={OUTCOME} />);
-    expect(f).not.toHaveBeenCalled();
-    const details = open('shared_workstation');
-    expect(details.querySelector('summary')).toHaveTextContent('Show the 2 devices');
-    await waitFor(() => expect(within(details).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Reception', '/devices/d1'],
-      ['WS-02', '/devices/d2'],
-    ]));
-    // The design's organization, whatever the header has selected.
-    expect(f.mock.calls.every(([url]) => new URL(String(url), 'http://x').searchParams.get('orgId') === 'org-1')).toBe(true);
-    // To open the list is not to choose the role.
-    expect(screen.getByTestId('fleet-design-item-functions:shared_workstation-checkbox')).not.toBeChecked();
-  });
-
-  it('reads the names once for all roles, and lists a device it cannot name too', async () => {
-    f.mockResolvedValue(page([device('d1', 'WS-01')]));
-    render(<Harness outcome={withKiosk()} />);
-    const first = open('shared_workstation');
-    await waitFor(() => expect(within(first).getAllByRole('link').map((a) => a.textContent)).toEqual(['WS-01', 'A device']));
-    const kiosk = open('custom:kiosk');
-    expect(kiosk.querySelector('summary')).toHaveTextContent('Show the device');
-    expect(within(kiosk).getByRole('link', { name: 'A device' })).toHaveAttribute('href', '/devices/d3');
-    expect(f).toHaveBeenCalledTimes(1);
-  });
-
-  it('says it when the names cannot be read, and tries again', async () => {
-    f.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) } as unknown as Response);
-    render(<Harness outcome={OUTCOME} />);
-    const details = open('shared_workstation');
-    expect(await within(details).findByRole('alert')).toHaveTextContent('Could not load the devices.');
-    expect(within(details).queryAllByRole('link')).toEqual([]);
-    f.mockResolvedValueOnce(page([device('d1', 'WS-01'), device('d2', 'WS-02')]));
-    fireEvent.click(within(details).getByRole('button'));
-    expect(await within(details).findByRole('link', { name: 'WS-01' })).toBeInTheDocument();
-  });
-
-  it('is not offered to a person who may not read devices', () => {
-    auth.permissions = [{ resource: 'ai_agents', action: 'read' }];
-    render(<Harness outcome={withKiosk()} />);
-    expect(screen.getByTestId('fleet-design-item-functions:shared_workstation')).toHaveTextContent('2 devices');
-    expect(screen.queryByTestId('fleet-design-role-devices-shared_workstation')).toBeNull();
-    expect(screen.queryByTestId('fleet-design-role-devices-custom:kiosk')).toBeNull();
   });
 });

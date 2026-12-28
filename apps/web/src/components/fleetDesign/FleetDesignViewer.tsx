@@ -4,7 +4,6 @@ import type { FleetDesignAutomationEntry, FleetDesignLegacyItem, FleetDesignOutc
 import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
 import { getDeviceRoleLabel } from "@/lib/deviceRoles";
 import { EntityLink } from "../shared/EntityLink";
-import { RoleDevices, useRoleDeviceNames } from "./RoleDevices";
 import type { UseDesignSelectionResult } from "./useDesignSelection";
 
 /**
@@ -19,8 +18,6 @@ import type { UseDesignSelectionResult } from "./useDesignSelection";
  * always `[]`, see `useDesignSelection`'s docstring).
  */
 export interface FleetDesignViewerProps {
-  /** The organization the design is of. */
-  orgId?: string;
   outcome: FleetDesignOutcome;
   selection: UseDesignSelectionResult;
   unavailable?: string[];
@@ -97,12 +94,9 @@ const LEGACY_BUCKET_CLASS: Record<FleetDesignLegacyItem["bucket"], string> = {
   needed: "bg-warning/15 text-warning",
 };
 
-export default function FleetDesignViewer({ orgId, outcome, selection, unavailable = [], deviceNames = {} }: FleetDesignViewerProps) {
+export default function FleetDesignViewer({ outcome, selection, unavailable = [], deviceNames = {} }: FleetDesignViewerProps) {
   const { t } = useTranslation("fleetDesign");
   const { sections } = outcome;
-  const roleDeviceNames = useRoleDeviceNames(orgId);
-  const roleDevices = (f: { functionKey: string; deviceIds: string[] }) =>
-    roleDeviceNames && <RoleDevices functionKey={f.functionKey} deviceIds={f.deviceIds} names={roleDeviceNames} />;
   const roleCorrectionLabel = (rc: FleetDesignOutcome["sections"]["unsure"]["roleCorrections"][number]) => (
     <>
       <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? t("items.unnamedDevice")} />{" "}
@@ -158,15 +152,13 @@ export default function FleetDesignViewer({ orgId, outcome, selection, unavailab
         {sections.functions.length === 0 && <p className="text-sm text-muted-foreground">{t("items.none")}</p>}
         {sections.functions.map((f) =>
           f.itemRef ? (
-            <div key={f.itemRef} className="space-y-1">
-              <SelectableRow
-                itemRef={f.itemRef}
-                label={getDeviceFunctionLabel(f.functionKey, f.label)}
-                meta={t("items.functionMeta", { count: f.deviceIds.length, pct: Math.round(f.confidence * 100) })}
-                selection={selection}
-              />
-              {roleDevices(f)}
-            </div>
+            <SelectableRow
+              key={f.itemRef}
+              itemRef={f.itemRef}
+              label={getDeviceFunctionLabel(f.functionKey, f.label)}
+              meta={t("items.functionMeta", { count: f.deviceIds.length, pct: Math.round(f.confidence * 100) })}
+              selection={selection}
+            />
           ) : null,
         )}
       </Section>
@@ -313,7 +305,6 @@ export default function FleetDesignViewer({ orgId, outcome, selection, unavailab
               </span>
             </p>
             {f.evidence.length > 0 && <p className="text-xs text-muted-foreground">{f.evidence.join("; ")}</p>}
-            {roleDevices(f)}
           </div>
         ))}
         {sections.unsure.needsHuman.length > 0 && (

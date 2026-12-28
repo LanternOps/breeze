@@ -754,7 +754,6 @@ export default function FleetDesignPage() {
           {drift && <DriftPanel drift={drift} functionLabels={functionLabels} />}
 
           <FleetDesignViewer
-            orgId={detail?.orgId}
             outcome={outcome}
             selection={selection}
             unavailable={Array.isArray(unavailable) ? unavailable.filter((key): key is string => typeof key === "string") : []}
