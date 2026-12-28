@@ -170,14 +170,13 @@ func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
 
 	if scanPorts && ctx.Err() == nil {
 		found := scanPortsWith(ctx, b, portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
-		if s.config.WebCheck {
-			checkWebPorts(ctx, b, found, s.config.Concurrency)
-			s.scanned = scannedAddresses(portTargets)
-		}
 		for ip, openPorts := range found {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
 			host.Methods = addMethod(host.Methods, "port_scan")
+		}
+		if s.config.WebCheck {
+			s.checkWeb(ctx, hosts, portTargets, found)
 		}
 	}
 
@@ -243,12 +242,19 @@ func (s *Scanner) CredentialedPassContext(ctx context.Context, hosts []Discovere
 	return sortedHosts(merged), nil
 }
 
-// fillMACs takes missing MACs from the neighbours of the bound interface.
+// fillMACs takes missing MACs from what the system knows of its neighbours; a guarded
+// scan takes only those of the bound interface.
 func (s *Scanner) fillMACs(ctx context.Context, hosts map[string]*DiscoveredHost) {
 	if ctx.Err() != nil {
 		return
 	}
-	for ip, mac := range openers.neighbors(ctx, s.config.Bind) {
+	var table map[string]string
+	if s.config.Bind == nil {
+		table = readARPCache()
+	} else {
+		table = openers.neighbors(ctx, s.config.Bind)
+	}
+	for ip, mac := range table {
 		if host, ok := hosts[ip]; ok && host.MAC == "" {
 			host.MAC = mac
 		}

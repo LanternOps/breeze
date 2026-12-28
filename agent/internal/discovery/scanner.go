@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +35,7 @@ type ScanConfig struct {
 	// only for a server that knows the answer (#15481): OpenPort.Web, and an empty
 	// OpenPorts for a host whose ports were scanned and are all closed.
 	WebCheck bool
-	// webExtras: the port list is the default one with webExtraPorts.
+	// webExtras: the port list is the default one, and webExtraPorts are tried after it.
 	webExtras bool
 	// Bind holds a guarded scan to one proven interface. ScanContext and
 	// CredentialedPassContext need it, and Scan refuses it.
@@ -83,7 +82,7 @@ type Scanner struct {
 	config ScanConfig
 	// guarded is what the guarded part resolved, once.
 	guarded *scanTargets
-	// scanned is set by a port scan with WebCheck.
+	// scanned is set by a scan with WebCheck: the hosts whose ports were all tried.
 	scanned map[netip.Addr]struct{}
 }
 
@@ -184,14 +183,13 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 			return nil, err
 		}
 		portResults := scanPorts(portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
-		if s.config.WebCheck {
-			checkWebPorts(context.Background(), nil, portResults, s.config.Concurrency)
-			s.scanned = scannedAddresses(portTargets)
-		}
 		for ip, openPorts := range portResults {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
 			host.Methods = addMethod(host.Methods, "port_scan")
+		}
+		if s.config.WebCheck {
+			s.checkWeb(context.Background(), hosts, portTargets, portResults)
 		}
 	}
 
@@ -207,12 +205,7 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 	// Fill in missing MACs from the OS ARP cache.
 	// After port scanning, hosts are typically in the kernel ARP table
 	// even if pcap-based ARP scan failed (requires root).
-	arpCache := readARPCache()
-	for ip, mac := range arpCache {
-		if host, ok := hosts[ip]; ok && host.MAC == "" {
-			host.MAC = mac
-		}
-	}
+	s.fillMACs(context.Background(), hosts)
 
 	for _, host := range hosts {
 		if s.config.ResolveHostnames {
@@ -251,12 +244,7 @@ func normalizeConfig(config ScanConfig) ScanConfig {
 	}
 	if len(config.PortRanges) == 0 {
 		config.PortRanges = []string{"22,80,443,445,3389,161,139,135,5985,5986,9100"}
-		if config.WebCheck {
-			for _, port := range webExtraPorts {
-				config.PortRanges[0] += "," + strconv.Itoa(port)
-			}
-			config.webExtras = true
-		}
+		config.webExtras = config.WebCheck
 	}
 	// Issue #6234: never default to "public" when the profile configured v3.
 	config.SNMPCredentials = ResolveSNMPCredentials(config.SNMPCredentials, config.SNMPCommunities)

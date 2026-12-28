@@ -2,18 +2,24 @@ package discovery
 
 import (
 	"bufio"
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,7 +37,9 @@ var webPorts = map[int]bool{
 	443: true, 4443: true, 5001: true, 7443: true, 8006: true, 8443: true, 9443: true, 10000: true,
 }
 
-// webExtraPorts are what the web check adds to the default port list.
+// webExtraPorts are what the web check adds to the default port list. They are tried
+// after it, and only on hosts that were seen before: on a large network most addresses
+// are empty, and each port costs a full timeout there.
 var webExtraPorts = []int{8080, 8443, 9443, 8006, 10000}
 
 // Changed only by tests.
@@ -46,6 +54,11 @@ var (
 	// and never answers, such as a firewall in front of a large range, must not hold the
 	// scan's other results back. The ports it leaves over stay unchecked.
 	webTotalLimit = 2 * time.Minute
+	// webAddedLimit is for the look at webExtraPorts on all hosts.
+	webAddedLimit = time.Minute
+	// webVerifySlots bounds the certificate verifications that run at once: one that the
+	// system does not end goes on after webVerifyLimit.
+	webVerifySlots = make(chan struct{}, 16)
 )
 
 const (
@@ -58,7 +71,7 @@ const (
 	// webTries is how often one request is begun when the guard ends the connection.
 	webTries = 3
 	// webLineLimit is the most that is read of an answer.
-	webLineLimit = 2 << 10
+	webLineLimit = 4 << 10
 )
 
 // webRoots is nil for the roots of the system; only tests set it.
@@ -129,11 +142,22 @@ produce:
 type webReply struct {
 	status   int  // 0: no HTTP answer
 	spokeTLS bool // something that begins as TLS does, whatever became of it
+	silent   bool // no byte within the limit of a TLS attempt: it may only be slow
+	hint     tlsHint
 	chain    []*x509.Certificate
 	// unknown: the port was not asked, because of the guard, the time or a connection
 	// that could not be made. That is no answer, and not the lack of one.
 	unknown bool
 }
+
+// tlsHint is how much a plain answer says that the port wants HTTPS.
+type tlsHint int
+
+const (
+	noHint   tlsHint = iota
+	weakHint         // a redirect to the default HTTPS port of the same host, which many plain servers send
+	portHint         // 400, or a redirect to HTTPS on this very port
+)
 
 func checkWebPort(ctx context.Context, b *netguard.Binding, ip string, port int, httpsFirst bool) WebCheck {
 	p := webProbe{b: b, ip: ip, port: port, left: webCheckLimit}
@@ -144,8 +168,7 @@ func checkWebPort(ctx context.Context, b *netguard.Binding, ip string, port int,
 		}
 	} else {
 		plain = p.ask(ctx, false, webFirstLimit)
-		// 400 is also what a server says to HTTP on its HTTPS port.
-		if (plain.status == 0 || plain.status == 400) && !plain.unknown {
+		if (plain.status == 0 || plain.hint != noHint) && !plain.unknown {
 			secure = p.ask(ctx, true, webCheckLimit)
 		}
 	}
@@ -153,14 +176,17 @@ func checkWebPort(ctx context.Context, b *netguard.Binding, ip string, port int,
 	switch {
 	case secure.status != 0:
 		server.Scheme, server.TLS = "https", trustOf(secure.chain, ip, b != nil)
-	case plain.unknown || secure.unknown:
+	case plain.unknown, plain.status == 0 && secure.unknown:
 		return WebCheck{}
-	case plain.status == 400 && secure.spokeTLS: // a TLS that is too old for this agent
-		server.Scheme = "https"
-	case plain.status != 0:
-		server.Scheme = "http"
-	default:
+	case plain.status == 0:
 		server = nil
+	case plain.hint != noHint && secure.spokeTLS:
+		// Its TLS is too old for this agent, or it wants a client certificate.
+		server.Scheme = "https"
+	case (secure.unknown || secure.silent) && (plain.hint == portHint || plain.hint == weakHint && httpsFirst):
+		return WebCheck{} // it may be a slow HTTPS server
+	default:
+		server.Scheme = "http"
 	}
 	return WebCheck{Checked: true, Server: server}
 }
@@ -229,7 +255,9 @@ func (p *webProbe) askOnce(ctx context.Context, secure bool, first, end time.Tim
 		// certificate. trustOf verifies it afterwards; a second connection for that
 		// would be one more for a small device.
 		client := tls.Client(seen, &tls.Config{ServerName: p.ip, InsecureSkipVerify: true}) //nolint:gosec
-		if client.Handshake() != nil {
+		if err := client.Handshake(); err != nil {
+			var netErr net.Error
+			reply.silent = len(seen.first) == 0 && errors.As(err, &netErr) && netErr.Timeout()
 			return reply
 		}
 		reply.chain = client.ConnectionState().PeerCertificates
@@ -242,18 +270,61 @@ func (p *webProbe) askOnce(ctx context.Context, secure bool, first, end time.Tim
 	if _, err := io.WriteString(conn, request); err != nil {
 		return reply
 	}
-	line, err := bufio.NewReader(io.LimitReader(conn, webLineLimit)).ReadString('\n')
+	answer := bufio.NewReader(io.LimitReader(conn, webLineLimit))
+	line, err := answer.ReadString('\n')
 	if err != nil {
 		return reply
 	}
 	if match := statusLine.FindStringSubmatch(line); match != nil {
 		reply.status, _ = strconv.Atoi(match[1])
 	}
+	switch {
+	case secure:
+	case reply.status == 400: // what a server says to HTTP on its HTTPS port
+		reply.hint = portHint
+	case reply.status >= 300 && reply.status < 400:
+		reply.hint = p.redirectHint(locationIn(answer))
+	}
 	return reply
 }
 
-// statusLine is all that is read of an answer: some devices send more headers than a
-// check should read.
+// locationIn reads the headers up to the Location. It is empty when there is none
+// within webLineLimit.
+func locationIn(headers *bufio.Reader) string {
+	for {
+		line, err := headers.ReadString('\n')
+		if line = strings.TrimRight(line, "\r\n"); err != nil || line == "" {
+			return ""
+		}
+		if name, value, _ := strings.Cut(line, ":"); strings.EqualFold(name, "Location") {
+			return strings.TrimSpace(value)
+		}
+	}
+}
+
+// redirectHint reads where a redirect leads; nobody follows it. A host name is not
+// looked up, so it says nothing.
+func (p *webProbe) redirectHint(location string) tlsHint {
+	to, err := url.Parse(location)
+	if err != nil || to.Scheme != "https" || to.Hostname() != p.ip {
+		return noHint
+	}
+	switch to.Port() {
+	case strconv.Itoa(p.port):
+		return portHint
+	case "", "443":
+		if p.port == 443 {
+			return portHint
+		}
+		if p.port != 80 { // there it is what every web server says that has both
+			return weakHint
+		}
+	}
+	return noHint
+}
+
+// statusLine is all that is read of most answers: some devices send more headers than
+// a check should read.
 var statusLine = regexp.MustCompile(`^HTTP/\d\.\d ([1-9]\d\d)(?: [^\r\n]*)?\r?\n$`)
 
 // firstBytesConn keeps the first two bytes that arrive.
@@ -279,32 +350,44 @@ func (c *firstBytesConn) isTLS() bool {
 }
 
 // trustOf verifies the certificates as a normal connection to ip would. It is empty
-// when that cannot be told: the system takes too long, or it might fetch something for
-// a guarded scan, which must send nothing beside its binding.
+// when that cannot be told: the system takes too long, or it would have to judge for a
+// guarded scan, which must send nothing beside its binding.
 func trustOf(chain []*x509.Certificate, ip string, guarded bool) string {
 	if len(chain) == 0 {
 		return ""
 	}
-	if chain[0].VerifyHostname(ip) != nil { // the usual case, and it needs no system
-		return "untrusted"
-	}
-	if guarded && systemMayFetch && slices.ContainsFunc(chain, namesURL) {
+	otherName := chain[0].VerifyHostname(ip) != nil // the usual case, and Go tells it alone
+	if guarded && systemMayFetch {
+		// A self-signed certificate for this address may be installed as trusted, which
+		// only the system knows.
+		if otherName && bytes.Equal(chain[0].RawIssuer, chain[0].RawSubject) {
+			return "untrusted"
+		}
 		return ""
+	}
+	if otherName {
+		return "untrusted"
 	}
 	options := x509.VerifyOptions{Roots: webRoots, DNSName: ip, Intermediates: x509.NewCertPool()}
 	for _, cert := range chain[1:] {
 		options.Intermediates.AddCert(cert)
 	}
+	timer := time.NewTimer(webVerifyLimit)
+	defer timer.Stop()
+	select {
+	case webVerifySlots <- struct{}{}:
+	case <-timer.C:
+		return ""
+	}
 	verdict := make(chan string, 1)
 	go runProbe("discovery.webVerify", true, func() {
+		defer func() { <-webVerifySlots }()
 		if _, err := chain[0].Verify(options); err != nil {
 			verdict <- "untrusted"
 			return
 		}
 		verdict <- "trusted"
 	})
-	timer := time.NewTimer(webVerifyLimit)
-	defer timer.Stop()
 	select {
 	case v := <-verdict:
 		return v
@@ -313,12 +396,109 @@ func trustOf(chain []*x509.Certificate, ip string, guarded bool) string {
 	}
 }
 
-// systemMayFetch: Windows and macOS verify certificates themselves, and may ask a URL
-// in a certificate for a missing issuer or a revocation list. On Linux Go does it all.
+// systemMayFetch: Windows and macOS verify certificates themselves, and may use the
+// network for it, such as for a missing issuer or a list of roots. On Linux Go does it
+// all.
 var systemMayFetch = runtime.GOOS != "linux"
 
-func namesURL(cert *x509.Certificate) bool {
-	return len(cert.IssuingCertificateURL)+len(cert.OCSPServer)+len(cert.CRLDistributionPoints) > 0
+// checkWeb is what a scan with WebCheck does after its port scan: it tries the added
+// ports, and asks the web ports. found is the result of the port scan; its hosts are in
+// hosts.
+func (s *Scanner) checkWeb(ctx context.Context, hosts map[string]*DiscoveredHost, scanned []net.IP, found map[string][]OpenPort) {
+	b := s.config.Bind
+	s.fillMACs(ctx, hosts) // the system may forget a neighbour while this runs
+	s.scanned = scannedAddresses(scanned)
+	if s.config.webExtras {
+		complete := scanAddedPorts(ctx, b, slices.Sorted(maps.Keys(hosts)), found, s.config.Timeout, s.config.Concurrency)
+		for addr := range s.scanned {
+			if !complete[addr.String()] { // an empty list would call the added ports closed
+				delete(s.scanned, addr)
+			}
+		}
+	}
+	checkWebPorts(ctx, b, found, s.config.Concurrency)
+	for ip, ports := range found {
+		hosts[ip].OpenPorts = ports
+		hosts[ip].Methods = addMethod(hosts[ip].Methods, "port_scan")
+	}
+}
+
+// scanAddedPorts tries webExtraPorts on ips, and adds the open ones to found. It ends
+// after webAddedLimit. The hosts it returns are those for which every port was tried.
+func scanAddedPorts(scan context.Context, b *netguard.Binding, ips []string, found map[string][]OpenPort, timeout time.Duration, workers int) map[string]bool {
+	ctx, cancel := context.WithTimeout(scan, webAddedLimit)
+	defer cancel()
+	type job struct {
+		ip   string
+		port int
+	}
+	jobs := make(chan job)
+	tried := make(map[string]int, len(ips))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for range min(workers, len(ips)*len(webExtraPorts)) {
+		wg.Go(func() {
+			for j := range jobs {
+				runProbe("discovery.addedPortWorker", b != nil, func() {
+					open, known := tryAddedPort(ctx, b, j.ip, j.port, timeout)
+					mu.Lock()
+					defer mu.Unlock()
+					if known {
+						tried[j.ip]++
+					}
+					if open {
+						found[j.ip] = append(found[j.ip], OpenPort{Port: j.port, Service: identifyService(j.port)})
+					}
+				})
+			}
+		})
+	}
+produce:
+	for _, ip := range ips {
+		for _, port := range webExtraPorts {
+			select {
+			case jobs <- job{ip, port}:
+			case <-ctx.Done():
+				break produce
+			}
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	complete := make(map[string]bool, len(ips))
+	for _, ip := range ips {
+		complete[ip] = tried[ip] == len(webExtraPorts)
+		slices.SortFunc(found[ip], func(a, b OpenPort) int { return cmp.Compare(a.Port, b.Port) })
+	}
+	if ctx.Err() != nil && scan.Err() == nil {
+		slog.Warn("the scan of the added web ports took too long, the other hosts are left out", "limit", webAddedLimit)
+	}
+	return complete
+}
+
+// tryAddedPort is scanPort that also tells whether it could try: known is false when the
+// end of the pass or the guard is why there was no connection.
+func tryAddedPort(ctx context.Context, b *netguard.Binding, ip string, port int, timeout time.Duration) (open, known bool) {
+	if !mayProbe(ctx, b, timeout) {
+		return false, false
+	}
+	var report context.Context
+	if b != nil {
+		_, report = b.Reported()
+	}
+	cut := false
+	if end, ok := ctx.Deadline(); ok && time.Until(end) < timeout {
+		timeout, cut = time.Until(end), true
+		if timeout <= 0 { // no timeout would be no limit
+			return false, false
+		}
+	}
+	conn, err := openers.dialTCP(ctx, b, net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
+	if err != nil {
+		return false, !cut && ctx.Err() == nil && (report == nil || report.Err() == nil)
+	}
+	_ = conn.Close()
+	return true, true
 }
 
 // scannedAddresses are the hosts whose ports a web-checked scan looked at.
