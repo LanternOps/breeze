@@ -448,8 +448,74 @@ describe('EncryptionPage on the shared device list', () => {
       expect(new URLSearchParams(window.location.hash.slice(1)).get('details')).toBe(uuid(1));
       fireEvent.click(within(screen.getByTestId('encryption-details')).getByRole('button', { name: /close/i }));
       await waitFor(() => expect(screen.queryByTestId('encryption-details')).toBeNull());
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
       expect(window.location.hash).toMatch(/^#q=host/);
       expect(window.location.hash).not.toContain('details');
+    });
+
+    it('close with Back, and closing them takes their step with it: the next Back leaves the page', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', '/security/encryption');
+      serve();
+      render(<EncryptionPage />);
+      await table();
+      const details = () => screen.queryByTestId('encryption-details');
+
+      open();
+      await waitFor(() => expect(details()).not.toBeNull());
+      act(() => window.history.back());
+      await waitFor(() => expect(details()).toBeNull());
+      expect(window.location.hash).not.toContain('details');
+
+      open();
+      await waitFor(() => expect(details()).not.toBeNull());
+      fireEvent.click(within(details()!).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(details()).toBeNull();
+      expect(window.location.pathname).toBe('/security/encryption');
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe('/before'));
+    });
+
+    it('step back once when they are closed twice', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', '/security/encryption');
+      serve();
+      render(<EncryptionPage />);
+      await table();
+      open();
+      const drawer = await screen.findByTestId('encryption-details');
+      const back = vi.spyOn(window.history, 'back');
+      const close = within(drawer).getByRole('button', { name: /close/i });
+      act(() => { close.click(); close.click(); });
+      expect(back).toHaveBeenCalledTimes(1);
+      back.mockRestore();
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/encryption');
+      // And they open and close again.
+      open();
+      fireEvent.click(within(await screen.findByTestId('encryption-details')).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/encryption');
+    });
+
+    it('stay on the page when details opened by a link are closed', async () => {
+      window.history.replaceState(null, '', '/before');
+      window.history.pushState(null, '', `/security/encryption#details=${uuid(1)}`);
+      serve();
+      render(<EncryptionPage />);
+      const drawer = await screen.findByTestId('encryption-details');
+      fireEvent.click(within(drawer).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(window.location.hash).not.toContain('details'));
+      expect(window.location.pathname).toBe('/security/encryption');
+    });
+
+    it('ignore an address that names no device', async () => {
+      window.history.replaceState(null, '', '/security/encryption#details=..%2F..%2Fusers');
+      serve();
+      render(<EncryptionPage />);
+      await table();
+      expect(screen.queryByTestId('security-details-not-listed')).toBeNull();
     });
 
     it('open that device again from a copied link, its name leading to the device', async () => {

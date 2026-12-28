@@ -225,8 +225,8 @@ describe('SecurityDashboard', () => {
     render(<SecurityDashboard />);
     const card = await screen.findByTestId('security-overview-encryption-card');
     const encrypted = await within(card).findByRole('link', { name: 'Encrypted 31' });
-    expect(card).toHaveTextContent('43 devices reviewed');
-    // 31 of the 40 devices that sent a report.
+    // 31 of the 40 devices that sent a report: the text and the share count the same devices.
+    expect(card).toHaveTextContent('40 devices reviewed');
     expect(within(card).getByRole('progressbar', { name: '78% encrypted' })).toBeInTheDocument();
     // An empty bucket is no row.
     expect(card).not.toHaveTextContent('Unknown');

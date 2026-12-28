@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -76,9 +77,14 @@ const issueBadge: Record<string, string> = {
   stale_account: "bg-warning/15 text-warning-ink border-warning/30",
 };
 const ADDRESS_KEYS = ["q", "issue", "os", "page"] as const;
+const KNOWN = {
+  issue: ["default_account", "weak_password", "stale_account", "no_issues", "not_reported"],
+  os: ["windows", "macos", "linux"],
+};
 export default function AdminAuditPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
-  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS);
+  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS, KNOWN);
   const { q: search, issue: issueFilter, os: osFilter } = address;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const page = pageFrom(address.page);

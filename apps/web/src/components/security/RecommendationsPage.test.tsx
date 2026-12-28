@@ -326,6 +326,13 @@ describe('RecommendationsPage says more', () => {
     expect(new URLSearchParams(window.location.hash.slice(1)).get('priority')).toBe('high');
   });
 
+  it('leaves out filters of the address that it does not have', async () => {
+    window.history.replaceState(null, '', '/security/recommendations#priority=huge&category=nope&status=gone');
+    render(<RecommendationsPage />);
+    expect((await screen.findAllByText('Turn on encryption')).length).toBeGreaterThan(0);
+    expect(listReads()).toEqual(['/security/recommendations?page=1&limit=50']);
+  });
+
   it('a tile opens the list it counts, whatever was filtered before', async () => {
     window.history.replaceState(null, '', '/security/recommendations#category=encryption');
     render(<RecommendationsPage />);

@@ -726,7 +726,7 @@
     "openItems_one": "{{countLabel}} açık öğe",
     "openItems_other": "{{countLabel}} açık öğeler",
     "overallPosture": "Genel duruş",
-    "postureCapped": "Puan, eğilimi ve öneriler en fazla {{limit}} cihazı kapsar.",
+    "postureCapped": "Puan ve öneriler en fazla {{limit}} cihazı kapsar.",
     "passwordPolicy": "Şifre Politikası",
     "policyAdherence": "Politikaya bağlılık",
     "privilegedAccess": "Ayrıcalıklı erişim",

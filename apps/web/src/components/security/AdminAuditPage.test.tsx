@@ -165,6 +165,13 @@ describe('AdminAuditPage: the fleet and its filters', () => {
     expect(screen.queryByTestId('admin-audit-counts-error')).toBeNull();
   });
 
+  it('leaves out filters of the address that it does not have', async () => {
+    window.history.replaceState(null, '', '/security/admin-audit#issue=nope&os=beos');
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(reads()).toEqual(['/security/admin-audit?page=1&limit=50']));
+    expect(await screen.findByText('pc-01')).toBeInTheDocument();
+  });
+
   it('Not reported opens those devices', async () => {
     window.history.replaceState(null, '', '/security/admin-audit#os=linux');
     render(<AdminAuditPage />);

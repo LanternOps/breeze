@@ -649,6 +649,25 @@ describe('UserRiskPage as a list of people', () => {
     expect(new URLSearchParams(window.location.hash.slice(1)).get('user')).toBe(`${ORG}:${ALICE}`);
   });
 
+  it.each([
+    ['no user', ORG],
+    ['an empty user', `${ORG}:`],
+    ['no organization', `:${BOB}`],
+    ['a user that is no id', `${ORG}:not-an-id`],
+    ['a user that is a path', `${ORG}:../../devices/${BOB}`],
+    ['an organization that is a path', `../x:${BOB}`],
+    ['an id with more behind it', `${ORG}:${BOB}?orgId=x`],
+    ['a third part', `${ORG}:${BOB}:x`],
+  ])('a link with %s opens the list as if it named nobody', async (_what, user) => {
+    window.history.replaceState(null, '', `/security/user-risk#user=${encodeURIComponent(user)}`);
+    serve();
+    render(<UserRiskPage />);
+    // The first of the list, as without a person in the address.
+    expect(await screen.findByRole('heading', { name: 'Alice Admin' })).toBeInTheDocument();
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/user-risk/users/')))
+      .toEqual([`/user-risk/users/${ALICE}?orgId=${ORG}`]);
+  });
+
   it('keeps the chosen person open while the list goes to another page or band', async () => {
     serve();
     render(<UserRiskPage />);

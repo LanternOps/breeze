@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -91,11 +92,17 @@ const impactColor: Record<string, string> = {
   low: "text-primary-ink",
 };
 const ADDRESS_KEYS = ["priority", "category", "status", "page"] as const;
+const KNOWN = {
+  priority: ["critical", "high", "medium", "low"],
+  category: ["antivirus", "firewall", "encryption", "password_policy", "admin_accounts", "patch_compliance", "vulnerability_management"],
+  status: ["open", "completed", "dismissed"],
+};
 const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
 type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
-  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS);
+  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS, KNOWN);
   const { priority: priorityFilter, category: categoryFilter, status: statusFilter } = address;
   // Another filter is another list, and it starts at page 1.
   const setFilter = (key: "priority" | "category" | "status", value: string) => setAddress({ [key]: value, page: "" });

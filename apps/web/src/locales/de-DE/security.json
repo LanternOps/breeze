@@ -726,7 +726,7 @@
     "openItems_one": "{{countLabel}} offener Punkt",
     "openItems_other": "{{countLabel}} offene Punkte",
     "overallPosture": "Gesamte Sicherheitslage",
-    "postureCapped": "Die Bewertung, ihr Verlauf und die Empfehlungen umfassen höchstens {{limit}} Geräte.",
+    "postureCapped": "Die Bewertung und die Empfehlungen umfassen höchstens {{limit}} Geräte.",
     "passwordPolicy": "Passwortrichtlinie",
     "policyAdherence": "Einhaltung der Richtlinien",
     "privilegedAccess": "Privilegierter Zugriff",

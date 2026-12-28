@@ -726,7 +726,7 @@
     "openItems_one": "{{countLabel}} elemento aperto",
     "openItems_other": "{{countLabel}} elementi aperti",
     "overallPosture": "Postura complessiva",
-    "postureCapped": "Il punteggio, il suo andamento e i consigli coprono al massimo {{limit}} dispositivi.",
+    "postureCapped": "Il punteggio e i consigli coprono al massimo {{limit}} dispositivi.",
     "passwordPolicy": "Criterio password",
     "policyAdherence": "Aderenza ai criteri",
     "privilegedAccess": "Accesso privilegiato",

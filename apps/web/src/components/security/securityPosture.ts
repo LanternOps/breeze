@@ -1,4 +1,4 @@
-/** The most devices the score, its trend and the recommendations are worked out from (`/security/dashboard`). */
+/** The most devices the score and the recommendations are worked out from (`/security/dashboard`). */
 export const POSTURE_DEVICES_MAX = 2000;
 
 /** The page of each part of the score. Open ports, old systems and the mixed vulnerability part have none of their own. */

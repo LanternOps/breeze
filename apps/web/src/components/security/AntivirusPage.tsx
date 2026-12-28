@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useCallback, useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { CircleDashed, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-react";
@@ -40,6 +41,7 @@ type ProviderCounts = Record<string, number>;
  * Neither read is narrowed by the list's own filters or search.
  */
 export default function AntivirusPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
   // The tiles are tolerated separately from the list: when they fail the list
   // still renders, the tiles show an em dash (#2472) and a notice says why. A

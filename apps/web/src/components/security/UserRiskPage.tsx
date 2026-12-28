@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import MaturityBadge from '../shared/MaturityBadge';
 import "@/lib/i18n";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import {
@@ -37,7 +38,7 @@ import { ListPager } from "../shared/list/ListPager";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import SecurityStatCard from "./SecurityStatCard";
 import { severityLabel } from "./securityLabels";
-import { addressWithKeys, pageFrom, useAddressKeys } from "./useAddressKeys";
+import { addressWithKeys, isRecordId, pageFrom, useAddressKeys } from "./useAddressKeys";
 type UserRiskScore = {
   orgId: string;
   userId: string;
@@ -184,14 +185,15 @@ const eventLabel = (type: string, t: TFunction<"security">): string =>
   Object.hasOwn(EVENT_KEYS, type)
     ? t(/* i18n-dynamic */ `securityUserRiskPage.events.${EVENT_KEYS[type]}`)
     : formatFactor(type.replaceAll(".", " "));
-/** The person a link names who is not among the rows read: the detail brings the rest. */
+/** Only two ids name a person; an address of another form names nobody. The person a link names who is not among the rows read: the detail brings the rest. */
 const personFromAddress = (value: string): UserRiskScore | null => {
-  const [orgId, userId] = value.split(":");
-  return orgId && userId
+  const [orgId, userId, ...more] = value.split(":");
+  return isRecordId(orgId) && isRecordId(userId) && more.length === 0
     ? { orgId, userId, userName: "", userEmail: "", score: 0, trendDirection: null, calculatedAt: "", factors: {} }
     : null;
 };
 export default function UserRiskPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
   const mlFlags = useMlFeatureFlags();
   const [scores, setScores] = useState<UserRiskScore[]>([]);
@@ -227,7 +229,7 @@ export default function UserRiskPage() {
   /** Where this person is listed: the Users page holds the caller's own colleagues, so a partner finds them in the organization. */
   const userHref = ({ orgId, userId }: UserRiskScore): string | null => {
     if (session.status === "resolved" && session.claims.scope === "organization") return `/settings/users#${encodeURIComponent(userId)}`;
-    return fullPartnerAccess ? `/organizations/${orgId}#users` : null;
+    return fullPartnerAccess ? `/organizations/${encodeURIComponent(orgId)}#users` : null;
   };
   const orgName = (orgId: string) => organizations.find((o) => o.id === orgId)?.name ?? null;
   const [loading, setLoading] = useState(true);
@@ -390,7 +392,7 @@ export default function UserRiskPage() {
     setLoadedDetail((shown) => (shown?.person === person && shown.detail ? shown : null));
     if (!selected || !person) return;
     let active = true;
-    fetchWithAuth(`/user-risk/users/${selected.userId}?orgId=${selected.orgId}`)
+    fetchWithAuth(`/user-risk/users/${encodeURIComponent(selected.userId)}?orgId=${encodeURIComponent(selected.orgId)}`)
       .then(async (response) => {
         if (!response.ok) {
           // A 403 must survive the throw as an HttpError so the render can show
@@ -455,7 +457,7 @@ export default function UserRiskPage() {
     try {
       await runAction({
         request: () =>
-          fetchWithAuth(`/user-risk/users/${selected.userId}/feedback`, {
+          fetchWithAuth(`/user-risk/users/${encodeURIComponent(selected.userId)}/feedback`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -585,7 +587,7 @@ export default function UserRiskPage() {
             value={bandTotals[id] === undefined ? "—" : formatNumber(bandTotals[id])}
             variant={bandTotals[id] ? variant : "default"}
             active={band?.id === id}
-            href={bandTotals[id] === undefined ? undefined : addressWithKeys("/security/user-risk", { band: id, q: "", page: "", user: address.user })}
+            href={bandTotals[id] === undefined ? undefined : addressWithKeys("/security/user-risk", { band: id, q: "", page: "", user: linked ? address.user : "" })}
           />
         ))}
       </section>

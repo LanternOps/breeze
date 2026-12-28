@@ -59,7 +59,7 @@ export default function EncryptionOverviewCard({ read }: { read: Read<Counts> })
           <p className="text-sm font-semibold">{t("securitySecurityDashboard.encryptionStatus")}</p>
           {counts && (
             <p className="text-xs text-muted-foreground">
-              {t("securitySecurityDashboard.devicesReviewed", { count: total, countLabel: formatNumber(total) })}
+              {t("securitySecurityDashboard.devicesReviewed", { count: reporting, countLabel: formatNumber(reporting) })}
             </p>
           )}
         </div>

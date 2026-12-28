@@ -53,7 +53,7 @@ describe('ScoreDetailPage', () => {
   it('says that the score stops at 2,000 devices once that many are audited', async () => {
     serve(2000);
     render(<ScoreDetailPage />);
-    expect(await screen.findByTestId('security-score-capped')).toHaveTextContent('at most 2,000 devices');
+    expect(await screen.findByTestId('security-score-capped')).toHaveTextContent('The score and the recommendations cover at most 2,000 devices.');
   });
 
   it('says nothing of the limit below it', async () => {

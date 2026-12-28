@@ -726,7 +726,7 @@
     "openItems_one": "{{countLabel}} open item",
     "openItems_other": "{{countLabel}} open items",
     "overallPosture": "Overall posture",
-    "postureCapped": "The score, its trend and the recommendations cover at most {{limit}} devices.",
+    "postureCapped": "The score and the recommendations cover at most {{limit}} devices.",
     "passwordPolicy": "Password Policy",
     "policyAdherence": "Policy adherence",
     "privilegedAccess": "Privileged access",
