@@ -56,4 +56,22 @@ describe('PreflightStep (#8313 W6)', () => {
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The help desk could not be reached.' })));
     expect(onPreflight).not.toHaveBeenCalled();
   });
+
+  it('an older answer does not replace a newer one', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    const onPreflight = vi.fn();
+    const view = () => render(<PreflightStep source={sourceDetail()} preflight={null} onPreflight={onPreflight} onContinue={vi.fn()} />);
+    const first = view();
+    fireEvent.click(screen.getByTestId('ticket-import-preflight-run'));
+    first.unmount();
+    view();
+    fireEvent.click(screen.getByTestId('ticket-import-preflight-run'));
+    const newer = preflight({ objectStorage: { configured: false } });
+    answers[1]!(json(200, { data: newer }));
+    await waitFor(() => expect(onPreflight).toHaveBeenCalledWith(newer));
+    answers[0]!(json(200, { data: preflight() }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onPreflight).toHaveBeenCalledTimes(1);
+  });
 });

@@ -174,6 +174,8 @@ describe('MappingsStep (#8313 W6)', () => {
     const { rerender } = render(view);
     rerender(view);
     await waitFor(() => expect(onPreflight).toHaveBeenCalledWith(expect.objectContaining({ objectStorage: { configured: true } })));
+    expect(onPreflight).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/preflight'))).toHaveLength(1);
   });
 
   it('a save refused while a run started meanwhile says why', async () => {
@@ -293,6 +295,35 @@ describe('MappingsStep — many source organizations', () => {
     fireEvent.change(search, { target: { value: 'nobody' } });
     expect(rows()).toEqual([]);
     expect(screen.getByText('No organization matches this search.')).toBeInTheDocument();
+  });
+
+  it('keeps choices that are not saved when a newer catalog arrives, and lists its new organizations', async () => {
+    route();
+    const step = (catalog: ReturnType<typeof preflight>) => <MappingsStep source={sourceDetail()} preflight={catalog} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />;
+    const { rerender } = render(step(many()));
+    fireEvent.change(screen.getByTestId('ticket-import-mappings-org-2'), { target: { value: ORG_B } });
+    const newer = many();
+    newer.catalog.orgs.push({ key: '4', name: 'Hooli', active: true });
+    rerender(step(newer));
+    expect(rows()).toEqual(['Acme', 'Globex', 'Umbrella', 'Hooli']);
+    expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue(ORG_B);
+  });
+
+  it('takes no change while it saves, and does not go on for a person who left meanwhile', async () => {
+    let answer = (_: Response) => {};
+    route();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => (init?.method === 'PUT' ? new Promise<Response>((resolve) => { answer = resolve; }) : base(url, init)));
+    const onContinue = vi.fn();
+    const onSaved = vi.fn();
+    const { unmount } = render(<MappingsStep source={sourceDetail()} preflight={many()} onPreflight={vi.fn()} onSaved={onSaved} onContinue={onContinue} />);
+    await saveReady();
+    fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
+    expect(screen.getByTestId('ticket-import-mappings-org-2')).toBeDisabled();
+    unmount();
+    answer(json(200, { data: {} }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(onContinue).not.toHaveBeenCalled();
   });
 
   it('can be searched by a person who may not change the mappings', () => {

@@ -25,12 +25,17 @@ type Props = {
 
 /** A preflight call, shared with the mappings step when it has no catalog yet. */
 export async function runPreflight(sourceId: string, t: ReturnType<typeof useTranslation>['t']): Promise<Preflight | null> {
+  const turns = order.get(sourceId) ?? { started: 0, answered: 0 };
+  order.set(sourceId, turns);
+  const seq = ++turns.started;
   try {
     const body = await runAction<{ data: Preflight }>({
       request: () => fetchWithAuth(`/ticket-imports/sources/${sourceId}/preflight`, { ...PARTNER_WIDE, method: 'POST' }),
       errorFallback: t('preflight.failed'),
       friendly: importFriendly(t),
     });
+    if (seq < turns.answered) return null;
+    turns.answered = seq;
     return body.data;
   } catch (err) {
     if (err instanceof ActionError && err.status === 401) return null;
@@ -38,6 +43,9 @@ export async function runPreflight(sourceId: string, t: ReturnType<typeof useTra
     return null;
   }
 }
+
+/** Per source: how many preflights were started, and the newest that answered. An older answer never replaces it. */
+const order = new Map<string, { started: number; answered: number }>();
 
 /** A connect or preflight warning in words; an unknown code shows as itself (with its detail). */
 export function connectWarningText(t: ReturnType<typeof useTranslation>['t'], code: string, detail?: string): string {

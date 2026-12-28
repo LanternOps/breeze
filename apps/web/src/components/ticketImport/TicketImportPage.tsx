@@ -90,7 +90,7 @@ export default function TicketImportPage() {
   // The live test's report from connecting a source here (token_not_read_only, ...), shown until dismissed.
   const [connectReport, setConnectReport] = useState<{ sourceId: string; report: ConnectReport } | null>(null);
 
-  // One question for every way to leave choices that are not saved.
+  // One question for every way to leave mappings that are not saved.
   const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: importView(hash), viewOf: (raw) => importView(parseImportHash(raw)) });
 
   /** Without the question: after a save, a deletion, or a new source. */
