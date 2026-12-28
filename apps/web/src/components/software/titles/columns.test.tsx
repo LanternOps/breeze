@@ -45,15 +45,36 @@ describe('software title columns', () => {
     expect(onOpen).toHaveBeenNthCalledWith(2, r);
   });
 
-  it('shows +2 more with 5 versions and - with none', () => {
-    const five = Array.from({ length: 5 }, (_, i) => ({ version: `v${i}`, count: 1 }));
-    const a = cell('versions', row({ versions: five }));
-    expect(a.container.textContent).toContain('+2');
-    expect(a.container.textContent).toContain('more');
-    expect(a.container.textContent).not.toContain('v3');
-    a.unmount();
-    const b = cell('versions', row({ versions: [] }));
-    expect(b.container.textContent).toBe('-');
+  // F12
+  it('a version opens the devices that have it', () => {
+    const onOpen = vi.fn();
+    const r = row({ versions: [{ version: '2.1', count: 1200 }, { version: '1.0', count: 2 }] });
+    cell('versions', r, cols([], onOpen));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the devices with version 2.1: 1,200' }));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(r, '2.1');
+  });
+
+  it('+2 more shows the other versions, and they open their devices too', () => {
+    const onOpen = vi.fn();
+    const r = row({ versions: Array.from({ length: 5 }, (_, i) => ({ version: `${i}.5`, count: 1 })) });
+    const view = cell('versions', r, cols([], onOpen));
+    expect(view.container.textContent).not.toContain('3.5');
+    fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
+    fireEvent.click(screen.getByText('4.5'));
+    expect(onOpen).toHaveBeenCalledWith(r, '4.5');
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(view.container.textContent).not.toContain('4.5');
+  });
+
+  it('a version whose list would show other devices than it counts stays text', () => {
+    // The list compares 10.0 and 10.0.0 as one version; "Unknown" stands for a version that was not reported.
+    cell('versions', row({ versions: [{ version: '10.0', count: 3 }, { version: '10.0.0', count: 2 }, { version: 'Unknown', count: 1 }] }));
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.getByText('10.0.0')).toBeTruthy();
+  });
+
+  it('shows - for a title without a version', () => {
+    expect(cell('versions', row({ versions: [] })).container.textContent).toBe('-');
   });
 
   it('draws status line output under the badge and nothing for null', () => {

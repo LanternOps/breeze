@@ -26,6 +26,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import ApplicationDevicesDrawer from './ApplicationDevicesDrawer';
+import { versionDevicesHash } from './softwareDeviceList';
 
 const withSoftware = (n: number, versions: string[]) =>
   summary(n, { projections: { software: { installed: true, versions, lastSeen: '2026-12-01T10:00:00.000Z' } } });
@@ -62,6 +63,15 @@ describe('ApplicationDevicesDrawer', () => {
     expect(screen.getByRole('columnheader', { name: /version/i })).toBeInTheDocument();
     expect(screen.getAllByText('124.0.1, 123.0.9').length).toBeGreaterThan(0);
     expect(screen.getByTestId('software-app-devices-list')).toBeInTheDocument();
+  });
+
+  it('opened on a version, asks for the devices with that version and names it in the filter (F12)', async () => {
+    const server = serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['124.0.1'])], total: 1 }));
+    window.history.replaceState(null, '', `/software${versionDevicesHash('#inventory', { name: 'Chrome', vendor: 'Google LLC' }, '124.0.1')}`);
+    render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    expect(JSON.stringify(server.queries.at(-1).filter)).toContain('{"field":"software.app.version","operator":"equals","value":"124.0.1"}');
+    expect(screen.getByText(/^Version.*124\.0\.1$/)).toBeInTheDocument();
   });
 
   it('lists the selected organization\'s devices only (#14312)', async () => {

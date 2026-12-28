@@ -6,6 +6,7 @@
 import { i18n } from '../../../lib/i18n';
 import { showToast } from '../../shared/Toast';
 import { competitorList, type SoftwarePolicyCompetitor } from '../softwarePolicyCompetitors';
+import { softwarePolicyDisplayName } from '../softwarePolicyName';
 
 export interface DefaultListWriteNotes {
   /** The policies the default list now takes precedence over. */
@@ -19,11 +20,12 @@ export function noteDefaultListWrite(
   policy: 'Default Allowlist' | 'Default Blocklist',
   result: DefaultListWriteNotes | null | undefined,
 ): void {
+  const name = softwarePolicyDisplayName(policy);
   if (result?.overrides && result.overrides.length > 0) {
     showToast({
       type: 'warning',
       message: i18n.t('policies:software.softwareInventory.nowOverridesPolicies', {
-        policy,
+        policy: name,
         names: competitorList(result.overrides),
       }),
     });
@@ -32,7 +34,7 @@ export function noteDefaultListWrite(
   if (link && link.linked === false) {
     showToast({
       type: 'warning',
-      message: i18n.t('policies:software.softwareInventory.defaultListNotLinked', { policy, reason: link.error ?? '' }),
+      message: i18n.t('policies:software.softwareInventory.defaultListNotLinked', { policy: name, reason: link.error ?? '' }),
     });
   }
 }

@@ -501,6 +501,7 @@ describe('the keyboard focus', () => {
     await tick('Slack');
     const reads = listUrls().length;
     await press(user, await screen.findByTestId('software-titles-bulk-action-deny'));
+    await press(user, await screen.findByTestId('software-titles-ticked-confirm-submit'));
     await waitFor(() => expect(listUrls().length).toBeGreaterThan(reads));
     await waitFor(() => expect(screen.queryByTestId('software-titles-bulk')).toBeNull());
     await waitFor(() => expect(search()).toHaveFocus());

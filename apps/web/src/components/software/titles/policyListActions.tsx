@@ -20,6 +20,7 @@ import { knownTitleRemovalSummary } from '../removal/TitleRemovalStatus';
 import { bulkResultMessage } from '../../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY, wouldNotApplyMessage } from '../softwarePolicyCompetitors';
+import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, softwarePolicyDisplayName } from '../softwarePolicyName';
 import { noteDefaultListWrite, type DefaultListWriteNotes } from './defaultListNotes';
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
@@ -53,7 +54,7 @@ function failedText(action: ListWrite, t: Translate): string {
 
 /** Approve and Deny put the title on a list; Clear has nothing to note. */
 function noteListWrite(action: ListWrite, result: ListWriteResult | undefined): void {
-  if (action !== 'clear') noteDefaultListWrite(action === 'approve' ? 'Default Allowlist' : 'Default Blocklist', result);
+  if (action !== 'clear') noteDefaultListWrite(action === 'approve' ? DEFAULT_ALLOWLIST : DEFAULT_BLOCKLIST, result);
 }
 
 const friendly = (code: string, _message: string, body?: unknown) =>
@@ -150,7 +151,7 @@ function showBulkWriteResult(action: ListWrite, result: BulkWriteResult, t: Tran
     details.push(
       t('software.softwareInventory.bulk.movedDetail', {
         formatted: formatNumber(moved),
-        policy: action === 'approve' ? 'Default Blocklist' : 'Default Allowlist',
+        policy: softwarePolicyDisplayName(action === 'approve' ? DEFAULT_BLOCKLIST : DEFAULT_ALLOWLIST),
       }),
     );
   }
@@ -195,12 +196,20 @@ function toastUnlessToasted(err: unknown, fallback: string): void {
   showToast({ type: 'error', message: err instanceof Error && err.message ? err.message : fallback });
 }
 
-/** #14794: a Clear of titles of which at least one keeps removing, waiting for its confirm. */
-interface PendingClear {
+/**
+ * Named titles waiting for a confirm: Approve or Deny of several, or (#14794) a
+ * Clear of which at least one keeps removing.
+ */
+interface PendingTitles {
+  action: ListWrite;
+  label: string;
   titles: SoftwareTitleKey[];
   /** The organization the titles were chosen in: the write goes there. */
   orgId: string | null;
 }
+
+/** The titles a question names; it counts the others. */
+const TITLES_NAMED = 10;
 
 /** A Clear ends keep removing for the title, as its status line read it in that organization and site. It leaves a deactivated list as it is. */
 function clearEnds(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): boolean {
@@ -232,14 +241,14 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   // Each of these writes asks for it (`/software-inventory/approve|deny|clear|bulk`).
   const canWrite = usePermissions().can('devices', 'write');
   const [pending, setPending] = useState<PendingMatching | null>(null);
-  const [pendingClear, setPendingClear] = useState<PendingClear | null>(null);
+  const [pendingTitles, setPendingTitles] = useState<PendingTitles | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const resolveSeq = useRef(0);
   // Another filter, search or site: what was chosen before it is dropped, asked or not.
   useTitlesChange(siteId, () => {
     resolveSeq.current += 1;
     setPending(null);
-    setPendingClear(null);
+    setPendingTitles(null);
   });
 
   /** One title by the row route, several in one bulk request; whether the write landed. */
@@ -292,8 +301,10 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
       // #14794: Clear ends keep removing and cancels the queued automatic
       // uninstalls, so on a title that keeps removing (as its status line read
       // it) it asks first, once for the batch. Any other Clear runs at once.
-      if (action === 'clear' && titles.some((title) => clearEnds(orgId, siteId, title))) {
-        setPendingClear({ titles, orgId });
+      // Approve and Deny of several titles say first what they do, as for "all matching".
+      const asks = action === 'clear' ? titles.some((title) => clearEnds(orgId, siteId, title)) : orgId !== null && titles.length > 1;
+      if (asks) {
+        setPendingTitles({ action, label, titles, orgId });
         return;
       }
       if (await writeTitles(action, titles, orgId)) refresh();
@@ -335,8 +346,9 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     ];
   }, [t, canWrite, scope, orgId, siteId, refresh, resolveMatching, writeTitles]);
 
+  const askedOrgId = pending?.orgId ?? pendingTitles?.orgId ?? null;
   const pendingOrgName = useOrgStore((s) =>
-    pending ? (s.organizations.find((o) => o.id === pending.orgId)?.name ?? null) : null,
+    askedOrgId ? (s.organizations.find((o) => o.id === askedOrgId)?.name ?? null) : null,
   );
 
   const close = () => {
@@ -362,27 +374,27 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     refresh();
   };
 
-  const confirmClear = async () => {
-    if (!pendingClear) return;
+  const confirmTitles = async () => {
+    if (!pendingTitles) return;
     setSubmitting(true);
-    const written = await writeTitles('clear', pendingClear.titles, pendingClear.orgId);
+    const written = await writeTitles(pendingTitles.action, pendingTitles.titles, pendingTitles.orgId);
     setSubmitting(false);
-    setPendingClear(null);
+    setPendingTitles(null);
     if (written) refresh();
   };
 
   let element: ReactNode = null;
-  if (pendingClear) {
+  if (pendingTitles?.action === 'clear') {
     element = (
       <ConfirmDialog
         open
-        onClose={() => setPendingClear(null)}
-        onConfirm={() => void confirmClear()}
+        onClose={() => setPendingTitles(null)}
+        onConfirm={() => void confirmTitles()}
         title={
-          pendingClear.titles.length === 1
-            ? t('software.softwareInventory.clearKeepRemovingTitleOne', { name: pendingClear.titles[0]!.name })
+          pendingTitles.titles.length === 1
+            ? t('software.softwareInventory.clearKeepRemovingTitleOne', { name: pendingTitles.titles[0]!.name })
             : t('software.softwareInventory.clearKeepRemovingTitleMany', {
-                formatted: formatNumber(pendingClear.titles.length),
+                formatted: formatNumber(pendingTitles.titles.length),
               })
         }
         message={t('software.softwareInventory.clearKeepRemovingMessage')}
@@ -392,6 +404,43 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         confirmTestId="software-clear-keep-removing-confirm-submit"
         dialogTestId="software-clear-keep-removing-confirm"
       />
+    );
+  }
+  if (pendingTitles && pendingTitles.action !== 'clear') {
+    const { action, titles } = pendingTitles;
+    const formatted = formatNumber(titles.length);
+    const others = titles.length - TITLES_NAMED;
+    element = (
+      <ConfirmDialog
+        open
+        onClose={() => setPendingTitles(null)}
+        onConfirm={() => void confirmTitles()}
+        title={
+          action === 'approve'
+            ? t('software.softwareInventory.bulk.confirmApproveTickedTitle', { formatted })
+            : t('software.softwareInventory.bulk.confirmDenyTickedTitle', { formatted })
+        }
+        variant="warning"
+        confirmLabel={pendingTitles.label}
+        isLoading={submitting}
+        confirmTestId="software-titles-ticked-confirm-submit"
+        dialogTestId="software-titles-ticked-confirm"
+        message={
+          action === 'approve'
+            ? t('software.softwareInventory.bulk.approveMeaning')
+            : t('software.softwareInventory.bulk.denyMeaning')
+        }
+      >
+        <div className="space-y-1 text-sm">
+          <p>{t('software.softwareInventory.bulk.organization', { name: pendingOrgName ?? pendingTitles.orgId ?? '' })}</p>
+          <ul className="list-disc break-words pl-5">
+            {titles.slice(0, TITLES_NAMED).map((title) => (
+              <li key={JSON.stringify([title.name, title.vendor])}>{title.name}</li>
+            ))}
+          </ul>
+          {others > 0 && <p>{t('software.softwareInventory.bulk.andMore', { formatted: formatNumber(others) })}</p>}
+        </div>
+      </ConfirmDialog>
     );
   }
   if (pending) {

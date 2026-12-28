@@ -17,9 +17,10 @@ vi.mock('./DeviceDrawer', () => ({
 }));
 
 import { useAuthStore } from '../../stores/auth';
+import { parseListHash } from '../shared/list/useListHashState';
 import SoftwareInventory from './SoftwareInventory';
 
-const row = { name: 'Chrome', vendor: 'Google LLC', deviceCount: 3, versions: [], firstSeen: null, lastSeen: null, policyStatus: 'no_policy' };
+const row = { name: 'Chrome', vendor: 'Google LLC', deviceCount: 3, versions: [{ version: '124.0', count: 2 }], firstSeen: null, lastSeen: null, policyStatus: 'no_policy' };
 
 describe('SoftwareInventory drawer state in the hash', () => {
   beforeEach(() => {
@@ -51,6 +52,16 @@ describe('SoftwareInventory drawer state in the hash', () => {
     const table = await screen.findByTestId('software-titles-table');
     fireEvent.click(within(table).getByTestId('software-title-devices-["Chrome","Google LLC"]'));
     expect(screen.getByTestId('drawer')).toHaveTextContent('Chrome|Google LLC');
+  });
+
+  it('a version opens the drawer on the devices that have it (F12)', async () => {
+    render(<SoftwareInventory />);
+    const table = await screen.findByTestId('software-titles-table');
+    fireEvent.click(await within(table).findByRole('button', { name: 'Show the devices with version 124.0: 2' }));
+    expect(screen.getByTestId('drawer')).toHaveTextContent('Chrome|Google LLC');
+    expect(parseListHash(window.location.hash, { hashPrefix: 'devices' }).filter?.conditions).toEqual([
+      { field: 'software.app.version', operator: 'equals', value: '124.0' },
+    ]);
   });
 
   it('draws the titles on the shared list with row selection', async () => {

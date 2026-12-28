@@ -5,6 +5,7 @@ import {
   inventoryHashAcrossOrgSwitch,
   readDrawerHash,
   readSiteHash,
+  versionDevicesHash,
   withoutSiteHash,
   writeDrawerHash,
 } from "./softwareDeviceList";
@@ -90,14 +91,14 @@ export default function SoftwareInventory({
     return open ? { softwareName: open.name, vendor: open.vendor } : null;
   });
   const setDrawer = useCallback(
-    (next: DrawerState) => {
+    (next: DrawerState, version?: string) => {
       setDrawerState(next);
       if (typeof window === "undefined") return;
       if (next) {
-        window.location.hash = writeDrawerHash(window.location.hash, {
-          name: next.softwareName,
-          vendor: next.vendor,
-        });
+        const app = { name: next.softwareName, vendor: next.vendor };
+        window.location.hash = version === undefined
+          ? writeDrawerHash(window.location.hash, app)
+          : versionDevicesHash(window.location.hash, app, version);
       } else {
         replaceUrl(
           `${window.location.pathname}${window.location.search}${closeDrawerHash(window.location.hash)}`,
@@ -107,7 +108,7 @@ export default function SoftwareInventory({
     [setDrawerState],
   );
   const openDrawer = useCallback(
-    (row: SoftwareTitleRow) => setDrawer({ softwareName: row.name, vendor: row.vendor }),
+    (row: SoftwareTitleRow, version?: string) => setDrawer({ softwareName: row.name, vendor: row.vendor }, version),
     [setDrawer],
   );
 
