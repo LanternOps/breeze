@@ -1792,7 +1792,9 @@ async function evaluateRuleForDevice(input: {
 
   if (isEvidenceRule) {
     try {
-      await advanceOpenRuleCursors(rule.id, deviceId, result.evidenceWatermarks);
+      // In a savepoint, with the catch outside: a SQL error caught in this
+      // transaction would take the alert below with it (#14965).
+      await withDbTransaction(() => advanceOpenRuleCursors(rule.id, deviceId, result.evidenceWatermarks!));
     } catch (error) {
       console.error(`[AlertService] Failed to advance re-arm cursor for rule=${rule.id} device=${deviceId}:`, error);
       captureException(error, undefined, {
@@ -1853,7 +1855,11 @@ async function evaluateRuleForDevice(input: {
   if (!alertId) return [];
 
   if (episodeId) {
-    await linkEpisodeAlert(episodeId, alertId).catch((error) => {
+    // In a savepoint: a SQL error caught without one would roll back the alert
+    // stored above (#14965). recordMonitorEvaluation repairs the link on the
+    // next breaching run.
+    const linkedEpisodeId = episodeId;
+    await withDbTransaction(() => linkEpisodeAlert(linkedEpisodeId, alertId)).catch((error) => {
       console.error(
         `[AlertService] Failed to link alert ${alertId} to episode ${episodeId}:`,
         error

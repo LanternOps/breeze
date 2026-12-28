@@ -16,6 +16,7 @@ import { checkAllAutoResolve, evaluateDeviceAlerts, getApplicableRules } from '.
 import { eventLogHandler } from '../../services/alertConditions/handlers/eventLog';
 import { closedCursorsQuery, readClosedCursors } from '../../services/alertLifecycle/cursor';
 import * as eventBus from '../../services/eventBus';
+import * as sentry from '../../services/sentry';
 import { closeRedis, getRedis, isRedisAvailable } from '../../services/redis';
 import { createOrganization, createPartner, createSite } from './db-utils';
 
@@ -119,6 +120,47 @@ describe('event-log alert message', () => {
     // Event text is endpoint-controlled: {{message}} is the handler description.
     expect(alert?.context).toMatchObject({ message: 'application/info events >= 1 in 60min (found 3)' });
     expect(JSON.stringify(alert)).not.toContain('DEVICE-TEXT');
+  });
+});
+
+describe('an alert whose link to its monitor episode fails (#14965)', () => {
+  it('is stored and announced, the error is reported once, and the next run repairs the link', async () => {
+    const f = await fixture();
+    const { monitorId, ruleId } = await attachMonitor(f);
+    await system(() => db.insert(deviceEventLogs).values({
+      ...f, timestamp: new Date(Date.now() - 60_000), level: 'info', category: 'application',
+      source: 'On Battery', message: 'On Battery', eventId: randomUUID(), details: { logName: 'Application', recordId: 1 },
+    }));
+    await cleanupRedis();
+    const link = async () => {
+      const [alert] = await system(() => db.select().from(alerts).where(and(eq(alerts.ruleId, ruleId), eq(alerts.deviceId, f.deviceId))));
+      const [episode] = await system(() => db.select().from(monitorEpisodes).where(and(eq(monitorEpisodes.monitorId, monitorId), eq(monitorEpisodes.deviceId, f.deviceId))));
+      return { alert, episode };
+    };
+    const captured = vi.spyOn(sentry, 'captureException');
+    const published = vi.spyOn(eventBus, 'publishEvent');
+    const failLink = sql.raw(`
+      CREATE FUNCTION test_14965_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.device_id = '${f.deviceId}' AND NEW.alert_id IS NOT NULL THEN RAISE EXCEPTION 'link refused by test'; END IF;
+        RETURN NEW; END $$;
+      CREATE TRIGGER test_14965 BEFORE UPDATE ON monitor_episodes FOR EACH ROW EXECUTE FUNCTION test_14965_fail();`);
+    await getTestDb().execute(failLink);
+    try {
+      const created = await evaluateDeviceAlerts(f.deviceId);
+      expect(created).toHaveLength(1);
+      const { alert, episode } = await link();
+      expect(alert).toMatchObject({ id: created[0], status: 'active', episodeId: episode!.id });
+      expect(episode!.alertId).toBeNull();
+      expect(captured.mock.calls.filter(([, , tags]) => JSON.stringify(tags ?? {}).includes('episode_alert_link_failed'))).toHaveLength(1);
+      expect(captured).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(published.mock.calls.filter(([type, orgId]) => type === 'alert.triggered' && orgId === f.orgId)).toHaveLength(1));
+    } finally {
+      await getTestDb().execute(sql.raw('DROP TRIGGER test_14965 ON monitor_episodes; DROP FUNCTION test_14965_fail();'));
+    }
+
+    expect(await evaluateDeviceAlerts(f.deviceId)).toEqual([]);
+    const { alert, episode } = await link();
+    expect(episode!.alertId).toBe(alert!.id);
   });
 });
 
