@@ -96,7 +96,7 @@
       "noPoliciesYet": "No configuration policies yet. Create one, then choose where it applies.",
       "noPolicyAppliesToOrg": "No policy applies to {{organization}}",
       "noPolicyAppliesToThisOrg": "No policy applies to this organization",
-      "noPolicyAppliesHint": "Policies that are not assigned to it do not appear in this list.",
+      "noPolicyAppliesHint": "Policies of other organizations, and policies of your MSP that apply only to other organizations, are not in this list.",
       "showAllPolicies": "Show all policies",
       "rangeSummary": "{{from}}-{{to}} of {{total}} policies",
       "deviceCountsFailed": "The number of devices per policy could not be read.",

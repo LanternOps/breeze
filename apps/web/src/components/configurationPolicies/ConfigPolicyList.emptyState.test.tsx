@@ -48,6 +48,9 @@ describe('ConfigPolicyList — zero-data vs no-search-results', () => {
         orgOptions={[{ id: ORG, name: 'Contoso' }]} />,
     );
     expect(screen.getByTestId('config-policies-empty')).toHaveTextContent('No policy applies to Contoso');
+    // The list also holds what the organization owns, assigned or not.
+    expect(screen.getByTestId('config-policies-empty')).toHaveTextContent(
+      'Policies of other organizations, and policies of your MSP that apply only to other organizations, are not in this list.');
     expect(screen.queryByText(/no configuration policies yet/i)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Show all policies' })).toHaveAttribute('href', '#org=all');
     expect(screen.getByRole('link', { name: /new policy/i })).toBeInTheDocument();

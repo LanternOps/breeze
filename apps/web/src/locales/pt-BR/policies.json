@@ -94,7 +94,7 @@
       "noPoliciesYet": "Nenhuma política de configuração ainda. Crie uma e depois escolha onde ela se aplica.",
       "noPolicyAppliesToOrg": "Nenhuma política se aplica a {{organization}}",
       "noPolicyAppliesToThisOrg": "Nenhuma política se aplica a esta organização",
-      "noPolicyAppliesHint": "As políticas que não estão atribuídas a ela não aparecem nesta lista.",
+      "noPolicyAppliesHint": "As políticas de outras organizações e as políticas do seu MSP que se aplicam só a outras organizações não estão nesta lista.",
       "showAllPolicies": "Mostrar todas as políticas",
       "rangeSummary": "{{from}}-{{to}} de {{total}} políticas",
       "deviceCountsFailed": "Não foi possível ler o número de dispositivos por política.",

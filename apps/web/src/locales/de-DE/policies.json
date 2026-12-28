@@ -94,7 +94,7 @@
       "noPoliciesYet": "Noch keine Konfigurationsrichtlinien. Erstellen Sie eine und legen Sie dann fest, wo sie gilt.",
       "noPolicyAppliesToOrg": "Für {{organization}} gilt keine Richtlinie",
       "noPolicyAppliesToThisOrg": "Für diese Organisation gilt keine Richtlinie",
-      "noPolicyAppliesHint": "Richtlinien, die ihr nicht zugewiesen sind, erscheinen nicht in dieser Liste.",
+      "noPolicyAppliesHint": "Richtlinien anderer Organisationen und Richtlinien Ihres MSP, die nur für andere Organisationen gelten, stehen nicht in dieser Liste.",
       "showAllPolicies": "Alle Richtlinien anzeigen",
       "rangeSummary": "{{from}}-{{to}} von {{total}} Richtlinien",
       "deviceCountsFailed": "Die Anzahl der Geräte pro Richtlinie konnte nicht gelesen werden.",

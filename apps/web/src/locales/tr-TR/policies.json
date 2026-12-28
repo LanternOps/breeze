@@ -94,7 +94,7 @@
       "noPoliciesYet": "Henüz yapılandırma politikası yok. Bir tane oluşturun, ardından nereye uygulanacağını seçin.",
       "noPolicyAppliesToOrg": "{{organization}} için geçerli politika yok",
       "noPolicyAppliesToThisOrg": "Bu kuruluş için geçerli politika yok",
-      "noPolicyAppliesHint": "Bu kuruluşa atanmamış politikalar bu listede görünmez.",
+      "noPolicyAppliesHint": "Diğer kuruluşların politikaları ve MSP’nizin yalnızca diğer kuruluşlar için geçerli politikaları bu listede yer almaz.",
       "showAllPolicies": "Tüm politikaları göster",
       "rangeSummary": "{{from}}-{{to}} / {{total}} politika",
       "deviceCountsFailed": "Politika başına cihaz sayısı okunamadı.",
