@@ -13,11 +13,13 @@ import {
   deviceVulnerabilities, softwareInventory, softwarePolicies, softwareProductResolutions, softwareProducts, softwareVulnerabilities,
   vulnerabilities,
 } from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
 import { softwarePresenceHandler } from '../../services/alertConditions/handlers/softwarePresence';
 import { refreshResolutionCache } from '../../services/cpeResolution';
 import { evaluateFilter } from '../../services/filterEngine';
 import { isDeviceSoftwareCurrent } from '../../services/softwareCurrency';
 import { ingestSoftwareInventoryReport, replaceSoftwareInventoryProjection } from '../../services/softwareInventoryObservations';
+import { listInventory } from '../../services/softwareInventoryReads';
 import { isPerUserSoftwareOnly } from '../../services/softwareInventoryScope';
 import { evaluateSoftwarePolicyForDevice, getSoftwareInventoryByDeviceIds } from '../../services/softwarePolicyService';
 import { loadRemovalCandidates, type RemovalScope } from '../../services/softwareRemoval/scope';
@@ -101,6 +103,18 @@ describe('per-user programs in the software inventory (#15396)', () => {
     expect(await only('VLC', '4.0')).toBe(true);
     expect(await only('VLC', '3.0')).toBe(false);
     expect(await only('Not installed')).toBe(false);
+  });
+
+  it('the fleet list says on how many devices a title is a user\'s own', async () => {
+    const auth = { scope: 'system', orgId: null, partnerId: null, accessibleOrgIds: null, orgCondition: () => undefined, canAccessOrg: () => true } as unknown as AuthContext;
+    const list = async () => {
+      const result = await asSystem(() => listInventory({ auth, perms: undefined, orgId: device.orgId, sortBy: 'name', sortOrder: 'asc', limit: 50, offset: 0 }));
+      if ('error' in result) throw new Error(result.error);
+      return result.data.map((r) => [r.name, r.deviceCount, r.perUserDeviceCount]);
+    };
+    expect(await list()).toEqual([['VLC', 1, 1], ['Zoom', 1, 1]]);
+    await report([{ name: 'VLC', version: '3.0', vendor: 'VideoLAN' }]);
+    expect(await list()).toEqual([['VLC', 1, 0]]);
   });
 
   it('a group rule does not see them, the device list filter does', async () => {
