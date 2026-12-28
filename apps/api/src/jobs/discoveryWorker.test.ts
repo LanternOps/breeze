@@ -507,6 +507,32 @@ describe('processResults — type_source', () => {
     expect(vi.mocked(captureException)).toHaveBeenCalledWith(failure);
   });
 
+  // #15481: only a scan that did not scan ports leaves the stored ports alone.
+  it.each([
+    ['methods without a port scan', ['arp', 'ping'], undefined, 'kept'],
+    ['methods with a port scan', ['ping', 'port_scan'], undefined, null],
+    ['no methods (the agent uses its defaults)', [], undefined, null],
+    ['a profile that is gone', null, undefined, null],
+    ['an answer that carries ports after all', ['ping'], [], []],
+  ])('stored open ports after %s', async (_name, methods, openPorts, expected) => {
+    selectQueue = [
+      [{ status: 'running', orgId: 'org-1', siteId: 'site-1', profileId: 'profile-1' }], // job row
+      methods ? [{ id: 'profile-1', subnets: [], methods }] : [],                        // profile
+      [{ partnerId: null }], [], [], [{ id: 'baseline-1' }],                             // as baseSelectQueue
+      [{ id: 'asset-1', typeSource: 'auto', detectedTypeSource: null }],                 // existing asset
+      [{ linkedDeviceId: null }],
+    ];
+
+    await processResults({
+      ...makeData([{ ip: '192.168.1.50', assetType: 'workstation', methods: ['ping'], ...(openPorts ? { openPorts } : {}) }]),
+      profileId: 'profile-1',
+    });
+
+    expect(capturedUpdateSet).not.toBeNull();
+    if (expected === 'kept') expect(capturedUpdateSet).not.toHaveProperty('openPorts');
+    else expect(capturedUpdateSet).toHaveProperty('openPorts', expected);
+  });
+
   it('does not mark topology identity dirty when a scan only refreshes existing assets', async () => {
     const { markTopologyIdentityDirty } = await import('../services/topology/identityDirty');
     selectQueue = [...baseSelectQueue(), [{ id: 'asset-1', typeSource: 'auto', detectedTypeSource: null }], [{ linkedDeviceId: null }], []];
