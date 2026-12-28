@@ -1,5 +1,4 @@
 import '@/lib/i18n';
-import { usePageHistory } from '@/lib/usePageHistory';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MemoryBlockDto } from '@breeze/shared';
@@ -10,6 +9,9 @@ import { useJwtClaims } from '../../lib/authScope';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { SortableTh } from '../shared/SortableTh';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
@@ -17,6 +19,7 @@ import { ReadRegion, readBody, useRead } from '../shared/states';
 import { useDeviceFacts } from '../incidents/useDeviceNames';
 import { IncidentDeviceLink } from '../incidents/IncidentDeviceLink';
 import { UserLink } from '../remote/UserLink';
+import { useSortedPages } from './useSortedPages';
 import { MemoryContent, memoryDeviceId, memorySubject } from './wispMemoryContent';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -33,6 +36,9 @@ type UserOption = { id: string; name?: string; email?: string };
 
 /** The API answers at most this many, the most recently updated first (`MEMORY_LIST_LIMIT`), and does not say when it left some out. */
 const LIST_LIMIT = 500;
+
+const NONE: MemoryBlockDto[] = [];
+const CONFIDENCE_WEIGHT: Record<string, number> = { low: 0, medium: 1, high: 2 };
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -54,7 +60,6 @@ const parseHashTab = (hash: string): TabId | undefined => {
  * What a block holds is drawn as inert text (`MemoryContent`).
  */
 export default function WispMemoryPage() {
-  usePageHistory();
   const { t } = useTranslation('settings');
   const { t: tCommon } = useTranslation('common');
   // Wisp routes answer 404 where Wisp is off: say so instead of "Failed to load".
@@ -97,7 +102,7 @@ export default function WispMemoryPage() {
 
   const setTab = (next: TabId) => {
     setTabState(next);
-    window.location.hash = writeHashKeys(window.location.hash, { tab: [next] }, []);
+    window.location.hash = writeHashKeys(window.location.hash, { tab: [next], page: null }, []);
   };
 
   useEffect(() => {
@@ -145,6 +150,23 @@ export default function WispMemoryPage() {
   const deviceIds = canOpenDevices ? (read.data ?? []).flatMap((block) => memoryDeviceId(block) ?? []) : [];
   const deviceFacts = useDeviceFacts(deviceIds, activeTab === 'org' ? orgId : null, read.data);
   const subjectOf = (block: MemoryBlockDto) => memorySubject(block) ?? t(/* i18n-dynamic */ `wispMemory.type.${block.blockType}`);
+
+  const blocks = read.data ?? NONE;
+  const cut = blocks.length >= LIST_LIMIT;
+  const list = useSortedPages({
+    rows: blocks,
+    complete: !cut,
+    testId: 'wisp-memory',
+    valueOf: {
+      subject: subjectOf,
+      type: (block) => t(/* i18n-dynamic */ `wispMemory.type.${block.blockType}`),
+      status: (block) => t(/* i18n-dynamic */ `wispMemory.statusValue.${block.status}`),
+      confidence: (block) => CONFIDENCE_WEIGHT[block.confidence],
+      updated: (block) => Date.parse(block.updatedAt),
+    },
+  });
+  const COLUMNS = ['subject', 'type', 'status', 'confidence', 'updated'] as const;
+  const columnLabel = (key: (typeof COLUMNS)[number]) => t(/* i18n-dynamic */ `wispMemory.columns.${key}`);
 
   const mutate = async (block: MemoryBlockDto, action: 'confirm' | 'retract') => {
     const failed = t(/* i18n-dynamic */ action === 'confirm' ? 'wispMemory.confirmFailed' : 'wispMemory.retractFailed');
@@ -240,7 +262,10 @@ export default function WispMemoryPage() {
           data-testid="wisp-memory-org-picker"
           aria-label={t('wispMemory.pickOrg')}
           value={orgId}
-          onChange={(e) => setPickedOrgId(e.target.value)}
+          onChange={(e) => {
+            setPickedOrgId(e.target.value);
+            list.resetPage();
+          }}
           className={selectClass}
         >
           {!orgId && <option value="">{t('wispMemory.pickOrg')}</option>}
@@ -259,7 +284,10 @@ export default function WispMemoryPage() {
           data-testid="wisp-memory-user-picker"
           aria-label={t('wispMemory.pickUser')}
           value={userId}
-          onChange={(e) => setUserId(e.target.value)}
+          onChange={(e) => {
+            setUserId(e.target.value);
+            list.resetPage();
+          }}
           className={selectClass}
         >
           <option value="">{t('wispMemory.pickUser')}</option>
@@ -289,22 +317,28 @@ export default function WispMemoryPage() {
         <p className="py-8 text-center text-sm text-muted-foreground">{t('wispMemory.pickPrompt')}</p>
       ) : (
         <ReadRegion read={read} label={t('wispMemory.title')} errorTitle={t('wispMemory.loadFailed')} layout="rows" testId="wisp-memory">
-          {(blocks) => (
+          {() => (
             <>
-              {blocks.length >= LIST_LIMIT && (
+              {cut && (
                 <p data-testid="wisp-memory-truncated" className="mb-3 text-sm text-muted-foreground">
                   {t('wispMemory.truncated', { count: LIST_LIMIT })}
                 </p>
               )}
-              <div className="overflow-x-auto rounded-md border">
+              {!cut && blocks.length > 1 && (
+                <ListSortSelect
+                  {...list.sortSelect}
+                  options={COLUMNS.map((key) => ({ key, label: columnLabel(key) }))}
+                  className="md:hidden"
+                />
+              )}
+              <div className="rounded-md border">
+              <div className="overflow-x-auto">
                 <table className="block min-w-full divide-y md:table" data-testid="wisp-memory-table">
                   <thead className="hidden bg-muted/40 md:table-header-group">
                     <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-3">{t('wispMemory.columns.subject')}</th>
-                      <th className="px-4 py-3">{t('wispMemory.columns.type')}</th>
-                      <th className="px-4 py-3">{t('wispMemory.columns.status')}</th>
-                      <th className="px-4 py-3">{t('wispMemory.columns.confidence')}</th>
-                      <th className="px-4 py-3">{t('wispMemory.columns.updated')}</th>
+                      {COLUMNS.map((key) => (cut
+                        ? <th key={key} className="px-4 py-3">{columnLabel(key)}</th>
+                        : <SortableTh key={key} {...list.column(key, columnLabel(key))} className="px-4 py-3" />))}
                       <th className="px-4 py-3 text-right">{t('wispMemory.columns.actions')}</th>
                     </tr>
                   </thead>
@@ -316,7 +350,7 @@ export default function WispMemoryPage() {
                         </td>
                       </tr>
                     ) : (
-                      blocks.map((block) => (
+                      list.pageRows.map((block) => (
                         <tr
                           key={block.id}
                           data-testid={`wisp-memory-row-${block.id}`}
@@ -406,6 +440,8 @@ export default function WispMemoryPage() {
                     )}
                   </tbody>
                 </table>
+              </div>
+              {list.pager && <ListPager {...list.pager} />}
               </div>
             </>
           )}

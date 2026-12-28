@@ -410,7 +410,9 @@ describe('WispMemoryPage', () => {
     unmount();
     mocks.fetchWithAuth.mockImplementation(async () => response({ blocks: rows(499) }));
     render(<WispMemoryPage />);
-    await screen.findByText('s498');
+    await screen.findByText('s0');
+    fireEvent.click(screen.getByTestId('wisp-memory-pager-last'));
+    expect(screen.getByText('s498')).toBeInTheDocument();
     expect(screen.queryByTestId('wisp-memory-truncated')).toBeNull();
   }, 30_000);
 
