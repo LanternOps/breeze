@@ -12,6 +12,7 @@ import {
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
@@ -452,14 +453,11 @@ export default function MaintenanceTab({
               "policies:configurationPolicies.featureTabs.maintenanceTab.durationHours",
             )}
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={72}
             value={settings.durationHours}
-            onChange={(e) =>
-              update("durationHours", Number(e.target.value) || 1)
-            }
+            onValueChange={(n) => update("durationHours", n)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>

@@ -53,6 +53,12 @@ describe('MonitorDetailModal HTTP target and certificate', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/monitors/m1/check', { method: 'POST' });
   });
 
+  it('says how many results it shows', async () => {
+    const result = (i: number) => ({ id: `r${i}`, status: 'online', responseMs: 5, statusCode: null, error: null, details: null, timestamp: new Date().toISOString() });
+    await open({ recentResults: Array.from({ length: 20 }, (_, i) => result(i)) });
+    expect(screen.getByRole('heading', { name: 'Last 20 results' })).toBeInTheDocument();
+  });
+
   it('hides the certificate when TLS state is null', async () => {
     await open();
     expect(screen.queryByTestId('monitor-check-certificate')).not.toBeInTheDocument();

@@ -859,7 +859,7 @@
       "failing": "Il polling non riesce",
       "noAgent": "Nessun agente può raggiungerla",
       "noTemplate": "Nessun modello SNMP",
-      "assetMoved": "Il dispositivo è stato spostato",
+      "assetMoved": "La stampante è stata spostata",
       "neverPolled": "Non ancora interrogata"
     },
     "supply": {
@@ -868,6 +868,7 @@
       "spaceLeft": "{{percent}} % di spazio libero",
       "level": "{{label}}: resta il {{percent}} %"
     },
+    "asOf": "Al {{date}}",
     "flags": {
       "lowToner": "Toner in esaurimento",
       "noToner": "Toner esaurito"
@@ -892,7 +893,11 @@
       "noMatch": "Nessuna stampante corrisponde a questi filtri",
       "runsOutUnknown": "Non si sa quali stampanti si esauriscono entro 14 giorni"
     },
-    "truncated": "Sono mostrate le prime {{count}} stampanti. Scegli un’organizzazione per vedere le altre.",
+    "truncated": "Sono mostrate le prime {{count}} stampanti e le cifre qui sopra contano solo queste.",
+    "narrow": {
+      "orgOrSite": "Scegli un’organizzazione o una sede per vedere tutto.",
+      "site": "Scegli una sede per vedere tutto."
+    },
     "error": "Impossibile caricare le stampanti",
     "errors": {
       "forbidden": "Non hai accesso alle stampanti in questo ambito."
@@ -936,13 +941,17 @@
       },
       "coverage": "{{covered}} giorni su {{days}}",
       "partial": "Letture dal {{date}}",
+      "withoutReadings_one": "{{count}} stampante non ha letture in questo periodo e non è in elenco.",
+      "withoutReadings_other": "{{count}} stampanti non hanno letture in questo periodo e non sono in elenco.",
+      "withoutReadings_many": "{{count}} di stampanti non hanno letture in questo periodo e non sono in elenco.",
       "break": {
         "reset": "Contatore azzerato il {{date}}",
         "implausibleJump": "Salto del contatore il {{date}}, non conteggiato"
       },
       "empty": "Nessuna lettura in questo periodo",
-      "truncated": "È mostrata una parte di questo report. Scegli un’organizzazione per vedere il resto.",
-      "error": "Impossibile caricare il report di utilizzo"
+      "truncated": "È mostrata una parte di questo report.",
+      "error": "Impossibile caricare il report di utilizzo",
+      "tooLarge": "Questo report è troppo grande. Scegli un periodo più breve (al massimo 366 giorni) o limitalo a un’organizzazione o a una sede."
     },
     "csv": {
       "organization": "Organizzazione",
@@ -966,6 +975,6 @@
       "replaced": "Materiali sostituiti",
       "notes": "Note sul contatore"
     },
-    "estimatesMissing": "Lo storico dei materiali di consumo è troppo lungo per essere letto, quindi non viene mostrata alcuna stima di esaurimento. I materiali in esaurimento sono contati solo in base al livello. Scegli un'organizzazione o un sito per vedere le stime."
+    "estimatesMissing": "Lo storico dei materiali di consumo è troppo lungo per essere letto, quindi non viene mostrata alcuna stima di esaurimento. I materiali in esaurimento sono contati solo in base al livello."
   }
 }

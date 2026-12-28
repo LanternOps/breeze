@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Asset Info",
     "confirmUnlink": "Unlink this device?",
-    "detailsUnavailableDescription": "We couldn’t load this device’s record. It may have been removed or you may not have access to it.",
+    "detailsUnavailableDescription": "We couldn’t load this network asset. It may have been removed or you may not have access to it.",
     "detailsUnavailableTitle": "Details unavailable",
-    "deviceDetailsTitle": "Device details",
+    "deviceDetailsTitle": "Network asset details",
     "errors": {
       "generic": "An error occurred"
     },
@@ -17,7 +17,7 @@
       "tags": "Tags (comma-separated)"
     },
     "lastSeen": "Last seen {{time}}",
-    "loadingDetails": "Loading device details…",
+    "loadingDetails": "Loading network asset details…",
     "networkDetailsTitle": "Network Details",
     "noOpenPorts": "No open ports detected.",
     "noSnmpData": "No SNMP data was collected — the device may not have responded, or SNMP was not probed. Check that the SNMP method is enabled and the community string is set on the discovery profile.",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Same device as {{name}}",
     "peek": {
       "manageTitle": "Manage this asset",
-      "manageDescription": "Identity, monitoring, linking and removal all live on the device page.",
-      "openDevicePage": "Open device page",
+      "manageDescription": "Identity, monitoring, linking and removal all live on the page of the asset.",
+      "openDevicePage": "Open network asset",
       "settings": "Settings…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Last seen · {{source}} {{age}}",
@@ -73,6 +73,7 @@
       "lastSeen": "Last seen"
     },
     "description": "Review assets detected in your environment.",
+    "search": "Search name, IP or MAC address",
     "empty": "No assets discovered yet.",
     "emptyFiltered": "No assets match the current filters.",
     "errors": {
@@ -198,15 +199,16 @@
       "description": "Configure network scope, scan methods, and scheduling settings.",
       "editTitle": "Edit Discovery Profile",
       "newTitle": "New Discovery Profile",
+      "unsaved": {
+        "title": "Discard unsaved changes?",
+        "message": "The changes to the discovery profile \"{{name}}\" are not saved. Closing the form discards them.",
+        "messageNew": "The new discovery profile is not saved. Closing the form discards it.",
+        "discard": "Discard changes",
+        "keep": "Keep editing",
+        "leave": "The changes to the discovery profile are not saved. Leave the page?"
+      },
       "updateProfile": "Update Profile",
       "updating": "Updating..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d ago",
-      "hoursAgo": "{{count}}h ago",
-      "justNow": "just now",
-      "minutesAgo": "{{count}}m ago",
-      "monthsAgo": "{{count}}mo ago"
     },
     "schedule": {
       "cron": "Cron schedule",
@@ -234,8 +236,8 @@
       "profileUpdated": "Discovery profile \"{{name}}\" updated",
       "profileDeleted": "Discovery profile \"{{name}}\" deleted",
       "profileMoved": "Profile moved to {{site}}.",
-      "assetsMoved_one": "{{count}} network device moved",
-      "assetsMoved_other": "{{count}} network devices moved",
+      "assetsMoved_one": "{{count}} network asset moved",
+      "assetsMoved_other": "{{count}} network assets moved",
       "agentLinksRemoved_one": "{{count}} agent link removed",
       "agentLinksRemoved_other": "{{count}} agent links removed",
       "monitorsReattached_one": "{{count}} monitor re-attached",
@@ -357,10 +359,10 @@
       "portScan": "TCP Port Scan"
     },
     "siteMove": {
-      "notice": "This profile will scan from the new site from now on. Devices it already discovered stay in the current site unless you move them.",
-      "moveAssets_one": "Also move the {{count}} network device this profile discovered to the new site",
-      "moveAssets_other": "Also move the {{count}} network devices this profile discovered to the new site",
-      "moveAssetsUnknown": "Also move the network devices this profile discovered to the new site"
+      "notice": "This profile will scan from the new site from now on. Network assets it already discovered stay in the current site unless you move them.",
+      "moveAssets_one": "Also move the {{count}} network asset this profile discovered to the new site",
+      "moveAssets_other": "Also move the {{count}} network assets this profile discovered to the new site",
+      "moveAssetsUnknown": "Also move the network assets this profile discovered to the new site"
     },
     "scanAgentHelp": {
       "automatic": "An online agent in this site with an address in one of the subnets is preferred.",

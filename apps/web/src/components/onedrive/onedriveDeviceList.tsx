@@ -59,7 +59,8 @@ export const ONEDRIVE_COLUMN_IDS = {
   lastReported: 'onedriveLastReported',
 } as const;
 
-export const ONEDRIVE_DEFAULT_COLUMNS: readonly string[] = ['hostname', ...Object.values(ONEDRIVE_COLUMN_IDS)];
+/** The list leaves the organization out by itself while one is selected. */
+export const ONEDRIVE_DEFAULT_COLUMNS: readonly string[] = ['hostname', 'organization', ...Object.values(ONEDRIVE_COLUMN_IDS)];
 
 const boolExport = (value: boolean | null | undefined) => (typeof value === 'boolean' ? String(value) : null);
 const countExport = (value: number | null | undefined) => (typeof value === 'number' ? value : null);

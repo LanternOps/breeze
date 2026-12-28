@@ -859,7 +859,7 @@
       "failing": "Polling is failing",
       "noAgent": "No agent can reach it",
       "noTemplate": "No SNMP template",
-      "assetMoved": "The device moved",
+      "assetMoved": "The printer moved",
       "neverPolled": "Not polled yet"
     },
     "supply": {
@@ -868,6 +868,7 @@
       "spaceLeft": "{{percent}} % space left",
       "level": "{{label}}: {{percent}} % left"
     },
+    "asOf": "As of {{date}}",
     "flags": {
       "lowToner": "Low toner",
       "noToner": "Out of toner"
@@ -892,7 +893,11 @@
       "noMatch": "No printers match these filters",
       "runsOutUnknown": "It is not known which printers run out in 14 days"
     },
-    "truncated": "Showing the first {{count}} printers. Pick an organization to see the rest.",
+    "truncated": "Showing the first {{count}} printers, and the figures above count only these.",
+    "narrow": {
+      "orgOrSite": "Pick an organization or a site to see all of it.",
+      "site": "Pick a site to see all of it."
+    },
     "error": "Could not load printers",
     "errors": {
       "forbidden": "You don't have access to printers in this scope."
@@ -936,13 +941,17 @@
       },
       "coverage": "{{covered}} of {{days}} days",
       "partial": "Readings begin {{date}}",
+      "withoutReadings_one": "{{count}} printer has no readings in this period and is not listed.",
+      "withoutReadings_other": "{{count}} printers have no readings in this period and are not listed.",
+      "withoutReadings_many": "{{count}} printers have no readings in this period and are not listed.",
       "break": {
         "reset": "Counter reset on {{date}}",
         "implausibleJump": "Counter jumped on {{date}}, not counted"
       },
       "empty": "No readings in this period",
-      "truncated": "Showing part of this report. Pick an organization to see the rest.",
-      "error": "Could not load the usage report"
+      "truncated": "Showing part of this report.",
+      "error": "Could not load the usage report",
+      "tooLarge": "This report is too large. Choose a shorter period (at most 366 days), or narrow it to one organization or site."
     },
     "csv": {
       "organization": "Organization",
@@ -966,6 +975,6 @@
       "replaced": "Supplies replaced",
       "notes": "Counter notes"
     },
-    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone. Pick an organization or a site to see the estimates."
+    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone."
   }
 }

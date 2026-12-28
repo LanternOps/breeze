@@ -3,9 +3,12 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type React
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { STATUS_CHIP, userStatusChip } from './statusChip';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { STATUS_CHIP, userStatusChip, userStatusLabel } from './statusChip';
+import type { AccessOption } from './AccessPicker';
+import OrgAccessCell from './OrgAccessCell';
 
-export type UserStatus = 'active' | 'invited' | 'suspended' | 'pending';
+export type UserStatus = 'active' | 'invited' | 'disabled';
 
 /**
  * #5690 — Admin → Users list MFA status column. Derived server-side
@@ -57,6 +60,8 @@ export type User = {
 
 type UserListProps = {
   users: User[];
+  /** Names the organizations in the column that rows with an organization reach add. */
+  organizations?: AccessOption[];
   /**
    * Whose users these are: the partner's own staff, also while a customer is
    * selected, or one organization's. Unset while the session is not read.
@@ -88,13 +93,6 @@ type UserListProps = {
   scrolledToUserIdRef?: MutableRefObject<string | null>;
 };
 
-const statusLabelKeys: Record<UserStatus, string> = {
-  active: 'userList.status.active',
-  invited: 'userList.status.invited',
-  suspended: 'userList.status.suspended',
-  pending: 'userList.status.pending',
-};
-
 const mfaStatusStyles: Record<MfaStatus, string> = {
   enrolled: STATUS_CHIP.success,
   pending: STATUS_CHIP.warning,
@@ -114,6 +112,7 @@ const byName = (a: User, b: User) =>
 
 export default function UserList({
   users,
+  organizations = [],
   owner,
   currentUserId,
   onInvite,
@@ -165,6 +164,7 @@ export default function UserList({
   }, [query, users]);
 
   const showSiteAccess = users.some(user => user.siteIds !== undefined);
+  const showOrgAccess = users.some(user => user.orgAccess !== undefined);
 
   const rowActions = (user: User): { key: string; node: ReactNode }[] => {
     const isSelf = user.id === currentUserId;
@@ -185,18 +185,19 @@ export default function UserList({
       ...(onResendInvite && user.status === 'invited'
         ? [button('resend-invite', t('userList.actions.resendInvite'), onResendInvite)]
         : []),
-      ...(onEdit ? [button('edit', editLabel ?? t('common:actions.edit'), onEdit)] : []),
+      ...(onEdit && !isSelf ? [button('edit', editLabel ?? t('common:actions.edit'), onEdit)] : []),
       ...(linkDevices && !isSelf
         ? [
             {
-              key: 'devices',
+              key: 'mobile-devices',
               node: (
                 <a
                   href={`/admin/users/${user.id}/devices`}
-                  className="text-sm font-medium text-primary hover:underline"
+                  data-testid={`user-mobile-devices-${user.id}`}
+                  className="whitespace-nowrap text-sm font-medium text-primary hover:underline"
                   title={t('userList.actions.manageMobileDevices')}
                 >
-                  {t('userList.actions.devices')}
+                  {t('userList.actions.mobileDevices')}
                 </a>
               ),
             },
@@ -265,6 +266,7 @@ export default function UserList({
               <th className="px-4 py-3">{t('userList.columns.email')}</th>
               <th className="px-4 py-3">{t('userList.columns.role')}</th>
               {showSiteAccess && <th className="px-4 py-3">{t('userList.columns.siteAccess')}</th>}
+              {showOrgAccess && <th className="px-4 py-3">{t('userInviteForm.orgAccess.title')}</th>}
               <th className="px-4 py-3">{t('common:labels.status')}</th>
               <th className="px-4 py-3">{t('userList.columns.mfaStatus')}</th>
               <th className="px-4 py-3">{t('userList.columns.lastLogin')}</th>
@@ -292,14 +294,19 @@ export default function UserList({
                       : t('userList.siteAccess.all')}
                   </td>
                 )}
+                {showOrgAccess && (
+                  <td className="px-4 py-3" data-testid={`user-orgs-${user.id}`}>
+                    <OrgAccessCell orgAccess={user.orgAccess} orgIds={user.orgIds ?? []} organizations={organizations} />
+                  </td>
+                )}
                 <td className="px-4 py-3">
                   <span
                     className={cn(
-                      'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium capitalize',
+                      'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium',
                       userStatusChip(user.status)
                     )}
                   >
-                    {statusLabelKeys[user.status as UserStatus] ? t(/* i18n-dynamic */ statusLabelKeys[user.status as UserStatus]) : user.status}
+                    {userStatusLabel(t, user.status)}
                   </span>
                 </td>
                 <td className="px-4 py-3">
@@ -312,7 +319,7 @@ export default function UserList({
                     >
                       {user.mfaStatus === 'pending' && user.mfaEnrollmentDeadline
                         ? t('userList.mfaStatus.pendingByDate', {
-                            date: new Date(user.mfaEnrollmentDeadline).toLocaleDateString(),
+                            date: formatDate(user.mfaEnrollmentDeadline),
                           })
                         : t(/* i18n-dynamic */ mfaStatusLabelKeys[user.mfaStatus])}
                     </span>
@@ -320,7 +327,7 @@ export default function UserList({
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{user.lastLogin}</td>
                 <td className="px-4 py-3 text-right">
-                  <div className={cn('flex items-center justify-end gap-2', onMoveToOrg && 'flex-wrap')}>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     {rowActions(user).map(({ key, node }, index, { length }) => (
                       // The separator stays with the action before it when the row wraps.
                       <span key={key} className="inline-flex items-center gap-2">
@@ -335,7 +342,7 @@ export default function UserList({
             })}
             {filteredUsers.length === 0 && (
               <tr className="border-t">
-                <td className="px-4 py-8 text-center text-sm text-muted-foreground" colSpan={showSiteAccess ? 8 : 7}>
+                <td className="px-4 py-8 text-center text-sm text-muted-foreground" colSpan={7 + Number(showSiteAccess) + Number(showOrgAccess)}>
                   {t('userList.empty')}
                 </td>
               </tr>

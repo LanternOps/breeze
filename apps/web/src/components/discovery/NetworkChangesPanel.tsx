@@ -126,6 +126,11 @@ export default function NetworkChangesPanel({
   const [linkRefused, setLinkRefused] = useState(false);
   const canLinkDevice = can('devices', 'write') && !linkRefused;
   const [detailEventId, setDetailEventId] = useState<string | null>(null);
+  const [startAtLink, setStartAtLink] = useState(false);
+  const openEvent = (id: string, atLink = false) => {
+    setStartAtLink(atLink);
+    setDetailEventId(id);
+  };
   const linkedDeviceIds = useMemo(
     () => [...new Set(changes.map((change) => change.linkedDeviceId).filter((id): id is string => !!id))],
     [changes]
@@ -500,7 +505,7 @@ export default function NetworkChangesPanel({
     <div className="flex items-center justify-end gap-2">
       <button
         type="button"
-        onClick={() => setDetailEventId(change.id)}
+        onClick={() => openEvent(change.id)}
         className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
       >
         <Info className="h-3.5 w-3.5" />
@@ -523,7 +528,7 @@ export default function NetworkChangesPanel({
       {canLinkDevice && (
         <button
           type="button"
-          onClick={() => setDetailEventId(change.id)}
+          onClick={() => openEvent(change.id, true)}
           className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
         >
           <Link2 className="h-3.5 w-3.5" />
@@ -972,6 +977,7 @@ export default function NetworkChangesPanel({
       <NetworkChangeDetailModal
         open={detailEvent !== null}
         event={detailEvent}
+        startAtLink={startAtLink}
         timezone={timezone}
         currentOrgId={currentOrgId}
         canAcknowledge={canAcknowledge}

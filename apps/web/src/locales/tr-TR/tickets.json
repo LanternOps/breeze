@@ -81,6 +81,7 @@
     "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
     "empty": "Bu cihaz için bilet yok.",
+    "newestShown": "{{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
     "status": {
       "new": "Yeni",
       "open": "Aç",

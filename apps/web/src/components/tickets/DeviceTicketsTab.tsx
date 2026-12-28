@@ -21,6 +21,7 @@ export default function DeviceTicketsTab(props: DeviceTicketsProps) {
 function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -37,6 +38,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
       if (res.ok) {
         const body = await res.json();
         setTickets((body.data ?? []) as TicketSummary[]);
+        setTotal(body.pagination?.total ?? 0);
       } else {
         setError(true);
       }
@@ -69,6 +71,12 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   }
 
   return (
+    <>
+    {total > tickets.length && (
+      <p className="px-4 py-2.5 text-sm text-muted-foreground">
+        {t('deviceTicketsTab.newestShown', { shown: tickets.length, count: total })}
+      </p>
+    )}
     <ul className="divide-y" data-testid="device-tickets-list">
       {tickets.map((ticket) => (
         <li key={ticket.id}>
@@ -90,5 +98,6 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
         </li>
       ))}
     </ul>
+    </>
   );
 }

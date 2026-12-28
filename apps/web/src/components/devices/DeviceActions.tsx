@@ -29,6 +29,7 @@ import {
 import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from "./list/deviceRecordActions";
 import { deviceMenuItems, POWER_IDS } from "./deviceRecordMenu";
 import { MenuSlot } from "./MenuSlot";
+import { LOCK_OFFLINE_WAIT_MINUTES } from "./lockEligibility";
 import { REBOOT_QUESTION, rebootTiming } from "./rebootQuestion";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { DelegateToOperatorButton } from "../aiOperator/DelegateToOperatorButton";
@@ -128,7 +129,7 @@ const NEEDS_STORED_ONLINE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceR
 ]);
 /** Actions whose question is asked here and waits for the device's state itself. */
 const ASKS_HERE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
-  "reboot", "reboot-safe-mode", "shutdown", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
+  "reboot", "reboot-safe-mode", "shutdown", "lock", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
   "restart-agent", "force-reboot",
 ]);
 
@@ -196,6 +197,8 @@ export interface DeviceMenuOnly {
   /** Entries that need the record's own page, or that the place offers beside the menu. */
   leaveOut?: readonly DeviceRegistryActionId[];
   defaultOpen?: boolean;
+  /** Devices of other organizations stand beside this one: the questions say whose it is. */
+  nameOrganization?: boolean;
   /** The device is being read again: nothing is sent before its state is known. */
   checking?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -206,6 +209,7 @@ type ModalType =
   | "reboot"
   | "reboot_safe_mode"
   | "shutdown"
+  | "lock"
   | "maintenance"
   | "decommission"
   | "clear-sessions"
@@ -228,9 +232,9 @@ function getModalConfig(
   // copy (#3987) because Remove asks a question rather than posing a yes/no.
   type: Exclude<ModalType, "none" | "decommission">,
   device: Device,
+  hostname: string,
   t: DeviceTranslation,
 ): ModalConfigEntry {
-  const hostname = deviceLabelWithHostname(device.displayName, device.hostname);
   switch (type) {
     case "reboot": {
       const question = REBOOT_QUESTION[rebootTiming(device)];
@@ -254,6 +258,16 @@ function getModalConfig(
         message: t("deviceActions.confirm.shutdown.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.shutdown.confirm"),
         variant: "destructive",
+      };
+    case "lock":
+      return {
+        title: t("deviceActions.confirm.lock.title"),
+        // An offline device is locked only if it comes back in time (#14375).
+        message: connectionStatus(device) === "online"
+          ? t("deviceActions.confirm.lock.message", { hostname })
+          : t("deviceActions.confirm.lock.messageOffline", { hostname, minutes: LOCK_OFFLINE_WAIT_MINUTES }),
+        confirmLabel: t("deviceActions.confirm.lock.confirm"),
+        variant: "warning",
       };
     // RMM-QA-176 D10: only EXIT still confirms. Entry needs a reason, a
     // duration and possibly a step-up factor, none of which a yes/no confirm
@@ -390,7 +404,7 @@ function DeviceRecordActions({
     .map((entry) => (POWER_IDS.includes(entry.id) && entry.id !== "reboot" && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
     .map((entry) => (NEEDS_STORED_ONLINE.has(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
-  const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
+  const deviceName = deviceLabelWithHostname(device.displayName, device.hostname, "", menuOnly?.nameOrganization ? device.orgName : undefined);
   const checking = menuOnly?.checking ?? false;
   /** Why the device's present state does not allow an action, if it does not. */
   const refusal = (id: DeviceRegistryActionId): string | undefined => {
@@ -450,6 +464,7 @@ function DeviceRecordActions({
       action === "reboot" ||
       action === "reboot_safe_mode" ||
       action === "shutdown" ||
+      action === "lock" ||
       // Entry falls THROUGH to the parent (see getModalConfig); only exit
       // confirms here.
       (action === "maintenance" && isInMaintenance(device)) ||
@@ -585,7 +600,7 @@ function DeviceRecordActions({
   const modalCfg =
     modalType === "none" || modalType === "decommission"
       ? null
-      : getModalConfig(modalType, device, t);
+      : getModalConfig(modalType, device, deviceName, t);
 
   // What a wide screen draws as a button or in the Power menu is left out of its
   // More actions. Its Power menu opens when an item in it can be used. It does not

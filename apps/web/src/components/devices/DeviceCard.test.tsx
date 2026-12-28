@@ -381,6 +381,27 @@ describe('DeviceCard list parity (#9037)', () => {
     expect(title).toHaveAttribute('title', 'Reception PC (edge-01)');
   });
 
+  it('the name opens the record of the device, without the click of the card', () => {
+    const onClick = vi.fn();
+    const { rerender } = render(<DeviceCard device={baseDevice} onClick={onClick} />);
+    const link = screen.getByRole('link', { name: 'edge-01' });
+    expect(link).toHaveAttribute('href', '/devices/device-1');
+    fireEvent.click(link);
+    expect(onClick).not.toHaveBeenCalled();
+    rerender(<DeviceCard device={{ ...baseDevice, deviceClass: 'network' }} />);
+    expect(screen.getByRole('link', { name: 'edge-01' })).toHaveAttribute('href', '/devices/network/device-1');
+    // A manual asset has no page.
+    rerender(<DeviceCard device={{ ...baseDevice, deviceClass: 'manual' }} />);
+    expect(screen.queryByRole('link', { name: 'edge-01' })).toBeNull();
+  });
+
+  it('names the customer only in a list of all organizations', () => {
+    const { rerender } = render(<DeviceCard device={baseDevice} showOrganization />);
+    expect(screen.getByRole('link', { name: 'Org One' })).toHaveAttribute('href', '/organizations/org-1');
+    rerender(<DeviceCard device={baseDevice} />);
+    expect(screen.queryByText('Org One')).toBeNull();
+  });
+
   it('falls back to the hostname when there is no display name', () => {
     render(<DeviceCard device={baseDevice} />);
     expect(screen.getByTestId('device-card-title-device-1')).toHaveTextContent('edge-01');
