@@ -377,7 +377,8 @@ export default function CommandPalette() {
   // jump anywhere) turns it back into a hard filter. The API checks both
   // against the caller's own access (#9612). null = All organizations.
   const selectedOrgId = useOrgStore((s) => s.currentOrgId);
-  const customerCount = useOrgStore((s) => s.organizations.length);
+  const organizations = useOrgStore((s) => s.organizations);
+  const customerCount = organizations.length;
   const [thisCustomerOnly, setThisCustomerOnly] = useState(false);
   // Only worth offering when there is more than one customer to choose between.
   const canNarrow = selectedOrgId !== null && customerCount > 1;
@@ -685,11 +686,13 @@ export default function CommandPalette() {
   const { pageItems, settingsItems, settingsFirst } = useMemo<{ pageItems: CommandItem[]; settingsItems: CommandItem[]; settingsFirst: boolean }>(() => {
     // Also while the server renders the header, where there is no location to read.
     if (!trimmedQuery) return { pageItems: [], settingsItems: [], settingsFirst: false };
-    const translate = (key: string, fallback: string) => t(/* i18n-dynamic */ key, { defaultValue: fallback }) as string;
+    const translate = (key: string, fallback: string, values?: Record<string, string>) =>
+      t(/* i18n-dynamic */ key, { defaultValue: fallback, ...values }) as string;
     const found = searchPalette(trimmedQuery, gateCtx, translate, {
       // The open record's tabs. Read per search: the palette stays mounted while pages change.
       pathname: window.location.pathname,
-      organizationId: selectedOrgId
+      organizationId: selectedOrgId,
+      organizationName: (id) => organizations.find((org) => org.id === id)?.name
     });
     const toItem = (category: 'pages' | 'settings') => (hit: PaletteIndexHit): CommandItem => ({
       key: `result:${category}:${hit.id}`,
@@ -705,7 +708,7 @@ export default function CommandPalette() {
       settingsItems: found.settings.map(toItem('settings')),
       settingsFirst: found.settingsFirst
     };
-  }, [trimmedQuery, gateCtx, selectedOrgId, t]);
+  }, [trimmedQuery, gateCtx, selectedOrgId, organizations, t]);
 
   const resultItemsByCategory = useMemo(() => {
     const grouped = CATEGORY_ORDER.reduce((acc, category) => {

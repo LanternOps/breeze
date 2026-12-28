@@ -925,6 +925,12 @@
       "numberHint": "{{mod}}1–9 to open",
       "thisCustomerOnly": "This customer only",
       "partnerWide": "Partner-wide",
+      "openThen": {
+        "device": "Open a device, then {{tab}}",
+        "policy": "Open a policy, then {{tab}}",
+        "baseline": "Open a baseline, then {{tab}}",
+        "organization": "Open the settings of an organization, then {{tab}}"
+      },
       "siteTabs": {
         "policies": "Configuration Policies",
         "details": "Details"

@@ -18,7 +18,8 @@ function textIn(locale: string, key: string): string | undefined {
   const value = path.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], cache.get(file));
   return typeof value === 'string' ? value : undefined;
 }
-const translateIn = (locale: string) => (key: string, fallback: string) => textIn(locale, key) ?? textIn('en', key) ?? fallback;
+const translateIn = (locale: string) => (key: string, fallback: string, values: Record<string, string> = {}) =>
+  (textIn(locale, key) ?? textIn('en', key) ?? fallback).replace(/{{(\w+)}}/g, (_all, name: string) => values[name] ?? '');
 
 const everything = [{ resource: '*', action: '*' }] as unknown as NavGateContext['permissions'];
 const ctx = (over: Partial<NavGateContext> = {}): NavGateContext => ({
@@ -83,6 +84,8 @@ describe('the first result for a word', () => {
     // Policies and baselines
     ['breeze defaults', '/configuration-policies/defaults'],
     ['defaults', '/configuration-policies/defaults'],
+    ['policy defaults', '/configuration-policies/defaults'],
+    ['default policies', '/configuration-policies/defaults'],
     ['baseline approvals', '/audit-baselines#approvals'],
     ['approvals', '/approvals'],
     ['components', '/flows'],
@@ -102,7 +105,8 @@ describe('the first result for a word', () => {
     ['sql server', '/backup#mssql'],
     ['hyper-v', '/backup#hyperv'],
     ['vault', '/backup#vault'],
-    ['sla', '/backup#sla'],
+    ['sla', '/settings/ticketing#priorities'],
+    ['backup sla', '/backup#sla'],
     ['verification', '/backup#verification'],
     ['bare metal', '/backup#recovery-bootstrap'],
     ['disaster recovery', '/dr'],
@@ -155,6 +159,14 @@ describe('the first result for a word', () => {
     expect(all('approvals').slice(0, 2)).toEqual(['/approvals', '/audit-baselines#approvals']);
   });
 
+  it('for "sla" is the one of tickets, with the one of backups among the pages and nothing about Slack', () => {
+    const { pages, settings } = search('sla');
+    expect(pages.map((hit) => hit.href)).toContain('/backup#sla');
+    expect(settings.map((hit) => hit.href)).not.toContain('/settings/partner#notifications');
+    expect(pages.map((hit) => hit.href)).not.toContain('/alerts/delivery');
+    expect(all('slack')).toEqual(expect.arrayContaining(['/settings/partner#notifications', '/alerts/delivery']));
+  });
+
   it('says which page a tab is in', () => {
     expect(first('held versions')).toMatchObject({ title: 'Held versions', description: 'Patches' });
     expect(first('webhooks')).toMatchObject({ title: 'Webhooks', description: 'Integrations' });
@@ -168,9 +180,11 @@ describe('a tab of a record', () => {
   });
 
   it.each([
-    ['boot performance', '/devices', 'Boot performance'],
-    ['wake on lan', '/configuration-policies', 'Wake on LAN'],
-    ['wol', '/configuration-policies', 'Wake on LAN'],
+    ['boot performance', '/devices', 'Open a device, then Boot performance'],
+    ['wake on lan', '/configuration-policies', 'Open a policy, then Wake on LAN'],
+    ['wol', '/configuration-policies', 'Open a policy, then Wake on LAN'],
+    ['apply baseline', '/audit-baselines', 'Open a baseline, then Apply'],
+    ['approval security', '/organizations', 'Open the settings of an organization, then Approval Security'],
     ['customer portal', undefined, undefined],
   ])('%s leads to the list a person chooses the record from', (query, href, description) => {
     const hit = first(query);
@@ -191,6 +205,26 @@ describe('a tab of a record', () => {
   it('opens the settings of the organization in the header from any page', () => {
     expect(first('audit retention', {}, { pathname: '/devices', organizationId: DEVICE })?.href)
       .toBe(`/settings/organizations/${DEVICE}#audit-retention`);
+  });
+
+  it.each(['branding', 'notifications', 'customer portal', 'event logs'])('of that organization comes after the own settings of the partner, for %s', (query) => {
+    const place = { pathname: '/devices', organizationId: DEVICE };
+    expect(first(query, {}, place)?.href).not.toContain('/settings/organizations/');
+    expect(first(query, {}, place, 'de-DE')?.href).not.toContain('/settings/organizations/');
+    expect(all(query, {}, place).some((href) => href.startsWith(`/settings/organizations/${DEVICE}#`))).toBe(true);
+  });
+
+  it('comes first while the settings of that organization are open', () => {
+    expect(first('branding', {}, { pathname: `/settings/organizations/${DEVICE}` })?.href).toBe(`/settings/organizations/${DEVICE}#branding`);
+  });
+
+  it('names the organization', () => {
+    const place = { pathname: '/devices', organizationId: DEVICE, organizationName: (id: string) => (id === DEVICE ? 'Acme' : undefined) };
+    expect(first('audit retention', {}, place)?.description).toBe('Organization Settings · Acme');
+  });
+
+  it('does not offer the domains of an organization: whether they open depends on a role that only the server knows', () => {
+    expect(all('domains', {}, { pathname: `/settings/organizations/${DEVICE}` })).not.toContain(`/settings/organizations/${DEVICE}#domains`);
   });
 
   it('comes after a page with the word', () => {
@@ -237,10 +271,40 @@ describe('a page the person may not open is not offered', () => {
     ['routing', '/settings/ticketing#routing', only('billing:manage')],
     ['time capture', '/settings/ticketing#timeTracking', only('billing:manage')],
     ['partner overview', '/partner', only('organizations:read')],
+    ['topology', '/discovery#topology', only('devices:read')],
+    ['baseline list', '/audit-baselines#baselines', only('devices:read', 'organizations:read')],
+    ['approvals', '/audit-baselines#approvals', only('devices:read', 'organizations:read')],
+    ['hyper-v', '/backup#hyperv', only('backup:read', 'devices:read')],
+    ['sql server', '/backup#mssql', only('backup:read', 'devices:read')],
+    ['backup encryption', '/backup#encryption', only('backup:read', 'devices:read')],
+    ['statuses', '/settings/ticketing#statuses', only('organizations:read')],
+    ['update rings', '/patches#rings', { getScope: () => 'organization' }],
+    ['ad-hoc report', '/reports/adhoc', only('reports:read', 'reports:write')],
     ['import tickets', '/tickets/import', only('tickets:read')],
   ])('%s: not %s', (query, href, over) => {
     expect(all(query)).toContain(href);
     expect(all(query, over)).not.toContain(href);
+  });
+
+  // Each case above hides one entry; its page stays, so the entry's own gate is what hides it.
+  it.each<[string, string, Partial<NavGateContext>]>([
+    ['discovery', '/discovery', only('devices:read')],
+    ['compliance baselines', '/audit-baselines', only('devices:read', 'organizations:read')],
+    ['backup', '/backup', only('backup:read', 'devices:read')],
+    ['ticketing', '/settings/ticketing', only('organizations:read')],
+    ['patches', '/patches', { getScope: () => 'organization' }],
+    ['reports', '/reports', only('reports:read', 'reports:write')],
+  ])('%s: still %s', (query, href, over) => {
+    expect(all(query, over)).toContain(href);
+  });
+
+  it.each([
+    ['topology', `/devices/${DEVICE}`, 'topology:read', ['devices:read']],
+    ['apply', `/audit-baselines/${DEVICE}`, 'audit:read', ['devices:read', 'organizations:read']],
+  ])('%s of an open record asks for the permission of its read', (query, pathname, needed, held) => {
+    const tabs = (...permissions: string[]) => all(query, only(...permissions), { pathname }).filter((href) => href.startsWith(`${pathname}#`));
+    expect(tabs(...held, needed)).toHaveLength(1);
+    expect(tabs(...held)).toEqual([]);
   });
 
   it('and one the person may open is: a technician who may triage finds the holding area', () => {

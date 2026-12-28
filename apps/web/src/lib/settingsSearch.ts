@@ -13,8 +13,8 @@ export interface SettingsSearchHit {
   rank: number;
 }
 
-/** Resolves an i18n key with an English fallback (`t(key, { defaultValue })`). */
-export type SettingsTranslate = (key: string, fallback: string) => string;
+/** Resolves an i18n key with an English fallback (`t(key, { defaultValue, ...values })`). */
+export type SettingsTranslate = (key: string, fallback: string, values?: Record<string, string>) => string;
 
 /**
  * Settings results for the Cmd+K palette (#8365). Built from the same

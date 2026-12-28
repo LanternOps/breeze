@@ -35,6 +35,8 @@ export function matchRank(query: string, { names, keywords = [], weak = [], tab,
   const lower = (texts: readonly (string | undefined)[]) => texts.flatMap((text) => (text ? [text.toLowerCase()] : []));
   const own = lower(names);
   const words = lower(keywords);
+  // Three letters or fewer are an abbreviation: "sla" is not the start of "Slack".
+  const has = (text: string) => (needle.length > 3 ? text.includes(needle) : text.split(/[^\p{L}\p{N}]+/u).includes(needle));
   const inName = own.some((name) => name.includes(needle));
   const isWord = words.includes(needle);
   if (own.includes(needle)) return generic ? RANK.genericName : tab ? RANK.tabName : RANK.name;
@@ -42,8 +44,11 @@ export function matchRank(query: string, { names, keywords = [], weak = [], tab,
   if (isWord) return RANK.keyword;
   if (own.some((name) => name.startsWith(needle))) return RANK.nameStart;
   if (inName) return RANK.nameInside;
-  if (words.some((word) => word.includes(needle))) return RANK.keywordPart;
-  return lower(weak).some((text) => text.includes(needle)) ? RANK.weak : null;
+  if (words.some(has)) return RANK.keywordPart;
+  return lower(weak).some(has) ? RANK.weak : null;
 }
+
+/** Puts a result behind one that matches as well, and before any that matches less. */
+export const AFTER_EQUALS = 0.25;
 
 export const byRank = (a: { rank: number }, b: { rank: number }): number => a.rank - b.rank;

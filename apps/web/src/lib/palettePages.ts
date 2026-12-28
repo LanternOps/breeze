@@ -37,13 +37,15 @@ const orgsRead = { resource: 'organizations', action: 'read' } as const;
 const billingManage = { resource: 'billing', action: 'manage' } as const;
 const aiAudit = { resource: 'ai_sessions', action: 'read_all' } as const;
 const ticketsRead = { resource: 'tickets', action: 'read' } as const;
+const topologyRead = { resource: 'topology', action: 'read' } as const;
+const auditRead = { resource: 'audit', action: 'read' } as const;
 const catalogRead = { resource: 'catalog', action: 'read' } as const;
 
 /** Pages that no menu links. */
 const UNLISTED_PAGES: readonly PaletteView[] = [
   // Fleet
   { parent: '/devices', href: '/devices/compare', feature: 'device_compare', name: 'Device Comparison', labelKey: 'pages:titles.devicesCompare', keywords: ['compare', 'compare devices', 'side by side'] },
-  { parent: '/configuration-policies', href: '/configuration-policies/defaults', name: 'Breeze Defaults', labelKey: 'pages:titles.configurationPoliciesDefaults', keywords: ['defaults', 'default policy', 'default settings', 'out of the box'] },
+  { parent: '/configuration-policies', href: '/configuration-policies/defaults', name: 'Breeze Defaults', labelKey: 'pages:titles.configurationPoliciesDefaults', keywords: ['defaults', 'policy defaults', 'default policy', 'default policies', 'default settings', 'out of the box'] },
   { parent: '/configuration-policies', href: '/configuration-policies/new', name: 'New Configuration Policy', labelKey: 'pages:titles.configurationPoliciesNew', keywords: ['new policy', 'create policy', 'add policy'], requiredPermission: { resource: 'devices', action: 'write' } },
   { parent: '/scripts', href: '/scripts/new', name: 'New Script', labelKey: 'pages:titles.scriptsNew', keywords: ['create script', 'add script', 'write script'], requiredPermission: { resource: 'scripts', action: 'write' } },
   { parent: '/jobs', href: '/jobs/new', name: 'New Job', labelKey: 'pages:titles.jobsNew', keywords: ['create job', 'add job', 'schedule script'], requiredPermission: { resource: 'automations', action: 'write' } },
@@ -110,7 +112,7 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/monitoring', href: '/monitoring#results', name: 'Results', labelKey: 'common:longTail.monitoring.MonitoringPage.tabs.results', keywords: ['check results', 'network checks'], generic: true },
   { parent: '/discovery', href: '/discovery#profiles', name: 'Profiles', labelKey: 'discovery:discoveryPage.tabs.profiles', keywords: ['discovery profiles', 'scan profiles', 'subnets'], generic: true },
   { parent: '/discovery', href: '/discovery#jobs', name: 'Jobs', labelKey: 'discovery:discoveryPage.tabs.jobs', keywords: ['discovery jobs', 'scan jobs'], generic: true },
-  { parent: '/discovery', href: '/discovery#topology', name: 'Topology', labelKey: 'discovery:discoveryPage.tabs.topology', keywords: ['network map', 'network diagram', 'network topology'] },
+  { parent: '/discovery', href: '/discovery#topology', name: 'Topology', labelKey: 'discovery:discoveryPage.tabs.topology', keywords: ['network map', 'network diagram', 'network topology'], requiredPermission: topologyRead },
   { parent: '/discovery', href: '/discovery#changes', name: 'Network changes', labelKey: 'discovery:discoveryPage.tabs.changes', keywords: ['new devices on network', 'rogue devices'] },
   { parent: '/discovery', href: '/discovery#baselines', name: 'Baselines', labelKey: 'discovery:discoveryPage.tabs.baselines', keywords: ['network baselines'], generic: true },
   // Security
@@ -126,17 +128,17 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/sensitive-data', href: '/sensitive-data#policies', name: 'Policies', labelKey: 'security:sensitiveDataSensitiveDataPage.tabs.policies', keywords: ['data discovery policies'], generic: true },
   { parent: '/cis-hardening', href: '/cis-hardening#baselines', name: 'Baselines', labelKey: 'security:cisHardeningCisHardeningPage.tabs.baselines', keywords: ['cis baselines'], generic: true },
   { parent: '/cis-hardening', href: '/cis-hardening#remediations', name: 'Remediations', labelKey: 'security:cisHardeningCisHardeningPage.tabs.remediations', keywords: ['remediation', 'cis remediation'] },
-  { parent: '/audit-baselines', href: '/audit-baselines#baselines', name: 'Baselines', labelKey: 'security:auditBaselinesAuditBaselinesPage.tabs.baselines', keywords: ['baseline list'], generic: true },
-  { parent: '/audit-baselines', href: '/audit-baselines#approvals', name: 'Approvals', labelKey: 'security:auditBaselinesAuditBaselinesPage.tabs.approvals', keywords: ['baseline approvals', 'approve baseline'] },
+  { parent: '/audit-baselines', href: '/audit-baselines#baselines', name: 'Baselines', labelKey: 'security:auditBaselinesAuditBaselinesPage.tabs.baselines', keywords: ['baseline list'], generic: true, requiredPermission: auditRead },
+  { parent: '/audit-baselines', href: '/audit-baselines#approvals', name: 'Approvals', labelKey: 'security:auditBaselinesAuditBaselinesPage.tabs.approvals', keywords: ['baseline approvals', 'approve baseline'], requiredPermission: auditRead },
   // Backup
   { parent: '/backup', href: '/backup#verification', name: 'Verification', labelKey: 'backup:backupTabs.verification', keywords: ['backup verification', 'test restore', 'restore test', 'integrity check'] },
   { parent: '/backup', href: '/backup#profiles', name: 'Profiles', labelKey: 'backup:backupTabs.profiles', keywords: ['backup profiles'], generic: true },
   { parent: '/backup', href: '/backup#snapshots', name: 'Snapshots', labelKey: 'backup:snapshotBrowser.snapshots', keywords: ['snapshot', 'restore points', 'recovery points'] },
   { parent: '/backup', href: '/backup#restore', name: 'Restore', labelKey: 'backup:backupTabs.restore', keywords: ['restore files', 'recover files', 'file recovery'] },
   { parent: '/backup', href: '/backup#mssql', name: 'SQL Server', labelKey: 'backup:backupJobList.kind.mssql', keywords: ['mssql', 'sql', 'sql backup', 'database backup'], feature: 'backup_mssql', requiredPermission: orgsRead },
-  { parent: '/backup', href: '/backup#hyperv', name: 'Hyper-V', labelKey: 'backup:backupJobList.kind.hyperv', keywords: ['hyperv', 'hyper v', 'virtual machines', 'vm backup'], feature: 'backup_hyperv' },
+  { parent: '/backup', href: '/backup#hyperv', name: 'Hyper-V', labelKey: 'backup:backupJobList.kind.hyperv', keywords: ['hyperv', 'hyper v', 'virtual machines', 'vm backup'], feature: 'backup_hyperv', requiredPermission: orgsRead },
   { parent: '/backup', href: '/backup#vault', name: 'Vault', labelKey: 'backup:backupTabs.vault', keywords: ['local vault', 'local backup', 'nas'], feature: 'backup_local_vault' },
-  { parent: '/backup', href: '/backup#sla', name: 'SLA', labelKey: 'backup:backupTabs.sla', keywords: ['backup sla', 'rpo', 'rto'], feature: 'backup_sla' },
+  { parent: '/backup', href: '/backup#sla', name: 'SLA', labelKey: 'backup:backupTabs.sla', keywords: ['backup sla', 'rpo', 'rto'], feature: 'backup_sla', generic: true },
   { parent: '/backup', href: '/backup#encryption', name: 'Encryption', labelKey: 'backup:backupTabs.encryption', keywords: ['backup encryption', 'backup keys'], generic: true, feature: 'backup_client_encryption', requiredPermission: orgsRead },
   { parent: '/backup', href: '/backup#recovery-bootstrap', name: 'Recovery Bootstrap', labelKey: 'backup:recoveryBootstrapTab.recoveryBootstrap', keywords: ['bare metal', 'bare-metal', 'bare metal recovery', 'bmr', 'recovery media', 'recovery usb', 'boot media'], feature: 'backup_bare_metal' },
   // AI
@@ -169,7 +171,7 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/integrations', href: '/integrations#webhooks', name: 'Webhooks', labelKey: 'integrations:integrationsPage.webhooks', keywords: ['webhook', 'outgoing webhook', 'http callback'], requiredPermission: { resource: 'webhooks', action: 'read' } },
   // Settings → Ticketing. The Templates tab is the catalogue's own entry.
   { parent: '/settings/ticketing', href: '/settings/ticketing#statuses', name: 'Statuses', labelKey: 'settings:ticketingSettingsTabs.statuses', keywords: ['ticket statuses', 'ticket status'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
-  { parent: '/settings/ticketing', href: '/settings/ticketing#priorities', name: 'Priorities & SLAs', labelKey: 'settings:ticketingSettingsTabs.prioritiesSLAs', keywords: ['ticket sla', 'priorities', 'response time', 'business hours'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#priorities', name: 'Priorities & SLAs', labelKey: 'settings:ticketingSettingsTabs.prioritiesSLAs', keywords: ['sla', 'ticket sla', 'priorities', 'response time', 'business hours'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
   { parent: '/settings/ticketing', href: '/settings/ticketing#categories', name: 'Categories', labelKey: 'settings:ticketingSettingsTabs.categories', keywords: ['ticket categories', 'ticket types'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
   { parent: '/settings/ticketing', href: '/settings/ticketing#routing', name: 'Routing', labelKey: 'settings:ticketingSettingsTabs.routing', keywords: ['ticket routing', 'auto assign', 'assignment rules'], requiredPermission: ticketsRead },
   { parent: '/settings/ticketing', href: '/settings/ticketing#forms', name: 'Intake Forms', labelKey: 'settings:ticketingSettingsTabs.intakeForms', keywords: ['ticket forms', 'forms', 'request form'], requiredPermission: ticketsRead },
@@ -270,6 +272,9 @@ export interface PaletteRecord {
   /** Name of the record's page, the second line of a result on the open record. */
   labelKey: string;
   name: string;
+  /** Second line of a result that opens the list, with the tab's name as `tab`. */
+  openThenKey: string;
+  openThen: string;
   tabs: readonly PaletteRecordTab[];
 }
 
@@ -287,7 +292,7 @@ const DEVICE_TABS: readonly PaletteRecordTab[] = [
   device('tickets', 'tickets', 'Tickets', undefined, { requiresModule: 'service_management' }),
   device('operator-tasks', 'operatorTasks', 'AI Tasks', undefined, { requiresAiOperatorTasks: true }),
   device('eventlog', 'eventLog', 'Event Log', ['device event log']),
-  { hash: 'topology', name: 'Topology', labelKey: 'topology:title' },
+  { hash: 'topology', name: 'Topology', labelKey: 'topology:title', requiredPermission: topologyRead },
   device('monitoring', 'monitoring', 'Monitoring', ['services', 'processes', 'service watch']),
   device('compliance', 'compliance', 'Compliance'),
   device('hardware', 'hardware', 'Hardware', ['serial number', 'motherboard', 'disks']),
@@ -345,10 +350,12 @@ const POLICY_FEATURES: Record<ConfigFeatureType, readonly [name: string, ...keyw
 const orgSetting = (hash: string, key: string, name: string, keywords?: readonly string[], more?: Partial<PaletteRecordTab>): PaletteRecordTab =>
   ({ hash, name, labelKey: `settings:orgSettingsPage.nav.${key}`, keywords, ...more });
 
-/** The tabs of an organization's settings. Contacts and Cloud tenants leave that page, so they are not among them. */
+/**
+ * The tabs of an organization's settings. Contacts and Cloud tenants leave that page, and whether Domains opens depends
+ * on a role that only the server knows, so they are not among them.
+ */
 const ORG_SETTINGS_TABS: readonly PaletteRecordTab[] = [
   orgSetting('general', 'general', 'General', undefined, { onRecordOnly: true }),
-  orgSetting('domains', 'domains', 'Domains', ['customer domains', 'email domain'], { partnerScopeOnly: true }),
   orgSetting('billing', 'billing', 'Billing', ['tax exempt', 'billing address'], { onRecordOnly: true }),
   orgSetting('pax8', 'pax8', 'Pax8', undefined, { onRecordOnly: true }),
   orgSetting('extensions', 'extensions', 'Extensions'),
@@ -370,6 +377,8 @@ export const ORG_SETTINGS_RECORD: PaletteRecord = {
   href: (id) => `/settings/organizations/${id}`,
   labelKey: 'pages:titles.settingsOrganizationsDetail',
   name: 'Organization Settings',
+  openThenKey: 'layout.search.openThen.organization',
+  openThen: 'Open the settings of an organization, then {{tab}}',
   tabs: ORG_SETTINGS_TABS,
 };
 
@@ -380,6 +389,8 @@ export const PALETTE_RECORDS: readonly PaletteRecord[] = [
     href: (id) => `/devices/${id}`,
     labelKey: 'pages:titles.devicesDetail',
     name: 'Device Details',
+    openThenKey: 'layout.search.openThen.device',
+    openThen: 'Open a device, then {{tab}}',
     tabs: DEVICE_TABS,
   },
   {
@@ -388,6 +399,8 @@ export const PALETTE_RECORDS: readonly PaletteRecord[] = [
     href: (id) => `/configuration-policies/${id}`,
     labelKey: 'pages:titles.configurationPoliciesDetail',
     name: 'Configuration Policy',
+    openThenKey: 'layout.search.openThen.policy',
+    openThen: 'Open a policy, then {{tab}}',
     tabs: CONFIG_FEATURE_TYPES.map((type) => {
       const [name, ...keywords] = POLICY_FEATURES[type];
       return {
@@ -404,10 +417,12 @@ export const PALETTE_RECORDS: readonly PaletteRecord[] = [
     href: (id) => `/audit-baselines/${id}`,
     labelKey: 'pages:titles.auditBaselinesDetail',
     name: 'Compliance Baseline',
+    openThenKey: 'layout.search.openThen.baseline',
+    openThen: 'Open a baseline, then {{tab}}',
     tabs: [
-      { hash: 'overview', name: 'Overview', labelKey: 'security:auditBaselinesBaselineDetailPage.tabs.overview', onRecordOnly: true },
-      { hash: 'compliance', name: 'Compliance', labelKey: 'security:auditBaselinesBaselineDetailPage.tabs.compliance', onRecordOnly: true },
-      { hash: 'apply', name: 'Apply', labelKey: 'security:auditBaselinesBaselineDetailPage.tabs.apply', keywords: ['apply baseline'] },
+      { hash: 'overview', name: 'Overview', labelKey: 'security:auditBaselinesBaselineDetailPage.tabs.overview', onRecordOnly: true, requiredPermission: auditRead },
+      { hash: 'compliance', name: 'Compliance', labelKey: 'security:auditBaselinesBaselineDetailPage.tabs.compliance', onRecordOnly: true, requiredPermission: auditRead },
+      { hash: 'apply', name: 'Apply', labelKey: 'security:auditBaselinesBaselineDetailPage.tabs.apply', keywords: ['apply baseline'], requiredPermission: auditRead },
     ],
   },
   ORG_SETTINGS_RECORD,

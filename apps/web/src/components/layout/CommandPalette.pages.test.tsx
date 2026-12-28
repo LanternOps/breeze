@@ -90,10 +90,10 @@ describe('CommandPalette: pages and tabs in no menu (#14905)', () => {
 
   it('puts Settings first when the better match is there', () => {
     open();
-    search('webhooks');
-    const sections = screen.getAllByTestId(/^palette-section-/).map((el) => el.dataset.testid);
-    expect(sections[0]).toBe('palette-section-settings');
-    expect(titlesIn('settings')[0]).toBe('Webhooks');
+    search('billing');
+    const sections = screen.getAllByTestId(/^palette-section-(pages|settings)$/).map((el) => el.dataset.testid);
+    expect(sections).toEqual(['palette-section-settings', 'palette-section-pages']);
+    expect(titlesIn('settings')[0]).toBe('Billing');
   });
 
   it('on an open device, the name of a tab switches to it', () => {
@@ -109,9 +109,27 @@ describe('CommandPalette: pages and tabs in no menu (#14905)', () => {
     open();
     search('boot performance');
     const hit = within(screen.getByTestId('palette-section-pages')).getByRole('button', { name: /Devices/ });
-    expect(hit).toHaveTextContent('Boot performance');
+    expect(hit).toHaveTextContent('Open a device, then Boot performance');
     fireEvent.click(hit);
     expect(navigateToMock).toHaveBeenCalledWith('/devices');
+  });
+});
+
+describe('CommandPalette: with an organization in the header', () => {
+  beforeEach(() => { useOrgStore.setState({ currentOrgId: ORG, organizations: [{ id: ORG, name: 'Acme' }] as never }); });
+  afterEach(() => { useOrgStore.setState({ organizations: [] }); });
+
+  it('Enter on "branding" opens the branding of the partner', () => {
+    open();
+    search('branding');
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(navigateToMock).toHaveBeenCalledWith('/settings/partner#branding');
+  });
+
+  it('says whose settings the others are', () => {
+    open();
+    search('branding');
+    expect(screen.getByTestId('palette-section-pages')).toHaveTextContent('Organization Settings · Acme');
   });
 });
 
@@ -135,6 +153,27 @@ describe('CommandPalette: Alert Correlations follows the switch of the organizat
     await waitFor(() => expect(read).toBe(true));
     await act(async () => {});
     search('correlations');
+    expect(titlesIn('pages')).not.toContain('Alert Correlations');
+  });
+
+  const asked = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).includes('ml-feature-flags')).length;
+
+  it('asks once, however often the palette is opened within a minute', async () => {
+    useOrgStore.setState({ currentOrgId: ORG });
+    open();
+    await act(async () => {});
+    act(() => { useUiStore.setState({ isCommandPaletteOpen: false }); });
+    await act(async () => { useUiStore.getState().openCommandPalette(); });
+    expect(asked()).toBe(1);
+  });
+
+  it('forgets the answer of the former organization', async () => {
+    useOrgStore.setState({ currentOrgId: ORG });
+    open();
+    search('correlations');
+    await waitFor(() => expect(titlesIn('pages')).toContain('Alert Correlations'));
+    correlation = () => new Promise(() => {});
+    act(() => { useOrgStore.setState({ currentOrgId: DEVICE }); });
     expect(titlesIn('pages')).not.toContain('Alert Correlations');
   });
 

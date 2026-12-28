@@ -4,7 +4,7 @@ import { SETTINGS_CATALOG } from './settingsCatalog';
 import { isNavGateVisible, navItemHref, type NavGate, type NavGateContext } from './navGates';
 import { searchSettingsCatalog, type SettingsTranslate } from './settingsSearch';
 import { isFeatureHiddenForViewer } from './featureMaturity';
-import { byRank, matchRank, RANK } from './paletteRank';
+import { AFTER_EQUALS, byRank, matchRank, RANK } from './paletteRank';
 import { ORG_SETTINGS_RECORD, PAGE_NAME_KEYS, PALETTE_RECORDS, PALETTE_VIEWS, type PaletteRecord } from './palettePages';
 
 /**
@@ -206,11 +206,7 @@ export interface PalettePlace {
   pathname?: string;
   /** The header's organization: its settings can be opened from anywhere. */
   organizationId?: string | null;
-}
-
-function openRecordId(record: PaletteRecord, place: PalettePlace): string | undefined {
-  const id = record.address.exec(place.pathname ?? '')?.[1];
-  return id ?? (record === ORG_SETTINGS_RECORD ? place.organizationId ?? undefined : undefined);
+  organizationName?: (id: string) => string | undefined;
 }
 
 /**
@@ -222,7 +218,9 @@ function searchRecordTabs(query: string, ctx: NavGateContext, translate: Setting
   for (const record of PALETTE_RECORDS) {
     const list = visibleParent(record.list, ctx, translate);
     if (!list) continue;
-    const id = openRecordId(record, place);
+    const openId = record.address.exec(place.pathname ?? '')?.[1];
+    const ofOrganization = record === ORG_SETTINGS_RECORD;
+    const id = openId ?? (ofOrganization ? place.organizationId ?? undefined : undefined);
     const found = record.tabs.flatMap((tab) => {
       if (!mayOpen(tab, ctx) || (tab.onRecordOnly && !id)) return [];
       const title = translate(tab.labelKey, tab.name);
@@ -230,13 +228,16 @@ function searchRecordTabs(query: string, ctx: NavGateContext, translate: Setting
       return rank === null ? [] : [{ tab, title, rank }];
     }).sort(byRank);
     if (id) {
-      const description = translate(record.labelKey, record.name);
+      const owner = ofOrganization ? place.organizationName?.(id) : undefined;
+      const description = [translate(record.labelKey, record.name), owner].filter(Boolean).join(' · ');
       hits.push(...found.map(({ tab, title, rank }) => {
         const href = `${record.href(id)}#${tab.hash}`;
-        return { id: href, title, description, href, rank };
+        // The header's organization is not what the person looks at: the
+        // partner's own setting of the same name goes first.
+        return { id: href, title, description, href, rank: openId ? rank : rank + AFTER_EQUALS };
       }));
     } else if (found[0] && found[0].rank <= RANK.nameStart && query.trim().length > 2) {
-      hits.push({ id: `${record.list}:${found[0].tab.hash}`, title: list.title, description: found[0].title, href: record.list, rank: RANK.recordList });
+      hits.push({ id: `${record.list}:${found[0].tab.hash}`, title: list.title, description: translate(record.openThenKey, record.openThen, { tab: found[0].title }), href: record.list, rank: RANK.recordList });
     }
   }
   return hits;
@@ -324,7 +325,7 @@ export function searchPartnerSettingsTabs(
     const title = translate(`settings:${tab.label}`, tab.key);
     const description = translate(`settings:${tab.description}`, '');
     const href = tab.kind === 'link' && tab.href ? tab.href : `/settings/partner#${tab.hash}`;
-    const rank = matchRank(query, { names: [title], keywords: PARTNER_SETTINGS_KEYWORDS[tab.hash], weak: [description], tab: true });
+    const rank = matchRank(query, { names: [title, tab.hash.replace(/-/g, ' ')], keywords: PARTNER_SETTINGS_KEYWORDS[tab.hash], weak: [description], tab: true });
     if (rank !== null) hits.push({ id: `partner-${tab.hash}`, title, description, href, rank });
   }
   return hits;
