@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import '@/lib/i18n';
@@ -25,16 +25,28 @@ interface Props {
 export default function CatalogImportDialog({ title, description, busy, onClose, testId, children }: Props) {
   const { t } = useTranslation('common');
   const headingId = useId();
-  const [priceTyped, setPriceTyped] = useState(false);
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: priceTyped, busy, onClose });
+  const contentRef = useRef<HTMLDivElement>(null);
+  const typedPrices = useRef(new Set<string>());
+  // A price is on screen while a price field still holds what was typed: a new
+  // search, or another term, takes it away.
+  const holdsTypedPrice = () =>
+    [...(contentRef.current?.querySelectorAll<HTMLInputElement>('input[type="number"]') ?? [])]
+      .some((field) => typedPrices.current.has(field.value));
+  const { requestClose: askToClose, discardDialog } = useDiscardGuard({ dirty: true, busy, onClose });
+  const requestClose = () => {
+    if (busy) return;
+    if (holdsTypedPrice()) askToClose();
+    else onClose();
+  };
 
   return (
     <>
       <Dialog open onClose={requestClose} title={title} labelledBy={headingId} maxWidth="2xl" alignTop>
         <div
+          ref={contentRef}
           data-testid={`${testId}-modal`}
           onChange={(event) => {
-            if (event.target instanceof HTMLInputElement && event.target.type === 'number') setPriceTyped(true);
+            if (event.target instanceof HTMLInputElement && event.target.type === 'number' && event.target.value !== '') typedPrices.current.add(event.target.value);
           }}
         >
           <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
