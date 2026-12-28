@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { utf8MaxBytes } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, gte, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db, runAfterDbContextCommit } from '../db';
@@ -20,6 +20,8 @@ import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
 } from '../services/partnerWideAccess';
 import { getPagination } from '../utils/pagination';
+import { escapeLike } from '../utils/sql';
+import { deviceSearchCondition } from './devices/searchFilter';
 import { CommandTypes, queueCommand } from '../services/commandQueue';
 import { enqueueSensitiveDataScan } from '../jobs/sensitiveDataJobs';
 import { publishEvent } from '../services/eventBus';
@@ -228,6 +230,8 @@ const reportQuerySchema = z.object({
   deviceId: z.string().guid().optional(),
   scanId: z.string().guid().optional(),
   orgId: z.string().guid().optional(),
+  /** Part of the file's path, or of the device's display name or hostname. */
+  search: z.string().trim().max(200).optional(),
 });
 
 const policyListQuerySchema = z.object({
@@ -767,6 +771,12 @@ sensitiveDataRoutes.get(
     if (query.dataType) conditions.push(eq(sensitiveDataFindings.dataType, query.dataType));
     if (query.deviceId) conditions.push(eq(sensitiveDataFindings.deviceId, query.deviceId));
     if (query.scanId) conditions.push(eq(sensitiveDataFindings.scanId, query.scanId));
+    if (query.search) {
+      conditions.push(or(
+        ilike(sensitiveDataFindings.filePath, `%${escapeLike(query.search)}%`),
+        deviceSearchCondition(query.search),
+      )!);
+    }
     const permissions = c.get('permissions') as UserPermissions | undefined;
     if (permissions?.allowedSiteIds) conditions.push(inArray(devices.siteId, permissions.allowedSiteIds));
 

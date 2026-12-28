@@ -192,6 +192,61 @@ describe('sensitive data reads honour the selected organization (#9681)', () => 
   }
 });
 
+describe('GET /sensitive-data/report?search=', () => {
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    whereCalls.length = 0;
+    app = new Hono();
+    app.route('/sensitive-data', sensitiveDataRoutes);
+  });
+
+  const read = (query: string, headers: Record<string, string> = {}) =>
+    app.request(`/sensitive-data/report${query}`, { headers });
+
+  it('narrows the total and the rows by the same condition, on top of the others', async () => {
+    const res = await read(`?search=${encodeURIComponent('  50%_a\\b ')}&orgId=${ORG_A}&risk=high`, { 'x-restrict-site': SITE_A });
+
+    expect(res.status).toBe(200);
+    const wheres = renderedWheres();
+    expect(wheres).toHaveLength(2);
+    expect(wheres[0]).toEqual(wheres[1]);
+    const { sql, params } = wheres[0]!;
+    expect(sql).toContain('("sensitive_data_findings"."file_path" ilike $');
+    expect(sql).toContain('"devices"."hostname" ilike $');
+    expect(sql).toContain('"devices"."display_name" ilike $');
+    // Trimmed, the wildcards of LIKE as plain characters.
+    expect(params.filter((value) => value === '%50\\%\\_a\\\\b%')).toHaveLength(3);
+    expect(sql).toContain('"sensitive_data_findings"."org_id" = $');
+    expect(sql).toContain('"sensitive_data_findings"."org_id" in (');
+    expect(sql).toContain('"devices"."site_id" in (');
+    expect(params).toEqual(expect.arrayContaining([ORG_A, SITE_A, 'high']));
+  });
+
+  it('searches the path and the names of the device only', async () => {
+    await read('?search=card');
+    const { sql } = renderedWheres()[0]!;
+    expect(sql.match(/ ilike /g)).toHaveLength(3);
+    for (const column of ['remediation_metadata', 'pattern_id', 'file_owner']) expect(sql).not.toContain(column);
+  });
+
+  it.each(['', '?search=', '?search=%20%20'])('asks as before without a text (%j)', async (query) => {
+    expect((await read(query)).status).toBe(200);
+    for (const where of renderedWheres()) {
+      expect(where.sql).toBe('"sensitive_data_findings"."org_id" in ($1, $2)');
+      expect(where.params).toEqual([ORG_A, ORG_B]);
+    }
+  });
+
+  it('takes 200 characters after trimming and refuses 201', async () => {
+    expect((await read(`?search=%20${'a'.repeat(200)}%20`)).status).toBe(200);
+    selectMock.mockClear();
+    expect((await read(`?search=${'a'.repeat(201)}`)).status).toBe(400);
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+});
+
 // Policies: the web client never sends a body orgId; fetchWithAuth appends the
 // header switcher's ?orgId= query param instead. Create must resolve the target
 // org from that (validated) query param, and the list must narrow to it.
