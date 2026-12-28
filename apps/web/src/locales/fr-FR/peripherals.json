@@ -30,6 +30,7 @@
     "to": "Au",
     "period": {
       "lastDay": "Les dernières 24 heures sont affichées. Choisissez des dates pour voir d’autres jours.",
+      "oneDay": "Seul ce jour est affiché. Choisissez un premier jour pour en voir davantage.",
       "order": "Le premier jour est après le dernier. Choisissez un premier jour antérieur.",
       "tooLong": "Au plus {{days}} jours peuvent être affichés à la fois. Choisissez une période plus courte."
     },
@@ -93,6 +94,7 @@
     "createPolicy": "Créer une politique",
     "more": "Les {{shown}} premières politiques sur {{total}} sont affichées. Utilisez les filtres pour trouver les autres.",
     "notListed": "La politique que vous avez ouverte n’est pas dans cette liste. Un filtre la masque peut-être, ou elle a été supprimée.",
+    "openFailed": "Impossible d’ouvrir la politique",
     "empty": "Aucune politique périphérique n’a été trouvée. Créez-en un pour commencer.",
     "columns": {
       "deviceClass": "Classe de dispositifs",

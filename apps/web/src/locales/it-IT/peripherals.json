@@ -30,6 +30,7 @@
     "to": "Al",
     "period": {
       "lastDay": "Sono mostrate le ultime 24 ore. Scegli le date per vedere altri giorni.",
+      "oneDay": "È mostrato solo quel giorno. Scegli un primo giorno per vedere di più.",
       "order": "Il primo giorno è successivo all’ultimo. Scegli un primo giorno precedente.",
       "tooLong": "È possibile mostrare al massimo {{days}} giorni alla volta. Scegli un periodo più breve."
     },
@@ -93,6 +94,7 @@
     "createPolicy": "Crea criterio",
     "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. Usa i filtri per trovare gli altri.",
     "notListed": "Il criterio aperto non è in questo elenco. Forse un filtro lo nasconde oppure è stato rimosso.",
+    "openFailed": "Impossibile aprire il criterio",
     "empty": "Nessun criterio per periferiche trovato. Creane uno per iniziare.",
     "columns": {
       "deviceClass": "Classe dispositivo",

@@ -30,6 +30,7 @@
     "to": "Bis",
     "period": {
       "lastDay": "Es werden die letzten 24 Stunden angezeigt. Wählen Sie ein Datum, um andere Tage zu sehen.",
+      "oneDay": "Es wird nur dieser Tag angezeigt. Wählen Sie einen ersten Tag, um mehr zu sehen.",
       "order": "Der erste Tag liegt nach dem letzten. Wählen Sie einen früheren ersten Tag.",
       "tooLong": "Es können höchstens {{days}} Tage auf einmal angezeigt werden. Wählen Sie einen kürzeren Zeitraum."
     },
@@ -93,6 +94,7 @@
     "createPolicy": "Richtlinie erstellen",
     "more": "Es werden die ersten {{shown}} von {{total}} Richtlinien angezeigt. Mit den Filtern finden Sie die übrigen.",
     "notListed": "Die geöffnete Richtlinie steht nicht in dieser Liste. Möglicherweise blendet ein Filter sie aus, oder sie wurde entfernt.",
+    "openFailed": "Die Richtlinie konnte nicht geöffnet werden",
     "empty": "Keine Peripheriegeräterichtlinien gefunden. Zunächst eine Richtlinie erstellen.",
     "columns": {
       "deviceClass": "Geräteklasse",

@@ -6,6 +6,7 @@ import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { runAction, ActionError } from "@/lib/runAction";
 import type { PeripheralPolicy } from "./peripheralView";
 import { useTranslation } from "react-i18next";
+import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { Drawer } from "../shared/Drawer";
 
@@ -165,7 +166,7 @@ export default function PeripheralPolicyForm({
     }
 
     try {
-      await runAction({
+      surfaceSyncWarning(await runAction({
         request: () =>
           fetchWithAuth("/peripherals/policies", {
             method: "POST",
@@ -175,7 +176,7 @@ export default function PeripheralPolicyForm({
         successMessage: isEdit
           ? t("peripheralPolicyForm.saved.updated")
           : t("peripheralPolicyForm.saved.created"),
-      });
+      }));
       onClose(true);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;

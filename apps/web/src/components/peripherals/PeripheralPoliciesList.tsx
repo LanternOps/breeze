@@ -16,7 +16,7 @@ import { RowOrganization, useShowRowOrganization } from "../security/RowOrganiza
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import HashLink from "../shared/HashLink";
 import { PERIPHERAL_TABS, policyHash, useMayChangePolicy, type PeripheralPolicy } from "./peripheralView";
-import { MissingValue, NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
+import { ErrorState, MissingValue, NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
 
 /** The most policies one answer holds. */
 const MOST = 500;
@@ -68,10 +68,13 @@ export default function PeripheralPoliciesList() {
   }, { keepOnFailure: ({ policies }) => policies.length > 0 });
   const clearFilters = () => setParams({ class: null, action: null, active: null });
 
-  // The open form keeps the policy it was opened for, also when the list is read again.
+  // The form opens with the policy as it is stored now: a row of the list may be older than a
+  // colleague's change, and saving it would undo that. It keeps this one while it is open.
+  const inList = read.data?.policies.some(({ id }) => id === openId);
+  const stored = useRead(canWrite && openId ? `/peripherals/policies/${encodeURIComponent(openId)}` : null, async (url, signal) =>
+    (await readBody<{ data: PeripheralPolicy }>(await fetchWithAuth(url, { signal }))).data);
   const opened = useRef<PeripheralPolicy | null>(null);
-  const inList = read.data?.policies.find(({ id }) => id === openId);
-  if (opened.current?.id !== openId) opened.current = inList ?? null;
+  if (opened.current?.id !== openId) opened.current = stored.data?.id === openId ? stored.data : null;
   const editing = opened.current && mayChange(opened.current) ? opened.current : null;
 
   const handleFormClose = (refresh?: boolean) => {
@@ -82,13 +85,23 @@ export default function PeripheralPoliciesList() {
 
   const switchPolicy = async () => {
     if (!switching || busy) return;
-    const { id, name, deviceClass, action, isActive } = switching;
+    const { id, name, isActive } = switching;
+    // Switching on sends the whole rule, so it is read first: the row may be older than the policy.
+    const switchOn = async () => {
+      const now = await fetchWithAuth(`/peripherals/policies/${id}`);
+      if (!now.ok) return now;
+      const { data } = (await now.json()) as { data: PeripheralPolicy };
+      return fetchWithAuth("/peripherals/policies", {
+        method: "POST",
+        body: JSON.stringify({ id, name: data.name, deviceClass: data.deviceClass, action: data.action, isActive: true }),
+      });
+    };
     setBusy(true);
     try {
       surfaceSyncWarning(await runAction({
         request: () => isActive
           ? fetchWithAuth(`/peripherals/policies/${id}/disable`, { method: "POST" })
-          : fetchWithAuth("/peripherals/policies", { method: "POST", body: JSON.stringify({ id, name, deviceClass, action, isActive: true }) }),
+          : switchOn(),
         errorFallback: t("peripheralPolicyForm.errors.save"),
         successMessage: t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${isActive ? "offDone" : "onDone"}`, { name }),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
@@ -209,7 +222,7 @@ export default function PeripheralPoliciesList() {
           )
         ) : (
       <div className="space-y-2">
-      {openId && !inList && !opened.current && <p role="status" className="text-sm text-muted-foreground">{t("peripheralPoliciesList.notListed")}</p>}
+      {openId && !inList && !canWrite && <p role="status" className="text-sm text-muted-foreground">{t("peripheralPoliciesList.notListed")}</p>}
       <div className="rounded-lg border bg-card shadow-xs">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y">
@@ -243,7 +256,7 @@ export default function PeripheralPoliciesList() {
                     <td className="px-4 py-3 font-medium">
                       <div className="flex items-center gap-2">
                         {mayChange(policy)
-                          ? <HashLink hash={policyHash(policy.id)} className="text-primary hover:underline">{policy.name}</HashLink>
+                          ? <HashLink hash={policyHash(policy.id, window.location.hash)} className="text-primary hover:underline">{policy.name}</HashLink>
                           : <span>{policy.name}</span>}
                         {policy.orgId === null && (
                           <span
@@ -332,6 +345,9 @@ export default function PeripheralPoliciesList() {
         )}
       </ReadRegion>
 
+      {stored.error && !editing && (
+        <ErrorState title={t("peripheralPoliciesList.openFailed")} onRetry={stored.reload} testId="peripheral-policy-open-error" />
+      )}
       {(creating || editing) && (
         <PeripheralPolicyForm
           key={editing?.id ?? "new"}

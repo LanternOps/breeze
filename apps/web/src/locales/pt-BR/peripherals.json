@@ -30,6 +30,7 @@
     "to": "Até",
     "period": {
       "lastDay": "Mostrando as últimas 24 horas. Escolha datas para ver outros dias.",
+      "oneDay": "Mostrando apenas esse dia. Escolha um primeiro dia para ver mais.",
       "order": "O primeiro dia é posterior ao último. Escolha um primeiro dia anterior.",
       "tooLong": "É possível mostrar no máximo {{days}} dias de cada vez. Escolha um período mais curto."
     },
@@ -93,6 +94,7 @@
     "createPolicy": "Criar política",
     "more": "Mostrando as primeiras {{shown}} de {{total}} políticas. Use os filtros para encontrar as outras.",
     "notListed": "A política que você abriu não está nesta lista. Um filtro pode ocultá-la ou ela foi removida.",
+    "openFailed": "Não foi possível abrir a política",
     "empty": "Nenhuma política de periféricos encontrada. Crie uma para começar.",
     "columns": {
       "deviceClass": "Classe do dispositivo",

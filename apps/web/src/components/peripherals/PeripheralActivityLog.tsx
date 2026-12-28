@@ -13,7 +13,7 @@ import { useDeviceFacts } from "../incidents/useDeviceNames";
 import { useDeviceConnect } from "../remote/useDeviceConnect";
 import { RowDevice } from "../security/RowDevice";
 import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
-import AllowPeripheralDialog, { peripheralName, type BlockedPeripheral } from "./AllowPeripheralDialog";
+import AllowPeripheralDialog, { allowChoices, peripheralName, type BlockedPeripheral } from "./AllowPeripheralDialog";
 import { PERIPHERAL_TABS, policyHash, useMayChangePolicy } from "./peripheralView";
 import { rowsIn } from "../security/readListBody";
 import { useListPaging } from "../security/useListPaging";
@@ -93,7 +93,7 @@ export default function PeripheralActivityLog() {
     if (filterEventType) params.set("eventType", filterEventType);
     if (filterPeripheralType)
       params.set("peripheralType", filterPeripheralType);
-    if (filterVendor) params.set("vendor", filterVendor);
+    if (filterVendor) params.set("vendor", filterVendor.trim());
     if (period.start) params.set("start", period.start);
     if (period.end) params.set("end", period.end);
     params.set("limit", String(limit));
@@ -163,7 +163,8 @@ export default function PeripheralActivityLog() {
         <div className="flex h-9 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
           <SearchBox
             value={filterVendor}
-            onChange={(vendor) => setFilter({ vendor: vendor.trim() || null })}
+            // Kept as typed: trimmed here, a pause would eat the space before the next word.
+            onChange={(vendor) => setFilter({ vendor: vendor.trim() ? vendor : null })}
             scope={t("peripheralActivityLog.vendorExact")}
             testId="peripheral-activity-vendor"
           />
@@ -174,7 +175,7 @@ export default function PeripheralActivityLog() {
             <input
               type="date"
               value={day}
-              onChange={(e) => setFilter({ ...(key === "to" && !filterFrom ? { from: e.target.value || null } : {}), [key]: e.target.value || null })}
+              onChange={(e) => setFilter({ [key]: e.target.value || null })}
               className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </label>
@@ -195,8 +196,10 @@ export default function PeripheralActivityLog() {
         </p>
       ) : (
       <>
-      {params && !filterFrom && !filterTo && (
-        <p className="text-sm text-muted-foreground">{t("peripheralActivityLog.period.lastDay")}</p>
+      {params && !filterFrom && (
+        <p className="text-sm text-muted-foreground">
+          {filterTo ? t("peripheralActivityLog.period.oneDay") : t("peripheralActivityLog.period.lastDay")}
+        </p>
       )}
       <ReadRegion
         read={read}
@@ -296,7 +299,7 @@ export default function PeripheralActivityLog() {
                     </td>
                     {mayWrite && (
                       <td className="sticky right-0 bg-card px-4 py-1.5 text-right">
-                        {event.eventType === "blocked" && event.policyId && peripheralName({ ...event, policyId: event.policyId }) && (
+                        {event.eventType === "blocked" && event.policyId && allowChoices({ ...event, policyId: event.policyId }).length > 0 && (
                           <button
                             type="button"
                             onClick={() => setAllowing({ policyId: event.policyId!, vendor: event.vendor, product: event.product, serialNumber: event.serialNumber })}

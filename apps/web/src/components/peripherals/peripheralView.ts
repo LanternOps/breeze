@@ -1,4 +1,5 @@
 import { useAuthStore } from '../../stores/auth';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePermissions } from '../../lib/permissions';
 
 export const PERIPHERAL_TABS = ['policies', 'activity'] as const;
@@ -18,8 +19,11 @@ export interface PeripheralPolicy {
   createdAt?: string;
 }
 
-/** The address of a policy: the policies tab with that one open. */
-export const policyHash = (policyId: string) => `#policies&policy=${encodeURIComponent(policyId)}`;
+/** The address of a policy: the policies tab with that one open, and with the filters of `list` when it stands in that list. */
+export const policyHash = (policyId: string, list = '#policies') => {
+  const hash = writeHashKeys(list || '#policies', { policy: [policyId] }, PERIPHERAL_TABS);
+  return parseHashGrammar(hash, PERIPHERAL_TABS).tab ? hash : `#policies&${hash.slice(1)}`;
+};
 
 /** Who may change a policy: a partner-wide one asks for more than the permission. */
 export function useMayChangePolicy(): { mayWrite: boolean; mayChange: (policy: Pick<PeripheralPolicy, 'orgId'>) => boolean } {

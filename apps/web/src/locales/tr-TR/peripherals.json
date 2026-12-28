@@ -30,6 +30,7 @@
     "to": "Bitiş",
     "period": {
       "lastDay": "Son 24 saat gösteriliyor. Başka günleri görmek için tarih seçin.",
+      "oneDay": "Yalnızca o gün gösteriliyor. Daha fazlasını görmek için bir ilk gün seçin.",
       "order": "İlk gün son günden sonra. Daha erken bir ilk gün seçin.",
       "tooLong": "Bir seferde en fazla {{days}} gün gösterilebilir. Daha kısa bir dönem seçin."
     },
@@ -93,6 +94,7 @@
     "createPolicy": "Politika Oluştur",
     "more": "{{total}} politikadan ilk {{shown}} tanesi gösteriliyor. Diğerlerini bulmak için filtreleri kullanın.",
     "notListed": "Açtığınız politika bu listede yok. Bir filtre onu gizliyor olabilir veya kaldırılmış olabilir.",
+    "openFailed": "Politika açılamadı",
     "empty": "Çevre birimi politikası bulunamadı. Başlamak için bir tane oluşturun.",
     "columns": {
       "deviceClass": "Cihaz Sınıfı",

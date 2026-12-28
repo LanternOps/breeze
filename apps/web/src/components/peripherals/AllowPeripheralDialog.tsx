@@ -18,6 +18,10 @@ export interface BlockedPeripheral {
 export const peripheralName = ({ vendor, product, serialNumber }: BlockedPeripheral) =>
   [vendor, product].filter(Boolean).join(' ') || serialNumber || '';
 
+/** What can be named for one peripheral or one model. A vendor or a product alone would let far more through. */
+export const allowChoices = ({ vendor, product, serialNumber }: BlockedPeripheral): Array<'one' | 'model'> =>
+  [...(serialNumber ? ['one' as const] : []), ...(vendor && product ? ['model' as const] : [])];
+
 /** Lets a blocked peripheral through: an exception in the policy that stopped it. */
 export default function AllowPeripheralDialog({ blocked, onClose }: { blocked: BlockedPeripheral; onClose: () => void }) {
   const { t } = useTranslation('peripherals');
@@ -26,7 +30,7 @@ export default function AllowPeripheralDialog({ blocked, onClose }: { blocked: B
   const { mayChange } = useMayChangePolicy();
   const { policyId, vendor, product, serialNumber } = blocked;
   const model = [vendor, product].filter(Boolean).join(' ');
-  const choices = [...(serialNumber ? ['one' as const] : []), ...(model ? ['model' as const] : [])];
+  const choices = allowChoices(blocked);
   const [chosen, setChosen] = useState(choices[0]);
   const [saving, setSaving] = useState(false);
   const read = useRead(`/peripherals/policies/${policyId}`, async (url, signal) =>

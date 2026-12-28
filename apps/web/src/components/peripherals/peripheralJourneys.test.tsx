@@ -103,8 +103,10 @@ describe('Peripheral policies', () => {
 
   it('offers no change of a partner-wide policy to someone who may not manage those', async () => {
     routes['/peripherals/policies'] = () => reply({ data: [{ ...policy, orgId: null }], pagination: { total: 1 } });
+    routes['/peripherals/policies/pol-1'] = () => reply({ data: { ...policy, orgId: null } });
     openAt('#policies&policy=pol-1');
     expect((await screen.findByText('Block sticks')).closest('tr')).toHaveAttribute('aria-current', 'true');
+    await waitFor(() => expect(sent('GET').map(({ url }) => url)).toContain('/peripherals/policies/pol-1'));
     expect(screen.queryByRole('button', { name: /Switch off/ })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -117,7 +119,40 @@ describe('Peripheral policies', () => {
   });
 });
 
+describe('Peripheral policies, as they are now', () => {
+  it('opens and switches on the stored policy, not the older row of the list', async () => {
+    const stored = { ...policy, isActive: false, action: 'read_only', exceptions: [{ vendor: 'Acme', allow: true }] };
+    routes['/peripherals/policies'] = (_url, init) => reply({ data: init?.method === 'POST' ? stored : [{ ...policy, isActive: false }], pagination: { total: 1 } });
+    routes['/peripherals/policies/pol-1'] = () => reply({ data: stored });
+    const page = openAt('#policies&policy=pol-1');
+    expect(await screen.findByLabelText('Vendor')).toHaveValue('Acme');
+    page.unmount();
+    openAt('#policies');
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch on Block sticks' }));
+    fireEvent.click(await screen.findByTestId('peripheral-policy-switch-confirm'));
+    await waitFor(() => expect(sent('POST').map(({ body }) => body.action)).toEqual(['read_only']));
+  });
+
+  it('keeps the filters while a policy is opened and closed', async () => {
+    openAt('#policies&action=block');
+    expect(await screen.findByRole('link', { name: 'Block sticks' })).toHaveAttribute('href', '#policies&action=block&policy=pol-1');
+  });
+
+  it('says that a policy could not be opened', async () => {
+    routes['/peripherals/policies/pol-1'] = () => reply({ error: 'No' }, 500);
+    openAt('#policies&policy=pol-1');
+    expect(await screen.findByTestId('peripheral-policy-open-error')).toBeInTheDocument();
+  });
+});
+
 describe('Peripheral policy form', () => {
+  it('passes on that the devices were not told of the change', async () => {
+    routes['/peripherals/policies'] = () => reply({ data: policy, warning: 'Not distributed yet' });
+    render(<PeripheralPolicyForm policy={policy} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Update Policy/ }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'Not distributed yet' }));
+  });
+
   it('names the exception that says nothing to match, and saves nothing', async () => {
     render(<PeripheralPolicyForm policy={policy} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Add Exception/ }));
@@ -197,6 +232,32 @@ describe('Peripheral activity', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Allow this peripheral/ }));
     expect(await within(await screen.findByRole('dialog')).findByText(/all organizations/)).toBeInTheDocument();
     expect(screen.queryByTestId('peripheral-allow-confirm')).toBeNull();
+  });
+
+  it.each([
+    ['vendor', { product: undefined, serialNumber: undefined }],
+    ['product', { vendor: undefined, serialNumber: undefined }],
+  ])('does not offer to allow when only the %s is known: that would let far more through', async (_known, less) => {
+    routes['/peripherals/activity'] = () => reply({ data: [{ ...event, ...less }], pagination: { total: 1 } });
+    openAt('#activity');
+    await screen.findByRole('link', { name: 'Block sticks' });
+    expect(screen.queryByRole('button', { name: /Allow this peripheral/ })).toBeNull();
+  });
+
+  it('reads an end without a start as that one day, says so, and does not fill in the start', async () => {
+    openAt('#activity');
+    fireEvent.change(await screen.findByLabelText('To'), { target: { value: '2026-03-05' } });
+    expect(await screen.findByText(/only that day/)).toBeInTheDocument();
+    expect(screen.getByLabelText('From')).toHaveValue('');
+    await waitFor(() => expect(activityReads().at(-1)!.get('start')).toBe(new Date('2026-03-05T00:00:00').toISOString()));
+  });
+
+  it('keeps the space of a vendor that is still being typed', async () => {
+    openAt('#activity');
+    const vendor = await screen.findByRole('textbox', { name: /Vendor/ });
+    fireEvent.change(vendor, { target: { value: 'Acme ' } });
+    await waitFor(() => expect(activityReads().at(-1)!.get('vendor')).toBe('Acme'));
+    expect(vendor).toHaveValue('Acme ');
   });
 
   it('offers a viewer nothing to allow', async () => {

@@ -30,6 +30,7 @@
     "to": "To",
     "period": {
       "lastDay": "Showing the last 24 hours. Choose dates to see other days.",
+      "oneDay": "Showing only that day. Choose a first day to see more.",
       "order": "The first day is after the last day. Choose an earlier first day.",
       "tooLong": "At most {{days}} days can be shown at once. Choose a shorter period."
     },
@@ -93,6 +94,7 @@
     "createPolicy": "Create Policy",
     "more": "Showing the first {{shown}} of {{total}} policies. Use the filters to find the others.",
     "notListed": "The policy you opened is not in this list. It may be hidden by a filter, or it was removed.",
+    "openFailed": "The policy could not be opened",
     "empty": "No peripheral policies found. Create one to get started.",
     "columns": {
       "deviceClass": "Device Class",
