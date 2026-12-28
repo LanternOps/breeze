@@ -13,8 +13,14 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigat
 
 import { i18n, loadLocale } from '@/lib/i18n';
 import { useAuthStore } from '../../stores/auth';
-import S1ThreatList from './S1ThreatList';
+import S1ThreatListOfPage from './S1ThreatList';
+import { useS1Quarantine } from './edr/useS1Quarantine';
 import { hasThreatRequest } from './threatRequests';
+
+/** The list with what the page keeps for it. */
+function S1ThreatList() {
+  return <S1ThreatListOfPage quarantine={useS1Quarantine()} />;
+}
 
 const signIn = (...permissions: Array<[string, string]>) =>
   useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);

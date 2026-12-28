@@ -89,3 +89,9 @@ export function namesIn(value: unknown): string | null {
   });
   return names.length > 0 ? [...new Set(names)].join(', ') : null;
 }
+
+/** In place of "Promote to incident", which the server would refuse, and of a link that could open another finding's incident. */
+export function UnsureIncident({ testId }: { testId: string }) {
+  const { t } = useTranslation('security');
+  return <span className="text-xs text-muted-foreground" data-testid={testId}>{t('edrFindings.incidentUnsure')}</span>;
+}

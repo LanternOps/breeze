@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useOrgScope } from '../../../hooks/useOrgScope';
 import { deviceDisplayLabel } from '../../../lib/deviceDisplayLabel';
@@ -9,26 +9,60 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { claimThreatRequests, releaseThreatRequests, s1RequestKey } from '../threatRequests';
 
-const NAMES_SHOWN = 5;
+type Afterwards = (requested: S1Threat[]) => void;
+
+interface Refusals {
+  message: string;
+  lines: Array<{ id: string; text: string }>;
+}
+
+export interface S1Quarantine {
+  ask: (threats: S1Threat[]) => void;
+  sending: boolean;
+  /** The list on screen: it is told which threats were requested. Without a list there is no question either. */
+  attach: (afterwards: Afterwards) => () => void;
+  dialog: JSX.Element | null;
+  /** The threats that were not requested, each with its reason: more than a toast can hold. */
+  notice: JSX.Element | null;
+}
 
 /**
  * Quarantine of several SentinelOne threats: it asks first, naming the threats
  * and their devices, sends one request for each, one after the other, and says
- * once how it went. `afterwards` gets the threats that were requested.
+ * once how it went. For the page and not for its list: another tab or
+ * organization can be opened while it sends, and the result waits for the one it
+ * was started in.
  */
-export function useS1Quarantine(afterwards: (requested: S1Threat[]) => void): {
-  ask: (threats: S1Threat[]) => void;
-  sending: boolean;
-  dialog: JSX.Element | null;
-  /** The threats that were not requested, each with its reason: more than a toast can hold. */
-  notice: JSX.Element | null;
-} {
+export function useS1Quarantine(): S1Quarantine {
   const { t } = useTranslation('security');
   const allOrganizations = useOrgScope().scope === 'all';
   const organizations = useOrgStore((s) => s.organizations);
   const [question, setQuestion] = useState<S1Threat[] | null>(null);
   const [sending, setSending] = useState(false);
-  const [refusals, setRefusals] = useState<{ message: string; lines: Array<{ id: string; text: string }> } | null>(null);
+  const [refusals, setRefusals] = useState<ReadonlyMap<string, Refusals>>(new Map());
+  // The result is kept for the organization in view when it was started, or for all.
+  const view = useOrgStore((s) => s.currentOrgId) ?? 'all';
+  const keep = (result: Refusals | null) => setRefusals((all) => {
+    const next = new Map(all);
+    if (result) next.set(view, result);
+    else next.delete(view);
+    return next;
+  });
+  const listener = useRef<Afterwards | null>(null);
+  // At once, also for a second press that lands before the next render.
+  const busy = useRef(false);
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => { onPage.current = false; };
+  }, []);
+  const attach = useCallback((afterwards: Afterwards) => {
+    listener.current = afterwards;
+    return () => {
+      listener.current = null;
+      setQuestion(null);
+    };
+  }, []);
 
   const lineOf = (threat: S1Threat): string => {
     const names = {
@@ -40,8 +74,10 @@ export function useS1Quarantine(afterwards: (requested: S1Threat[]) => void): {
   };
 
   const send = async (threats: S1Threat[]) => {
+    if (busy.current) return;
+    busy.current = true;
     setSending(true);
-    setRefusals(null);
+    keep(null);
     // One device takes one request at a time, so its key is held for the whole batch.
     const held = claimThreatRequests([...new Set(threats.map(s1RequestKey))]);
     const refused: Array<{ id: string; text: string }> = [];
@@ -68,20 +104,23 @@ export function useS1Quarantine(afterwards: (requested: S1Threat[]) => void): {
       }
     } finally {
       releaseThreatRequests(held);
+      busy.current = false;
       setSending(false);
     }
-    const detail = [...new Set(warnings)].join('\n') || undefined;
+    // Without the page nothing else can name the refused ones.
+    const detail = [...(onPage.current ? [] : refused.map(({ text }) => text)), ...new Set(warnings)].join('\n') || undefined;
     if (refused.length === 0) {
       showToast({ type: detail ? 'warning' : 'success', message: t('edrFindings.quarantineRequested', { count: requested.length }), detail });
     } else {
       const message = t('edrFindings.quarantineRequestedSome', { done: requested.length, total: threats.length });
       showToast({ type: 'error', message, detail });
-      setRefusals({ message, lines: refused });
+      keep({ message, lines: refused });
     }
-    afterwards(requested);
+    listener.current?.(requested);
   };
 
-  const devices = new Set(question?.map(s1RequestKey)).size;
+  const devices = new Set(question?.flatMap((threat) => threat.deviceId ?? [])).size;
+  const withoutDevice = question?.filter((threat) => !threat.deviceId).length ?? 0;
   const dialog = question && (
     <ConfirmDialog
       open
@@ -96,27 +135,31 @@ export function useS1Quarantine(afterwards: (requested: S1Threat[]) => void): {
       confirmTestId="s1-quarantine-confirm"
       dialogTestId="s1-quarantine-dialog"
     >
-      <ul className="space-y-1 text-sm">
-        {question.slice(0, NAMES_SHOWN).map((threat) => <li key={threat.id} className="wrap-break-word">{lineOf(threat)}</li>)}
-        {question.length > NAMES_SHOWN && (
-          <li className="text-muted-foreground">{t('threatActionDialog.more', { count: question.length - NAMES_SHOWN })}</li>
-        )}
-      </ul>
-      <p className="mt-2 text-sm text-muted-foreground">{t('threatActionDialog.devices', { count: devices })}</p>
+      {/* Focusable, so that the keyboard can scroll it. */}
+      <div role="region" tabIndex={0} aria-label={t('securityS1ThreatList.sentineloneThreats')} className="max-h-60 overflow-y-auto rounded-md border p-3" data-testid="s1-quarantine-targets">
+        <ul className="space-y-1 text-sm">
+          {question.map((threat) => <li key={threat.id} className="wrap-break-word">{lineOf(threat)}</li>)}
+        </ul>
+      </div>
+      <div className="mt-2 text-sm text-muted-foreground" data-testid="s1-quarantine-devices">
+        {devices > 0 && <p>{t('threatActionDialog.devices', { count: devices })}</p>}
+        {withoutDevice > 0 && <p>{t('edrFindings.withoutDevice', { count: withoutDevice })}</p>}
+      </div>
     </ConfirmDialog>
   );
-  const notice = refusals && (
+  const result = refusals.get(view);
+  const notice = result ? (
     <section className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="s1-quarantine-refused">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="font-medium">{refusals.message}</p>
-        <button type="button" onClick={() => setRefusals(null)} className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted">
+        <p className="font-medium">{result.message}</p>
+        <button type="button" onClick={() => keep(null)} className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted">
           {t('common:shared.toast.dismiss')}
         </button>
       </div>
       <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-        {refusals.lines.map(({ id, text }) => <li key={id} className="wrap-break-word">{text}</li>)}
+        {result.lines.map(({ id, text }) => <li key={id} className="wrap-break-word">{text}</li>)}
       </ul>
     </section>
-  );
-  return { ask: setQuestion, sending, dialog, notice };
+  ) : null;
+  return { ask: setQuestion, sending, attach, dialog, notice };
 }

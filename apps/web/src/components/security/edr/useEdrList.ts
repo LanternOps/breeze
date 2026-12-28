@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ListPageSize } from '@breeze/shared';
+import type { FilterConditionGroup, ListPageSize } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { pushUrl, replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
@@ -51,7 +51,11 @@ export interface EdrList<Row, Page extends EdrPage<Row>> {
   open: OpenFinding<Row> | null;
 }
 
-const KEYS = ['page'] as const;
+const KEYS = ['page', 'size'] as const;
+/** The sizes a page can have; every route of the tabs takes them. */
+export const EDR_PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
+const KNOWN = { size: EDR_PAGE_SIZES.map(String) };
+const organizationOf = (filter: FilterConditionGroup | null) => edrRequest(filter).orgId;
 /** On the history entry that opening a finding added: the finding. */
 const OPENED_MARK = 'edrFindingOpened';
 const openIn = (hash: string): string => parseHashGrammar(hash, EDR_TABS).params.open?.[0] ?? '';
@@ -66,7 +70,7 @@ const LOOKUP_PAGES = 5;
  * The open finding, in the address. Back closes it, and closing it takes back
  * the entry that opening added, so the next Back leaves the page.
  */
-function useOpenId(): [string, (id: string) => void, () => void] {
+function useOpenId(): [string, (id: string) => void, () => void, () => void] {
   const [openId, setOpenId] = useHashState<string>('', openIn);
   // The step back comes later than the close: a second close may not step again.
   const steppingBack = useRef(false);
@@ -90,37 +94,49 @@ function useOpenId(): [string, (id: string) => void, () => void] {
     }
     replaceUrl(addressWithOpen(null));
   }, [setOpenId]);
-  return [openId, open, close];
+  /** Takes it out of the address, without a step back: the list it belonged to is gone. */
+  const forget = useCallback(() => {
+    setOpenId('');
+    replaceUrl(addressWithOpen(null));
+  }, [setOpenId]);
+  return [openId, open, close, forget];
 }
 
 /**
  * One tab of the EDR page: its filter, search, page and open finding in the
- * address, `#<tab>&filters=…&q=…&page=…&open=…`, and the rows they ask for.
+ * address, `#<tab>&filters=…&q=…&page=…&size=…&open=…`, and the rows they ask for.
  */
-export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>>({ tab, defaultPageSize, load, refOf }: {
+export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>>({ tab, defaultPageSize, load }: {
   tab: EdrTab;
   defaultPageSize: ListPageSize;
   load(request: EdrListRequest): Promise<Page>;
-  /** The id that the finding's provider gave it, by which an incident names it. */
-  refOf?(row: Row): string;
 }): EdrList<Row, Page> {
   const { t } = useTranslation(['security', 'common']);
   const viewOrgId = useOrgStore((s) => s.currentOrgId);
   const supports = useMemo(() => edrFilterSupports(t, tab, viewOrgId), [t, tab, viewOrgId]);
   const state = useListFilterHash({ knownTabs: EDR_TABS, supports });
   const { filter, search, held, ready, setFilter, setSearch, clearFilters } = state;
-  const [keys, setKeys] = useAddressKeys(KEYS);
-  const [openId, openRow, closeRow] = useOpenId();
-  const [pageSize, setSize] = useState(defaultPageSize);
+  const [keys, setKeys] = useAddressKeys(KEYS, KNOWN);
+  const [openId, openRow, closeRow, forgetOpen] = useOpenId();
+  const pageSize = keys.size ? Number(keys.size) as ListPageSize : defaultPageSize;
   const page = pageFrom(keys.page);
   const goToPage = useCallback((next: number) => setKeys({ page: next === 1 ? '' : String(next) }), [setKeys]);
   // Another filter starts at page 1, and the page goes first, so that the rows are asked for once.
   const bar = useMemo<FilterBarState>(() => ({
     ...state,
-    setFilter: (...change) => { setKeys({ page: '' }); setFilter(...change); },
+    setFilter: (next, ...rest) => {
+      setKeys({ page: '' });
+      // An open finding is one of its organization's, and goes with it.
+      if (organizationOf(next) !== organizationOf(filter)) forgetOpen();
+      setFilter(next, ...rest);
+    },
     setSearch: (next) => { setKeys({ page: '' }); setSearch(next); },
-    clearFilters: () => { setKeys({ page: '' }); clearFilters(); },
-  }), [state, setKeys, setFilter, setSearch, clearFilters]);
+    clearFilters: () => {
+      setKeys({ page: '' });
+      if (held || organizationOf(filter)) forgetOpen();
+      clearFilters();
+    },
+  }), [state, filter, held, setKeys, setFilter, setSearch, clearFilters, forgetOpen]);
 
   const text = search.trim();
   const request = held ? null : { ...edrRequest(filter), search: text || undefined };
@@ -139,12 +155,12 @@ export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>
   });
   const rows = read.data?.rows ?? NOTHING;
 
-  const isOpen = (row: Row) => row.id === openId || (refOf !== undefined && refOf(row) === openId);
+  const isOpen = (row: Row) => row.id === openId;
   const inRows = openId ? rows.find(isOpen) : undefined;
   const lookup = useRead<{ row: Row | null }>(
     openId && request && read.data && !inRows ? JSON.stringify([listKey, openId]) : null,
     async (_key, signal) => {
-      // A link can search for the name that the finding had when it was made: then once more without it.
+      // A link can search for a name that the finding no longer has: then once more without it.
       for (const search of request!.search ? [request!.search, undefined] : [undefined]) {
         for (let n = 0; n < LOOKUP_PAGES && !signal.aborted; n += 1) {
           const found = await load({ ...request!, search, limit: LOOKUP_PAGE, offset: n * LOOKUP_PAGE });
@@ -181,7 +197,7 @@ export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>
     page,
     goToPage,
     pageSize,
-    setPageSize: useCallback((size: ListPageSize) => { setSize(size); goToPage(1); }, [goToPage]),
+    setPageSize: useCallback((size: ListPageSize) => setKeys({ page: '', size: size === defaultPageSize ? '' : String(size) }), [setKeys, defaultPageSize]),
     reload: useCallback(() => { reloadList(); reloadLookup(); }, [reloadList, reloadLookup]),
     openRow,
     closeRow,

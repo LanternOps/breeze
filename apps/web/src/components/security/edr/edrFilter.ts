@@ -157,7 +157,7 @@ export function edrRequest(filter: FilterConditionGroup | null): EdrRequest {
   };
 }
 
-/** The hash that opens a tab with this filter and, with `open`, one finding: its id, or the id its provider gave it. */
+/** The hash that opens a tab with this filter and, with `open`, one finding by its id in Breeze. */
 export function edrHash(tab: EdrTab, { conditions = [], search, open }: { conditions?: FilterCondition[]; search?: string; open?: string }): string {
   const filters = encodeListFilter({ operator: 'AND', conditions });
   return [

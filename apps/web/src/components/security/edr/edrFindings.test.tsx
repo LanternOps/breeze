@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import EdrPage from '../EdrPage';
 import { answer, deferred, refuse, serve, settle, type Handler } from '../readStatesTestKit';
+import { edrHash } from './edrFilter';
 import { claimThreatRequests, releaseThreatRequests } from '../threatRequests';
 
 const ORG = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
@@ -119,6 +120,58 @@ describe('a finding that became an incident earlier', () => {
   });
 });
 
+describe('an incident that names an id which its provider gave twice', () => {
+  const promoted = (extra: Record<string, unknown> = {}) => ({ id: 'inc-1', orgId: ORG, sourceType: 's1_threat', sourceRef: 'vendor-1', affectedDevices: [], ...extra });
+
+  it('is offered on neither of two findings, and neither can be promoted again', async () => {
+    threats = [threat(1), threat(2, { s1ThreatId: 'vendor-1' }), threat(3)];
+    incidents = [promoted({ affectedDevices: ['d1'] })];
+    await open();
+    for (const id of ['t1', 't2']) {
+      expect(table().getByTestId(`s1-incident-unsure-${id}`)).toHaveTextContent('may be about another finding');
+      expect(table().queryByTestId(`s1-promoted-${id}`)).toBeNull();
+      expect(table().queryByTestId(`s1-promote-${id}`)).toBeNull();
+    }
+    expect(table().getByTestId('s1-promote-t3')).toBeInTheDocument();
+  });
+
+  it('is not offered when the second finding is on another page', async () => {
+    threats = [...Array.from({ length: 100 }, (_, i) => threat(i + 1, { detectedAt: '2026-06-20T00:00:00Z' })), threat(999, { s1ThreatId: 'vendor-1', detectedAt: '2025-01-01T00:00:00Z' })];
+    incidents = [promoted()];
+    await open();
+    expect(table().getByTestId('s1-incident-unsure-t1')).toBeInTheDocument();
+  });
+
+  it('is not offered on a finding of another device than the incident names, but on one of the same', async () => {
+    incidents = [promoted({ affectedDevices: ['another'] }), promoted({ id: 'inc-2', sourceRef: 'vendor-2', affectedDevices: ['d2'] })];
+    await open();
+    expect(table().getByTestId('s1-incident-unsure-t1')).toBeInTheDocument();
+    expect(table().getByTestId('s1-promoted-t2')).toHaveAttribute('href', '/incidents/inc-2');
+  });
+
+  it('with more findings than are read, only the device settles it', async () => {
+    incidents = [promoted(), promoted({ id: 'inc-2', sourceRef: 'vendor-2', affectedDevices: ['d2'] })];
+    routes['/s1/threats'] = () => answer({ data: threats, pagination: { total: 5000 } });
+    await open();
+    expect(table().getByTestId('s1-incident-unsure-t1')).toBeInTheDocument();
+    expect(table().getByTestId('s1-promoted-t2')).toBeInTheDocument();
+  });
+});
+
+describe('a Huntress finding without a date', () => {
+  it('links to its incident after a reload: no time limits the search', async () => {
+    routes['/huntress/incidents'] = list(() => [huntress(1, { reportedAt: null }), huntress(2)]);
+    const all = [{ id: 'inc-1', orgId: ORG, sourceType: 'huntress_incident', sourceRef: 'hv-1', detectedAt: '2026-12-01T00:00:00Z' }];
+    routes['/incidents'] = (url) => {
+      const end = new URL(url, 'http://x').searchParams.get('endDate');
+      const data = all.filter((row) => !end || row.detectedAt <= end);
+      return answer({ data, pagination: { total: data.length } });
+    };
+    await open('#huntress');
+    expect(table().getByTestId('huntress-promoted-h1')).toHaveAttribute('href', '/incidents/inc-1');
+  });
+});
+
 describe('the details of a finding', () => {
   it('open from its name, say what the provider sent, and link the device', async () => {
     await open();
@@ -175,7 +228,7 @@ describe('the details of a finding', () => {
 
   it('say that the list could not be read, with Retry, rather than load for ever', async () => {
     routes['/s1/threats'] = () => answer({}, 500);
-    await open('#sentinelone&open=vendor-1');
+    await open('#sentinelone&open=t1');
     const drawer = within(screen.getByRole('dialog'));
     expect(drawer.queryByTestId('s1-details-loading')).toBeNull();
     routes['/s1/threats'] = list(() => threats);
@@ -200,13 +253,13 @@ describe('the details of a finding', () => {
 
   it('a link finds a finding whose provider renamed it since', async () => {
     routes['/huntress/incidents'] = (url) => (new URL(url, 'http://x').searchParams.get('search') ? answer({ data: [], total: 0, pagination: { total: 0 } }) : list(() => [huntress(1), huntress(2)])(url));
-    await open('#huntress&q=Former%20name&open=hv-2');
+    await open('#huntress&q=Former%20name&open=h2');
     expect(screen.getByRole('dialog', { name: 'Foothold 2' })).toBeInTheDocument();
   });
 
-  it('a link finds a finding of another page, by the id its provider gave it', async () => {
+  it('a link finds a finding of another page', async () => {
     threats = Array.from({ length: 130 }, (_, i) => threat(i + 1, { detectedAt: '2026-06-20T00:00:00Z' }));
-    await open('#sentinelone&open=vendor-120');
+    await open('#sentinelone&open=t120');
     expect(screen.getByRole('dialog', { name: 'Threat 120' })).toBeInTheDocument();
   });
 
@@ -287,6 +340,40 @@ describe('the filters', () => {
     expect(table().getByTestId('huntress-row-h1')).toBeInTheDocument();
   });
 
+  it('a refused link of another organization leaves no finding behind when it is cleared', async () => {
+    useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false });
+    // The provider gave the same id to a threat of the organization in view.
+    threats = [threat(1, { orgId: OTHER_ORG, s1ThreatId: 't-foreign' })];
+    await open(`#${edrHash('sentinelone', { conditions: [{ field: 'organization', operator: 'equals', value: ORG }], open: 't-foreign' })}`);
+    expect(asked('/s1/threats')).toEqual([]);
+    fireEvent.click(within(screen.getByTestId('s1-list')).getByTestId('s1-held-clear'));
+    await settle();
+    expect(window.location.hash).not.toContain('open=');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(table().getByTestId('s1-row-t1')).toBeInTheDocument();
+  });
+
+  it('a reload keeps the size of the page, and with it the rows of page 2', async () => {
+    threats = Array.from({ length: 130 }, (_, i) => threat(i + 1, { detectedAt: '2026-06-20T00:00:00Z' }));
+    const { unmount } = await open();
+    fireEvent.change(screen.getByTestId('s1-pages-size'), { target: { value: '25' } });
+    await settle();
+    fireEvent.click(screen.getByTestId('s1-pages-next'));
+    await settle();
+    expect(table().getByTestId('s1-row-t26')).toBeInTheDocument();
+    const address = window.location.hash;
+    unmount();
+    await open(address);
+    expect(screen.getByTestId('s1-pages-size')).toHaveValue('25');
+    expect(table().getByTestId('s1-row-t26')).toBeInTheDocument();
+    expect(table().queryByTestId('s1-row-t101')).toBeNull();
+  });
+
+  it('a size that no page has is not asked for', async () => {
+    await open('#size=5000');
+    expect(asked('/s1/threats')[0]).toMatchObject({ limit: '100' });
+  });
+
   it('of one tab do not follow to the next, and Back brings them again', async () => {
     await open();
     fireEvent.click(screen.getByTestId('s1-filter-quick-critical'));
@@ -333,6 +420,30 @@ describe('the other providers', () => {
     await open('#other-edr&filters=nonsense');
     expect(screen.getByTestId('s1-row-t1')).toBeInTheDocument();
     expect(window.location.hash).toBe('');
+  });
+
+  it('a link to them says that they may not be read, and keeps its address', async () => {
+    routes['/edr/status'] = refuse;
+    await open('#other-edr&open=e1');
+    expect(screen.getByTestId('edr-other-denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('s1-list')).toBeNull();
+    expect(window.location.hash).toBe('#other-edr&open=e1');
+    // On another tab that is nobody's question.
+    fireEvent.click(screen.getByTestId('edr-tab-huntress'));
+    await settle();
+    expect(screen.queryByTestId('edr-other-denied')).toBeNull();
+    expect(table().getByTestId('huntress-row-h1')).toBeInTheDocument();
+  });
+
+  it('a link to them keeps its address when they could not be read, and opens the finding after Retry', async () => {
+    routes['/edr/status'] = () => answer({}, 500);
+    await open('#other-edr&open=e1');
+    expect(window.location.hash).toBe('#other-edr&open=e1');
+    providers = [provider('bitdefender')];
+    routes['/edr/status'] = () => answer({ data: { providers, coverage } });
+    fireEvent.click(screen.getByTestId('edr-other-status-retry'));
+    await settle();
+    expect(screen.getByRole('dialog', { name: 'Detection 1' })).toBeInTheDocument();
   });
 
   it('a link to them says that they could not be read, and shows no other list in their place', async () => {
@@ -382,6 +493,109 @@ describe('quarantine of several threats', () => {
     expect(table().getByTestId('s1-select-t2')).not.toBeChecked();
     fireEvent.click(refused.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('s1-quarantine-refused')).toBeNull();
+  });
+
+  it('names every threat, and counts only the devices that Breeze knows', async () => {
+    threats = [...Array.from({ length: 6 }, (_, i) => threat(i + 1)), threat(7, { deviceId: 'd1' }), threat(8, { deviceId: null, deviceName: null }), threat(9, { deviceId: null, deviceName: null })];
+    await open();
+    fireEvent.click(table().getByTestId('s1-select-page'));
+    press();
+    const dialog = within(screen.getByTestId('s1-quarantine-dialog'));
+    const targets = dialog.getAllByRole('listitem').map((li) => li.textContent);
+    expect(targets).toHaveLength(9);
+    for (let n = 1; n <= 9; n += 1) expect(targets.some((text) => text!.includes(`Threat ${n}`))).toBe(true);
+    expect(dialog.getByText('On 6 devices.')).toBeInTheDocument();
+    expect(dialog.getByText('2 threats have no device that Breeze knows.')).toBeInTheDocument();
+    // The keyboard can scroll the list.
+    expect(dialog.getByTestId('s1-quarantine-targets')).toHaveAttribute('tabindex', '0');
+  });
+
+  it('a double click on the confirm button sends each request once', async () => {
+    await open();
+    tick('t1', 't2');
+    press();
+    const confirm = screen.getByTestId('s1-quarantine-confirm');
+    act(() => { confirm.click(); confirm.click(); });
+    await settle();
+    expect(sent().map((body) => body.threatIds)).toEqual([['t1'], ['t2']]);
+    expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'success' })]]);
+  });
+
+  /** Two threats, of which the first request waits and the second is refused. */
+  const startSlowBatch = async () => {
+    const first = deferred<Response>();
+    routes['/s1/threat-action'] = (_url, init) => (String(init?.body).includes('"t1"') ? first.promise : answer({ error: 'SentinelOne refused it' }, 502));
+    tick('t1', 't2');
+    press();
+    fireEvent.click(screen.getByTestId('s1-quarantine-confirm'));
+    await settle();
+    return async () => {
+      first.resolve(answer({ data: {} }));
+      await settle();
+    };
+  };
+
+  it('keeps the refused ones when another tab is opened while it sends', async () => {
+    await open();
+    const finish = await startSlowBatch();
+    fireEvent.click(screen.getByTestId('edr-tab-huntress'));
+    await settle();
+    await finish();
+    expect(sent()).toHaveLength(2);
+    expect(screen.getByTestId('s1-quarantine-refused')).toHaveTextContent('Threat 2');
+    fireEvent.click(screen.getByTestId('edr-tab-sentinelone'));
+    await settle();
+    expect(screen.getByTestId('s1-quarantine-refused')).toHaveTextContent('SentinelOne refused it');
+  });
+
+  it('takes no second batch while one sends, also after a look at another tab', async () => {
+    await open();
+    const finish = await startSlowBatch();
+    fireEvent.click(screen.getByTestId('edr-tab-huntress'));
+    await settle();
+    fireEvent.click(screen.getByTestId('edr-tab-sentinelone'));
+    await settle();
+    tick('t3');
+    press();
+    expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
+    await finish();
+  });
+
+  it('keeps the refused ones for the organization it was started in, and shows them in no other', async () => {
+    useOrgStore.setState({ currentOrgId: ORG, allOrgs: false });
+    await open();
+    const finish = await startSlowBatch();
+    act(() => useOrgStore.setState({ currentOrgId: OTHER_ORG }));
+    await settle();
+    await finish();
+    // Each request is of the organization of its threat.
+    expect(sent().map((body) => body.orgId)).toEqual([ORG, ORG]);
+    expect(screen.queryByTestId('s1-quarantine-refused')).toBeNull();
+    act(() => useOrgStore.setState({ currentOrgId: ORG }));
+    await settle();
+    expect(screen.getByTestId('s1-quarantine-refused')).toHaveTextContent('Threat 2');
+  });
+
+  it('another page during a batch keeps its own ticks and the result', async () => {
+    threats = Array.from({ length: 130 }, (_, i) => threat(i + 1, { detectedAt: '2026-06-20T00:00:00Z' }));
+    await open();
+    const finish = await startSlowBatch();
+    fireEvent.click(screen.getByTestId('s1-pages-next'));
+    await settle();
+    tick('t105');
+    await finish();
+    expect(table().getByTestId('s1-select-t105')).toBeChecked();
+    expect(screen.getByTestId('s1-quarantine-refused')).toHaveTextContent('Threat 2');
+  });
+
+  it('a question does not outlive the organization it was asked in', async () => {
+    useOrgStore.setState({ currentOrgId: ORG, allOrgs: false });
+    await open();
+    tick('t1', 't2');
+    press();
+    act(() => useOrgStore.setState({ currentOrgId: OTHER_ORG }));
+    await settle();
+    expect(screen.queryByTestId('s1-quarantine-dialog')).toBeNull();
   });
 
   it('leaves what was ticked for something else', async () => {

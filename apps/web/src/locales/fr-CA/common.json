@@ -2722,7 +2722,10 @@
           "s1_threat": "Menace SentinelOne",
           "huntress_incident": "Incident Huntress",
           "edr_detection": "Détection EDR",
-          "elsewhere": "Il appartient à une autre organisation que celle choisie. Choisissez cette organisation en haut de la page pour l’ouvrir."
+          "elsewhere": "Il appartient à une autre organisation que celle choisie. Choisissez cette organisation en haut de la page pour l’ouvrir.",
+          "unsure": "La détection d’origine n’est pas certaine : aucune, ou plusieurs, correspondent à ce que l’incident a enregistré.",
+          "showList": "Afficher les détections portant ce nom",
+          "failed": "La détection n’a pas pu être recherchée"
         },
         "dates": {
           "detected": "Détecté",
