@@ -274,6 +274,12 @@ const pickType = (record: Record<string, unknown>): SearchCategory | undefined =
   return undefined;
 };
 
+/** Parts of the search that the API could not read in time; the rest of its answer is good. */
+const pickIncomplete = (payload: unknown): unknown[] => {
+  const incomplete = (payload as { incomplete?: unknown } | null)?.incomplete;
+  return Array.isArray(incomplete) ? incomplete : [];
+};
+
 const normalizeResults = (payload: unknown): SearchResult[] => {
   if (!payload || typeof payload !== 'object') return [];
 
@@ -378,6 +384,27 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
   return flags;
 }
 
+/** What the server answered for one text and customer. */
+type SearchAnswer = {
+  key: string;
+  loading: boolean;
+  error: string | null;
+  results: SearchResult[];
+  /**
+   * Devices found by a serial number or address in a second, slower request that
+   * starts when the names are shown. Drawn below everything else, so no row moves.
+   */
+  lateDevices: SearchResult[];
+  lookup: 'idle' | 'pending' | 'failed';
+  flowsFailed: boolean;
+};
+
+const NO_ANSWER: SearchAnswer = {
+  key: '', loading: false, error: null, results: [], lateDevices: [], lookup: 'idle', flowsFailed: false
+};
+
+const answerKey = (text: string, orgId: string | null, narrowed: boolean) => JSON.stringify([text, orgId, narrowed]);
+
 export default function CommandPalette() {
   const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets', 'billing', 'flows']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
@@ -427,19 +454,23 @@ export default function CommandPalette() {
   const [modifierLabel, setModifierLabel] = useState('');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
-  // Devices found by a part of an address: a second, slower request that starts
-  // when the names are shown. Drawn below everything else, so no row moves.
-  const [lateDevices, setLateDevices] = useState<SearchResult[]>([]);
-  const [lookupState, setLookupState] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const [answer, setAnswer] = useState<SearchAnswer>(NO_ANSWER);
+  // One search by identifier at a time: a part of an address is slow, and the
+  // server goes on with it after the text has changed.
+  const identifierSlot = useRef<{ running: boolean; waiting: (() => void) | null }>({ running: false, waiting: null });
   const [activeIndex, setActiveIndex] = useState(-1);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const activeRowRef = useRef<HTMLButtonElement>(null);
+  const scrollToActiveRow = useRef(false);
 
   const trimmedQuery = query.trim();
   const showQuickActions = trimmedQuery.length === 0;
   const showResults = trimmedQuery.length > 0;
+  // Rows of the server are shown, and can be chosen, only for the text and the
+  // customer of this render: an answer for anything else counts as none.
+  const isCurrent = showResults && answer.key === answerKey(trimmedQuery, selectedOrgId, narrowed);
+  const { results, lateDevices, lookup: lookupState, flowsFailed, error: errorMessage } = isCurrent ? answer : NO_ANSWER;
+  const isLoading = showResults && (!isCurrent || answer.loading);
 
   useEffect(() => {
     if (typeof navigator !== 'undefined') {
@@ -448,21 +479,18 @@ export default function CommandPalette() {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuery(query.trim());
-    }, SEARCH_DEBOUNCE_MS);
+    // Ends the search for the former text now, not when the pause is over.
+    setDebouncedQuery('');
+    if (!trimmedQuery) return;
+    const timer = setTimeout(() => setDebouncedQuery(trimmedQuery), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [trimmedQuery]);
 
   useEffect(() => {
     if (open) return;
     setQuery('');
     setDebouncedQuery('');
-    setResults([]);
-    setLateDevices([]);
-    setLookupState('idle');
-    setErrorMessage(null);
-    setIsLoading(false);
+    setAnswer(NO_ANSWER);
     setActiveIndex(-1);
   }, [open]);
 
@@ -641,53 +669,58 @@ export default function CommandPalette() {
   const offersFlows = flowsEnabled === true && isNavEntryVisible('/jobs', gateCtx);
 
   useEffect(() => {
-    if (!open) return;
-    if (!debouncedQuery) {
-      setResults([]);
-      setLateDevices([]);
-      setLookupState('idle');
-      setErrorMessage(null);
-      setIsLoading(false);
-      return;
-    }
+    if (!open || !debouncedQuery) return;
 
+    const key = answerKey(debouncedQuery, selectedOrgId, narrowed);
     let isActive = true;
-    setIsLoading(true);
-    setErrorMessage(null);
+    const update = (patch: Partial<SearchAnswer>) => {
+      if (isActive) setAnswer((prev) => (prev.key === key ? { ...prev, ...patch } : prev));
+    };
     // Drop the previous query's results now, not when the new ones land:
     // anything still in `results` stays keyboard-selectable, so it must not
     // be something the user can no longer see.
-    setResults([]);
-    setLateDevices([]);
-    setLookupState('idle');
-    const lookup = identifierLookup(debouncedQuery);
+    setAnswer({ ...NO_ANSWER, key, loading: true });
 
-    const findByAddress = async (params: URLSearchParams, shown: Set<string>) => {
-      setLookupState('pending');
+    const lookup = identifierLookup(debouncedQuery);
+    const slot = identifierSlot.current;
+    // While another search by identifier runs, the names do not wait for it.
+    const identifiersWithNames = lookup === 'at-once' && !slot.running;
+    const releaseSlot = () => {
+      slot.running = false;
+      const next = slot.waiting;
+      slot.waiting = null;
+      next?.();
+    };
+
+    const findByIdentifier = async (params: URLSearchParams, shown: Set<string>) => {
+      slot.running = true;
       try {
         const response = await fetchWithAuth(`/search?${params.toString()}`, {
           orgIdOverride: narrowed ? selectedOrgId : null,
         });
-        if (!response.ok) throw new Error(`Search by address answered ${response.status}`);
-        const found = normalizeResults(await response.json());
-        if (!isActive) return;
-        // The answer holds the names again: only what an address found is new.
-        setLateDevices(found.filter((result) => result.type === 'devices' && result.match && !shown.has(`devices:${result.id}`)));
-        setLookupState('idle');
+        if (!response.ok) throw new Error(`Search by identifier answered ${response.status}`);
+        const payload = await response.json();
+        update({
+          // The answer holds the names again: only what an identifier found is new.
+          lateDevices: normalizeResults(payload).filter((result) => result.type === 'devices' && result.match && !shown.has(`devices:${result.id}`)),
+          lookup: pickIncomplete(payload).includes('identifiers') ? 'failed' : 'idle',
+        });
       } catch (error: unknown) {
-        if (!isActive) return;
-        console.warn('[CommandPalette] search by address failed', error);
-        setLookupState('failed');
+        if (isActive) console.warn('[CommandPalette] search by identifier failed', error);
+        update({ lookup: 'failed' });
+      } finally {
+        releaseSlot();
       }
     };
 
     const performSearch = async () => {
+      if (identifiersWithNames) slot.running = true;
       try {
         const params = new URLSearchParams({ q: debouncedQuery });
         const hinted = Boolean(selectedOrgId && !narrowed);
         if (hinted) params.set('preferOrgId', selectedOrgId!);
         // An older API ignores both and answers by name, without flows.
-        if (lookup === 'at-once') params.set('deviceFields', 'identifiers');
+        if (identifiersWithNames) params.set('deviceFields', 'identifiers');
         if (offersFlows) params.set('include', 'flows');
         // orgIdOverride null = never inject the ambient org: the header's
         // customer must not silently narrow the search.
@@ -707,43 +740,51 @@ export default function CommandPalette() {
           // A 403 on a narrowed search is the server refusing that org (a
           // stale or revoked selection, #9612), not a dead session.
           if (response.status === 403 && narrowed) {
-            setResults([]);
-            setErrorMessage("You don't have access to the selected organization.");
+            update({ loading: false, error: "You don't have access to the selected organization." });
             return;
           }
           // Auth errors mean an expired/absent session, not "no matches" — say
           // so explicitly instead of rendering the empty-results copy, which
           // would imply the data is gone.
           if (response.status === 401 || response.status === 403) {
-            setResults([]);
-            setErrorMessage('Your session expired. Sign in to search.');
+            update({ loading: false, error: 'Your session expired. Sign in to search.' });
             return;
           }
           throw new Error('Search failed');
         }
 
-        const found = normalizeResults(await response.json());
+        const payload = await response.json();
         if (!isActive) return;
-        setResults(found);
-        if (lookup === 'after-names') {
+        const found = normalizeResults(payload);
+        const incomplete = pickIncomplete(payload);
+        const lookupFollows = lookup !== 'none' && !identifiersWithNames;
+        update({
+          results: found,
+          loading: false,
+          lookup: lookupFollows ? 'pending' : incomplete.includes('identifiers') ? 'failed' : 'idle',
+          flowsFailed: incomplete.includes('flows'),
+        });
+        if (lookupFollows) {
           params.delete('include');
           params.set('deviceFields', 'identifiers');
-          void findByAddress(params, new Set(found.map((result) => `${result.type}:${result.id}`)));
+          const shown = new Set(found.map((result) => `${result.type}:${result.id}`));
+          const start = () => { void findByIdentifier(params, shown); };
+          // Only the newest text waits: a change of the text empties the place.
+          if (slot.running) slot.waiting = start;
+          else start();
         }
-      } catch (error: unknown) {
-        if (!isActive) return;
-        setResults([]);
-        setErrorMessage('Unable to load search results.');
+      } catch {
+        update({ loading: false, results: [], error: 'Unable to load search results.' });
       } finally {
-        if (!isActive) return;
-        setIsLoading(false);
+        if (identifiersWithNames) releaseSlot();
       }
     };
 
-    performSearch();
+    void performSearch();
 
     return () => {
       isActive = false;
+      slot.waiting = null;
     };
   }, [debouncedQuery, open, selectedOrgId, narrowed, offersFlows]);
 
@@ -817,9 +858,10 @@ export default function CommandPalette() {
         icon: CATEGORY_CONFIG[result.type].icon,
         kind: 'result',
         category: result.type,
-        orgLabel: !showOrgLabels
-          ? undefined
-          : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined)
+        // What belongs to every customer says so also in a search narrowed to one.
+        orgLabel: result.orgId === null
+          ? t('layout.search.partnerWide')
+          : showOrgLabels ? result.orgName ?? undefined : undefined
       };
     };
 
@@ -955,6 +997,14 @@ export default function CommandPalette() {
 
   const activeItemKey = selectableItems[activeIndex]?.key;
 
+  // The list is higher than its box, on a phone more than elsewhere: the arrow
+  // keys must not mark a row that nobody sees.
+  useEffect(() => {
+    if (!scrollToActiveRow.current) return;
+    scrollToActiveRow.current = false;
+    activeRowRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeItemKey]);
+
   useEffect(() => {
     if (!open) return;
     if (selectableItems.length === 0) {
@@ -995,12 +1045,14 @@ export default function CommandPalette() {
       }
       if (event.key === 'ArrowDown') {
         event.preventDefault();
+        scrollToActiveRow.current = true;
         setActiveIndex((prev) =>
           selectableItems.length === 0 ? -1 : (prev + 1) % selectableItems.length
         );
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
+        scrollToActiveRow.current = true;
         setActiveIndex((prev) =>
           selectableItems.length === 0
             ? -1
@@ -1131,7 +1183,10 @@ export default function CommandPalette() {
                             key={item.key}
                             type="button"
                             data-testid={item.subResult ? 'palette-sub-result' : undefined}
-                            onMouseEnter={() => {
+                            ref={isActive ? activeRowRef : undefined}
+                            // Not onMouseEnter: that also fires when the list scrolls under
+                            // a pointer at rest, and would take the mark from the keyboard.
+                            onMouseMove={() => {
                               if (itemIndex >= 0) {
                                 setActiveIndex(itemIndex);
                               }
@@ -1210,7 +1265,7 @@ export default function CommandPalette() {
                 </div>
               )}
 
-              {showResults && lookupState === 'pending' && (
+              {lookupState === 'pending' && (
                 <div
                   data-testid="palette-lookup-pending"
                   className="flex items-center gap-2 border-t px-4 py-3 text-sm text-muted-foreground first:border-t-0"
@@ -1220,13 +1275,16 @@ export default function CommandPalette() {
                 </div>
               )}
 
-              {showResults && lookupState === 'failed' && (
+              {(lookupState === 'failed' || flowsFailed) && (
                 <div role="alert" className="border-t px-4 py-3 text-sm text-destructive first:border-t-0">
-                  {t('layout.search.identifiersFailed')}
+                  {[
+                    lookupState === 'failed' && t('layout.search.identifiersFailed'),
+                    flowsFailed && t('layout.search.flowsFailed')
+                  ].filter(Boolean).join(' ')}
                 </div>
               )}
 
-              {showResults && !isLoading && lookupState === 'idle' && sections.length === 0 && !errorMessage && (
+              {showResults && !isLoading && lookupState === 'idle' && !flowsFailed && sections.length === 0 && !errorMessage && (
                 <div className="px-4 py-6 text-sm text-muted-foreground">
                   {t('layout.search.noResults')}
                 </div>

@@ -896,6 +896,7 @@
       "noResults": "Nessun risultato trovato. Prova una query diversa.",
       "searchingIdentifiers": "Ricerca nei numeri di serie e negli indirizzi…",
       "identifiersFailed": "Impossibile cercare nei numeri di serie e negli indirizzi.",
+      "flowsFailed": "Impossibile cercare nei flussi.",
       "navigationHint": "Usa le frecce per navigare, Invio per aprire",
       "closeHint": "Esc per chiudere",
       "sections": {

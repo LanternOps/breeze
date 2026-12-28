@@ -896,6 +896,7 @@
       "noResults": "No results found. Try a different query.",
       "searchingIdentifiers": "Searching serial numbers and addresses…",
       "identifiersFailed": "Serial numbers and addresses could not be searched.",
+      "flowsFailed": "Flows could not be searched.",
       "navigationHint": "Use arrows to navigate, Enter to open",
       "closeHint": "Esc to close",
       "sections": {

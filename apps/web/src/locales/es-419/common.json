@@ -896,6 +896,7 @@
       "noResults": "No se encontraron resultados. Pruebe una consulta diferente.",
       "searchingIdentifiers": "Buscando números de serie y direcciones…",
       "identifiersFailed": "No se pudieron buscar los números de serie ni las direcciones.",
+      "flowsFailed": "No se pudieron buscar los flujos.",
       "navigationHint": "Utilice las flechas para navegar, Intro para abrir",
       "closeHint": "Esc para cerrar",
       "sections": {

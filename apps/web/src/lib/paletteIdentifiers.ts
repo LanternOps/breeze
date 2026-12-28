@@ -16,7 +16,8 @@ const MIN_SERIAL_LENGTH = 4;
 const IPV4_PART = /^\d{0,3}(\.\d{0,3}){1,3}$/;
 const IPV4_WHOLE = /^\d{1,3}(\.\d{1,3}){3}$/;
 const ADDRESS_CHARACTERS = /^[0-9a-f:\-. ]+$/;
-const MAC_WHOLE = /^([0-9a-f]{2}([:\-. ][0-9a-f]{2}){5}|[0-9a-f]{4}([:\-. ][0-9a-f]{4}){2}|[0-9a-f]{6}[:\-. ]?[0-9a-f]{6})$/;
+/** Not `001a:2b3c:4d5e`: groups of four with colons are also a part of an IPv6 address. */
+const MAC_WHOLE = /^([0-9a-f]{2}([:\-. ][0-9a-f]{2}){5}|[0-9a-f]{4}([\-. ][0-9a-f]{4}){2}|[0-9a-f]{6}[:\-. ]?[0-9a-f]{6})$/;
 
 export function identifierLookup(query: string): IdentifierLookup {
   const text = query.trim().toLowerCase();
