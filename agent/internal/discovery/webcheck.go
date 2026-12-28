@@ -113,15 +113,12 @@ func checkWebPorts(ctx context.Context, b *netguard.Binding, found map[string][]
 				ports := found[ip] // sorted by port
 				for i := range ports {
 					httpsFirst, candidate := webPorts[ports[i].Port]
-					switch {
-					case !candidate:
-					case i > 0 && ports[i-1].Port == ports[i].Port: // overlapping ranges
-						ports[i].Web = ports[i-1].Web
-					default:
-						runProbe("discovery.webWorker", b != nil, func() {
-							ports[i].Web = checkWebPort(ctx, b, ip, ports[i].Port, httpsFirst)
-						})
+					if !candidate {
+						continue
 					}
+					runProbe("discovery.webWorker", b != nil, func() {
+						ports[i].Web = checkWebPort(ctx, b, ip, ports[i].Port, httpsFirst)
+					})
 				}
 			}
 		})
@@ -424,6 +421,9 @@ func (s *Scanner) checkWeb(scan context.Context, hosts map[string]*DiscoveredHos
 	ctx, cancel := context.WithDeadline(scan, s.began.Add(webScanLimit))
 	defer cancel()
 	s.scanned = scannedAddresses(targets, missed)
+	for ip, ports := range found { // the profile's ranges or subnets may overlap
+		found[ip] = slices.CompactFunc(ports, func(a, b OpenPort) bool { return a.Port == b.Port })
+	}
 	if s.config.webExtras {
 		complete := scanAddedPorts(ctx, b, slices.Collect(maps.Keys(hosts)), found, s.config.Timeout, s.config.Concurrency)
 		for addr := range s.scanned {
@@ -522,6 +522,7 @@ func (s *Scanner) triedAll(ip string) bool {
 // markScanned gives a host whose ports are all closed an empty list. No list means
 // that none was found open, but not every port was tried.
 func (s *Scanner) markScanned(host *DiscoveredHost) {
+	host.webChecked = s.config.WebCheck
 	if host.OpenPorts == nil && s.triedAll(host.IP) {
 		host.OpenPorts = []OpenPort{}
 	}

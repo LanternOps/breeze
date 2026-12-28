@@ -3,6 +3,7 @@ package discovery
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
@@ -32,9 +33,8 @@ type ScanConfig struct {
 	IdentifyOS       bool
 	ResolveHostnames bool
 	// WebCheck asks the open ports of webPorts whether a web server answers. It is
-	// only for a server that knows the answer (#15481): OpenPort.Web, and an empty
-	// OpenPorts for a host whose ports were scanned and are all closed, and
-	// OpenPortsPartial.
+	// only for a server that knows the answer (#15481): OpenPort.Web, OpenPortsPartial,
+	// and OpenPorts on every host.
 	WebCheck bool
 	// webExtras: the port list is the default one, and webExtraPorts are tried after it.
 	webExtras bool
@@ -68,7 +68,7 @@ type DiscoveredHost struct {
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
 	// OpenPorts is nil when none was found open. A scan with WebCheck gives an empty
-	// list instead when it tried every port.
+	// list instead when it tried every port, and otherwise says null in the JSON.
 	OpenPorts []OpenPort `json:"openPorts,omitzero"`
 	// OpenPortsPartial, only with WebCheck: OpenPorts has entries, but not every port of
 	// the scan's list was tried on this host, so a port that is missing may be open.
@@ -79,6 +79,21 @@ type DiscoveredHost struct {
 	Methods          []string  `json:"methods"`
 	FirstSeen        time.Time `json:"firstSeen"`
 	LastSeen         time.Time `json:"lastSeen"`
+	// webChecked: the scan had WebCheck, so the JSON always has openPorts.
+	webChecked bool
+}
+
+// MarshalJSON writes "openPorts": null where a scan with WebCheck does not know the
+// ports. By that the server tells this agent from one that leaves the key out.
+func (h DiscoveredHost) MarshalJSON() ([]byte, error) {
+	type host DiscoveredHost // without this method
+	if h.OpenPorts != nil || !h.webChecked {
+		return json.Marshal(host(h))
+	}
+	return json.Marshal(struct {
+		host
+		OpenPorts []OpenPort `json:"openPorts"` // instead of the one in host
+	}{host: host(h)})
 }
 
 // Scanner coordinates network discovery methods.

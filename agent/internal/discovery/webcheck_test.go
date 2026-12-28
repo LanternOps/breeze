@@ -804,9 +804,9 @@ func TestBoundWebCheck_EmptyPortsOfAHostFoundBySNMP(t *testing.T) {
 	if err != nil || len(hosts) != 0 {
 		t.Fatal(hosts, err)
 	}
-	for ip, want := range map[string]bool{"192.168.1.30": true, "192.168.1.31": false} {
+	for ip, want := range map[string]string{"192.168.1.30": "[]", "192.168.1.31": "null"} {
 		hosts, err = s.CredentialedPassContext(context.Background(), []DiscoveredHost{snmpHost(ip)})
-		if err != nil || len(hosts) != 1 || (hosts[0].OpenPorts != nil) != want {
+		if err != nil || len(hosts) != 1 || portsAndField(t, hosts[0]) != want {
 			t.Errorf("%+v %v", hosts, err)
 		}
 	}
@@ -1144,17 +1144,17 @@ func TestOpenPortsPartial(t *testing.T) {
 			want: map[string]string{ip: "[22 8080]", arpOnly: "[80]"}},
 		{name: "all closed", want: map[string]string{arpOnly: "[]"}},
 		{name: "the limit of the added pass", ping: true, limit: -1, open: []string{ip + ":80"},
-			want: map[string]string{ip: "[80] partial", arpOnly: "absent"}},
+			want: map[string]string{ip: "[80] partial", arpOnly: "null"}},
 		{name: "no socket for an added port", open: []string{ip + ":80", ip + ":8443"}, before: fails(ip+":8443", noSocket),
 			want: map[string]string{ip: "[80] partial", arpOnly: "[]"}},
 		{name: "no socket for a normal port", open: []string{ip + ":80", ip + ":22", arpOnly + ":80"}, before: fails(ip+":22", noSocket),
 			want: map[string]string{ip: "[80] partial", arpOnly: "[80]"}},
 		{name: "no socket, none open", open: []string{arpOnly + ":22"}, before: fails(arpOnly+":22", noSocket),
-			want: map[string]string{arpOnly: "absent"}},
+			want: map[string]string{arpOnly: "null"}},
 		{name: "own list", ports: []string{"22,80", "8000-8001"}, open: []string{ip + ":80", next + ":8001"},
 			want: map[string]string{ip: "[80]", arpOnly: "[]", next: "[8001]"}},
 		{name: "own list, only ARP shows it", ports: []string{"80"}, ping: true, open: []string{ip + ":80", arpOnly + ":80"},
-			want: map[string]string{ip: "[80]", arpOnly: "absent"}},
+			want: map[string]string{ip: "[80]", arpOnly: "null"}},
 		{name: "own list, no socket", ports: []string{"22,80"}, open: []string{ip + ":80", ip + ":22"}, before: fails(ip+":22", noSocket),
 			want: map[string]string{ip: "[80] partial", arpOnly: "[]"}},
 		{name: "no web check", noWeb: true, open: []string{ip + ":80", ip + ":22"}, before: fails(ip+":22", noSocket),
@@ -1216,19 +1216,26 @@ func portsAndField(t *testing.T, h DiscoveredHost) string {
 		t.Fatal(err)
 	}
 	var sent struct {
-		OpenPorts        *[]struct{ Port int }
+		OpenPorts        json.RawMessage
 		OpenPortsPartial json.RawMessage
 	}
 	if err := json.Unmarshal(text, &sent); err != nil {
 		t.Fatal(err)
 	}
 	out := "absent"
-	if sent.OpenPorts != nil {
-		ports := []int{}
-		for _, p := range *sent.OpenPorts {
-			ports = append(ports, p.Port)
+	if sent.OpenPorts != nil { // null too
+		out = "null"
+		var open []struct{ Port int }
+		if err := json.Unmarshal(sent.OpenPorts, &open); err != nil {
+			t.Fatal(err)
 		}
-		out = fmt.Sprint(ports)
+		if open != nil {
+			ports := []int{}
+			for _, p := range open {
+				ports = append(ports, p.Port)
+			}
+			out = fmt.Sprint(ports)
+		}
 	}
 	switch field := string(sent.OpenPortsPartial); field {
 	case "":
@@ -1292,9 +1299,9 @@ func TestWebCheck_EndsInTimeForTheServer(t *testing.T) {
 		wantForClosed string
 		asked         bool
 	}{
-		{"already over", -time.Second, nil, answers(httpOK), nil, "[80] partial", "absent", "absent", false},
+		{"already over", -time.Second, nil, answers(httpOK), nil, "[80] partial", "absent", "null", false},
 		{"already over, own list", -time.Second, []string{"22,80"}, answers(httpOK), nil, "[80]", "absent", "[]", false},
-		{"during the added ports", 300 * time.Millisecond, nil, answers(httpOK), hang, "[80] partial", "absent", "absent", false},
+		{"during the added ports", 300 * time.Millisecond, nil, answers(httpOK), hang, "[80] partial", "absent", "null", false},
 		{"during the web check", time.Second, []string{"22,80"}, silentDevice, nil, "[80]", "absent", "[]", true},
 		{"in time", time.Minute, nil, answers(httpOK), nil, "[80]", `{"scheme":"http"}`, "[]", true},
 	} {
@@ -1348,6 +1355,128 @@ func TestWebCheck_EndsInTimeForTheServer(t *testing.T) {
 					t.Errorf("%d connections to an added port after the end", n)
 				}
 			})
+		}
+	}
+}
+
+// With the web check every host has openPorts, so that the server can tell this agent from
+// an older one: entries, [] for all closed, or null for not known. Without it the key is
+// absent as before.
+func TestOpenPorts_TheKeyIsAlwaysThere(t *testing.T) {
+	const ip, arpOnly, snmpOnly = "192.168.1.20", "192.168.1.21", "192.168.1.22"
+	const times = `"firstSeen":"0001-01-01T00:00:00Z","lastSeen":"0001-01-01T00:00:00Z"`
+	bare := func(ip, field, methods, more string) string {
+		known, null := field, ""
+		if field == `"openPorts":null,` { // it stands at the end
+			known, null = "", `,"openPorts":null`
+		}
+		return `{"ip":"` + ip + `","assetType":"unknown",` + known + more + `"methods":[` + methods + `],` + times + null + `}`
+	}
+	snmp := `"snmpData":{"sysDescr":"","sysObjectId":"","sysName":"X"},`
+	for _, c := range []struct {
+		name    string
+		noWeb   bool
+		ports   []string
+		methods []string
+		open    []string
+		noDial  bool
+		want    map[string]string
+	}{
+		{name: "complete list without a web port", ports: []string{"135,445"}, methods: []string{"port_scan"}, open: []string{ip + ":135", ip + ":445"}, want: map[string]string{
+			ip: `{"ip":"192.168.1.20","assetType":"workstation","openPorts":[{"port":135,"service":"rpc"},{"port":445,"service":"smb"}],"methods":["port_scan"],` + times + `}`}},
+		{name: "incomplete list", methods: []string{"arp", "ping", "port_scan"}, open: []string{arpOnly + ":10000"}, want: map[string]string{
+			ip: bare(ip, `"openPorts":[],`, `"ping"`, ""),
+			arpOnly: `{"ip":"192.168.1.21","mac":"00:1a:8c:00:00:01","assetType":"unknown","openPorts":[{"port":10000,"service":"","web":{"scheme":"http"}}],` +
+				`"openPortsPartial":true,"methods":["arp","port_scan"],` + times + `}`}},
+		{name: "no host was fully tried", methods: []string{"ping", "port_scan", "snmp"}, noDial: true, want: map[string]string{
+			ip: bare(ip, `"openPorts":null,`, `"ping"`, ""), snmpOnly: bare(snmpOnly, `"openPorts":null,`, `"snmp"`, snmp)}},
+		{name: "ping only", methods: []string{"ping"}, want: map[string]string{ip: bare(ip, `"openPorts":null,`, `"ping"`, "")}},
+		{name: "SNMP only shows it", ports: []string{"80"}, methods: []string{"ping", "port_scan", "snmp"}, want: map[string]string{
+			ip: bare(ip, `"openPorts":[],`, `"ping"`, ""), snmpOnly: bare(snmpOnly, `"openPorts":null,`, `"snmp"`, snmp)}},
+		{name: "no web check", noWeb: true, methods: []string{"ping", "port_scan", "snmp"}, want: map[string]string{
+			ip: bare(ip, "", `"ping"`, ""), snmpOnly: bare(snmpOnly, "", `"snmp"`, snmp)}},
+		{name: "no web check, ping only", noWeb: true, methods: []string{"ping"}, want: map[string]string{ip: bare(ip, "", `"ping"`, "")}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			lan := newFakeLAN(t)
+			ping, arp, discover := pingSweep, scanARP, discoverSNMP
+			t.Cleanup(func() { pingSweep, scanARP, discoverSNMP = ping, arp, discover })
+			pingSweep = func([]net.IP, time.Duration, int) []PingResult { return []PingResult{{IP: net.IPv4(192, 168, 1, 20)}} }
+			scanARP = func([]*net.IPNet, map[string]struct{}, time.Duration) (map[string]string, error) {
+				return map[string]string{arpOnly: "00:1a:8c:00:00:01"}, nil
+			}
+			discoverSNMP = func([]net.IP, []SNMPCredential, time.Duration, int) map[string]*SNMPInfo {
+				return map[string]*SNMPInfo{snmpOnly: {SysName: "X"}}
+			}
+			for _, address := range c.open {
+				lan.device(address, answers(httpOK))
+			}
+			if c.noDial {
+				openers.dialTCP = func(context.Context, *netguard.Binding, string, time.Duration) (net.Conn, error) {
+					return nil, syscall.EMFILE
+				}
+			}
+			hosts := webScan(t, func(config *ScanConfig) {
+				config.Subnets, config.Methods, config.PortRanges, config.WebCheck = []string{"192.168.1.20/30"}, c.methods, c.ports, !c.noWeb
+			})
+			got := map[string]string{}
+			for ip, h := range hosts {
+				h.FirstSeen, h.LastSeen = time.Time{}, time.Time{}
+				for i := range h.OpenPorts {
+					if server := h.OpenPorts[i].Web.Server; server != nil {
+						server.CheckedAt = ""
+					}
+				}
+				text, err := json.Marshal([]any{h, &h}) // as a value and behind a pointer
+				if err != nil {
+					t.Fatal(err)
+				}
+				one := strings.ReplaceAll(string(text[1:len(text)/2]), `,"checkedAt":""`, "")
+				if string(text[1:len(text)/2]) != string(text[len(text)/2+1:len(text)-1]) {
+					t.Errorf("differs behind a pointer: %s", text)
+				}
+				got[ip] = one
+			}
+			if len(got) != len(c.want) {
+				t.Errorf("%v", got)
+			}
+			for ip, want := range c.want {
+				if got[ip] != want {
+					t.Errorf("got  %s\nwant %s", got[ip], want)
+				}
+			}
+		})
+	}
+}
+
+// Ranges and subnets of a profile may overlap. Each port is sent once.
+func TestWebCheck_SendsEachPortOnce(t *testing.T) {
+	for _, web := range []bool{true, false} {
+		for _, guarded := range []bool{false, true} {
+			lan := newFakeLAN(t)
+			lan.device("192.168.1.20:22", bannerDevice)
+			lan.device("192.168.1.20:80", answers(httpOK))
+			lan.device("192.168.1.20:81", answers(httpOK))
+			config := ScanConfig{Subnets: []string{"192.168.1.20", "192.168.1.20/31"}, Methods: []string{"port_scan"}, PortRanges: []string{"20-80,80-81", "22,79-82"}, Timeout: time.Second, WebCheck: web}
+			var hosts []DiscoveredHost
+			var err error
+			if guarded {
+				b := fixtureBinding
+				config.Bind = &b
+				hosts, err = NewScanner(config).ScanContext(context.Background())
+			} else {
+				hosts, err = NewScanner(config).Scan()
+			}
+			if err != nil || len(hosts) != 1 {
+				t.Fatal(hosts, err)
+			}
+			got := portsAndField(t, hosts[0])
+			if web && got != "[22 80 81]" || !web && !strings.HasPrefix(got, "[22 22") { // unchanged without it
+				t.Errorf("web check %t, guarded %t: %s", web, guarded, got)
+			}
+			if web && (webOf(t, hosts[0], 80) != `{"scheme":"http"}` || strings.Count(lan.sentTo("192.168.1.20:80"), "GET /") != 1) {
+				t.Errorf("guarded %t: %s asked %q", guarded, webOf(t, hosts[0], 80), lan.sentTo("192.168.1.20:80"))
+			}
 		}
 	}
 }
