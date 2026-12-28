@@ -26,7 +26,7 @@ export function useInitiators(userIds: Array<string | null>): (userId: string | 
         return [id, { name: person?.name?.trim() || person?.email?.trim() || '' }] as const;
       } catch (err) {
         if (signal.aborted) throw err;
-        return [id, { name: '', failure: loadErrorFromThrown(err).kind }] as const;
+        return [id, { name: '', failure: loadErrorFromThrown(err)?.kind ?? 'error' }] as const;
       }
     }));
     return new Map<string, Found>(found);
