@@ -3428,6 +3428,7 @@
     "empty": "Henüz hatırlanan düzeltme yok. Düzeltmeler, çalıştırılıp sonuçları gözlemlendikten sonra burada görünür.",
     "sort": {
       "reading": "Sıralamak için tüm düzeltmeler okunuyor…",
+      "off": "Sıralamadan göster",
       "partial": "{{total}} düzeltmeden yalnızca {{shown}} tanesi okunup sıralandı. Kalanları sıralamak için listeyi filtreleyin.",
       "changed": "Liste okunurken değişti; bu nedenle bir düzeltme eksik olabilir."
     },

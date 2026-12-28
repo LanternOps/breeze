@@ -86,7 +86,9 @@ function parseSort(hash: string): Sort | undefined {
 }
 
 const hashWithSort = (hash: string, sort: Sort | undefined) =>
-  (sort ? writeListHash(hash, { ...parseListHash(hash, { knownTabs: TABS }), sort }, { knownTabs: TABS }) : hash);
+  (sort || parseSort(hash)
+    ? writeListHash(hash, { ...parseListHash(hash, { knownTabs: TABS }), sort: sort ?? null }, { knownTabs: TABS })
+    : hash);
 
 function sortFixes(rows: FixMemoryRow[], { key, dir }: Sort): FixMemoryRow[] {
   const sign = dir === 'asc' ? 1 : -1;
@@ -153,10 +155,15 @@ export default function FixMemoryPage() {
   )), []);
   const [sort, setSort] = useHashState<Sort | undefined>(undefined, parseSort);
   const sorted = sort !== undefined;
-  const sortBy = (key: SortKey) => {
-    const next: Sort = { key, dir: sort?.key !== key ? FIRST_DIR[key] : sort.dir === 'asc' ? 'desc' : 'asc' };
+  const changeSort = (next: Sort | undefined) => {
     replaceUrl(window.location.pathname + window.location.search + hashWithSort(window.location.hash, next));
     setSort(next);
+  };
+  /** The first direction, the other one, and then the order of the route again. */
+  const sortBy = (key: SortKey) => {
+    const first = FIRST_DIR[key];
+    if (sort?.key !== key) changeSort({ key, dir: first });
+    else changeSort(sort.dir === first ? { key, dir: first === 'asc' ? 'desc' : 'asc' } : undefined);
   };
   const { ready } = view;
   const { osType, status, scope } = view.filters;
@@ -170,6 +177,9 @@ export default function FixMemoryPage() {
   const [moreError, setMoreError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const loadSeq = useRef(0);
+  /** Fixes retired since the read under way began: its answer can still have them as they were. */
+  const retiredSince = useRef(new Set<string>());
+  const asRetired = (r: FixMemoryRow): FixMemoryRow => (retiredSince.current.has(r.id) ? { ...r, status: 'retired' } : r);
   /** How the read of the whole list ended, when `rows` came from one; only then can they be sorted. */
   const [whole, setWhole] = useState<WholeListRead<FixMemoryRow>['end'] | null>(null);
 
@@ -194,6 +204,7 @@ export default function FixMemoryPage() {
 
   const fetchPage = useCallback(async (offset: number) => {
     const seq = ++loadSeq.current;
+    retiredSince.current.clear();
     setLoading(true);
     setLoadError(false);
     setMoreError(false);
@@ -202,7 +213,7 @@ export default function FixMemoryPage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const body = (await res.json()) as { data?: FixMemoryRow[]; total?: number };
       if (seq !== loadSeq.current) return; // a newer filter/page superseded this response
-      const data = body.data ?? [];
+      const data = (body.data ?? []).map(asRetired);
       setRows((prev) => (offset === 0 ? data : [...prev, ...data]));
       setTotal(body.total ?? data.length);
       setWhole(null);
@@ -218,6 +229,7 @@ export default function FixMemoryPage() {
 
   const fetchWhole = useCallback(async () => {
     const seq = ++loadSeq.current;
+    retiredSince.current.clear();
     setLoading(true);
     setLoadError(false);
     setMoreError(false);
@@ -229,7 +241,7 @@ export default function FixMemoryPage() {
         return { data: body.data, pagination: { total: body.total } };
       }, { id: (r) => r.id, maxPages: SORT_PAGES_MAX, wanted: () => seq === loadSeq.current });
       if (!read) return;
-      setRows(read.rows);
+      setRows(read.rows.map(asRetired));
       setTotal(read.total);
       setWhole(read.end);
     } catch {
@@ -283,6 +295,7 @@ export default function FixMemoryPage() {
         successMessage: stableT(isFix ? 'fixMemoryPage.retire.success' : 'fixMemoryPage.steps.success'),
       });
       if (isFix) {
+        retiredSince.current.add(target.id);
         setRows((prev) => prev.map((r) => (r.id === target.id ? { ...r, status: 'retired' } : r)));
       } else {
         setSteps((prev) => prev.filter((s) => s.id !== target.id));
@@ -393,6 +406,11 @@ export default function FixMemoryPage() {
             <div className="flex items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm" data-testid="fix-memory-error" role="alert">
               <span>{t('fixMemoryPage.errors.loadFailed')}</span>
               {retryButton('fix-memory-retry')}
+              {sorted && (
+                <button type="button" data-testid="fix-memory-sort-off" onClick={() => changeSort(undefined)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted">
+                  {t('fixMemoryPage.sort.off')}
+                </button>
+              )}
             </div>
           ) : rows.length === 0 && !loading && filtered ? (
             <NoMatchState size="sm" object={t('stateParts.objects.fixes')} onClearFilters={view.clear} testId="fix-memory-no-match" />

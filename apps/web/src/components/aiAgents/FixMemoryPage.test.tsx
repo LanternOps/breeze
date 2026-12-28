@@ -375,6 +375,49 @@ describe('FixMemoryPage', () => {
       expect(screen.queryByTestId('fix-memory-sort-reading')).toBeNull();
     });
 
+    it('a fix retired while the list is read stays retired when the answer comes', async () => {
+      const first = [fix('m-1', {}), fix('m-2', { successRate: 0.1 })];
+      let answer: (r: Response) => void = () => {};
+      f.mockImplementation((url, init) => {
+        if (init?.method === 'POST') return Promise.resolve(json({ data: { id: 'm-1', status: 'retired', changed: true } }));
+        if (String(url).includes('limit=100')) return new Promise((resolve) => { answer = resolve; });
+        return Promise.resolve(json({ data: first, total: 2 }));
+      });
+      render(<FixMemoryPage />);
+      await screen.findByTestId('fix-memory-row-m-1');
+      fireEvent.click(screen.getByTestId('fix-memory-sort-rate'));
+      fireEvent.click(screen.getByTestId('fix-memory-retire-m-1'));
+      fireEvent.click(await screen.findByTestId('fix-memory-retire-confirm'));
+      await waitFor(() => expect(screen.getByTestId('fix-memory-status-m-1')).toHaveTextContent('Retired'));
+      // Read before the fix was retired.
+      answer(json({ data: first, total: 2 }));
+      await waitFor(() => expect(shown()).toEqual(['m-2', 'm-1']));
+      expect(screen.getByTestId('fix-memory-status-m-1')).toHaveTextContent('Retired');
+      expect(screen.queryByTestId('fix-memory-retire-m-1')).toBeNull();
+    });
+
+    it('a third press on a column ends the sorting', async () => {
+      window.location.hash = '#sort=rate.desc';
+      serve([fix('new', { successRate: 0.2 }), fix('old', { successRate: 0.9 })]);
+      render(<FixMemoryPage />);
+      await waitFor(() => expect(shown()).toEqual(['old', 'new']));
+      fireEvent.click(screen.getByTestId('fix-memory-sort-rate'));
+      await waitFor(() => expect(shown()).toEqual(['new', 'old']));
+      expect(window.location.hash).toBe('');
+      expect(f).toHaveBeenLastCalledWith('/fix-memory?limit=50&offset=0');
+    });
+
+    it('when the whole list cannot be read, it can still be shown without sorting', async () => {
+      window.location.hash = '#sort=rate.asc';
+      f.mockImplementation(async (url) => (String(url).includes('limit=100')
+        ? json({ error: 'boom' }, false, 500)
+        : json({ data: [row], total: 1 })));
+      render(<FixMemoryPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Show without sorting' }));
+      expect(await screen.findByTestId('fix-memory-row-m-1')).toBeTruthy();
+      expect(window.location.hash).toBe('');
+    });
+
     it('a failed read says so and tries again', async () => {
       window.location.hash = '#sort=rate.asc';
       f.mockResolvedValueOnce(json({ error: 'boom' }, false, 500));

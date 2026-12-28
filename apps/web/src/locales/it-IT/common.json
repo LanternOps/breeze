@@ -3428,6 +3428,7 @@
     "empty": "Nessuna correzione memorizzata. Le correzioni compaiono qui dopo essere state eseguite e dopo l’osservazione del risultato.",
     "sort": {
       "reading": "Lettura di tutte le correzioni per ordinarle…",
+      "off": "Mostra senza ordinamento",
       "partial": "Sono state lette e ordinate solo {{shown}} correzioni su {{total}}. Filtra l'elenco per ordinare le altre.",
       "changed": "L'elenco è cambiato durante la lettura, quindi può mancare una correzione."
     },
