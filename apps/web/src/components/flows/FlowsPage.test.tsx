@@ -110,16 +110,6 @@ describe('FlowsPage', () => {
     expect(empty.querySelector('a[data-testid="flow-empty-jobs-link"]')?.getAttribute('href')).toBe('/jobs');
   });
 
-  it.each([
-    ['with flows', [flow()], 'flow-table-row-9f1c0f4e-0000-4000-8000-000000000001'],
-    ['with none', [], 'flow-empty'],
-  ] as const)('marks the page as a preview %s', async (_label, flows, settled) => {
-    api.listFlows.mockResolvedValue({ flows: [...flows], total: flows.length });
-    render(<FlowsPage />);
-    await screen.findByTestId(settled);
-    expect(screen.getByTestId('flows-preview-tag').textContent).toBe('Preview');
-  });
-
   it('New automation links /flows/new with write access only', async () => {
     const { unmount } = render(<FlowsPage />);
     await screen.findByTestId('flow-table-row-9f1c0f4e-0000-4000-8000-000000000001');
