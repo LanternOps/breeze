@@ -81,7 +81,7 @@ const { __testables } = await import('./discoveryWorker');
 
 const DATA = { type: 'dispatch-scan' as const, jobId: 'job-1', profileId: 'profile-1', orgId: 'org-1', siteId: 'site-1', agentId: 'agent-1' };
 const JOB_ROW_SCHEDULED = { status: 'scheduled', orgId: 'org-1', siteId: 'site-1' };
-const PROFILE_ROW = { id: 'profile-1', orgId: 'org-1', siteId: 'site-1', subnets: ['192.168.1.0/24'], methods: ['ping'] };
+const PROFILE_ROW = { id: 'profile-1', orgId: 'org-1', siteId: 'site-1', subnets: ['192.168.1.0/24'], methods: ['ping', 'ping'] };
 const VALID_AGENT_ROW = { deviceId: 'dev-1', agentId: 'agent-1', orgId: 'org-1', siteId: 'site-1', status: 'online', isEphemeral: false };
 const G1_ENTRY = { networkId: 'n-1', gatewayId: 'g-1', address: '192.168.1.1', mac: 'a4:2b:b0:11:22:9c' };
 const UNRESTRICTED = { kind: 'unrestricted' as const };

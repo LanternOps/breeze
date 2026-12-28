@@ -785,7 +785,7 @@ function buildCurrentState(host: EnrichedDiscoveredHost): Record<string, unknown
     manufacturer: host.manufacturer,
     // Without the web check (#15481): its time differs on every scan, and this
     // state is part of the fingerprint that recognizes a repeated event.
-    openPorts: (host.openPorts ?? []).map(({ port, service }) => ({ port, service }))
+    openPorts: (host.openPorts ?? []).flatMap((p) => (p ? [{ port: p.port, service: p.service }] : []))
   };
 }
 

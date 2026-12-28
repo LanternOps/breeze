@@ -950,7 +950,7 @@ async function decideAndRecordDispatch(
     allowedNetworkIds: [...new Set(sent.map((g) => g.networkId))],
     allowedGatewayIds: sent.map((g) => g.gatewayId),
     decidedAt: new Date().toISOString(),
-    methods: profile.methods ?? [],
+    methods: [...new Set(profile.methods ?? [])], // each once: the column's size is limited
   });
   if (!recorded) {
     console.log(`[DiscoveryWorker] Not sending job ${data.jobId}: it left 'scheduled' before the attempt was recorded`);

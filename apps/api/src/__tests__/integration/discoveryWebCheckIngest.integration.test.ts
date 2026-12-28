@@ -342,6 +342,23 @@ describe('the device type after an incomplete port list (real DB)', () => {
     expect(await types(f)).toMatchObject({ type: 'workstation', detected: 'workstation' });
   });
 
+  const setTypes = (f: Fixture, set: Partial<typeof discoveredAssets.$inferInsert>) =>
+    sys(() => db.update(discoveredAssets).set(set).where(eq(discoveredAssets.orgId, f.orgId)));
+
+  it.each([
+    ['holds a manual type and the scan type behind it', { assetType: 'nas', typeSource: 'manual' }, { type: 'nas', detected: 'server', source: 'agent_scan' }],
+    ['holds a manual type while an unknown scan type takes the new one', { assetType: 'nas', typeSource: 'manual', detectedAssetType: null, detectedTypeSource: null }, { type: 'nas', detected: 'workstation', source: 'agent_scan' }],
+    ['holds a stronger source', { assetType: 'switch', detectedAssetType: 'switch', detectedTypeSource: 'unifi_controller' }, { type: 'switch', detected: 'switch', source: 'unifi_controller' }],
+    ['improves a type taken from the vendor name', { assetType: 'printer', detectedAssetType: 'printer', detectedTypeSource: 'vendor_oui' }, { type: 'workstation', detected: 'workstation', source: 'agent_scan' }],
+    ['holds a type from before sources were stored', { detectedTypeSource: null }, { type: 'server', detected: 'server', source: null }],
+  ] as const)('%s', async (_name, stored, expected) => {
+    const f = await seed();
+    await scan(f, { assetType: 'server', openPorts: FEWER.openPorts });
+    await setTypes(f, stored);
+    await scan(f, { ...FEWER, assetType: 'workstation' });
+    expect(await types(f)).toEqual(expected);
+  });
+
   it('gives an unknown type, and another device at the address, the new one', async () => {
     const f = await seed();
     await scan(f, { assetType: 'unknown', openPorts: [] });

@@ -302,4 +302,10 @@ describe('compareBaselineScan and the web check (#15481)', () => {
       { port: 443, service: 'https' }, { port: 22, service: 'ssh' },
     ]);
   });
+
+  it('skips a stored entry that is no object instead of losing the comparison', async () => {
+    state.storedRows = [storedRow({ openPorts: [null, { port: 22, service: 'ssh' }] })];
+    await compare();
+    expect((state.insertedEvents[0]!.currentState as { openPorts: unknown }).openPorts).toEqual([{ port: 22, service: 'ssh' }]);
+  });
 });
