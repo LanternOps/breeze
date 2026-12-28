@@ -8,6 +8,7 @@ import {
 import { useFeatureDirty } from './featureEditing';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { Dialog } from '../../shared/Dialog';
 import { LoadErrorState, loadErrorFromThrown, StateRegion, type LoadError } from '../../shared/states';
 
 export type PickedLibrary = {
@@ -154,18 +155,20 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
   };
 
   return (
-    <div
-      data-testid="onedrive-picker"
-      data-feature-dirty-ignore
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8"
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('oneDriveLibraryPicker.label')}
+      labelledBy="onedrive-picker-title"
+      maxWidth="2xl"
     >
-      <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border bg-card shadow-lg">
+      <div data-testid="onedrive-picker" className="flex max-h-[80vh] flex-col overflow-hidden rounded-lg">
         {/* Header */}
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div className="flex items-center gap-3">
             <Cloud className="h-5 w-5 text-primary" />
             <div>
-              <h2 className="text-lg font-semibold">Add SharePoint library</h2>
+              <h2 id="onedrive-picker-title" className="text-lg font-semibold">Add SharePoint library</h2>
               <p className="text-sm text-muted-foreground">
                 Pick a document library to auto-mount, or paste a composite library ID.
               </p>
@@ -256,6 +259,10 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                 </div>
               )}
 
+              <p data-testid="onedrive-picker-site-limit" className="text-xs text-muted-foreground">
+                {t('oneDriveLibraryPicker.siteLimit')}
+              </p>
+
               {groups.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   {libraries.length === 0 ? 'No document libraries found.' : 'No libraries match your search.'}
@@ -333,7 +340,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

@@ -3,14 +3,12 @@ components/account/relativeTime.ts
 components/ai/AiConversationList.tsx
 components/aiAgents/RunDetailPage.tsx
 components/analytics/ChartWidget.tsx
-components/auditBaselines/BaselineList.tsx
 components/automations/AutomationList.tsx
 components/automations/AutomationRunHistory.tsx
 components/billing/InvoiceSendComposer.tsx
 components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
 components/clientAi/TemplatesTab.tsx
-components/configurationPolicies/ConfigPolicyList.tsx
 components/devices/CustomFieldImportPreviewTable.tsx
 components/devices/DeviceBootPerformanceTab.tsx
 components/devices/DeviceInfoTab.tsx
