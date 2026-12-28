@@ -2,13 +2,14 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
-import { mintStepUpGrant, StepUpMintError } from '@/lib/mfaStepUp';
+import { mintStepUpGrant, sendStepUpSmsCode, StepUpMintError } from '@/lib/mfaStepUp';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import MoveUserToOrgDialog, { type MoveUserToOrgDialogProps } from './MoveUserToOrgDialog';
 
 vi.mock('@/stores/auth', async (orig) => ({
   ...(await orig<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
+  apiGetMfaEnrollmentOptions: async () => ({ success: true, options: mfaOptions }),
   handleSessionExpired: vi.fn(),
 }));
 const showToast = vi.hoisted(() => vi.fn());
@@ -16,6 +17,7 @@ vi.mock('@/components/shared/Toast', () => ({ showToast }));
 vi.mock('@/lib/mfaStepUp', async (orig) => ({
   ...(await orig<typeof import('@/lib/mfaStepUp')>()),
   mintStepUpGrant: vi.fn(),
+  sendStepUpSmsCode: vi.fn(),
 }));
 const granted = vi.hoisted(() => new Set<string>());
 vi.mock('@/lib/permissions', async (orig) => ({
@@ -44,11 +46,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const page = (data: unknown[]) => json({ data, pagination: { page: 1, limit: 100, total: data.length } });
 const stepUpRequired = () => json({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' }, 403);
 const mint = vi.mocked(mintStepUpGrant);
+const sendSms = vi.mocked(sendStepUpSmsCode);
 
 let answers: (() => Response | Promise<Response>)[];
 let reads: Record<string, () => Response>;
 let me: Record<string, unknown>;
 let passkeys: unknown[];
+let mfaOptions: { allowedMethods: Record<'totp' | 'sms' | 'passkey', boolean>; phoneConfigured: boolean };
 
 const moves = () => vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method === 'POST');
 const sent = (n: number) => JSON.parse(String(moves()[n]![1]!.body));
@@ -57,6 +61,7 @@ beforeEach(() => {
   answers = [];
   me = { mfaMethod: 'totp', totpEnrolled: true };
   passkeys = [];
+  mfaOptions = { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: true };
   granted.clear();
   for (const grant of ['users:invite', 'users:delete', 'sites:read', 'organizations:read']) granted.add(grant);
   reads = {
@@ -72,6 +77,8 @@ beforeEach(() => {
   vi.mocked(handleSessionExpired).mockReset();
   mint.mockReset();
   mint.mockResolvedValue('grant-1');
+  sendSms.mockReset();
+  sendSms.mockResolvedValue(undefined);
   vi.mocked(fetchWithAuth).mockReset();
   vi.mocked(fetchWithAuth).mockImplementation(async (path, init) => {
     if (init?.method === 'POST') {
@@ -283,6 +290,88 @@ describe('MoveUserToOrgDialog — step-up', () => {
     expect(screen.getByTestId('move-user-no-factor')).toHaveTextContent('authenticator app or a passkey');
     await submit();
     expect(moves()).toHaveLength(1);
+  });
+
+  describe('with a text-message code', () => {
+    const SMS = { mfaEnabled: true, mfaMethod: 'sms', totpEnrolled: false };
+    const send = () => userEvent.click(screen.getByTestId('move-user-stepup-send-sms'));
+    beforeEach(() => { me = SMS; });
+
+    it('sends one on request, and confirms with it', async () => {
+      await toStepUp();
+      expect(sendSms).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('move-user-stepup-code')).toBeNull();
+      await submit();
+      expect(mint).not.toHaveBeenCalled();
+      await send();
+      await waitFor(() => expect(screen.getByTestId('move-user-stepup-code')).toHaveFocus());
+      expect(screen.getByRole('status')).toHaveTextContent('A code was sent to your phone.');
+      await typeCode();
+      answers.push(() => json({ success: true }));
+      await submit();
+      await waitFor(() => expect(moves()).toHaveLength(2));
+      expect(sendSms).toHaveBeenCalledTimes(1);
+      expect(mint).toHaveBeenCalledWith(expect.objectContaining({
+        operation: 'user_move_org',
+        reauth: { method: 'sms', code: '123456' },
+      }));
+      expect(sent(1).stepUpGrant).toBe('grant-1');
+    });
+
+    it('says that none could be sent, and sends another on request', async () => {
+      sendSms.mockRejectedValueOnce(new StepUpMintError('unavailable', 'raw', 429));
+      await toStepUp();
+      await send();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not send a code');
+      expect(screen.queryByTestId('move-user-stepup-code')).toBeNull();
+      await send();
+      await screen.findByTestId('move-user-stepup-code');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('keeps the code of a wrong try, and asks for a new one when the grant was refused', async () => {
+      mint.mockRejectedValueOnce(new StepUpMintError('invalid_factor', 'raw'));
+      await toStepUp();
+      await send();
+      await typeCode('111111');
+      await submit();
+      await screen.findByTestId('move-user-error');
+      answers.push(stepUpRequired);
+      await typeCode();
+      await submit();
+      await waitFor(() => expect(moves()).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByTestId('move-user-stepup-code')).toBeNull());
+      expect(screen.getByTestId('move-user-stepup-send-sms')).toBeInTheDocument();
+    });
+
+    it('forgets it with a changed choice', async () => {
+      await toStepUp();
+      await send();
+      await typeCode();
+      await chooseRole('role-viewer');
+      answers.push(stepUpRequired);
+      await submit();
+      await screen.findByTestId('move-user-stepup-send-sms');
+      expect(screen.queryByTestId('move-user-stepup-code')).toBeNull();
+    });
+
+    it('is not offered beside a stronger factor', async () => {
+      passkeys = [{ id: 'pk' }];
+      await toStepUp();
+      expect(screen.getByTestId('move-user-stepup-passkey')).toBeInTheDocument();
+      expect(screen.queryByTestId('move-user-stepup-send-sms')).toBeNull();
+    });
+
+    it.each<[string, () => void]>([
+      ['the policy does not allow SMS', () => { mfaOptions.allowedMethods.sms = false; }],
+      ['the phone is not verified', () => { mfaOptions.phoneConfigured = false; }],
+      ['two-factor authentication is not on for the account', () => { me = { ...SMS, mfaEnabled: false }; }],
+    ])('is not offered when %s', async (_reason, arrange) => {
+      arrange();
+      await toStepUp();
+      expect(screen.getByTestId('move-user-no-factor')).toBeInTheDocument();
+      expect(screen.queryByTestId('move-user-stepup-send-sms')).toBeNull();
+    });
   });
 
   it.each<[string, () => Promise<unknown>]>([
