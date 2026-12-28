@@ -317,7 +317,7 @@ describe('required MFA enrollment without a password', () => {
       code: '123456', ssoReauthGrantId: enrollmentGrant,
     });
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: 'enrollment_grant_expired' });
+    expect(await res.json()).toMatchObject({ code: 'sso_reauth_grant_expired' });
     expect(await mfaRow(person.id)).toMatchObject({ mfaEnabled: true });
   });
 
