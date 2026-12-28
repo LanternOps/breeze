@@ -236,7 +236,7 @@ describe('recovery group dependencies stay inside their plan', () => {
     expect(groups.map((group) => group.dependsOnGroupId)).toEqual([null]);
 
     const added = await withSystemDbAccessContext(() => addDrPlanGroup({
-      planId: home.planId, orgId: home.orgId, values: { name: 'Tier 2', dependsOnGroupId: home.groupId },
+      planId: home.planId, orgId: home.orgId, values: { name: 'Tier 2', sequence: 2, dependsOnGroupId: home.groupId },
     }));
     expect(added.status).toBe('written');
   });
@@ -253,6 +253,10 @@ describe('recovery group dependencies stay inside their plan', () => {
     const rows = () => getTestDb().select().from(drPlanGroups).where(eq(drPlanGroups.planId, home.planId));
 
     expect(await add(0)).toEqual(refused);
+    // Without an order number a group has 0, which is before Tier 1 too.
+    expect(await withSystemDbAccessContext(() => addDrPlanGroup({
+      planId: home.planId, orgId: home.orgId, values: { name: 'Tier 2', dependsOnGroupId: home.groupId },
+    }))).toEqual(refused);
     expect(await rows()).toHaveLength(1);
     const added = await add(2);
     if (added.status !== 'written') throw new Error(added.status);
