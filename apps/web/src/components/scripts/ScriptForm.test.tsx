@@ -1188,6 +1188,17 @@ describe('ScriptForm says what it could not read, and keeps what was chosen', ()
     expect(select).toHaveValue('Maintenance');
   });
 
+  it('leaves Ctrl+S alone while a dialog is open over the form', () => {
+    const { rerender } = render(<><ScriptForm defaultValues={stored} /><div role="dialog" aria-modal="true"><input aria-label="In the dialog" /></div></>);
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(() => {});
+    fireEvent.keyDown(screen.getByLabelText('In the dialog'), { key: 's', ctrlKey: true });
+    expect(submit).not.toHaveBeenCalled();
+    rerender(<><ScriptForm defaultValues={stored} /></>);
+    fireEvent.keyDown(screen.getByLabelText('Category'), { key: 's', ctrlKey: true });
+    expect(submit).toHaveBeenCalledTimes(1);
+    submit.mockRestore();
+  });
+
   it('shows why a save was refused beside the Save button', () => {
     render(<ScriptForm defaultValues={stored} saveError="A secret cannot be used here" />);
     const alert = screen.getByTestId('script-save-error');

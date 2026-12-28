@@ -249,13 +249,16 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   useEffect(() => { void readCategories(); }, [readCategories]);
 
   const runAsked = useRef(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const handleRun = async () => {
     if (!scriptId || runAsked.current) return;
     runAsked.current = true;
     try {
       // The run takes the stored script, so the dialog shows that one: a test run can have saved it since.
       const body = await readBody<{ script?: StoredScript } & StoredScript>(await fetchWithAuth(`/scripts/${scriptId}`));
-      setRunning(body.script ?? body);
+      // Changed meanwhile: the button is off now, and the line below it says why.
+      if (!dirtyRef.current) setRunning(body.script ?? body);
     } catch (err) {
       console.warn('[ScriptEditPage] could not read the script to run', err);
       if (loadErrorFromThrown(err)) showToast({ type: 'error', message: t('scriptEditPage.errors.fetch') });

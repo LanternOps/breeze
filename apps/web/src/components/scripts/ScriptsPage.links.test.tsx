@@ -14,9 +14,12 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
-vi.mock('./ScriptExecutionModal', () => ({ default: ({ script, onClose }: { script: { name: string }; onClose(): void }) => (
-  <div data-testid="run-dialog">{script.name}<button type="button" data-testid="run-dialog-close" onClick={onClose} /></div>
+vi.mock('./ScriptExecutionModal', () => ({ default: ({ script, onClose, onExecute }: { script: { id: string; name: string }; onClose(): void; onExecute(id: string, devices: string[], parameters: object, runAs: string): Promise<unknown> }) => (
+  <div data-testid="run-dialog">{script.name}<button type="button" data-testid="run-dialog-start" onClick={() => void onExecute(script.id, ['d1'], {}, 'system')} /><button type="button" data-testid="run-dialog-close" onClick={onClose} /></div>
 ) }));
+
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast: toast }));
 
 import ScriptsPage from './ScriptsPage';
 
@@ -366,7 +369,43 @@ describe('the dialogs of the page in the address', () => {
     render(<ScriptsPage />);
     await screen.findByTestId('script-table-row-one');
     expect(screen.queryByTestId('bundle-import-close')).toBeNull();
-    act(() => follow('#run=one'));
+    // It says why, and the address does not keep a dialog that is not there.
+    expect(toast).toHaveBeenCalledWith({ type: 'error', message: 'You do not have the permission that this link needs.' });
+    expect(hash()).toBe('');
+    toast.mockClear();
+    follow('#run=one');
     expect(screen.queryByTestId('run-dialog')).toBeNull();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'error', message: 'You do not have the permission that this link needs.' }));
+    expect(hash()).toBe('');
+  });
+
+  it.each([['#run=two', 'run-dialog'], ['#open=export', 'bundle-export-close']])('Back from %s closes its dialog', async (link, testId) => {
+    answers['/scripts/two'] = () => json(script('two'));
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    follow(link);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    follow('');
+    expect(screen.queryByTestId(testId)).toBeNull();
+  });
+
+  it('a link to the run dialog that is open already does not open it again after it was closed', async () => {
+    answers['/scripts/two'] = () => json(script('two'));
+    open('#run=two');
+    render(<ScriptsPage />);
+    await screen.findByTestId('run-dialog');
+    follow('#run=two');
+    await act(async () => { fireEvent.click(screen.getByTestId('run-dialog-close')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+  });
+
+  it('after a run the address lets go of the dialog, so that Back does not offer the run again', async () => {
+    answers['/scripts/two'] = () => json(script('two'));
+    answers['/scripts/two/execute'] = () => json({ requestId: 'r', status: 'queued', targets: [{ requestedDeviceId: 'd1', admission: 'admitted', executionId: 'e1' }] });
+    open('#run=two');
+    render(<ScriptsPage />);
+    fireEvent.click(await screen.findByTestId('run-dialog-start'));
+    await waitFor(() => expect(hash()).not.toContain('run='));
   });
 });

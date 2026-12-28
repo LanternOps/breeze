@@ -563,7 +563,7 @@ export default function ExecutionHistory({
           onClose={() => setConfirming(null)}
           onConfirm={() => void handleConfirmCancel(confirming, DEFAULT_GRACE_SECONDS)}
           title={t('executionHistory.actions.confirmStopTitle')}
-          message={t('executionHistory.actions.confirmStopMessage', {
+          message={t('executionHistory.actions.confirmStopOnDevice', {
             script: confirming.scriptName ?? t('scriptExecutionsPage.breadcrumb.script'),
             device: executionDeviceName(confirming),
           })}

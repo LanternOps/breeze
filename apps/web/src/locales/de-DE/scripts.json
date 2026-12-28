@@ -607,7 +607,8 @@
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
-      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} auf {{device}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
+      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort.",
+      "confirmStopOnDevice": "Breeze bittet das Gerät, {{script}} auf {{device}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
     },
     "errors": {
       "noLongerCancellable": "Diese Ausführung ist bereits abgeschlossen und kann nicht mehr gestoppt werden.",
@@ -1270,7 +1271,8 @@
       "alreadyInLibrary": "„{{name}}“ ist bereits in Ihrer Bibliothek",
       "import": "Skript konnte nicht importiert werden",
       "duplicate": "Das Skript konnte nicht dupliziert werden",
-      "runLink": "Das Skript aus diesem Link ist nicht in der Liste und kann hier nicht ausgeführt werden."
+      "runLink": "Das Skript aus diesem Link ist nicht in der Liste und kann hier nicht ausgeführt werden.",
+      "linkForbidden": "Ihnen fehlt die Berechtigung, die dieser Link erfordert."
     },
     "toast": {
       "deleting": "„{{name}}“ wird gelöscht...",

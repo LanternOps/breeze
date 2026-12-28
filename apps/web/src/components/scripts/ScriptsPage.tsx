@@ -61,6 +61,8 @@ type SystemScript = {
 type DialogLink = { open: 'library' | 'export' | 'import' } | { run: string };
 const LINKED_MODES = { library: 'import-library', export: 'bundle-export', import: 'bundle-import' } as const satisfies Record<string, ModalMode>;
 
+const LINKED: ReadonlySet<ModalMode> = new Set<ModalMode>(['execute', ...Object.values(LINKED_MODES)]);
+
 function dialogLinkOf(hash: string): DialogLink | null {
   // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
   if (withoutLibraryLink(hash) !== null) return { open: 'library' };
@@ -89,7 +91,7 @@ async function loadLibrary(url: string): Promise<SystemScript[]> {
 
 export default function ScriptsPage() {
   const { t } = useTranslation('scripts');
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const canWrite = can('scripts', 'write'); // UX gate; API enforces scripts.write
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
@@ -242,7 +244,8 @@ export default function ScriptsPage() {
       // silent: a loading swap would remount the execution modal and discard
       // its per-device admission result (#8670 sweep, same failure as #6005).
       await fetchScripts({ silent: true });
-      followRun(scriptId, target, data);
+      // Back from the run leads to the list, not to the dialog of a run already made.
+      followRun(scriptId, target, data, () => writeDialogLink(null));
     }
     return data;
   };
@@ -297,7 +300,13 @@ export default function ScriptsPage() {
   useIsomorphicLayoutEffect(() => {
     const take = (followed: string) => {
       const link = dialogLinkOf(followed);
-      if (!link) return;
+      if (!link) {
+        // Back or Forward to an address without a dialog closes the one that has a link.
+        setLinkAsked(null);
+        asked.current++;
+        setMode((mode) => (LINKED.has(mode) ? 'closed' : mode));
+        return;
+      }
       const rest = withoutLibraryLink(window.location.hash);
       if (rest !== null) replaceUrl(window.location.pathname + window.location.search + rest);
       setLinkAsked(link);
@@ -314,10 +323,21 @@ export default function ScriptsPage() {
   // Import needs the permission, and Run the script itself.
   useEffect(() => {
     if (!linkAsked) return;
-    if ('open' in linkAsked && modalMode === LINKED_MODES[linkAsked.open]) setLinkAsked(null); // open already
+    if ('open' in linkAsked ? modalMode === LINKED_MODES[linkAsked.open] : modalMode === 'execute' && selectedScript?.id === linkAsked.run) {
+      setLinkAsked(null); // open already
+      return;
+    }
     if (modalMode !== 'closed' || bulkQuestion) return;
+    const needs = 'run' in linkAsked ? 'execute' : linkAsked.open === 'import' ? 'write' : null;
+    if (needs && !can('scripts', needs)) {
+      if (permissions === undefined) return; // not known yet
+      setLinkAsked(null);
+      writeDialogLink(null);
+      showToast({ type: 'error', message: t('scriptsPage.errors.linkForbidden') });
+      return;
+    }
     if ('run' in linkAsked) {
-      if (loading || error || !can('scripts', 'execute')) return;
+      if (loading || error) return;
       setLinkAsked(null);
       const script = scripts.find((candidate) => candidate.id === linkAsked.run);
       if (script) void handleRun(script);
@@ -327,11 +347,11 @@ export default function ScriptsPage() {
       }
       return;
     }
-    if (linkAsked.open === 'library' ? !targetKnown : linkAsked.open === 'import' && !canWrite) return;
+    if (linkAsked.open === 'library' && !targetKnown) return;
     setLinkAsked(null);
     if (linkAsked.open === 'library') handleOpenLibrary();
     else setModalMode(LINKED_MODES[linkAsked.open]);
-  }, [linkAsked, targetKnown, modalMode, bulkQuestion, canWrite, can, loading, error, scripts]);
+  }, [linkAsked, targetKnown, modalMode, selectedScript, bulkQuestion, permissions, loading, error, scripts]);
 
   const handleImport = async (systemScript: SystemScript) => {
     if (isPartner && !importTarget) return;

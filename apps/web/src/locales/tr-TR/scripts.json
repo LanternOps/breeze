@@ -607,7 +607,8 @@
       "stop": "Durdur",
       "forceStop": "Hemen durdur",
       "confirmStopTitle": "Bu yürütme durdurulsun mu?",
-      "confirmStopMessage": "Breeze, {{device}} cihazından {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır."
+      "confirmStopMessage": "Breeze, cihazdan {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır.",
+      "confirmStopOnDevice": "Breeze, {{device}} cihazından {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır."
     },
     "errors": {
       "noLongerCancellable": "Bu yürütme zaten tamamlandı ve artık durdurulamaz.",
@@ -1270,7 +1271,8 @@
       "alreadyInLibrary": "\"{{name}}\" zaten kitaplığınızda",
       "import": "Komut dosyası içe aktarılamadı",
       "duplicate": "Komut dosyası çoğaltılamadı",
-      "runLink": "Bu bağlantıdaki komut dosyası listede olmadığından buradan çalıştırılamaz."
+      "runLink": "Bu bağlantıdaki komut dosyası listede olmadığından buradan çalıştırılamaz.",
+      "linkForbidden": "Bu bağlantının gerektirdiği izne sahip değilsiniz."
     },
     "toast": {
       "deleting": "\"{{name}}\" siliniyor...",

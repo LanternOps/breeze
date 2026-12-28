@@ -343,9 +343,11 @@ export default function ScriptExecutionModal({
   // Above a list that is not empty: how many more devices could take the script
   // but for the status filter. Null: it is on, and the number is not known.
   const listedCount = deviceOptions.page?.total ?? null;
+  // A chosen device is listed whatever its status, and `total` does not count it.
+  const listedAnyway = deviceOptions.options.filter((device) => device.status !== statusFilter).length;
   const leftOut = devices !== undefined || probeTotal === null || listedCount === null || showAdvancedFilter
     ? null
-    : Math.max(0, probeTotal - listedCount);
+    : Math.max(0, probeTotal - listedCount - listedAnyway);
   const probePending = probeEnabled && (unfilteredProbe.state === 'loading' || unfilteredProbe.state === 'stale');
   const saysLeftOut = statusFilterActive && !pickerEmpty && deviceOptions.options.length > 0
     && deviceOptions.state !== 'loading' && deviceOptions.state !== 'stale' && !probePending && leftOut !== 0;

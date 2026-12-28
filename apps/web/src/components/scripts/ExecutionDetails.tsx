@@ -515,7 +515,7 @@ export default function ExecutionDetails({
           onClose={() => setConfirming(false)}
           onConfirm={() => void handleConfirmCancel(DEFAULT_GRACE_SECONDS)}
           title={t('executionHistory.actions.confirmStopTitle')}
-          message={t('executionHistory.actions.confirmStopMessage', { script: execution.scriptName, device: executionDeviceName(execution) })}
+          message={t('executionHistory.actions.confirmStopOnDevice', { script: execution.scriptName, device: executionDeviceName(execution) })}
           variant="warning"
           confirmLabel={t('executionHistory.actions.stop')}
           confirmTestId="confirm-stop"

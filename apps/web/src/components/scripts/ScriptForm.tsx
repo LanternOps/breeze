@@ -400,6 +400,8 @@ export default function ScriptForm({
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 's') {
         e.preventDefault();
+        // A dialog over the form (Run, Delete) is not the form: saving would leave the page and lose it.
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
         formRef.current?.requestSubmit();
       }
     };

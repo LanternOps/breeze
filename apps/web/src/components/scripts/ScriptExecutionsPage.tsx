@@ -585,7 +585,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
         executions={executions}
         onViewDetails={handleViewDetails}
         onCancel={handleCancel}
-        onRunAgain={canRun ? handleRunAgain : undefined}
+        onRunAgain={canRun && script ? handleRunAgain : undefined}
         permissions={permissions}
         showScriptName={false}
         page={view.page}
@@ -608,7 +608,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
           execution={selectedExecution}
           isOpen={true}
           onClose={handleCloseDetails}
-          onRunAgain={canRun ? handleRunAgain : undefined}
+          onRunAgain={canRun && script ? handleRunAgain : undefined}
           onCancel={handleCancel}
           permissions={permissions}
           outputState={outputState}

@@ -611,7 +611,8 @@
       "stop": "Stop",
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
-      "confirmStopMessage": "Breeze will ask the device to stop {{script}} on {{device}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
+      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately.",
+      "confirmStopOnDevice": "Breeze will ask the device to stop {{script}} on {{device}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
     }
   },
   "scriptAiInput": {
@@ -1270,7 +1271,8 @@
       "alreadyInLibrary": "\"{{name}}\" is already in your library",
       "import": "Failed to import script",
       "duplicate": "Failed to duplicate script",
-      "runLink": "The script of this link is not in the list, so it cannot be run from here."
+      "runLink": "The script of this link is not in the list, so it cannot be run from here.",
+      "linkForbidden": "You do not have the permission that this link needs."
     },
     "toast": {
       "deleting": "Deleting \"{{name}}\"...",

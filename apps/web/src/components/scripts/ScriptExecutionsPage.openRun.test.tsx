@@ -54,6 +54,20 @@ beforeEach(() => {
 
 const show = async () => { render(<ScriptExecutionsPage scriptId="s1" />); await screen.findByText('host-near'); };
 
+describe('Run again', () => {
+  it('is not offered while the script itself could not be read', async () => {
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => (url === '/scripts/s1' ? json({}, 500) : answer(url, init)));
+    await show();
+    await waitFor(() => expect(screen.queryByTestId('run-again-near')).toBeNull());
+  });
+
+  it('is offered when it was read', async () => {
+    await show();
+    expect(await screen.findByTestId('run-again-near')).toBeInTheDocument();
+  });
+});
+
 describe('the open run in the address', () => {
   it('is written when a run opens and goes when it closes', async () => {
     await show();

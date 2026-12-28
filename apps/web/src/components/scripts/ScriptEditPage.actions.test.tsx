@@ -106,6 +106,20 @@ describe('Run on devices on the script page', () => {
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices/d1#scripts/e1'));
   });
 
+  it('opens nothing when the form was changed while the script was read', async () => {
+    await show();
+    let answer!: (r: Response) => void;
+    const usual = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      (url === '/scripts/s1' ? new Promise<Response>((resolve) => { answer = resolve; }) : usual(url, init)));
+    fireEvent.click(screen.getByTestId('script-page-run'));
+    act(() => form().onDirtyChange(true));
+    await act(async () => { answer(json(stored)); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+    expect(screen.getByTestId('script-page-run-unsaved')).toBeInTheDocument();
+  });
+
   it('waits for the changes to be saved, and says so', async () => {
     await show();
     expect(screen.queryByTestId('script-page-run-unsaved')).toBeNull();

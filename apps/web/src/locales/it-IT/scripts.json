@@ -607,7 +607,8 @@
       "stop": "Interrompi",
       "forceStop": "Interrompi immediatamente",
       "confirmStopTitle": "Interrompere questa esecuzione?",
-      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}} su {{device}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
+      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante.",
+      "confirmStopOnDevice": "Breeze chiederà al dispositivo di interrompere {{script}} su {{device}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
     },
     "errors": {
       "noLongerCancellable": "Questa esecuzione è già terminata e non può più essere interrotta.",
@@ -1270,7 +1271,8 @@
       "alreadyInLibrary": "\"{{name}}\" è già nella tua libreria",
       "import": "Impossibile importare lo script",
       "duplicate": "Impossibile duplicare lo script",
-      "runLink": "Lo script di questo link non è nell’elenco, quindi non può essere eseguito da qui."
+      "runLink": "Lo script di questo link non è nell’elenco, quindi non può essere eseguito da qui.",
+      "linkForbidden": "Non hai l'autorizzazione richiesta da questo link."
     },
     "toast": {
       "deleting": "Eliminazione di \"{{name}}\"...",

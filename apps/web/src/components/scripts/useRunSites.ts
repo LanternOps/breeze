@@ -21,9 +21,9 @@ export function useRunSites(script: Pick<Script, 'id' | 'orgId'> | null): RunSit
   const [read, setRead] = useState<{ key: string; sites: Site[] | null } | null>(null);
   const orgId = script?.orgId ?? undefined;
   const key = script ? orgId ?? 'all' : null;
-  const keyRef = useRef(key);
-  keyRef.current = key;
+  const seq = useRef(0); // an older answer never replaces a newer one
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     if (key === null) return;
     let sites: Site[] | null = null;
     try {
@@ -31,9 +31,12 @@ export function useRunSites(script: Pick<Script, 'id' | 'orgId'> | null): RunSit
     } catch (err) {
       console.warn('[useRunSites] could not read the sites', err);
     }
-    if (keyRef.current === key) setRead({ key, sites });
+    if (mine === seq.current) setRead({ key, sites });
   }, [key, orgId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { seq.current++; };
+  }, [load]);
   const mine = read !== null && read.key === key ? read : null;
   return { sites: mine?.sites ?? NONE, onRetrySites: mine?.sites === null ? load : undefined };
 }

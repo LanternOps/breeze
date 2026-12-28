@@ -947,6 +947,26 @@ describe('ScriptExecutionModal says what its list leaves out', () => {
     expect(screen.getByDisplayValue('All Status')).toBeInTheDocument();
   });
 
+  it('does not count a chosen device that is listed although the filter hides its status', async () => {
+    const offline = { id: 'd-2', hostname: 'ws-02', displayName: null, osType: 'windows', status: 'offline', siteId: null, siteName: null };
+    fetchWithAuthMock.mockReset();
+    let more = 0;
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const probe = isProbe(String(input));
+      const body = await answer(probe ? 2 + more : 1).json() as { data: object[] };
+      return { ok: true, status: 200, json: async () => (probe ? body : { ...body, data: [...body.data, offline] }) } as unknown as Response;
+    });
+    const dialog = () => <ScriptExecutionModal script={{ ...baseScript, parameters: [] }} isOpen onClose={vi.fn()} onExecute={vi.fn()} initialDeviceIds={['d-2']} />;
+    const { unmount } = render(dialog());
+    await screen.findByText('ws-02');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByTestId('script-run-left-out')).toBeNull();
+    unmount();
+    more = 1;
+    render(dialog());
+    expect(await screen.findByTestId('script-run-left-out')).toHaveTextContent('1 more device can run this script.');
+  });
+
   it('is silent when the filter hides nothing', async () => {
     open(() => answer(1));
     await screen.findByText('ws-01');

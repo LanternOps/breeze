@@ -607,7 +607,8 @@
       "stop": "Detener",
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
-      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}} en {{device}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
+      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato.",
+      "confirmStopOnDevice": "Breeze le pedirá al dispositivo que detenga {{script}} en {{device}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
     },
     "errors": {
       "noLongerCancellable": "Esta ejecución ya terminó y ya no se puede detener.",
@@ -1270,7 +1271,8 @@
       "alreadyInLibrary": "\"{{name}}\" ya está en su biblioteca",
       "import": "No se pudo importar el script",
       "duplicate": "No se pudo duplicar el script",
-      "runLink": "El script de este enlace no está en la lista, por lo que no se puede ejecutar desde aquí."
+      "runLink": "El script de este enlace no está en la lista, por lo que no se puede ejecutar desde aquí.",
+      "linkForbidden": "No tiene el permiso que este enlace requiere."
     },
     "toast": {
       "deleting": "Eliminando \"{{name}}\"...",
