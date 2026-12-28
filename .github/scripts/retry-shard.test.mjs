@@ -885,12 +885,13 @@ test('CLI go: a quarantined test failing twice in an untouched package → exit 
 // six CI runs 2026-10-29..30); 5 leaves room for a cold pnpm/Go cache.
 // MAX_STEP_MIN is the slowest successful wrapped step in those runs, except
 // test-agent-race: the slowest first attempt of the unsplit job (2026-12-16); each
-// of its two shards (#15190) runs about half of that work.
+// of its two shards (#15190) runs about half of that work; and test-web: the slowest
+// attempt in the first run with six shards (2026-12-28).
 
 const SETUP_ALLOWANCE = 5;
 const MAX_STEP_MIN = {
   'test-api': 11.7,
-  'test-web': 11.9,
+  'test-web': 14.9,
   'test-agent': 5.9,
   'test-agent-race': 27.6,
   'integration-test': 24.3,
@@ -921,6 +922,51 @@ test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = 
     const need = 2 * MAX_STEP_MIN[name] + SETUP_ALLOWANCE;
     assert.ok(timeout >= need, `${name}: timeout ${timeout} < 2 × ${MAX_STEP_MIN[name]} + ${SETUP_ALLOWANCE} — a retry cannot fit`);
   }
+});
+
+// Without its own limit a job inherits GitHub's 360 minutes. A checkout that hung
+// in the merge queue held every entry behind it for 52 minutes (2026-12-28).
+test('ci.yml: every job has a time limit of at most 65 minutes', () => {
+  const jobs = [...ciJobs()];
+  assert.ok(jobs.length >= 50, `parsed only ${jobs.length} jobs`);
+  const limit = ([, body]) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360);
+  assert.deepEqual(jobs.filter((job) => limit(job) > 65).map(([name]) => name), []);
+});
+
+// A step that may run longer than its job is cut off without its own message.
+test('ci.yml: no step may run as long as its whole job', () => {
+  const late = [];
+  for (const [name, body] of ciJobs()) {
+    const job = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360);
+    for (const [, step] of body.matchAll(/^ {8}timeout-minutes: (\d+)$/gm)) if (Number(step) >= job) late.push(`${name}: ${step} of ${job}`);
+  }
+  assert.deepEqual(late, []);
+});
+
+// The cause of those hangs: some fetches of the 148 MiB checkout crawl along at 70 to
+// 270 KB/s. actions/checkout passes the workflow env to git, and git then gives up on
+// a transfer slower than LIMIT bytes/s for TIME seconds; checkout tries three times.
+// LIMIT has to lie between the crawling and the healthy ones (2 MB/s and up): with
+// 1000, a fetch crawled on for 15 minutes. All three attempts must fit in the shortest
+// job limit, or the retry never helps.
+test('ci.yml: git gives up on a crawling transfer soon enough for checkout to retry', () => {
+  const env = /^env:\n((?: {2}.*\n)+)/m.exec(ciYml)[1];
+  const value = (name) => Number(new RegExp(`^ {2}${name}: '(\\d+)'$`, 'm').exec(env)?.[1]);
+  const limit = value('GIT_HTTP_LOW_SPEED_LIMIT');
+  assert.ok(limit >= 300_000 && limit <= 1_500_000, `${limit} bytes/s does not separate crawling from healthy`);
+  const seconds = value('GIT_HTTP_LOW_SPEED_TIME');
+  assert.ok(seconds >= 60, `${seconds} s could abort a healthy but slow start`);
+  const shortest = Math.min(...[...ciJobs().values()].map((body) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360)));
+  const MAX_RETRY_WAIT = 20;
+  assert.ok(3 * seconds + 2 * MAX_RETRY_WAIT < shortest * 60, `three attempts of ${seconds} s do not fit in ${shortest} min`);
+});
+
+// The same setting fails a fetch that a step runs itself, so those try again too.
+test('ci.yml: every git fetch in a step is tried three times', () => {
+  const lines = ciYml.split('\n');
+  const fetches = lines.flatMap((line, i) => (/^ +(?:if )?git fetch /.test(line) ? [i] : []));
+  assert.ok(fetches.length >= 8, `found only ${fetches.length}`);
+  assert.deepEqual(fetches.filter((i) => lines[i - 1].trim() !== 'for attempt in 1 2 3; do').map((i) => `${i + 1}: ${lines[i].trim()}`), []);
 });
 
 test('ci.yml: agent race shards start the slow packages first and together cover the entire module', () => {
