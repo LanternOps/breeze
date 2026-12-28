@@ -17,6 +17,7 @@ import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { ActionError } from '@/lib/runAction';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { dropFlowPrefill, updateFlowPrefill, type FlowPrefillOwner } from '@/lib/flowPrefill';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { useHashState } from '@/lib/useHashState';
@@ -690,7 +691,12 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: Flow
 
   return (
     <div className="space-y-6 p-4" data-testid="flow-editor">
-      <a className="text-sm text-primary hover:underline" href={savedFlowId ? `/flows/${savedFlowId}` : (entry?.prefill.from ?? '/flows')} data-testid="flow-editor-back">
+      <a
+        className="text-sm text-primary hover:underline"
+        href={savedFlowId ? `/flows/${savedFlowId}` : (entry?.prefill.from ?? '/flows')}
+        onClick={(event) => claimSamePageHashClick(event)}
+        data-testid="flow-editor-back"
+      >
         {savedFlowId ? t('flowEditor.backToFlow') : entry ? t('scriptSchedule:back') : t('detail.back')}
       </a>
 
