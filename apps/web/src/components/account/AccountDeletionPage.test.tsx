@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -81,8 +81,45 @@ describe('AccountDeletionPage', () => {
     await waitFor(() => expect(gets()).toHaveLength(2));
   });
 
+  it('shows only the request, and forgets the password, when it arrived although its answer was lost', async () => {
+    serve(null, () => {
+      serve(request, () => {
+        serve(null);
+        return Promise.reject(new Error('Failed to fetch'));
+      });
+      return Promise.reject(new Error('Failed to fetch'));
+    });
+    render(<AccountDeletionPage />);
+    await fillAndSubmit();
+    expect(await screen.findByText('Deletion request received')).toBeInTheDocument();
+    expect(screen.queryByText('We could not submit your request. Please try again.')).toBeNull();
+    // The cancellation arrives without its answer as well.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
+    expect(await screen.findByLabelText('Confirm your password')).toHaveValue('');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a status read before the request was sent does not take the request away again', async () => {
+    serve(null);
+    render(<AccountDeletionPage />);
+    await screen.findByLabelText('Confirm your password');
+    let older: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((_url, init) => (init?.method ? Promise.reject(new Error('Failed to fetch')) : new Promise((resolve) => { older = resolve; })));
+    await fillAndSubmit();
+    await waitFor(() => expect(gets()).toHaveLength(2));
+    await screen.findByRole('alert');
+    serve(request, () => answer(request, 201));
+    fireEvent.click(screen.getByRole('button', { name: 'Request account deletion' }));
+    await screen.findByText('Deletion request received');
+    await act(async () => older(answer({ pending: null })));
+    expect(screen.getByText('Deletion request received')).toBeInTheDocument();
+  });
+
   it('cancels a waiting request and says so', async () => {
-    serve(request, () => answer({ ...request, status: 'cancelled' }));
+    serve(request, () => {
+      serve(null);
+      return answer({ ...request, status: 'cancelled' });
+    });
     render(<AccountDeletionPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion request' }));
     expect(await screen.findByLabelText('Confirm your password')).toBeInTheDocument();

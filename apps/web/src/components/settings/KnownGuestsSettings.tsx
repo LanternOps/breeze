@@ -108,6 +108,7 @@ export default function KnownGuestsSettings() {
         onUnauthorized: toLogin,
       });
       setPendingRemove(null);
+      setGuests((prev) => prev && prev.filter((row) => row.id !== guest.id));
       await fetchGuests();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -179,11 +180,11 @@ export default function KnownGuestsSettings() {
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <tr className="text-left text-xs text-muted-foreground">
               <SortableTh {...list.column('mac', t('knownGuestsSettings.columns.macAddress'))} className="px-4 py-3" />
               <SortableTh {...list.column('label', t('knownGuestsSettings.columns.label'))} className="px-4 py-3" />
               <SortableTh {...list.column('notes', t('knownGuestsSettings.columns.notes'))} className="px-4 py-3" />
-              <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -196,7 +197,7 @@ export default function KnownGuestsSettings() {
                 <td className="px-4 py-3 font-mono text-sm">{guest.macAddress}</td>
                 <td className="px-4 py-3 text-sm">{guest.label}</td>
                 <td className="px-4 py-3 text-sm text-muted-foreground">{guest.notes ?? <MissingValue reason="none" />}</td>
-                <td className="px-4 py-3 text-right">
+                <td className="sticky right-0 bg-card px-4 py-3 text-right">
                   <button
                     type="button"
                     onClick={() => setPendingRemove(guest)}

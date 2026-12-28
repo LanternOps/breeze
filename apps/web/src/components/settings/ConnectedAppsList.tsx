@@ -175,12 +175,12 @@ export default function ConnectedAppsList() {
     <div className="rounded-md border bg-card">
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+        <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
           <tr>
             <SortableTh {...list.column('app', t('connectedAppsList.app'))} className="px-4 py-2.5" />
             <SortableTh {...list.column('registered', t('connectedAppsList.registered'))} className="px-4 py-2.5" />
             <SortableTh {...list.column('used', t('connectedAppsList.lastUsed'))} className="px-4 py-2.5" />
-            <th className="px-4 py-2.5 text-right font-medium">
+            <th className="sticky right-0 bg-muted px-4 py-2.5 text-right font-medium">
               <span className="sr-only">{t('connectedAppsList.actions')}</span>
             </th>
           </tr>
@@ -206,7 +206,7 @@ export default function ConnectedAppsList() {
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{formatDateTime(app.created_at)}</td>
                 <td className="px-4 py-3 text-muted-foreground">{app.last_used_at ? formatDateTime(app.last_used_at) : t('connectedAppsList.never')}</td>
-                <td className="px-4 py-3 text-right">
+                <td className="sticky right-0 bg-card px-4 py-3 text-right">
                   {canRevoke && <button
                     type="button"
                     onClick={() => setRevokeTarget(app)}

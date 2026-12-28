@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { ActionError, mayHaveHappened, runAction } from '../../lib/runAction';
@@ -42,11 +42,25 @@ export default function AccountDeletionPage() {
   // The answer to a request or a cancellation counts until the status is read again.
   const [changed, setChanged] = useState<{ since: Date | null; pending: PendingRequest | null } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [reason, setReason] = useState('');
+
+  const pending = (changed && changed.since === read.loadedAt ? changed.pending : read.data?.pending) ?? null;
+  const recordedId = pending?.requestId;
+  // A recorded request ends the form, a cancelled one ends its own error, also
+  // when the answer was lost and only the next read says so.
+  useEffect(() => {
+    if (recordedId) {
+      setPassword('');
+      setConfirmation('');
+      setReason('');
+      setSubmitError(null);
+    } else setCancelError(null);
+  }, [recordedId]);
 
   const passwordId = useId();
   const confirmId = useId();
@@ -56,13 +70,19 @@ export default function AccountDeletionPage() {
   const canSubmit = !busy && password.trim().length > 0
     && confirmation.trim().toUpperCase() === REQUIRED_CONFIRMATION;
 
+  /** What the server answered, until the status is read again: that read also replaces one still on its way. */
+  const settle = (answer: PendingRequest | null) => {
+    setChanged({ since: read.loadedAt, pending: answer });
+    read.reload();
+  };
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
     setBusy(true);
-    setError(null);
+    setSubmitError(null);
     try {
-      const pending = await runAction<PendingRequest>({
+      const received = await runAction<PendingRequest>({
         request: () => fetchWithAuth(REQUEST_URL, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -73,13 +93,9 @@ export default function AccountDeletionPage() {
         suppressErrorToast: () => true,
         onUnauthorized: handleSessionExpired,
       });
-      setChanged({ since: read.loadedAt, pending });
-      // Wipe sensitive form state immediately.
-      setPassword('');
-      setConfirmation('');
-      setReason('');
+      settle(received);
     } catch (err) {
-      setError(failureText(err, t('account.deletion.errors.submit')));
+      setSubmitError(failureText(err, t('account.deletion.errors.submit')));
       if (mayHaveHappened(err)) read.reload();
     } finally {
       setBusy(false);
@@ -88,7 +104,7 @@ export default function AccountDeletionPage() {
 
   async function handleCancel(requestId: string) {
     setBusy(true);
-    setError(null);
+    setCancelError(null);
     try {
       await runAction({
         request: () => fetchWithAuth(`${REQUEST_URL}/${requestId}`, {
@@ -101,9 +117,9 @@ export default function AccountDeletionPage() {
         suppressErrorToast: () => true,
         onUnauthorized: handleSessionExpired,
       });
-      setChanged({ since: read.loadedAt, pending: null });
+      settle(null);
     } catch (err) {
-      setError(failureText(err, t('account.deletion.errors.cancel')));
+      setCancelError(failureText(err, t('account.deletion.errors.cancel')));
       // Decided by somebody else meanwhile, or cancelled without an answer.
       if (mayHaveHappened(err) || (err instanceof ActionError && (err.status === 404 || err.status === 409))) read.reload();
     } finally {
@@ -125,15 +141,13 @@ export default function AccountDeletionPage() {
       </div>
 
       <ReadRegion read={read} label={t('account.deletion.title')} errorTitle={t('account.deletion.errors.load')} layout="block" testId="account-deletion">
-        {(loaded) => {
-          const pending = changed && changed.since === read.loadedAt ? changed.pending : loaded.pending;
-          return pending ? (
-        <PendingState request={pending} onCancel={handleCancel} cancelling={busy} error={error} />
+        {() => (pending ? (
+        <PendingState request={pending} onCancel={handleCancel} cancelling={busy} error={cancelError} />
       ) : (
         <form
           onSubmit={handleSubmit}
           className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
-          aria-describedby={error ? formErrId : undefined}
+          aria-describedby={submitError ? formErrId : undefined}
         >
           <section className="space-y-2 rounded-md border bg-muted/40 p-4 text-sm">
             <p className="font-medium text-foreground">{t('account.signedInAs')}</p>
@@ -205,14 +219,14 @@ export default function AccountDeletionPage() {
             />
           </div>
 
-          {error && (
+          {submitError && (
             <div
               id={formErrId}
               role="alert"
               className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
             >
               <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
-              <span>{error}</span>
+              <span>{submitError}</span>
             </div>
           )}
 
@@ -233,8 +247,7 @@ export default function AccountDeletionPage() {
             </button>
           </div>
         </form>
-          );
-        }}
+        ))}
       </ReadRegion>
     </div>
   );

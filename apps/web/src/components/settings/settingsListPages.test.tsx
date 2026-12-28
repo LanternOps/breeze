@@ -189,12 +189,22 @@ describe('reading again', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(screen.getByText('Guest 002')).toBeInTheDocument();
     finish(json({}, 500));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByText('Guest 001')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
     finish(json({ data: [guest(2)] }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull());
     expect(screen.queryByText('Guest 001')).toBeNull();
   });
+});
+
+it('an address with a page that does not exist opens the last one', async () => {
+  window.history.replaceState(null, '', '/#page=99');
+  serve({ data: many(60, variable) });
+  render(<TenantVariablesPage />);
+  expect(await screen.findByText('{{var.key_060}}')).toBeInTheDocument();
+  expect(bodyRows()).toHaveLength(10);
 });
 
 describe('Wisp memory', () => {
@@ -222,11 +232,13 @@ describe('Wisp memory', () => {
     expect(subjects()).toEqual(['wisp-memory-row-m-3', 'wisp-memory-row-m-1', 'wisp-memory-row-m-2']);
   });
 
-  it('neither sorts nor pages a list that the server cut', async () => {
+  it('neither sorts nor pages a list that the server cut, also from a link', async () => {
+    window.history.replaceState(null, '', '/#sort=-updated&page=2');
     serve({ blocks: many(500, memory) });
     render(<WispMemoryPage />);
     expect(await screen.findByTestId('wisp-memory-truncated')).toBeInTheDocument();
     expect(subjects()).toHaveLength(500);
+    expect(subjects()[0]).toBe('wisp-memory-row-m-1');
     expect(screen.queryByTestId('wisp-memory-sort-updated')).toBeNull();
     expect(screen.queryByTestId('wisp-memory-pager-range')).toBeNull();
   }, 20_000);

@@ -91,12 +91,12 @@ export default function OfficeAddinBindingsPage() {
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y" data-testid="office-addin-bindings-table">
           <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <tr className="text-left text-xs text-muted-foreground">
               <SortableTh {...list.column('user', t('officeAddinBindings.user'))} className="px-4 py-3" />
               <SortableTh {...list.column('tenant', t('officeAddinBindings.entraTenant'))} className="px-4 py-3" />
               <SortableTh {...list.column('bound', t('officeAddinBindings.boundOn'))} className="px-4 py-3" />
               <SortableTh {...list.column('verified', t('officeAddinBindings.mfaVerified'))} className="px-4 py-3" />
-              <th className="px-4 py-3 text-right">{t('officeAddinBindings.actions')}</th>
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('officeAddinBindings.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -116,7 +116,7 @@ export default function OfficeAddinBindingsPage() {
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{binding.entraTenantId}</td>
                   <td className="px-4 py-3 text-sm text-muted-foreground">{formatDateTime(binding.createdAt)}</td>
                   <td className="px-4 py-3 text-sm text-muted-foreground">{formatDateTime(binding.mfaVerifiedAt)}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="sticky right-0 bg-card px-4 py-3 text-right">
                     <button
                       type="button"
                       data-testid={`revoke-binding-${binding.id}`}

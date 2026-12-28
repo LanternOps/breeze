@@ -92,7 +92,8 @@ export default function EdrTenantMapping({
             : undefined;
         },
       });
-      setRemap(null);
+      // Another row may have asked its own question meanwhile.
+      setRemap((open) => (open?.tenantId === tenantId ? null : open));
       onChanged();
       await load();
     } catch (err) {

@@ -117,8 +117,13 @@ describe('MobileDevicesPage', () => {
     serve([phone('a')], () => Promise.reject(new Error('Failed to fetch')));
     render(<MobileDevicesPage />);
     const dialog = await openQuestion('Phone a');
+    fireEvent.change(reason(), { target: { value: 'lost it' } });
+    serve([phone('b')], () => Promise.reject(new Error('Failed to fetch')));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke device' }));
-    await waitFor(() => expect(gets()).toHaveLength(2));
+    expect(await screen.findByText('Phone b')).toBeInTheDocument();
+    expect(gets()).toHaveLength(2);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Revoke Phone a?');
+    expect(reason()).toHaveValue('lost it');
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Failed to fetch' }));
   });

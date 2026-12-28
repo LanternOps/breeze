@@ -74,6 +74,23 @@ describe("EdrTenantMapping", () => {
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: "org-1" });
   });
 
+  it("keeps the question for one tenant open when another was saved meanwhile", async () => {
+    route([tenant(), tenant({ id: "ten-2", vendorTenantName: "Globex South", orgId: "org-2", orgName: "Globex", mappingSource: "manual" })]);
+    const get = fetchMock.getMockImplementation()!;
+    let saved: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((input, init) =>
+      ((init as RequestInit | undefined)?.method === "PUT" ? new Promise((resolve) => { saved = resolve; }) : get(input, init)));
+    const onChanged = vi.fn();
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={onChanged} />);
+    fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-1" } });
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    fireEvent.change(screen.getByTestId("edr-tenant-select-ten-2"), { target: { value: "org-1" } });
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Globex South");
+    saved(res({ data: {} }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.getByRole("dialog")).toHaveTextContent("Globex South");
+  });
+
   describe("a vendor tenant another connection already maps (#8169)", () => {
     const refuse = (status: number, body: unknown) => {
       route([tenant()]);

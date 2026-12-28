@@ -335,11 +335,11 @@ export default function WispMemoryPage() {
               <div className="overflow-x-auto">
                 <table className="block min-w-full divide-y md:table" data-testid="wisp-memory-table">
                   <thead className="hidden bg-muted/40 md:table-header-group">
-                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <tr className="text-left text-xs text-muted-foreground">
                       {COLUMNS.map((key) => (cut
-                        ? <th key={key} className="px-4 py-3">{columnLabel(key)}</th>
+                        ? <th key={key} className="px-4 py-3 font-medium">{columnLabel(key)}</th>
                         : <SortableTh key={key} {...list.column(key, columnLabel(key))} className="px-4 py-3" />))}
-                      <th className="px-4 py-3 text-right">{t('wispMemory.columns.actions')}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t('wispMemory.columns.actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="block divide-y md:table-row-group">

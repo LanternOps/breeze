@@ -54,6 +54,25 @@ describe('ApproverDevicesSection', () => {
     renameApproverDeviceMock.mockResolvedValue(okResponse());
   });
 
+  it('reads the list again after a rename: a read that began before it has the old name', async () => {
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-rename-dev-1'));
+    fireEvent.change(screen.getByTestId('approver-device-rename-input-dev-1'), { target: { value: 'Shop tablet' } });
+    listApproverDevicesMock.mockResolvedValue([deviceFixture({ label: 'Shop tablet' })]);
+    fireEvent.click(screen.getByTestId('approver-device-rename-save-dev-1'));
+    await waitFor(() => expect(listApproverDevicesMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('approver-device-label-dev-1')).toHaveTextContent('Shop tablet');
+  });
+
+  it('takes a revoked device off the list although the list cannot be read again', async () => {
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-dev-1'));
+    listApproverDevicesMock.mockRejectedValue(new Error('down'));
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-confirm'));
+    await screen.findByTestId('approver-devices-failed');
+    expect(screen.queryByTestId('approver-device-dev-1')).toBeNull();
+  });
+
   it('lists approver devices with label, platform-bound badge, and dates', async () => {
     render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
 

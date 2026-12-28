@@ -284,6 +284,7 @@ export default function ApproverDevicesSection({
         successMessage: t('approverDevicesSection.deviceRevoked'),
       });
       setConfirm(null);
+      setDevices((prev) => prev && prev.filter((d) => d.id !== id));
       await load();
     } catch (err) {
       if (!(err instanceof ActionError)) {
@@ -307,6 +308,8 @@ export default function ApproverDevicesSection({
       setDevices((prev) => prev && prev.map((d) => (d.id === id ? { ...d, label: next } : d)));
       setEditingId(null);
       setEditingLabel('');
+      // A read that began before the rename still has the old name.
+      void load();
     } catch (err) {
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: err instanceof Error ? err.message : t('approverDevicesSection.failedToRenameDevice') });
