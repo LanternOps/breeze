@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1027,5 +1027,19 @@ describe('ScriptPickerModal: a choice that is not taken', () => {
     onSelect.mockReturnValue(undefined);
     fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ScriptPickerModal: the line that names the devices', () => {
+  it('gives the number of several devices in the language of the reader', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: SCRIPTS_DATA }));
+      render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} deviceOs="linux" deviceCount={2} />);
+      expect(await screen.findByText('Skript auf 2 Geräten ausführen')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

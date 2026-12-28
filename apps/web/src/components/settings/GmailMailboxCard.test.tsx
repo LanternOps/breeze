@@ -235,6 +235,9 @@ describe('GmailMailboxCard', () => {
 
     render(<GmailMailboxCard />);
     fireEvent.click(await screen.findByRole('button', { name: /disconnect/i }));
+    expect(screen.getByTestId('gmail-disconnect-dialog')).toHaveTextContent('Email sent to help@client.example no longer becomes tickets');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
 
     await waitFor(() => {
       const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/tickets/mailbox/connections/g1');

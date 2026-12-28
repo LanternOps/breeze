@@ -62,7 +62,7 @@
  * guarantees hold, but absolute times move.)
  */
 
-import { isStructurallyValidCron } from '@breeze/shared';
+import { CRON_FIELD_RANGES, isStructurallyValidCron, readCronItem } from '@breeze/shared';
 import { captureException } from '../services/sentry';
 
 /** A repeatable interval at or above this is epoch-aligned enough to matter. */
@@ -436,10 +436,40 @@ export function dailySlotOn(key: JobScheduleKey, at: Date): Date {
 export { isStructurallyValidCron };
 
 /**
+ * The same schedule with no value listed twice in a field. cron-parser 5 throws
+ * on `0,7` (Sunday twice) or `0-30/10,30`; version 4 accepted them. A field
+ * without a repeat stays as written.
+ */
+function withoutRepeatedCronValues(pattern: string): string {
+  const fields = pattern.trim().split(/\s+/);
+  return fields.map((field, index) => {
+    if (!field.includes(',')) return field;
+    // The optional leading seconds field reads like the minutes.
+    const position = Math.max(index - (fields.length - 5), 0);
+    const values: number[] = [];
+    for (const listItem of field.split(',')) {
+      const item = readCronItem(listItem, position);
+      if (!item) return field;
+      for (let value = item.from; value <= item.to; value += item.step) {
+        // 7 and 0 are both Sunday.
+        values.push(position === 4 ? value % 7 : value);
+      }
+    }
+    const unique = [...new Set(values)].sort((a, b) => a - b);
+    if (unique.length === values.length) return field;
+    // A day of month that lists every day is no restriction, like `*`. A day of
+    // the week that does so stays a list (0-6 never fills the range 0-7): with a
+    // day of month set too, cron runs on a match of either field.
+    const [min, max] = CRON_FIELD_RANGES[position]!;
+    return unique.length === max - min + 1 ? '*' : unique.join(',');
+  }).join(' ');
+}
+
+/**
  * Read an operator cron override, falling back LOUDLY to the allocated slot.
  *
- * Why the fallback rather than a throw: BullMQ's `getNextMillis` calls
- * `parseExpression` outside its try/catch, so an invalid pattern rejects
+ * Why the fallback rather than a throw: BullMQ's `getNextMillis` parses
+ * the pattern outside its try/catch, so an invalid pattern rejects
  * `queue.add`, which propagates to the initializer catch in `index.ts` — and
  * that pins `/ready` to not-ready for the process lifetime. A self-hoster
  * typo'ing a two-field `USER_RISK_SCAN_CRON` would boot an API that serves 503s to
@@ -479,5 +509,5 @@ export function cronFromEnv(
     return fallback;
   }
 
-  return override;
+  return withoutRepeatedCronValues(override);
 }
