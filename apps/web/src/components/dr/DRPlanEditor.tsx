@@ -579,17 +579,18 @@ export default function DRPlanEditor({
     // here, so track what landed. On a mid-sequence failure the operator is told
     // the save was partial and the caller refetches.
     let wroteSomething = false;
-    /** Every write of this save. One that got no answer leaves the stored plan unknown. */
-    const write = async <T = unknown>(action: Parameters<typeof runAction<T>>[0]): Promise<T> => {
-      try {
-        return await runAction<T>({ suppressErrorToast: suppressLostAnswerToast, friendly, ...action });
-      } catch (err) {
-        if (isAnswerLost(err)) storedUnknown.current = true;
-        throw err;
-      }
+    /** For every write of this save: one that got no answer leaves the stored plan unknown. */
+    const answers = {
+      friendly,
+      suppressErrorToast: (...answer: Parameters<typeof suppressLostAnswerToast>) => {
+        const lost = suppressLostAnswerToast(...answer);
+        if (lost) storedUnknown.current = true;
+        return lost;
+      },
     };
     const patchGroup = async (group: DRGroupForm, changes: Partial<GroupFields>) => {
-      await write({
+      await runAction({
+        ...answers,
         request: () =>
           fetchWithAuth(`/dr/plans/${savedPlanId}/groups/${group.id}`, {
             method: 'PATCH',
@@ -599,7 +600,8 @@ export default function DRPlanEditor({
       });
     };
     try {
-      await write({
+      await runAction({
+        ...answers,
         request: () =>
           fetchWithAuth(`/dr/plans/${savedPlanId}`, {
             method: 'PATCH',
@@ -654,7 +656,8 @@ export default function DRPlanEditor({
           keepKnown(known.map((entry) => (entry.id === group.id ? written : entry)));
         } else {
           sentGroups.current.set(group.localId, sentGroup(group));
-          const id = await write<string>({
+          const id = await runAction<string>({
+            ...answers,
             request: () =>
               fetchWithAuth(`/dr/plans/${savedPlanId}/groups`, {
                 method: 'POST',
@@ -687,7 +690,8 @@ export default function DRPlanEditor({
       );
       for (const group of removedGroups.reverse()) {
         try {
-          await write({
+          await runAction({
+            ...answers,
             request: async () => {
               const response = await fetchWithAuth(`/dr/plans/${savedPlanId}/groups/${group.id}`, { method: 'DELETE' });
               // Already gone, for one because the answer to an earlier try was lost.
