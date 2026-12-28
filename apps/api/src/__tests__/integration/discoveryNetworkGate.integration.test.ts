@@ -617,7 +617,7 @@ describe('dispatch and results', () => {
       expect(sentTo).toBe(agentId);
       expect(cmd.type).toBe('network_discovery');
       expect(Object.keys(cmd.payload).sort()).toEqual(['concurrency', 'deepScan', 'excludeIps', 'identifyOS', 'jobId', 'methods',
-        'portRanges', 'resolveHostnames', 'snmpCommunities', 'snmpCredentials', 'subnets', 'timeout']);
+        'portRanges', 'resolveHostnames', 'snmpCommunities', 'snmpCredentials', 'subnets', 'timeout', 'webCheck']);
       expect(cmd.payload.snmpCommunities).toEqual(['public-fixture']);
       expect(await job(jobId)).toMatchObject({ status: 'running', agentId,
         networkDispatch: { version: 1, mode: 'unrestricted', agentId, allowedGatewayIds: [], allowedNetworkIds: [] } });
