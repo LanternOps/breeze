@@ -16,6 +16,11 @@ describe("syncFinished", () => {
       { ...before, lastSyncStatus: "failed", updatedAt: "2026-06-19T12:00:00.000Z" },
       true,
     ],
+    [
+      "error and updatedAt changed",
+      { ...before, lastSyncStatus: "error", updatedAt: "2026-06-19T12:00:00.000Z" },
+      true,
+    ],
     ["failed and updatedAt unchanged", { ...before, lastSyncStatus: "failed" }, false],
     [
       "non-failed and updatedAt changed",

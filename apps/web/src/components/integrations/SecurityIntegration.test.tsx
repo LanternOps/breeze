@@ -1,5 +1,5 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
@@ -361,6 +361,112 @@ describe("SecurityIntegration", () => {
     // Not the amber "unmapped" notice — the partner has no integration at all.
     expect(screen.queryByTestId("s1-org-unmapped")).not.toBeInTheDocument();
     expect(screen.queryByText("Partner connection")).not.toBeInTheDocument();
+  });
+
+  it("counts coverage for all organizations on the partner tab, whatever the header selects, and says so", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+
+    expect(await screen.findByTestId("s1-coverage-scope")).toHaveTextContent("Numbers for all organizations");
+    expect(fetchWithAuth).toHaveBeenCalledWith("/s1/status", { orgIdOverride: null });
+    // The answer counts threats of any status.
+    expect(screen.getByTestId("s1-coverage")).toHaveTextContent("High/critical threats, including resolved");
+  });
+
+  it("does not promise all organizations to an organization user", async () => {
+    asOrgUser();
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+
+    await screen.findByTestId("s1-coverage");
+    expect(screen.queryByTestId("s1-coverage-scope")).toBeNull();
+    expect(fetchWithAuth).toHaveBeenCalledWith("/s1/status");
+  });
+
+  describe("sync now", () => {
+    let server: Partial<typeof existingIntegration> & { lastSyncError?: string | null };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      asPartnerAdmin();
+      mockPartnerLoad({ integration: existingIntegration });
+      server = {};
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+        url === "/s1/integration" && !init?.method
+          ? jsonResponse({ data: { ...existingIntegration, ...server } })
+          : base(url, init),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const startSync = async () => {
+      render(<SecurityIntegration />);
+      await screen.findByTestId("s1-name");
+      fireEvent.change(screen.getByTestId("s1-name"), { target: { value: "Typed name" } });
+      fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "typed-token" } });
+      fireEvent.click(screen.getByTestId("s1-sync"));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })));
+    };
+    const syncEnds = async (next: typeof server) => {
+      server = next;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+    };
+
+    it("keeps the panel and the typed fields, and says when the sync finished", async () => {
+      await startSync();
+      await syncEnds({});
+      expect(screen.queryByTestId("s1-loading")).toBeNull();
+      expect(screen.getByTestId("s1-sync")).toBeDisabled();
+
+      await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished");
+      expect(screen.queryByTestId("s1-loading")).toBeNull();
+      expect(screen.getByTestId("s1-name")).toHaveValue("Typed name");
+      expect(screen.getByTestId("s1-api-token")).toHaveValue("typed-token");
+      expect(screen.getByTestId("s1-sync")).toBeEnabled();
+    });
+
+    it("says that the sync failed, with the reason", async () => {
+      await startSync();
+      await syncEnds({ lastSyncStatus: "error", lastSyncError: "Token expired", updatedAt: "2026-06-19T12:00:00.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync failed: Token expired");
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "SentinelOne sync failed: Token expired" }));
+    });
+
+    it("says that a sync was only partly read", async () => {
+      await startSync();
+      await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z", lastSyncStatus: "partial", lastSyncError: "Results were truncated" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished with gaps: Results were truncated");
+    });
+
+    it("does not take a sync that ended before the click for the new one", async () => {
+      render(<SecurityIntegration />);
+      await screen.findByTestId("s1-name");
+      server = { lastSyncAt: "2026-06-18T18:00:00.000Z" }; // a scheduled sync, since the page was opened
+      fireEvent.click(screen.getByTestId("s1-sync"));
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+      expect(screen.getByTestId("s1-sync-message")).not.toHaveTextContent("finished");
+    });
+  });
+
+  it("keeps typed fields when the header changes the organization", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    fireEvent.change(await screen.findByTestId("s1-name"), { target: { value: "Typed name" } });
+    await act(async () => {
+      useOrgStore.setState({ currentOrgId: "00000000-0000-4000-8000-000000000099" });
+    });
+    expect(screen.getByTestId("s1-name")).toHaveValue("Typed name");
   });
 
   it("saves credentials via runAction with the right body", async () => {

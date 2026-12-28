@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "i18next";
 import M365Integration from "./M365Integration";
 import { fetchWithAuth } from "../../stores/auth";
+import { showToast } from "../shared/Toast";
 import { useOrgStore } from "../../stores/orgStore";
 
 vi.mock("../../stores/auth", () => ({
@@ -12,6 +13,8 @@ vi.mock("../../stores/auth", () => ({
     getState: () => ({ tokens: null }),
   }),
 }));
+
+vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -160,28 +163,42 @@ describe("M365Integration", () => {
     });
 
     it("asks for confirmation before disconnecting and does nothing when declined", async () => {
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
       fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
       render(<M365Integration />);
       fireEvent.click(await screen.findByRole("button", { name: /Disconnect/i }));
-      expect(confirm).toHaveBeenCalledWith(
-        expect.stringMatching(/Breeze deletes the stored app registration credentials/),
-      );
+      const question = await screen.findByTestId("m365-legacy-disconnect-dialog");
+      expect(question).toHaveTextContent("Disconnect the legacy direct connection?");
+      expect(question).toHaveTextContent(/Breeze deletes the stored app registration credentials/);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByTestId("m365-legacy-disconnect-dialog")).toBeNull();
       expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
       expect(fetchWithAuthMock).not.toHaveBeenCalledWith("/m365/connection", { method: "DELETE" });
     });
 
     it("disconnects once confirmed", async () => {
-      vi.spyOn(window, "confirm").mockReturnValue(true);
       fetchWithAuthMock
         .mockResolvedValueOnce(makeResponse(CONNECTED))
         .mockResolvedValueOnce(makeResponse({ connected: false }));
       render(<M365Integration />);
       fireEvent.click(await screen.findByRole("button", { name: /Disconnect/i }));
+      fireEvent.click(await screen.findByTestId("m365-legacy-disconnect-confirm"));
       await waitFor(() =>
         expect(fetchWithAuthMock).toHaveBeenCalledWith("/m365/connection", { method: "DELETE" }),
       );
       expect(await screen.findByRole("button", { name: /Save & verify/i })).toBeInTheDocument();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success", message: "Legacy direct connection disconnected" }));
+    });
+
+    it("keeps the connection and says why when the server refuses to disconnect", async () => {
+      fetchWithAuthMock
+        .mockResolvedValueOnce(makeResponse(CONNECTED))
+        .mockResolvedValueOnce(makeResponse({ error: "Not allowed here" }, false, 403));
+      render(<M365Integration />);
+      fireEvent.click(await screen.findByRole("button", { name: /Disconnect/i }));
+      fireEvent.click(await screen.findByTestId("m365-legacy-disconnect-confirm"));
+      expect(await screen.findByText("Not allowed here")).toBeInTheDocument();
+      expect(screen.getByDisplayValue(CONNECTED.clientId)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Disconnect/i })).toBeEnabled();
     });
 
     it("shows the Legacy badge and precedence note only when asked to", async () => {

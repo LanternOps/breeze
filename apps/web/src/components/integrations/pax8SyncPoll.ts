@@ -10,7 +10,9 @@ export const SYNC_POLL_MAX_ATTEMPTS = 40;
 /** A sync finished when lastSyncAt moved, or it failed and updatedAt moved. */
 export function syncFinished(before: SyncSnapshot, now: SyncSnapshot): boolean {
   if ((now.lastSyncAt ?? null) !== (before.lastSyncAt ?? null)) return true;
-  return now.lastSyncStatus === "failed" && (now.updatedAt ?? null) !== (before.updatedAt ?? null);
+  // Pax8 and UniFi write "failed", SentinelOne writes "error".
+  const failed = now.lastSyncStatus === "failed" || now.lastSyncStatus === "error";
+  return failed && (now.updatedAt ?? null) !== (before.updatedAt ?? null);
 }
 
 /**

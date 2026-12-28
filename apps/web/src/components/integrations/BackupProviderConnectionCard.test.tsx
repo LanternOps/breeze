@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import BackupProviderConnectionCard, { type BackupProviderConnection } from "./BackupProviderConnectionCard";
@@ -29,8 +29,16 @@ const onTestResult = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   fetchMock.mockResolvedValue(res({ success: true }));
-  vi.spyOn(window, "confirm").mockReturnValue(true);
 });
+
+/** Presses Delete, reads the question, and answers it. */
+async function askDelete(answer: "confirm" | "cancel") {
+  fireEvent.click(screen.getByTestId("backup-connection-delete"));
+  const question = (await screen.findByTestId("backup-connection-delete-dialog")).textContent ?? "";
+  if (answer === "confirm") fireEvent.click(screen.getByTestId("backup-connection-delete-confirm"));
+  else fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  return question;
+}
 
 describe("BackupProviderConnectionCard", () => {
   it("shows the counters, including the honesty counters", () => {
@@ -70,6 +78,28 @@ describe("BackupProviderConnectionCard", () => {
       />,
     );
     expect(screen.getByTestId(testId)).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ isActive: false }, "backup-connection-badge-inactive", "Inactive"],
+    [{ status: "reauth_required" }, "backup-connection-badge-reauth", "Credentials rejected"],
+    [{ status: "error" }, "backup-connection-badge-error", "Something went wrong"],
+    [{ isActive: false, status: "reauth_required" }, "backup-connection-badge-inactive", "Inactive"],
+  ] as const)("does not call a connection active after a good last sync when it is %o", (over, testId, text) => {
+    render(<BackupProviderConnectionCard connection={connection({ lastSyncStatus: "success", ...over })} onChanged={onChanged} onTestResult={onTestResult} />);
+    expect(screen.getByTestId(testId)).toHaveTextContent(text);
+    expect(screen.queryByTestId("backup-connection-badge-active")).toBeNull();
+  });
+
+  it("shows no number before the first sync, and a real 0 after one", () => {
+    const none = { lastSyncAt: null, lastSyncStatus: null, lastSyncCustomers: null, lastSyncDevices: null, lastSyncUnmappedDevices: null, lastSyncLinkedDevices: null, lastSyncAmbiguousDevices: null };
+    const { rerender } = render(<BackupProviderConnectionCard connection={connection(none)} onChanged={onChanged} onTestResult={onTestResult} />);
+    for (const id of ["customers", "devices", "linked", "unmapped-devices", "ambiguous"]) {
+      expect(screen.getByTestId(`backup-connection-${id}`)).toHaveTextContent("Not reported");
+      expect(screen.getByTestId(`backup-connection-${id}`)).not.toHaveTextContent("0");
+    }
+    rerender(<BackupProviderConnectionCard connection={connection({ lastSyncCustomers: 0 })} onChanged={onChanged} onTestResult={onTestResult} />);
+    expect(screen.getByTestId("backup-connection-customers")).toHaveTextContent("0");
   });
 
   it("renders the last sync error in its own box", () => {
@@ -231,16 +261,16 @@ describe("BackupProviderConnectionCard", () => {
 
   it("confirms before deleting and names the connection in the prompt", async () => {
     render(<BackupProviderConnectionCard connection={connection()} onChanged={onChanged} onTestResult={onTestResult} />);
-    fireEvent.click(screen.getByTestId("backup-connection-delete"));
+    const question = await askDelete("confirm");
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain("Fabrikam MSP Cove");
+    expect(question).toContain("Fabrikam MSP Cove");
     expect((fetchMock.mock.calls.at(-1)![1] as RequestInit).method).toBe("DELETE");
   });
 
   it("does not delete when the confirm is dismissed", async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
     render(<BackupProviderConnectionCard connection={connection()} onChanged={onChanged} onTestResult={onTestResult} />);
-    fireEvent.click(screen.getByTestId("backup-connection-delete"));
+    await askDelete("cancel");
+    expect(screen.queryByTestId("backup-connection-delete-dialog")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -265,7 +295,7 @@ describe("BackupProviderConnectionCard", () => {
   it("toasts and does not call onChanged when the delete request fails", async () => {
     fetchMock.mockResolvedValue(res({ error: "in use" }, false, 500));
     render(<BackupProviderConnectionCard connection={connection()} onChanged={onChanged} onTestResult={onTestResult} />);
-    fireEvent.click(screen.getByTestId("backup-connection-delete"));
+    await askDelete("confirm");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     expect(onChanged).not.toHaveBeenCalled();
@@ -328,9 +358,9 @@ describe("Dropsuite card", () => {
     renderCard();
     fireEvent.click(screen.getByTestId("backup-connection-reauth"));
     expect(screen.getByText("Leave both tokens blank to keep the stored credentials, or enter both to replace them.")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("backup-connection-delete"));
+    const question = await askDelete("confirm");
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain("synced workloads");
+    expect(question).toContain("synced workloads");
   });
 });
 
@@ -466,8 +496,8 @@ describe("Axcient card", () => {
 
   it("uses the device delete copy", async () => {
     renderCard();
-    fireEvent.click(screen.getByTestId("backup-connection-delete"));
+    const question = await askDelete("confirm");
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain("synced devices");
+    expect(question).toContain("synced devices");
   });
 });

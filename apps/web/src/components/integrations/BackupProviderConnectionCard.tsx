@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, Eye, EyeOff, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, PowerOff, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { fetchWithAuth } from "../../stores/auth";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
 import MaturityBadge from "../shared/MaturityBadge";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
@@ -44,8 +46,31 @@ export type BackupProviderTestResult = {
  * Copied from SecurityIntegration.tsx:76-119 rather than imported: that one is
  * file-local and typed against Huntress' own row shape. A shared badge would
  * have to satisfy two value domains for no gain.
+ *
+ * What stops the next sync comes before how the last one ended.
  */
 function syncStatusBadge(connection: BackupProviderConnection, t: (key: string) => string) {
+  if (!connection.isActive) {
+    return (
+      <span data-testid="backup-connection-badge-inactive" className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+        <PowerOff className="h-3.5 w-3.5" /> {t("common:states.inactive")}
+      </span>
+    );
+  }
+  if (connection.status === "reauth_required") {
+    return (
+      <span data-testid="backup-connection-badge-reauth" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+        <KeyRound className="h-3.5 w-3.5" /> {t("backupProviders.reauthRequired")}
+      </span>
+    );
+  }
+  if (connection.status === "error" || connection.lastSyncStatus === "error") {
+    return (
+      <span data-testid="backup-connection-badge-error" className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+        <AlertTriangle className="h-3.5 w-3.5" /> {t("common:states.error")}
+      </span>
+    );
+  }
   if (connection.lastSyncStatus === "success" || connection.lastSyncStatus === "partial") {
     return (
       <span data-testid="backup-connection-badge-active" className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
@@ -57,13 +82,6 @@ function syncStatusBadge(connection: BackupProviderConnection, t: (key: string) 
     return (
       <span data-testid="backup-connection-badge-syncing" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
         <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("common:states.processing")}
-      </span>
-    );
-  }
-  if (connection.lastSyncStatus === "error") {
-    return (
-      <span data-testid="backup-connection-badge-error" className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
-        <AlertTriangle className="h-3.5 w-3.5" /> {t("common:states.error")}
       </span>
     );
   }
@@ -81,7 +99,7 @@ function Counter({ testId, label, value }: { testId: string; label: string; valu
   return (
     <div data-testid={testId} className="rounded-md border bg-muted/20 px-3 py-2">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-semibold text-foreground">{value ?? 0}</dd>
+      <dd className="text-sm font-semibold text-foreground">{value ?? <MissingValue reason="notReported" />}</dd>
     </div>
   );
 }
@@ -151,6 +169,8 @@ export default function BackupProviderConnectionCard({
   const [values, setValues] = useState<Record<string, string>>({});
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState<null | "test" | "sync" | "save" | "delete">(null);
+
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const rotation = editingCredentials ? rotationCredentials(form, values) : null;
   const incompleteCredentials = rotation !== null && "incomplete" in rotation;
@@ -226,7 +246,7 @@ export default function BackupProviderConnectionCard({
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(t(/* i18n-dynamic */ isSaas ? "backupProviders.deleteWorkloadsConfirm" : "backupProviders.deleteConfirm", { name: connection.name }))) return;
+    setConfirmingDelete(false);
     setBusy("delete");
     try {
       await runAction({
@@ -347,10 +367,21 @@ export default function BackupProviderConnectionCard({
         <button type="button" data-testid="backup-connection-save" disabled={busy !== null || incompleteCredentials} onClick={() => void handleSave()} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
           <Save className="h-4 w-4" /> {t("common:actions.save")}
         </button>
-        <button type="button" data-testid="backup-connection-delete" disabled={busy !== null} onClick={() => void handleDelete()} className="ml-auto inline-flex items-center gap-2 rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive disabled:opacity-50">
+        <button type="button" data-testid="backup-connection-delete" disabled={busy !== null} onClick={() => setConfirmingDelete(true)} className="ml-auto inline-flex items-center gap-2 rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive disabled:opacity-50">
           <Trash2 className="h-4 w-4" /> {t("common:actions.delete")}
         </button>
       </div>
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        onClose={() => setConfirmingDelete(false)}
+        onConfirm={() => void handleDelete()}
+        title={t("backupProviders.deleteTitle")}
+        message={t(/* i18n-dynamic */ isSaas ? "backupProviders.deleteWorkloadsConfirm" : "backupProviders.deleteConfirm", { name: connection.name })}
+        confirmLabel={t("common:actions.delete")}
+        confirmTestId="backup-connection-delete-confirm"
+        dialogTestId="backup-connection-delete-dialog"
+      />
     </div>
   );
 }
