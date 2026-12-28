@@ -68,6 +68,7 @@
       },
       "refusals": {
         "partnerMember": "This person is on your own team, and a team member can't also be a member of an organization. To bring them here, use “Move to organization…”, offered below or on their row in Settings > Users. It needs access to all organizations and permission to invite and remove users.",
+        "partnerSelf": "This is your own account. A member of your team can't also be a member of an organization. You can't move yourself: ask another administrator of your team to do it, or invite a different email address.",
         "otherOrgMember": "This person is already a member of another of your organizations. An account can belong to one organization only: remove them there first, or invite a different email address.",
         "alreadyMember": "This person is already a member of this organization.",
         "outsideAccess": "This person also has access outside this organization, for example on your team or in another organization. This change affects their whole account, so it can't be made here. Contact support.",
