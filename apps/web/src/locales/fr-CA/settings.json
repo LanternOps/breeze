@@ -1956,6 +1956,7 @@
     "disconnectMessage": "Les courriels envoyés à {{address}} ne deviennent plus des tickets et les réponses ne partent plus de cette boîte. Les tickets existants restent. Pour l’utiliser à nouveau, il faut la reconnecter.",
     "title": "Boîte aux lettres de support Microsoft 365",
     "description": "Connectez votre boîte de soutien partagée afin que les courriels des clients deviennent des billets et que les réponses soient envoyées depuis celle-ci. Aucune modification des enregistrements MX ni du transfert n’est requise.",
+    "changeNeedsPartnerWide": "Tester de nouveau ou déconnecter une boîte aux lettres exige un accès complet aux organisations du partenaire.",
     "status": {
       "pending_consent": "Sous réserve de consentement",
       "connected": "Connectée",
@@ -9121,6 +9122,7 @@
     "reorderFailed": "Impossible d'enregistrer le nouvel ordre. Réessayez.",
     "dragHandle": "Glissez pour réordonner {{name}}, ou utilisez les flèches haut et bas pour la déplacer.",
     "readOnly": "Vous pouvez consulter cette règle, mais pas la modifier.",
+    "readOnlyNotice": "La modification des règles de routage exige l’autorisation de modifier les billets. Vous avez un accès en lecture seule.",
     "chips": {
       "add": "Ajouter",
       "remove": "Retirer {{value}}"

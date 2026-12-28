@@ -5,7 +5,11 @@ const { fetchWithAuth, grantedActions } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   grantedActions: new Set<string>(['ticket_mailbox:read', 'ticket_mailbox:admin']),
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: any[]) => fetchWithAuth(...a) }));
+const account = vi.hoisted(() => ({ canManagePartnerWide: true }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: any[]) => fetchWithAuth(...a),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: account }),
+}));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({
     can: (resource: string, action: string) => grantedActions.has(`${resource}:${action}`),
@@ -54,9 +58,29 @@ describe('M365MailboxCard', () => {
   beforeEach(() => {
     fetchWithAuth.mockReset();
     vi.mocked(showToast).mockClear();
+    account.canManagePartnerWide = true;
     grantedActions.clear();
     grantedActions.add('ticket_mailbox:read');
     grantedActions.add('ticket_mailbox:admin');
+  });
+
+  it('without access to all organizations Re-test and Disconnect are off, with the reason', async () => {
+    account.canManagePartnerWide = false;
+    const row = { displayName: null, lastPolledAt: null, lastMessageAt: null };
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [
+      { ...row, id: 'c1', mailboxAddress: 'error@a.com', status: 'error' },
+      { ...row, id: 'c2', mailboxAddress: 'reauth@a.com', status: 'reauth_required' },
+    ] }));
+    render(<M365MailboxCard />);
+    await screen.findByText('error@a.com');
+    const reason = 'Re-testing or disconnecting a mailbox requires full partner org access.';
+    const controls = [
+      screen.getByRole('button', { name: 'Re-test' }), ...screen.getAllByRole('button', { name: 'Disconnect' })];
+    expect(controls).toHaveLength(3);
+    for (const control of controls) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(reason);
+    }
   });
 
   it('hides the mailbox surface and does not fetch without read permission', () => {

@@ -311,6 +311,67 @@ describe('TicketChecklistTemplatesPage (#5808 W02)', () => {
       expect(screen.queryByTestId('checklist-template-item-rename')).toBeNull();
     });
 
+    describe('when somebody else changed the steps', () => {
+      /** The first read shows STEPS; every write is refused; later reads give `later` (null: no such template). */
+      const refuse = async (status: number, error: string, later: typeof STEPS | null | 'fails') => {
+        let written = false;
+        fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+          if ((init?.method ?? 'GET') !== 'GET') { written = true; return jsonResponse({ error }, status); }
+          if (written && later === 'fails') return jsonResponse({ error: 'down' }, 500);
+          return jsonResponse({ data: written && !later ? [] : [templateFrom({ items: written ? (later as typeof STEPS) : STEPS })] });
+        });
+        render(<TicketChecklistTemplatesPage />);
+        await screen.findByTestId('checklist-template-item-i1');
+      };
+      const ADDED = [...STEPS, step('i4', 'Order cable', 3)];
+      const CHANGED = 'That was not done: the steps of “Laptop refresh” changed in the meantime. The list shows them as they are now.';
+
+      it('reads them again after a refused move, says so, and the next move works', async () => {
+        await refuse(400, 'mismatch', ADDED);
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(shown()).toEqual(['Back up', 'Wipe disk', 'Hand over', 'Order cable']));
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: CHANGED }]]);
+        fetchMock.mockImplementation(async () => jsonResponse({ data: null }));
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(shown()).toEqual(['Wipe disk', 'Back up', 'Hand over', 'Order cable']));
+        expect(JSON.parse(String(writes().at(-1)![1]!.body))).toEqual({ itemIds: ['i2', 'i1', 'i3', 'i4'] });
+      });
+
+      it('keeps the new text of a step that is gone, as a new step', async () => {
+        await refuse(404, 'Not found', [STEPS[0]!, STEPS[2]!]);
+        fireEvent.click(screen.getByTestId('checklist-template-item-edit-i2'));
+        fireEvent.change(screen.getByTestId('checklist-template-item-rename'), { target: { value: 'Wipe twice' } });
+        fireEvent.submit(screen.getByTestId('checklist-template-item-form'));
+        expect(await screen.findByTestId('checklist-template-item-label')).toHaveValue('Wipe twice');
+        expect(shown()).toEqual(['Back up', 'Hand over']);
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error',
+          message: 'The step “Wipe disk” was deleted in the meantime. Your text is now in the field for a new step.' }]]);
+      });
+
+      it('closes the question about a step that is gone', async () => {
+        await refuse(404, 'Not found', [STEPS[0]!, STEPS[2]!]);
+        fireEvent.click(screen.getByTestId('checklist-template-item-remove-i2'));
+        fireEvent.click(screen.getByTestId('checklist-template-item-delete-confirm'));
+        await waitFor(() => expect(shown()).toEqual(['Back up', 'Hand over']));
+        await waitFor(() => expect(screen.queryByTestId('checklist-template-item-delete-dialog')).toBeNull());
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: CHANGED }]]);
+      });
+
+      it('takes a template away that is gone', async () => {
+        await refuse(404, 'Not found', null);
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(screen.queryByTestId('checklist-template-item-i1')).toBeNull());
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: 'The template “Laptop refresh” is no longer there.' }]]);
+      });
+
+      it.each([['nothing changed', STEPS], ['the list cannot be read', 'fails' as const]])('gives the reason of the server when %s, and keeps the list', async (_why, later) => {
+        await refuse(409, 'The reason', later);
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: 'The reason' }]]));
+        expect(shown()).toEqual(['Back up', 'Wipe disk', 'Hand over']);
+      });
+    });
+
     it('moves a step, and offers no arrow past either end', async () => {
       await open((_method, body) => (body.itemIds as string[]).map((id, i) => ({ ...STEPS.find((s) => s.id === id)!, sortOrder: i })));
       expect(screen.getByTestId('checklist-template-item-up-i1')).toBeDisabled();

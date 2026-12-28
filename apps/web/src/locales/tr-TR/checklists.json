@@ -82,6 +82,9 @@
     "errors": {
       "loadFailed": "Kontrol listesi şablonları yüklenemedi.",
       "saveFailed": "Kontrol listesi şablonu kaydedilemedi.",
+      "stepsChanged": "Bu yapılmadı: “{{name}}” adımları bu arada değişti. Liste şimdi güncel hâllerini gösteriyor.",
+      "stepGone": "“{{name}}” adımı bu arada silindi. Metniniz şimdi yeni adım alanında.",
+      "templateGone": "“{{name}}” şablonu artık yok.",
       "applyFailed": "Kontrol listesi şablonu uygulanamadı.",
       "operatorStepWaiting": "Bir yapay zekâ görevi bu biletin işaretlenmemiş adımlarından birini bekliyor, bu yüzden şablon bu adımların yerini alamaz. Bunun yerine “Bu adımları mevcut kontrol listesine ekle” seçeneğini seçin, iş bitince adımı işaretleyin ya da önce görevi durdurun.",
       "saveAsFailed": "Kontrol listesi şablon olarak kaydedilemedi.",

@@ -1956,6 +1956,7 @@
     "disconnectMessage": "Os e-mails enviados para {{address}} deixam de virar tickets e as respostas não saem mais dessa caixa. Os tickets existentes permanecem. Para usá-la de novo, é preciso conectá-la novamente.",
     "title": "Caixa de correio de suporte do Microsoft 365",
     "description": "Conecte sua caixa de correio de suporte compartilhada para transformar e-mails de clientes em chamados e enviar respostas por ela. Nenhuma alteração de MX ou encaminhamento é necessária.",
+    "changeNeedsPartnerWide": "Testar novamente ou desconectar uma caixa de correio exige acesso total às organizações do parceiro.",
     "status": {
       "pending_consent": "Consentimento pendente",
       "connected": "Conectada",
@@ -9121,6 +9122,7 @@
     "reorderFailed": "Não foi possível salvar a nova ordem. Tente novamente.",
     "dragHandle": "Arraste para reordenar {{name}}, ou use as setas para cima e para baixo para movê-la.",
     "readOnly": "Você pode ver esta regra, mas não alterá-la.",
+    "readOnlyNotice": "Para alterar as regras de roteamento é preciso ter permissão para editar chamados. Você tem acesso somente leitura.",
     "chips": {
       "add": "Adicionar",
       "remove": "Remover {{value}}"

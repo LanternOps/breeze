@@ -1956,6 +1956,7 @@
     "disconnectMessage": "Email sent to {{address}} no longer becomes tickets, and ticket replies are no longer sent from it. Existing tickets stay. To use the mailbox again, you have to connect it again.",
     "title": "Microsoft 365 support mailbox",
     "description": "Connect your shared support mailbox so customer email becomes tickets and replies are sent from it. No MX or forwarding changes required.",
+    "changeNeedsPartnerWide": "Re-testing or disconnecting a mailbox requires full partner org access.",
     "status": {
       "pending_consent": "Pending consent",
       "connected": "Connected",
@@ -9121,6 +9122,7 @@
     "reorderFailed": "Could not save the new order. Try again.",
     "dragHandle": "Drag to reorder {{name}}, or press the up or down arrow key to move it.",
     "readOnly": "You can view this rule but not change it.",
+    "readOnlyNotice": "Changing routing rules requires permission to edit tickets. You have view-only access.",
     "chips": {
       "add": "Add",
       "remove": "Remove {{value}}"

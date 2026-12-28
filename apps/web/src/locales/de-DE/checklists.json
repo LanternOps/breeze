@@ -82,6 +82,9 @@
     "errors": {
       "loadFailed": "Checklisten-Vorlagen konnten nicht geladen werden.",
       "saveFailed": "Checklisten-Vorlage konnte nicht gespeichert werden.",
+      "stepsChanged": "Das wurde nicht ausgeführt: Die Schritte von „{{name}}“ haben sich inzwischen geändert. Die Liste zeigt den aktuellen Stand.",
+      "stepGone": "Der Schritt „{{name}}“ wurde inzwischen gelöscht. Ihr Text steht jetzt im Feld für einen neuen Schritt.",
+      "templateGone": "Die Vorlage „{{name}}“ ist nicht mehr vorhanden.",
       "applyFailed": "Checklisten-Vorlage konnte nicht angewendet werden.",
       "operatorStepWaiting": "Eine KI-Aufgabe wartet auf einen nicht erledigten Schritt dieses Tickets – die Vorlage kann die Schritte daher nicht ersetzen. Wählen Sie stattdessen „Diese Schritte zur bestehenden Checkliste hinzufügen“, haken Sie den Schritt ab, wenn die Arbeit erledigt ist, oder stoppen Sie zuerst die Aufgabe.",
       "saveAsFailed": "Die Checkliste konnte nicht als Vorlage gespeichert werden.",

@@ -82,6 +82,9 @@
     "errors": {
       "loadFailed": "Impossible de charger les modèles de liste de vérification.",
       "saveFailed": "Impossible d'enregistrer le modèle de liste de vérification.",
+      "stepsChanged": "Ce n’est pas fait : les étapes de « {{name}} » ont changé entre-temps. La liste les montre telles qu’elles sont maintenant.",
+      "stepGone": "L’étape « {{name}} » a été supprimée entre-temps. Votre texte est maintenant dans le champ d’une nouvelle étape.",
+      "templateGone": "Le modèle « {{name}} » n’existe plus.",
       "applyFailed": "Impossible d'appliquer le modèle de liste de vérification.",
       "operatorStepWaiting": "Une tâche IA attend une étape non cochée de ce billet : le modèle ne peut donc pas les remplacer. Choisissez plutôt « Ajouter ces étapes à la liste de vérification existante », cochez l'étape une fois le travail fait, ou arrêtez d'abord la tâche.",
       "saveAsFailed": "Échec de l’enregistrement de la liste comme modèle.",

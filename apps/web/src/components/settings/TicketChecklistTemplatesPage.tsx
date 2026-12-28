@@ -23,6 +23,7 @@ import { runClientAction } from '../../lib/runClientAction';
 import { usePermissions } from '../../lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { showToast } from '../shared/Toast';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -31,6 +32,9 @@ import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
 
 type ModalMode = 'closed' | 'create' | 'edit';
+
+/** The answers to a write that was built on steps somebody else has changed since. */
+const isStale = (status: number) => status === 400 || status === 404 || status === 409;
 
 const CLOSED_FORM = { name: '', description: '', instructions: '', isActive: true };
 
@@ -266,14 +270,48 @@ export default function TicketChecklistTemplatesPage() {
         : prev,
     );
 
+  /** A write to a step was refused: read the template again, and say what happened to it. */
+  const rereadSteps = async (tpl: ChecklistTemplate, refused: ActionError) => {
+    const say = (message: string) => showToast({ type: 'error', message });
+    let fresh: ChecklistTemplate | undefined;
+    try {
+      fresh = (await listChecklistTemplates(fetchWithAuth, { includeInactive: true })).find((x) => x.id === tpl.id);
+    } catch (err) {
+      console.error('[TicketChecklistTemplatesPage] failed to read the steps again', err);
+      say(refused.message);
+      return;
+    }
+    if (!fresh) {
+      setTemplates((prev) => (Array.isArray(prev) ? prev.filter((x) => x.id !== tpl.id) : prev));
+      setItemEditor((open) => (open?.templateId === tpl.id ? null : open));
+      setDeletingItem(null);
+      say(t('templates.errors.templateGone', { name: tpl.name }));
+      return;
+    }
+    const { items } = fresh;
+    changeItems(tpl.id, () => items);
+    setDeletingItem((asked) => (asked && !items.some((i) => i.id === asked.item.id) ? null : asked));
+    const renamed = itemEditor?.templateId === tpl.id ? itemEditor.item : null;
+    if (renamed && !items.some((i) => i.id === renamed.id)) {
+      // The row of the step is gone, the typed text is not.
+      setItemEditor({ templateId: tpl.id, item: null });
+      say(t('templates.errors.stepGone', { name: renamed.label }));
+      return;
+    }
+    const same = items.length === tpl.items.length
+      && items.every((i, at) => i.id === tpl.items[at]?.id && i.label === tpl.items[at]?.label);
+    say(same ? refused.message : t('templates.errors.stepsChanged', { name: tpl.name }));
+  };
+
   /** One write to the steps of a template: only one runs at a time, and it says how it went. */
-  const writeItems = async (write: () => Promise<void>) => {
+  const writeItems = async (tpl: ChecklistTemplate, write: () => Promise<void>) => {
     if (itemSubmitting) return;
     setItemSubmitting(true);
     try {
       await write();
     } catch (err) {
-      handleActionError(err, t('templates.errors.saveFailed'));
+      if (err instanceof ActionError && isStale(err.status)) await rereadSteps(tpl, err);
+      else handleActionError(err, t('templates.errors.saveFailed'));
     } finally {
       setItemSubmitting(false);
     }
@@ -288,7 +326,7 @@ export default function TicketChecklistTemplatesPage() {
       setItemEditor(null);
       return;
     }
-    void writeItems(async () => {
+    void writeItems(tpl, async () => {
       const saved = await runClientAction(
         () =>
           item
@@ -299,6 +337,7 @@ export default function TicketChecklistTemplatesPage() {
               }),
         {
           errorFallback: t('templates.errors.saveFailed'),
+          suppressErrorToast: isStale,
           successMessage: item ? t('templates.toast.stepSaved') : t('templates.toast.stepAdded'),
         },
       );
@@ -308,9 +347,10 @@ export default function TicketChecklistTemplatesPage() {
   };
 
   const handleRemoveItem = (tpl: ChecklistTemplate, item: ChecklistTemplateItem) =>
-    writeItems(async () => {
+    writeItems(tpl, async () => {
       await runClientAction(() => removeChecklistTemplateItem(fetchWithAuth, item.id), {
         errorFallback: t('templates.errors.saveFailed'),
+        suppressErrorToast: isStale,
         successMessage: t('templates.toast.stepDeleted'),
       });
       changeItems(tpl.id, (items) => items.filter((i) => i.id !== item.id));
@@ -319,11 +359,12 @@ export default function TicketChecklistTemplatesPage() {
     });
 
   const handleMoveItem = (tpl: ChecklistTemplate, index: number, dir: -1 | 1) =>
-    writeItems(async () => {
+    writeItems(tpl, async () => {
       const ids = tpl.items.map((i) => i.id);
       [ids[index], ids[index + dir]] = [ids[index + dir], ids[index]];
       await runClientAction(() => reorderChecklistTemplateItems(fetchWithAuth, tpl.id, ids), {
         errorFallback: t('errors.reorderFailed'),
+        suppressErrorToast: isStale,
         successMessage: t('templates.toast.orderSaved'),
       });
       changeItems(tpl.id, (items) =>

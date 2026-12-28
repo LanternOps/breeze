@@ -1956,6 +1956,7 @@
     "disconnectMessage": "Le email inviate a {{address}} non diventano più ticket e le risposte non partono più da questa cassetta. I ticket esistenti restano. Per usarla di nuovo bisogna riconnetterla.",
     "title": "Cassetta postale di assistenza Microsoft 365",
     "description": "Connetti la cassetta postale condivisa dell'assistenza in modo che le email dei clienti diventino ticket e le risposte vengano inviate da essa. Non sono necessarie modifiche a MX o inoltro.",
+    "changeNeedsPartnerWide": "Per testare di nuovo o disconnettere una casella serve l’accesso completo alle organizzazioni del partner.",
     "status": {
       "pending_consent": "Consenso in sospeso",
       "connected": "Connesso",
@@ -9121,6 +9122,7 @@
     "reorderFailed": "Impossibile salvare il nuovo ordine. Riprova.",
     "dragHandle": "Trascina per riordinare {{name}}, oppure usa le frecce su e giù per spostarla.",
     "readOnly": "Puoi vedere questa regola ma non modificarla.",
+    "readOnlyNotice": "Per modificare le regole di instradamento serve l’autorizzazione a modificare i ticket. Hai accesso in sola lettura.",
     "chips": {
       "add": "Aggiungi",
       "remove": "Rimuovi {{value}}"

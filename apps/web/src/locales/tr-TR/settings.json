@@ -1956,6 +1956,7 @@
     "disconnectMessage": "{{address}} adresine gelen e-postalar artık bilete dönüşmez ve bilet yanıtları bu adresten gönderilmez. Mevcut biletler kalır. Posta kutusunu yeniden kullanmak için tekrar bağlamanız gerekir.",
     "title": "Microsoft 365 destek posta kutusu",
     "description": "Paylaşılan destek posta kutunuzu bağlayın, böylece müşteri e-postası destek bildirimlerine dönüşür ve yanıtlar buradan gönderilir. MX veya yönlendirme değişikliği gerekmez.",
+    "changeNeedsPartnerWide": "Bir posta kutusunu yeniden test etmek veya bağlantısını kesmek için iş ortağı kuruluşlarına tam erişim gerekir.",
     "status": {
       "pending_consent": "İzin bekleniyor",
       "connected": "Bağlandı",
@@ -9121,6 +9122,7 @@
     "reorderFailed": "Yeni sıra kaydedilemedi. Tekrar deneyin.",
     "dragHandle": "{{name}} kuralını yeniden sıralamak için sürükleyin veya yukarı ya da aşağı ok tuşlarıyla taşıyın.",
     "readOnly": "Bu kuralı görüntüleyebilirsiniz ancak değiştiremezsiniz.",
+    "readOnlyNotice": "Yönlendirme kurallarını değiştirmek için talepleri düzenleme izni gerekir. Yalnızca görüntüleme erişiminiz var.",
     "chips": {
       "add": "Ekle",
       "remove": "{{value}} öğesini kaldır"

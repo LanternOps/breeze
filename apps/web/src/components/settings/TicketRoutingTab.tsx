@@ -8,6 +8,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '../../hooks/useDefaultOwnerScope';
 import { useJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { handleActionError, runAction } from '../../lib/runAction';
+import { usePermissions } from '../../lib/permissions';
 import { useHashState } from '../../lib/useHashState';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { navigateTo } from '@/lib/navigation';
@@ -97,10 +98,11 @@ export default function TicketRoutingTab() {
   // The API refuses every routing-rule write from an organization-scope session,
   // so org scope is a read-only list; a partner user without canManagePartnerWide
   // edits org-owned rules only.
-  const canEdit = useCallback(
-    (r: TicketRoutingRule) => isPartnerScope && (r.orgId !== null || canManagePartnerWide),
-    [isPartnerScope, canManagePartnerWide],
-  );
+  // Every write route asks for tickets:write as well.
+  const { can } = usePermissions();
+  const canWrite = can('tickets', 'write');
+  const canEdit = (r: TicketRoutingRule) => canWrite && isPartnerScope && (r.orgId !== null || canManagePartnerWide);
+  const readOnlyReason = isPartnerScope && !canWrite ? 'routing-readonly-reason' : undefined;
 
   const groups = useMemo(() => groupRules(rules), [rules]);
 
@@ -169,7 +171,9 @@ export default function TicketRoutingTab() {
               type="button"
               data-testid="routing-rule-create"
               onClick={() => select(NEW_ID)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
+              disabled={!canWrite}
+              aria-describedby={readOnlyReason}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
               {t('ticketRouting.createRule')}
@@ -177,6 +181,11 @@ export default function TicketRoutingTab() {
           )}
         </div>
 
+        {readOnlyReason && (
+          <p id={readOnlyReason} className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="routing-readonly">
+            {t('ticketRouting.readOnlyNotice')}
+          </p>
+        )}
         {lookups.loadFailed && (
           <p className="text-sm text-amber-700 dark:text-amber-400" role="status" data-testid="routing-lookups-error">
             {t('ticketRouting.lookupsFailed')}
@@ -250,6 +259,7 @@ export default function TicketRoutingTab() {
                           type="button"
                           data-testid={`routing-rule-drag-${r.id}`}
                           disabled={!editable}
+                          aria-describedby={readOnlyReason}
                           aria-label={t('ticketRouting.dragHandle', { name: r.name })}
                           title={t('ticketRouting.dragHandle', { name: r.name })}
                           onKeyDown={(e) => {
@@ -267,6 +277,7 @@ export default function TicketRoutingTab() {
                           role="switch"
                           checked={r.enabled}
                           disabled={!editable}
+                          aria-describedby={readOnlyReason}
                           aria-label={t('ticketRouting.enabledLabel', { name: r.name })}
                           data-testid={`routing-rule-enabled-${r.id}`}
                           onChange={() => void toggleEnabled(r)}
@@ -332,7 +343,7 @@ export default function TicketRoutingTab() {
         )}
       </section>
 
-      {drawerOpen && (selectedId !== NEW_ID || isPartnerScope) && (
+      {drawerOpen && (selectedId !== NEW_ID || (isPartnerScope && canWrite)) && (
         <TicketRoutingRuleDrawer
           key={selectedId}
           rule={selectedRule}

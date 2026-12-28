@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
+import { LOCALE_STORAGE_KEY } from '../../lib/appearance';
 import { fetchWithAuth } from '../../stores/auth';
 import PaymentsSettingsTab, { usePaymentSettings } from './PaymentsSettingsTab';
 import { PageWithGuard, asksBeforeLeaving } from '../settings/unsavedFormsFixture';
@@ -244,7 +245,7 @@ it('takes the card fee as a percentage, and says that the payment settings are s
   mount();
   const card = await screen.findByTestId('autopay-card-fee-bps');
   expect(screen.getByLabelText('Credit-card fee (%, 0–3)')).toBe(card);
-  expect(card).toHaveValue(2.5);
+  expect(card).toHaveValue('2.5');
   // Every step of typing 1.05 stays as typed.
   for (const typed of ['1', '1.0', '1.05']) {
     fireEvent.change(card, { target: { value: typed } });
@@ -308,6 +309,8 @@ it.each([
   ['autopay-reminders-before', '32', /whole days from 1 to 31/i],
   ['autopay-card-fee-bps', '3.01', /percentage from 0 to 3/i],
   ['autopay-card-fee-bps', '2.555', /at most two decimals/i],
+  ['autopay-card-fee-bps', '1,2,3', /percentage from 0 to 3/i],
+  ['autopay-card-fee-bps', 'abc', /percentage from 0 to 3/i],
   ['autopay-ach-fee', '25.01', /from 0\.00 to 25\.00/i],
   ['autopay-offset-days', '61', /days from 0 to 60/i],
 ])('says at the field %s what is wrong with it, and nowhere else', async (field, value, message) => {
@@ -552,4 +555,84 @@ it('asks before leaving while a payment setting is changed, and not once it is p
   expect(asksBeforeLeaving()).toBe(true);
   fireEvent.change(days, { target: { value: '' } });
   expect(asksBeforeLeaving()).toBe(false);
+});
+
+describe('the card fee', () => {
+  /** Settings that keep what is saved, with an inherited fee of 3 %. */
+  const stored = (cardFeeBps: number | null) => {
+    let current: Record<string, unknown> = { ...values, cardFeeBps };
+    vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => {
+      if (init?.method === 'PUT') {
+        current = { ...current, cardFeeBps: JSON.parse(init.body as string).cardFeeBps };
+        return Response.json({ success: true });
+      }
+      return Response.json({ autopayEnabled: true, values: current,
+        inherited: { ...inherited, cardFeeBps: { value: 300, source: 'partner' } }, effective: { ...inherited, feeAttested: true } });
+    });
+  };
+  const show = (orgId?: string) => render(<PageWithGuard><PaymentsSettingsTab orgId={orgId} /></PageWithGuard>);
+  const field = () => screen.findByTestId('autopay-card-fee-bps');
+  const caption = async () => (await field()).parentElement!.textContent;
+  const sent = () => vi.mocked(fetchWithAuth).mock.calls.filter(([, i]) => i?.method === 'PUT')
+    .map(([, i]) => JSON.parse(i!.body as string).cardFeeBps);
+  const save = async () => {
+    const before = vi.mocked(fetchWithAuth).mock.calls.length;
+    fireEvent.click(screen.getByTestId('autopay-settings-save'));
+    // The save, and the read after it.
+    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls).toHaveLength(before + 2));
+    await waitFor(() => expect(screen.getByTestId('autopay-settings-save')).toBeEnabled());
+  };
+
+  it.each([['the partner', undefined], ['an organization', orgB]])('shows a stored 0 of %s as its own value, which can be cleared', async (_who, orgId) => {
+    stored(0);
+    show(orgId);
+    expect(await field()).toHaveValue('0');
+    expect(await caption()).toMatch(/Overrides/);
+    fireEvent.change(await field(), { target: { value: '' } });
+    expect(await caption()).toMatch(/Inherits/);
+    await save();
+    expect(sent()).toEqual([null]);
+    expect(await field()).toHaveValue('');
+  });
+
+  it.each([['the partner', undefined], ['an organization', orgB]])('still shows 0 for %s after it was typed and saved', async (_who, orgId) => {
+    stored(null);
+    show(orgId);
+    fireEvent.change(await field(), { target: { value: '0' } });
+    await save();
+    expect(await field()).toHaveValue('0');
+    expect(await caption()).toMatch(/Overrides/);
+  });
+
+  it('takes a decimal comma, and keeps it as typed', async () => {
+    stored(null);
+    show();
+    expect(await field()).toHaveAttribute('inputmode', 'decimal');
+    for (const typed of ['1', '1,', '1,0', '1,05']) {
+      fireEvent.change(await field(), { target: { value: typed } });
+      expect(await field()).toHaveValue(typed);
+      expect(screen.queryByTestId('autopay-card-fee-bps-error')).toBeNull();
+    }
+    await save();
+    expect(sent()).toEqual([105]);
+  });
+
+  it('keeps text that is no number, and asks before the page is left with it', async () => {
+    stored(null);
+    show();
+    fireEvent.change(await field(), { target: { value: 'abc' } });
+    expect(await field()).toHaveValue('abc');
+    expect(asksBeforeLeaving()).toBe(true);
+    expect(screen.getByTestId('autopay-fee-percent')).toHaveTextContent('—');
+  });
+
+  it('writes percentages the way the formatting language does', async () => {
+    stored(250);
+    // The language of numbers is a preference of its own, not the language of the page.
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    try {
+      show();
+      expect(await screen.findByTestId('autopay-fee-percent')).toHaveTextContent('2,50 %');
+    } finally { localStorage.removeItem(LOCALE_STORAGE_KEY); }
+  });
 });

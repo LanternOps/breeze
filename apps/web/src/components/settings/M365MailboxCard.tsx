@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -250,6 +250,8 @@ function powershellSnippet(mailbox: string, appId: string | null): string {
 
 function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean }) {
   const { t } = useTranslation('settings');
+  // The routes behind Re-test and Disconnect ask for partner-wide access too.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const [connections, setConnections] = useState<MailboxConnectionDTO[]>([]);
   const [appId, setAppId] = useState<string | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | null>(null);
@@ -417,6 +419,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
   );
 
   const visible = connections.filter((c) => c.status !== 'disabled');
+  const partnerWideReason = canAdminMailbox && !canManagePartnerWide && visible.length > 0 ? 'm365-partner-wide-reason' : undefined;
 
   return (
     <section data-testid="m365-mailbox-card" className="rounded-lg border p-4">
@@ -425,6 +428,11 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
         {t('m365Mailbox.description')}
       </p>
 
+      {partnerWideReason ? (
+        <p id={partnerWideReason} className="mt-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="m365-partner-wide-needed">
+          {t('m365Mailbox.changeNeedsPartnerWide')}
+        </p>
+      ) : null}
       <StateRegion label={t('m365Mailbox.title')}>
       {loadError ? (
         <div className="mt-4">
@@ -510,7 +518,8 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                   {c.status === 'error' ? (
                     <button
                       type="button"
-                      disabled={busy || rowBusy}
+                      disabled={busy || rowBusy || !canManagePartnerWide}
+                      aria-describedby={partnerWideReason}
                       className="text-sm text-primary hover:underline disabled:opacity-50"
                       onClick={() => void handleRetest(c)}
                     >
@@ -541,7 +550,8 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                   ) : null}
                   <button
                     type="button"
-                    disabled={busy || rowBusy}
+                    disabled={busy || rowBusy || !canManagePartnerWide}
+                    aria-describedby={partnerWideReason}
                     className="text-sm text-destructive hover:underline disabled:opacity-50"
                     onClick={() => setDisconnecting(c)}
                   >

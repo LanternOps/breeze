@@ -749,7 +749,7 @@ describe('OrgBillingSettings payment-settings Save and second-factor confirmatio
     expect(puts()).toHaveLength(1);
     expect(findPatch()).toBeUndefined();
     // The draft is kept for another try.
-    expect(screen.getByTestId('autopay-card-fee-bps')).toHaveValue(3);
+    expect(screen.getByTestId('autopay-card-fee-bps')).toHaveValue('3');
     expect(screen.getByTestId('org-billing-taxid')).toHaveValue('GB123');
   });
 });

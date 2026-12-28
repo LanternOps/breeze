@@ -1956,6 +1956,7 @@
     "disconnectMessage": "E-Mails an {{address}} werden nicht mehr zu Tickets, und Ticketantworten werden nicht mehr von dort gesendet. Vorhandene Tickets bleiben. Um das Postfach wieder zu nutzen, müssen Sie es neu verbinden.",
     "title": "Microsoft 365-Supportpostfach",
     "description": "Verbinden Sie Ihr gemeinsames Support-Postfach, damit Kunden-E-Mails zu Tickets werden und Antworten von dort gesendet werden. Keine MX- oder Weiterleitungsänderungen erforderlich.",
+    "changeNeedsPartnerWide": "Zum erneuten Testen oder Trennen eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
     "status": {
       "pending_consent": "Bis zur Einwilligung",
       "connected": "Verbunden",
@@ -9121,6 +9122,7 @@
     "reorderFailed": "Die neue Reihenfolge konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "dragHandle": "Ziehen, um {{name}} neu zu ordnen, oder mit den Pfeiltasten nach oben oder unten verschieben.",
     "readOnly": "Sie können diese Regel ansehen, aber nicht ändern.",
+    "readOnlyNotice": "Zum Ändern von Routing-Regeln ist die Berechtigung zum Bearbeiten von Tickets nötig. Sie haben nur Lesezugriff.",
     "chips": {
       "add": "Hinzufügen",
       "remove": "{{value}} entfernen"

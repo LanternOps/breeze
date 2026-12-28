@@ -1956,6 +1956,7 @@
     "disconnectMessage": "Los correos enviados a {{address}} dejan de convertirse en tickets y las respuestas ya no se envían desde ese buzón. Los tickets existentes se conservan. Para volver a usarlo hay que conectarlo de nuevo.",
     "title": "Buzón de soporte de Microsoft 365",
     "description": "Conecte su buzón de correo de soporte compartido para que el correo electrónico del cliente se convierta en tickets y desde allí se envíen las respuestas. No se requieren MX ni cambios de reenvío.",
+    "changeNeedsPartnerWide": "Volver a probar o desconectar un buzón requiere acceso completo a las organizaciones del socio.",
     "status": {
       "pending_consent": "Pendiente de consentimiento",
       "connected": "Conectado",
@@ -9121,6 +9122,7 @@
     "reorderFailed": "No se pudo guardar el nuevo orden. Inténtalo de nuevo.",
     "dragHandle": "Arrastra para reordenar {{name}}, o usa las flechas arriba y abajo para moverla.",
     "readOnly": "Puedes ver esta regla, pero no cambiarla.",
+    "readOnlyNotice": "Para cambiar las reglas de enrutamiento se requiere permiso para editar tickets. Tienes acceso de solo lectura.",
     "chips": {
       "add": "Agregar",
       "remove": "Quitar {{value}}"
