@@ -4,7 +4,6 @@ package userhelper
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -27,6 +26,7 @@ var (
 	procPamGetCurrentThreadID        = pamDialogKernel32.NewProc("GetCurrentThreadId")
 	procPamCreateThread              = pamDialogKernel32.NewProc("CreateThread")
 	procPamCloseHandle               = pamDialogKernel32.NewProc("CloseHandle")
+	procPamWaitForSingleObject       = pamDialogKernel32.NewProc("WaitForSingleObject")
 )
 
 const (
@@ -37,10 +37,13 @@ const (
 	mbSetForeground = 0x00010000
 	mbTopMost       = 0x00040000
 
-	idYes = 6
-
 	pamDesktopGenericAll = 0x10000000
 	pamUOIName           = 2
+
+	// pamThreadExitWaitMs bounds the wait for the dialog thread to end after
+	// its Go code has returned. It normally ends at once; the bound keeps a
+	// thread stuck in its exit from holding back the user's answer.
+	pamThreadExitWaitMs = 2000
 
 	// pamDialogTitle is the window/dialog caption for the elevation prompt.
 	// Defined here (windows-only) because only the Win32 dialog and MessageBox
@@ -51,33 +54,17 @@ const (
 // showPamDialog shows the elevation dialog on the desktop that has input now.
 // Ending ctx (pam_close_dialog, #10370) closes the custom window; the
 // MessageBox fallback cannot be closed from outside, so it is skipped once ctx
-// has ended. An error means nothing was shown (#3177).
+// has ended. An error means the user did not answer: the dialog was not shown,
+// or it broke while it was open (#3177).
 func showPamDialog(ctx context.Context, req ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
-	var renderErr error
-	result, err := showPamDialogOnInputDesktop(windowsPamDesktopOps{}, func(_ string) ipc.PamDialogResult {
+	return showPamDialogOnInputDesktop(windowsPamDesktopOps{}, func(string) (ipc.PamDialogResult, error) {
 		// The custom window is the primary rendering; the plain MessageBox
 		// stays as a fallback so a class-registration or window-creation
 		// failure can never swallow an elevation prompt.
-		if result, ok := showPamDialogWindow(ctx, req); ok {
-			return result
-		}
-		if ctx.Err() != nil {
-			return ipc.PamDialogResult{Approved: false, DismissedByUser: true}
-		}
-		log.Warn("pam: custom elevation dialog unavailable; falling back to MessageBox")
-		var res ipc.PamDialogResult
-		res, renderErr = showPamMessageBox(req)
-		return res
+		return renderPamDialog(ctx,
+			func() (ipc.PamDialogResult, error) { return showPamDialogWindow(ctx, req) },
+			func() (ipc.PamDialogResult, error) { return showPamMessageBox(req) })
 	})
-	if err != nil {
-		return ipc.PamDialogResult{}, err
-	}
-	if renderErr != nil {
-		// Neither rendering reached the user: a failure, not a denial.
-		log.Error("pam: dialog not shown", "error", renderErr.Error())
-		return ipc.PamDialogResult{}, renderErr
-	}
-	return result, nil
 }
 
 // showSystemPromptOS draws elevation.request's first question for the
@@ -92,9 +79,9 @@ func showSystemPromptOS(ctx context.Context, m nativePromptModel, presented func
 	}
 	var out nativeOutcome
 	err = runOnInputDesktop(windowsPamDesktopOps{}, func(string) {
-		res, ok := showPamDialogWindowContent(ctx, c, "", presented)
-		if !ok {
-			out = nativeOutcome{Err: errors.New("the elevation window could not be created")}
+		res, err := showPamDialogWindowContent(ctx, c, "", presented)
+		if err != nil {
+			out = nativeOutcome{Err: err}
 			return
 		}
 		out = systemPromptOutcome(c, res)
@@ -105,22 +92,14 @@ func showSystemPromptOS(ctx context.Context, m nativePromptModel, presented func
 	return out
 }
 
-// showPamMessageBox is the plain fallback rendering. A zero return means
-// MessageBoxW itself failed, so the user never saw it: that is an error, not
-// a denial.
+// showPamMessageBox is the plain fallback rendering.
 func showPamMessageBox(req ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 	title := syscall.StringToUTF16Ptr(pamDialogTitle)
 	body := syscall.StringToUTF16Ptr(buildPamDialogBody(req))
 	flags := uintptr(mbYesNo | mbDefButton2 | mbIconWarning | mbTopMost | mbSystemModal | mbSetForeground)
 
 	ret, _, callErr := procMessageBoxW.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
-	switch ret {
-	case 0:
-		return ipc.PamDialogResult{}, pamWin32Error("MessageBoxW", callErr)
-	case idYes:
-		return ipc.PamDialogResult{Approved: true}, nil
-	}
-	return ipc.PamDialogResult{Approved: false, DismissedByUser: true}, nil
+	return pamMessageBoxResult(ret, callErr)
 }
 
 type windowsPamDesktopOps struct{}
@@ -180,6 +159,11 @@ func (windowsPamDesktopOps) RunOnFreshThread(fn func()) error {
 		return pamWin32Error("CreateThread", callErr)
 	}
 	<-job.done
+	// done is closed by Go code still running on the thread. Wait for the
+	// thread itself: only then is it off its desktop.
+	if ret, _, waitErr := procPamWaitForSingleObject.Call(handle, pamThreadExitWaitMs); uint32(ret) != 0 {
+		log.Warn("pam: dialog thread has not ended", "wait", uint32(ret), "error", pamWin32Error("WaitForSingleObject", waitErr).Error())
+	}
 	if ret, _, closeErr := procPamCloseHandle.Call(handle); ret == 0 {
 		log.Warn("pam: failed to close dialog thread handle", "error", pamWin32Error("CloseHandle", closeErr).Error())
 	}

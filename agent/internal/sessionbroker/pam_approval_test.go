@@ -2,6 +2,7 @@ package sessionbroker
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -71,6 +72,38 @@ func TestRequestPamApprovalTimeoutDeniesAndDismisses(t *testing.T) {
 	}
 	if got.Approved || !got.DismissedByUser {
 		t.Fatalf("timeout result = %+v, want deny+dismiss", got)
+	}
+}
+
+// The helper's own error is distinguishable from a timeout and from a broken
+// round trip, and is never consent.
+func TestRequestPamApprovalHelperErrorIsErrPamDialogFailed(t *testing.T) {
+	session, clientIPC := createPamApprovalTestSession()
+	defer func() { _ = session.Close() }()
+	defer func() { _ = clientIPC.Close() }()
+
+	go func() {
+		_ = clientIPC.SetReadDeadline(time.Now().Add(2 * time.Second))
+		env, err := clientIPC.Recv()
+		if err != nil {
+			t.Errorf("client recv: %v", err)
+			return
+		}
+		if err := clientIPC.SendError(env.ID, ipc.TypePamDialogResult, "SetThreadDesktop: busy (Win32 error 170)"); err != nil {
+			t.Errorf("client send: %v", err)
+		}
+	}()
+	go session.RecvLoop(func(s *Session, env *ipc.Envelope) {})
+
+	got, err := (&Broker{}).RequestPamApproval(session, "pam-failed", ipc.PamRequestDialog{}, 2*time.Second)
+	if !errors.Is(err, ErrPamDialogFailed) || errors.Is(err, ErrCommandTimeout) {
+		t.Fatalf("err = %v, want ErrPamDialogFailed and not ErrCommandTimeout", err)
+	}
+	if !strings.Contains(err.Error(), "Win32 error 170") {
+		t.Fatalf("err = %v, want the helper's error text", err)
+	}
+	if got.Approved || !got.DismissedByUser {
+		t.Fatalf("result = %+v, want deny+dismiss", got)
 	}
 }
 

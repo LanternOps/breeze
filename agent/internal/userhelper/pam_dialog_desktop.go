@@ -15,7 +15,7 @@ import (
 type pamDesktopOps interface {
 	// RunOnFreshThread runs fn to completion on a newly created OS thread
 	// that has never run other code, and returns once fn has returned and
-	// the thread is done. SetThreadDesktop fails with ERROR_BUSY on a thread
+	// the thread has ended. SetThreadDesktop fails with ERROR_BUSY on a thread
 	// that owns windows or hooks, and a pooled Go thread may have hosted a
 	// window or MessageBox before (#3177), so the input-desktop attach must
 	// not run on one. fn must not panic; runOnInputDesktop recovers its own.
@@ -31,11 +31,19 @@ type pamDesktopOps interface {
 // input now (the secure desktop while a UAC prompt is up). A dialog that
 // cannot be put there is not shown anywhere else: the error is returned for
 // the caller to report (#3177). A dialog drawn on the helper's own desktop
-// would sit hidden behind the secure desktop until the UAC prompt closed.
-func showPamDialogOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string) ipc.PamDialogResult) (ipc.PamDialogResult, error) {
-	var result ipc.PamDialogResult
-	if err := runOnInputDesktop(ops, func(name string) { result = show(name) }); err != nil {
+// would sit hidden behind the secure desktop until the UAC prompt closed. An
+// error from show is returned the same way, without show's result.
+func showPamDialogOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string) (ipc.PamDialogResult, error)) (ipc.PamDialogResult, error) {
+	var (
+		result  ipc.PamDialogResult
+		showErr error
+	)
+	if err := runOnInputDesktop(ops, func(name string) { result, showErr = show(name) }); err != nil {
 		return ipc.PamDialogResult{}, err
+	}
+	if showErr != nil {
+		log.Error("pam: elevation dialog failed", "error", showErr.Error())
+		return ipc.PamDialogResult{}, showErr
 	}
 	return result, nil
 }
@@ -47,9 +55,10 @@ func showPamDialogOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName s
 // re-raised on the caller after the desktop has been restored.
 func runOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string)) error {
 	var (
-		attachErr error
-		panicked  bool
-		panicVal  any
+		attachErr   error
+		stillOnDesk uintptr
+		panicked    bool
+		panicVal    any
 	)
 	threadErr := ops.RunOnFreshThread(func() {
 		defer func() {
@@ -61,12 +70,19 @@ func runOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string)) er
 				panicked, panicVal = true, r
 			}
 		}()
-		attachErr = attachShowRestore(ops, show)
+		attachErr = attachShowRestore(ops, show, &stillOnDesk)
 	})
 	if threadErr != nil {
 		err := fmt.Errorf("start a fresh thread for the input desktop: %w", threadErr)
 		log.Error("pam: dialog not shown", "error", err.Error())
 		return err
+	}
+	if stillOnDesk != 0 {
+		// The thread could not leave the input desktop. CloseDesktop refuses
+		// a handle that a live thread is on, so the thread's end had to come
+		// first; RunOnFreshThread returned, so the handle can go now. Should
+		// the thread be stuck in its exit, the close is refused and logged.
+		closePamDesktop(ops, stillOnDesk)
 	}
 	if panicked {
 		panic(panicVal)
@@ -75,8 +91,11 @@ func runOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string)) er
 }
 
 // attachShowRestore is the body of runOnInputDesktop; it runs on the fresh
-// thread. It returns nil once show has run.
-func attachShowRestore(ops pamDesktopOps, show func(inputDesktopName string)) error {
+// thread. It returns nil once show has run. When the thread cannot be moved
+// back off the input desktop, stillOnDesk gets that desktop's handle for the
+// caller to close after the thread has ended. It is a pointer and not a
+// result because it must also survive a panic in show.
+func attachShowRestore(ops pamDesktopOps, show func(inputDesktopName string), stillOnDesk *uintptr) error {
 	fail := func(err error) error {
 		log.Error("pam: dialog not shown: could not attach to the active input desktop", "error", err.Error())
 		return err
@@ -110,10 +129,10 @@ func attachShowRestore(ops pamDesktopOps, show func(inputDesktopName string)) er
 		if err := ops.SetThreadDesktop(originalDesktop); err != nil {
 			// The thread exits when this function returns and is never reused,
 			// so a failed restore cannot leave other code on the secure
-			// desktop. CloseDesktop cannot close a handle still used by this
-			// thread, so this rare path leaves the handle open (leaked).
-			log.Error("pam: failed to restore original thread desktop; leaving input handle open",
+			// desktop. The handle cannot be closed while this thread is on it.
+			log.Error("pam: failed to restore original thread desktop; closing the input handle after the thread ends",
 				"desktop", inputDesktopName, "error", err.Error())
+			*stillOnDesk = inputDesktop
 			return
 		}
 		closePamDesktop(ops, inputDesktop)

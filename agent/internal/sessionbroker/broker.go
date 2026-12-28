@@ -2053,6 +2053,11 @@ func (b *Broker) SendCommandAndWait(session *Session, id, cmdType string, payloa
 	return session.SendCommand(id, cmdType, payload, timeout)
 }
 
+// ErrPamDialogFailed is wrapped by RequestPamApproval when the helper answered
+// that it could not show the elevation dialog or could not keep it running.
+// It is neither a decision of the user nor a timeout (ErrCommandTimeout).
+var ErrPamDialogFailed = errors.New("PAM dialog helper error")
+
 // RequestPamApproval sends a PAM approval request to the given user-helper
 // session and waits for the correlated dialog result. Failure to complete the
 // round-trip is treated as an explicit deny+dismiss so callers never proceed on
@@ -2074,7 +2079,7 @@ func (b *Broker) RequestPamApproval(session *Session, id string, req ipc.PamRequ
 		return denyDismiss, err
 	}
 	if resp.Error != "" {
-		return denyDismiss, fmt.Errorf("PAM dialog helper error: %s", resp.Error)
+		return denyDismiss, fmt.Errorf("%w: %s", ErrPamDialogFailed, resp.Error)
 	}
 
 	var result ipc.PamDialogResult

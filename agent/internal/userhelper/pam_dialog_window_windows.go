@@ -4,6 +4,7 @@ package userhelper
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -19,8 +20,9 @@ import (
 // progress bar, and Deny (default) / Approve buttons. Rendering is raw
 // user32/gdi32 only — no WebView, no COM — so it stays legal on the Winlogon
 // secure desktop, where the caller has already attached this OS thread
-// (showPamDialogOnInputDesktop). Every failure path returns ok=false so the
-// caller can fall back to the MessageBox rendering.
+// (showPamDialogOnInputDesktop). A window that cannot be created returns
+// errPamWindowNotCreated so the caller can fall back to the MessageBox
+// rendering; one that breaks while it is open returns its own error.
 
 var (
 	pamDialogGdi32 = syscall.NewLazyDLL("gdi32.dll")
@@ -163,10 +165,13 @@ type pamPaintStruct struct {
 // and stashed in GWLP_USERDATA) so no Go pointer ever round-trips through
 // Win32 memory.
 type pamDialogState struct {
-	result   ipc.PamDialogResult
-	decided  bool
-	deadline time.Time
-	total    time.Duration
+	result  ipc.PamDialogResult
+	decided bool
+	// abandoned: the window is destroyed without its message loop, so its
+	// WM_DESTROY must not post WM_QUIT.
+	abandoned bool
+	deadline  time.Time
+	total     time.Duration
 
 	headline []uint16
 	subline  []uint16
@@ -325,10 +330,9 @@ func pamEnsureClass(hInstance uintptr) bool {
 }
 
 // showPamDialogWindow renders the custom elevation prompt on the calling
-// thread's current desktop; ending ctx closes it. ok=false means the window
-// could not be created and the caller should fall back to the MessageBox
-// rendering.
-func showPamDialogWindow(ctx context.Context, req ipc.PamRequestDialog) (result ipc.PamDialogResult, ok bool) {
+// thread's current desktop; ending ctx closes it. See
+// showPamDialogWindowContent for the errors.
+func showPamDialogWindow(ctx context.Context, req ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 	c := pamDialogContentFromRequest(req)
 	return showPamDialogWindowContent(ctx, c, "Expires in ", nil)
 }
@@ -337,17 +341,25 @@ func showPamDialogWindow(ctx context.Context, req ipc.PamRequestDialog) (result 
 // precedes the countdown ("" draws the bare M:SS, for localized prompts).
 // presented, when set, runs once the window is on screen. When ctx ends
 // the window is closed and its result is meaningless to the caller.
-func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPrefix string, presented func()) (result ipc.PamDialogResult, ok bool) {
+//
+// errPamWindowNotCreated means the window never got on screen. Any other error
+// means it broke while it was open: the user did not answer, and no result is
+// returned.
+func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPrefix string, presented func()) (result ipc.PamDialogResult, err error) {
+	shown := false
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error("pam: custom elevation dialog panicked; falling back to MessageBox", "panic", r)
-			result, ok = ipc.PamDialogResult{}, false
+			log.Error("pam: custom elevation dialog panicked", "panic", r, "shown", shown)
+			result, err = ipc.PamDialogResult{}, errPamWindowNotCreated
+			if shown {
+				err = fmt.Errorf("the elevation dialog panicked: %v", r)
+			}
 		}
 	}()
 
 	hInstance, _, _ := procPamGetModuleHandleW.Call(0)
 	if hInstance == 0 || !pamEnsureClass(hInstance) {
-		return ipc.PamDialogResult{}, false
+		return ipc.PamDialogResult{}, errPamWindowNotCreated
 	}
 
 	state := &pamDialogState{
@@ -367,9 +379,6 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 		state.total = c.Total
 		state.deadline = time.Now().Add(state.total)
 	}
-	// Deny is the safe default for any exit that never reaches WM_COMMAND.
-	state.result = ipc.PamDialogResult{Approved: false, DismissedByUser: true}
-
 	// Layout (96-dpi units, scaled at draw/create time).
 	const (
 		designWidth = 520
@@ -450,22 +459,33 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 	)
 	if hwnd == 0 {
 		log.Warn("pam: CreateWindowExW failed for elevation dialog", "error", callErr.Error())
-		return ipc.PamDialogResult{}, false
+		return ipc.PamDialogResult{}, errPamWindowNotCreated
 	}
+	// Any end other than a decided dialog leaves the window behind. Take it
+	// down here: a thread that owns a window cannot leave the input desktop,
+	// and a WM_QUIT left in the queue would end the MessageBox fallback before
+	// the user can answer it.
+	ended := false
+	defer func() {
+		if !ended {
+			state.abandoned = true
+			procPamDestroyWindow.Call(hwnd)
+		}
+	}()
 	// Attach the state id before any message that needs it can arrive: the
 	// window is not yet visible, the buttons/timer don't exist yet, and the
 	// wndproc treats a missing state as DefWindowProc.
 	procPamSetWindowLongPtrW.Call(hwnd, pamGWLPUserData, stateID)
 
 	if !pamCreateButtons(hwnd, hInstance, state) {
-		procPamDestroyWindow.Call(hwnd)
-		return ipc.PamDialogResult{}, false
+		return ipc.PamDialogResult{}, errPamWindowNotCreated
 	}
 
 	if state.hasCount {
 		procPamSetTimer.Call(hwnd, pamCountdownTimerID, pamCountdownTickMs, 0)
 	}
 
+	shown = true
 	procPamShowWindow.Call(hwnd, 5 /* SW_SHOW */)
 	procPamSetForegroundWindow.Call(hwnd)
 	procPamSetFocus.Call(state.hwndDeny)
@@ -486,8 +506,10 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 
 	var msg pamMsg
 	for {
-		r, _, _ := procPamGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-		if r == 0 || r == ^uintptr(0) { // WM_QUIT or error
+		r, _, callErr := procPamGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if done, err := pamMessageLoopEnd(r, callErr, state.decided); err != nil {
+			return ipc.PamDialogResult{}, err
+		} else if done {
 			break
 		}
 		if isDlg, _, _ := procPamIsDialogMessageW.Call(hwnd, uintptr(unsafe.Pointer(&msg))); isDlg != 0 {
@@ -497,7 +519,8 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 		procPamDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
 	}
 
-	return state.result, true
+	ended = true
+	return state.result, nil
 }
 
 func pamCreateButtons(hwnd, hInstance uintptr, state *pamDialogState) bool {
@@ -589,7 +612,9 @@ func pamWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 
 	case pamWMDestroy:
 		procPamKillTimer.Call(hwnd, pamCountdownTimerID)
-		procPamPostQuitMessage.Call(0)
+		if state := pamLookupState(hwnd); state == nil || !state.abandoned {
+			procPamPostQuitMessage.Call(0)
+		}
 		return 0
 	}
 	ret, _, _ := procPamDefWindowProcW.Call(hwnd, msg, wparam, lparam)

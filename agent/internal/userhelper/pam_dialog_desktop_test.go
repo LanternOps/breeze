@@ -26,6 +26,8 @@ func TestRunOnInputDesktop(t *testing.T) {
 		wantShown bool
 		wantErr   error
 		wantInErr string
+		// wantOffThread is the calls expected after the thread has ended.
+		wantOffThread []string
 	}{
 		{
 			name:      "fresh thread creation failure shows nothing",
@@ -67,12 +69,15 @@ func TestRunOnInputDesktop(t *testing.T) {
 			wantShown: true,
 		},
 		{
-			name: "restore failure leaves the handle open and the thread exits",
+			// CloseDesktop refuses a handle a live thread is on, so the close
+			// waits for the thread to end and runs on the caller.
+			name: "restore failure closes the handle only after the thread has ended",
 			configure: func(ops *fakePamDesktopOps) {
 				ops.setErrors[1] = errDesktop
 			},
-			wantCalls: []string{"thread", "current", "open", "name:2", "set:2", "show", "set:1", "exit"},
-			wantShown: true,
+			wantCalls:     []string{"thread", "current", "open", "name:2", "set:2", "show", "set:1", "exit", "close:2"},
+			wantShown:     true,
+			wantOffThread: []string{"close:2"},
 		},
 	}
 
@@ -105,8 +110,8 @@ func TestRunOnInputDesktop(t *testing.T) {
 			if got := ops.snapshot(); !reflect.DeepEqual(got, tc.wantCalls) {
 				t.Fatalf("calls = %v, want %v", got, tc.wantCalls)
 			}
-			if off := ops.offThreadCalls(); len(off) != 0 {
-				t.Fatalf("desktop calls made off the fresh thread: %v", off)
+			if off := ops.offThreadCalls(); !reflect.DeepEqual(off, tc.wantOffThread) {
+				t.Fatalf("desktop calls made off the fresh thread = %v, want %v", off, tc.wantOffThread)
 			}
 		})
 	}
@@ -134,14 +139,35 @@ func TestRunOnInputDesktopRestoresAfterDialogPanicAndRepanicsOnCaller(t *testing
 	}
 }
 
+// A panic with a failed restore still releases the handle before the panic is
+// re-raised.
+func TestRunOnInputDesktopPanicAndRestoreFailureStillCloses(t *testing.T) {
+	ops := newFakePamDesktopOps()
+	ops.setErrors[1] = errors.New("restore failed")
+
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		_ = runOnInputDesktop(ops, func(string) { panic("dialog panic") })
+	}()
+
+	if recovered != "dialog panic" {
+		t.Fatalf("recovered panic = %v, want the dialog's", recovered)
+	}
+	wantCalls := []string{"thread", "current", "open", "name:2", "set:2", "set:1", "exit", "close:2"}
+	if got := ops.snapshot(); !reflect.DeepEqual(got, wantCalls) {
+		t.Fatalf("calls = %v, want %v", got, wantCalls)
+	}
+}
+
 func TestShowPamDialogOnInputDesktopPropagatesAttachFailure(t *testing.T) {
 	ops := newFakePamDesktopOps()
 	errBusy := errors.New("SetThreadDesktop: busy")
 	ops.setErrors[2] = errBusy
 
-	res, err := showPamDialogOnInputDesktop(ops, func(string) ipc.PamDialogResult {
-		t.Fatal("dialog shown after a failed attach")
-		return ipc.PamDialogResult{Approved: true}
+	res, err := showPamDialogOnInputDesktop(ops, func(string) (ipc.PamDialogResult, error) {
+		t.Error("dialog shown after a failed attach")
+		return ipc.PamDialogResult{Approved: true}, nil
 	})
 
 	if !errors.Is(err, errBusy) {
@@ -154,11 +180,24 @@ func TestShowPamDialogOnInputDesktopPropagatesAttachFailure(t *testing.T) {
 
 func TestShowPamDialogOnInputDesktopReturnsDialogResult(t *testing.T) {
 	ops := newFakePamDesktopOps()
-	res, err := showPamDialogOnInputDesktop(ops, func(string) ipc.PamDialogResult {
-		return ipc.PamDialogResult{Approved: true}
+	res, err := showPamDialogOnInputDesktop(ops, func(string) (ipc.PamDialogResult, error) {
+		return ipc.PamDialogResult{Approved: true}, nil
 	})
 	if err != nil || !res.Approved {
 		t.Fatalf("result = %+v, err = %v; want approved, nil", res, err)
+	}
+}
+
+// A dialog that broke while it was open is an error like a failed attach, and
+// its result never gets out.
+func TestShowPamDialogOnInputDesktopPropagatesDialogFailure(t *testing.T) {
+	ops := newFakePamDesktopOps()
+	errLoop := errors.New("GetMessageW failed")
+	res, err := showPamDialogOnInputDesktop(ops, func(string) (ipc.PamDialogResult, error) {
+		return ipc.PamDialogResult{Approved: true, DismissedByUser: true}, errLoop
+	})
+	if !errors.Is(err, errLoop) || res != (ipc.PamDialogResult{}) {
+		t.Fatalf("result = %+v, err = %v; want a zero result and %v", res, err, errLoop)
 	}
 }
 

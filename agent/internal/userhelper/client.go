@@ -1423,10 +1423,11 @@ func (c *Client) handlePamDialog(env *ipc.Envelope) {
 		return showPamDialogFn(ctx, req)
 	}()
 	if showErr != nil {
-		// Not shown: answer with an error so the agent records a dialog
-		// failure, never a user decision or a timeout (#3177).
-		log.Error("pam: elevation dialog could not be shown", "id", env.ID, "error", showErr.Error())
-		if err := c.conn.SendError(env.ID, ipc.TypePamDialogResult, "PAM dialog not shown: "+showErr.Error()); err != nil {
+		// Not shown, or broken while open: answer with an error so the agent
+		// records a dialog failure, never a user decision or a timeout
+		// (#3177).
+		log.Error("pam: elevation dialog got no answer from the user", "id", env.ID, "error", showErr.Error())
+		if err := c.conn.SendError(env.ID, ipc.TypePamDialogResult, "PAM dialog failed: "+showErr.Error()); err != nil {
 			log.Warn("failed to send PAM dialog error", "id", env.ID, "error", err)
 		}
 		return
