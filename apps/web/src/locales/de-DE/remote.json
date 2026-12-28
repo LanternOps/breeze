@@ -441,7 +441,7 @@
       },
       "unreachable": {
         "title": "Der Brückencomputer kann das Gerät nicht erreichen",
-        "body": "Der Brückencomputer hat versucht, eine Verbindung herzustellen, aber keinen Weg zu dieser Adresse gefunden. Das Gerät ist möglicherweise ausgeschaltet oder in einem anderen Netzwerk, oder die Adresse ist falsch."
+        "body": "Das Gerät ist möglicherweise ausgeschaltet, oder der Brückencomputer hat keine Route zu ihm. Prüfen Sie auch, ob die Adresse stimmt."
       },
       "tlsFailed": {
         "title": "Die sichere Verbindung auf Port {{port}} ist fehlgeschlagen",

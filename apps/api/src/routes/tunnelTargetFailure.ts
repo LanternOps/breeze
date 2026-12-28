@@ -91,7 +91,7 @@ export function classifyTunnelFailure(errorText: string | null | undefined): Tun
 const REPLIES: Readonly<Record<TunnelFailureCode, { status: 502 | 504; message: string }>> = {
   target_timeout: { status: 504, message: 'The device did not answer in time.' },
   target_refused: { status: 502, message: 'The device refused the connection. Nothing is listening on this port.' },
-  target_unreachable: { status: 502, message: 'The bridge computer cannot reach the device.' },
+  target_unreachable: { status: 502, message: 'The bridge computer cannot reach the device. The device may be switched off, or there is no route to it.' },
   target_tls_failed: { status: 502, message: 'The port answers, but a secure connection could not be set up.' },
   target_not_http: { status: 502, message: 'The port answers, but not with a web page.' },
   target_response_timeout: { status: 504, message: 'The device was reached, but did not send a complete answer in time.' },

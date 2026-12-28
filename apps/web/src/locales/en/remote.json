@@ -441,7 +441,7 @@
       },
       "unreachable": {
         "title": "The bridge computer cannot reach the device",
-        "body": "The bridge computer tried to connect but found no way to this address. The device may be off or on another network, or the address may be wrong."
+        "body": "The device may be switched off, or the bridge computer has no route to it. Also check that the address is right."
       },
       "tlsFailed": {
         "title": "The secure connection on port {{port}} failed",

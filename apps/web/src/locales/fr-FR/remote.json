@@ -441,7 +441,7 @@
       },
       "unreachable": {
         "title": "L’ordinateur relais ne peut pas joindre l’appareil",
-        "body": "L’ordinateur relais a essayé de se connecter, mais n’a trouvé aucun chemin vers cette adresse. L’appareil est peut-être éteint ou sur un autre réseau, ou l’adresse est incorrecte."
+        "body": "L’appareil est peut-être éteint, ou l’ordinateur relais n’a pas de route vers lui. Vérifiez aussi que l’adresse est correcte."
       },
       "tlsFailed": {
         "title": "La connexion sécurisée sur le port {{port}} a échoué",

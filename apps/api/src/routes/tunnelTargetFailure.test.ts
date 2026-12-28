@@ -76,6 +76,11 @@ const GO_TEXTS: Array<[TunnelFailureCode, string]> = [
   ['agent_error', 'lookup printer.lan: i/o timeout'],
   ['agent_error', `${GET}dial tcp: lookup printer.lan on 192.168.1.1:53: read udp 192.168.1.9:5000->192.168.1.1:53: i/o timeout`],
   ['agent_error', `${GET}dial tcp: lookup printer.lan on 192.168.1.1:53: read udp 192.168.1.9:5000->192.168.1.1:53: read: connection refused`],
+  // The bridge computer had no means to connect; the device was not asked.
+  ['agent_error', `${GET}dial tcp 192.168.1.50:443: socket: too many open files`],
+  ['agent_error', `${GET}dial tcp 192.168.1.50:443: connect: cannot assign requested address`],
+  ['agent_error', `${GET}dial tcp 192.168.1.50:443: connectex: Only one usage of each socket address (protocol/network address/port) is normally permitted.`],
+  ['agent_error', `${GET}dial tcp 192.168.1.50:443: connectex: An operation on a socket could not be performed because the system lacked sufficient buffer space or because a queue was full.`],
   ['agent_error', 'path must start with /'],
   ['agent_error', 'target_something_new'],
   ['agent_error', 'boom'],
@@ -135,6 +140,12 @@ describe('tunnelFailureReply', () => {
     expect(codes.filter((code) => tunnelFailureReply(code).status === 502)).toHaveLength(codes.length - 3);
     // Each says something of its own.
     expect(new Set(codes.map((code) => tunnelFailureReply(code).message)).size).toBe(codes.length);
+  });
+
+  it('names both causes of a device that cannot be reached', () => {
+    const { message } = tunnelFailureReply('target_unreachable');
+    expect(message).toContain('switched off');
+    expect(message).toContain('no route');
   });
 
   it('only the seven target codes are about the device', () => {

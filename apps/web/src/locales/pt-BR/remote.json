@@ -441,7 +441,7 @@
       },
       "unreachable": {
         "title": "O computador ponte não consegue alcançar o dispositivo",
-        "body": "O computador ponte tentou se conectar, mas não encontrou um caminho até este endereço. O dispositivo pode estar desligado ou em outra rede, ou o endereço pode estar errado."
+        "body": "O dispositivo pode estar desligado, ou o computador ponte não tem uma rota até ele. Verifique também se o endereço está correto."
       },
       "tlsFailed": {
         "title": "A conexão segura na porta {{port}} falhou",
