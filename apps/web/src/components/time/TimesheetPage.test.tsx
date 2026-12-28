@@ -16,6 +16,7 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
   const state = { user: { id: 'u-me' }, tokens: null };
   return {
+    registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
     useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(state), { getState: () => state }),
   };

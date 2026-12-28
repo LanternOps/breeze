@@ -2162,6 +2162,23 @@
           "other_other": "{{count}} non è stato possibile modificarle"
         },
         "title": "Scheda attività",
+        "views": {
+          "label": "Viste del foglio ore",
+          "week": "Settimana",
+          "unapproved": "Non approvate"
+        },
+        "unapproved": {
+          "intro": "Voci concluse di tutte le settimane non ancora approvate.",
+          "introOwn": "Le tue voci concluse di tutte le settimane non ancora approvate.",
+          "allTechnicians": "Tutti i tecnici",
+          "count_one": "{{shown}} voce non approvata",
+          "count_other": "{{shown}} voci non approvate",
+          "selectPage": "Seleziona tutte le voci di questa pagina",
+          "open": "Apri nella settimana",
+          "openEntry": "Apri nella settimana: {{entry}}",
+          "empty": "Nessuna voce in attesa di approvazione",
+          "loadFailed": "Impossibile caricare le voci."
+        },
         "selectTechnician": "Seleziona tecnico",
         "techniciansFailed": "Impossibile caricare i tecnici.",
         "myTimesheet": "La mia scheda attività",

@@ -2162,6 +2162,23 @@
           "other_other": "{{count}} could not be changed"
         },
         "title": "Timesheet",
+        "views": {
+          "label": "Timesheet views",
+          "week": "Week",
+          "unapproved": "Not approved"
+        },
+        "unapproved": {
+          "intro": "Finished entries that are not approved yet, of every week.",
+          "introOwn": "The finished entries of your own that are not approved yet, of every week.",
+          "allTechnicians": "All technicians",
+          "count_one": "{{shown}} entry not approved",
+          "count_other": "{{shown}} entries not approved",
+          "selectPage": "Select all entries on this page",
+          "open": "Open in week",
+          "openEntry": "Open in week: {{entry}}",
+          "empty": "No entries wait for approval",
+          "loadFailed": "The entries could not be loaded."
+        },
         "selectTechnician": "Select technician",
         "techniciansFailed": "The technicians could not be loaded.",
         "myTimesheet": "My timesheet",

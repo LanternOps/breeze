@@ -2162,6 +2162,23 @@
           "other_other": "{{count}} no se pudieron cambiar"
         },
         "title": "Hoja de horas",
+        "views": {
+          "label": "Vistas de la hoja de horas",
+          "week": "Semana",
+          "unapproved": "Sin aprobar"
+        },
+        "unapproved": {
+          "intro": "Entradas terminadas de todas las semanas que aún no están aprobadas.",
+          "introOwn": "Sus propias entradas terminadas de todas las semanas que aún no están aprobadas.",
+          "allTechnicians": "Todos los técnicos",
+          "count_one": "{{shown}} entrada sin aprobar",
+          "count_other": "{{shown}} entradas sin aprobar",
+          "selectPage": "Seleccionar todas las entradas de esta página",
+          "open": "Abrir en la semana",
+          "openEntry": "Abrir en la semana: {{entry}}",
+          "empty": "No hay entradas pendientes de aprobación",
+          "loadFailed": "No se pudieron cargar las entradas."
+        },
         "selectTechnician": "Seleccionar técnico",
         "techniciansFailed": "No se pudieron cargar los técnicos.",
         "myTimesheet": "mi hoja de horas",

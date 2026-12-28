@@ -2162,6 +2162,23 @@
           "other_other": "{{count}} n’ont pas pu être modifiées"
         },
         "title": "Feuille de temps",
+        "views": {
+          "label": "Vues de la feuille de temps",
+          "week": "Semaine",
+          "unapproved": "Non approuvées"
+        },
+        "unapproved": {
+          "intro": "Entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "introOwn": "Vos propres entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "allTechnicians": "Tous les techniciens",
+          "count_one": "{{shown}} entrée non approuvée",
+          "count_other": "{{shown}} entrées non approuvées",
+          "selectPage": "Sélectionner toutes les entrées de cette page",
+          "open": "Ouvrir dans la semaine",
+          "openEntry": "Ouvrir dans la semaine : {{entry}}",
+          "empty": "Aucune entrée en attente d’approbation",
+          "loadFailed": "Les entrées n’ont pas pu être chargées."
+        },
         "selectTechnician": "Technicien sélectionné",
         "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",

@@ -2162,6 +2162,23 @@
           "other_other": "{{count}} não puderam ser alteradas"
         },
         "title": "Folha de Ponto",
+        "views": {
+          "label": "Visualizações da folha de horas",
+          "week": "Semana",
+          "unapproved": "Não aprovadas"
+        },
+        "unapproved": {
+          "intro": "Lançamentos concluídos de todas as semanas que ainda não foram aprovados.",
+          "introOwn": "Seus próprios lançamentos concluídos de todas as semanas que ainda não foram aprovados.",
+          "allTechnicians": "Todos os técnicos",
+          "count_one": "{{shown}} lançamento não aprovado",
+          "count_other": "{{shown}} lançamentos não aprovados",
+          "selectPage": "Selecionar todos os lançamentos desta página",
+          "open": "Abrir na semana",
+          "openEntry": "Abrir na semana: {{entry}}",
+          "empty": "Nenhum lançamento aguardando aprovação",
+          "loadFailed": "Não foi possível carregar os lançamentos."
+        },
         "selectTechnician": "Selecionar técnico",
         "techniciansFailed": "Não foi possível carregar os técnicos.",
         "myTimesheet": "Minha folha de ponto",

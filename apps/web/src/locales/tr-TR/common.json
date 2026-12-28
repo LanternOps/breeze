@@ -2162,6 +2162,23 @@
           "other_other": "{{count}} giriş değiştirilemedi"
         },
         "title": "Zaman Çizelgesi",
+        "views": {
+          "label": "Zaman çizelgesi görünümleri",
+          "week": "Hafta",
+          "unapproved": "Onaylanmamış"
+        },
+        "unapproved": {
+          "intro": "Tüm haftalardan, tamamlanmış ama henüz onaylanmamış girişler.",
+          "introOwn": "Tüm haftalardan, tamamlanmış ama henüz onaylanmamış kendi girişleriniz.",
+          "allTechnicians": "Tüm teknisyenler",
+          "count_one": "{{shown}} onaylanmamış giriş",
+          "count_other": "{{shown}} onaylanmamış giriş",
+          "selectPage": "Bu sayfadaki tüm girişleri seç",
+          "open": "Haftada aç",
+          "openEntry": "Haftada aç: {{entry}}",
+          "empty": "Onay bekleyen giriş yok",
+          "loadFailed": "Girişler yüklenemedi."
+        },
         "selectTechnician": "Teknisyeni seçin",
         "techniciansFailed": "Teknisyenler yüklenemedi.",
         "myTimesheet": "Zaman çizelgem",

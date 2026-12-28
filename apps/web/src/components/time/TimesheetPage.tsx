@@ -38,62 +38,19 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './HeldEntryControls';
 import { laborHours, billedLaborMinutes } from '@breeze/shared';
 import { laborBreakdown } from './laborBreakdown';
+import UnapprovedEntries from './UnapprovedEntries';
+import { FRIENDLY, MAX_APPROVE, SelectAll, billedVsWorked, entryName, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { CalendarDays, ClipboardCheck } from 'lucide-react';
+import { OverflowTabs } from '../shared/OverflowTabs';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
+import { usePageHistory } from '../../lib/usePageHistory';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-interface TsEntry extends BillingOutcomeStamp {
-  billingOverridden?: boolean;
-  workTypeId?: string | null;
-  workType?: WorkTypeOption | null;
-  id: string;
-  startedAt: string;
-  endedAt: string | null;
-  durationMinutes: number;
-  /** #4628 §3.5 billed quantity after the card's minimum/rounding. Absent or
-   *  null on a pre-feature row — then the duration is what bills. */
-  billableMinutes?: number | null;
-  description: string | null;
-  isBillable: boolean;
-  hourlyRate: string | null;
-  /** Snapshot stamped when the rate was set; null only while hourlyRate is null. */
-  currencyCode: string | null;
-  /** `billed` locks startedAt/endedAt/isBillable/hourlyRate server-side (409 ENTRY_BILLED
-   *  if any of them is PRESENT in a PATCH) — only the description may change. */
-  billingStatus?: 'not_billed' | 'billed' | 'no_charge' | 'contract' | 'awaiting_approval';
-  /** W06 (#3900) server-stamped provenance. Absent on an API predating the
-   *  column — render nothing rather than guessing 'manual'. */
-  source?: string | null;
-  isApproved: boolean;
-  /** Null for a standalone entry (no ticket). */
-  ticketId: string | null;
-  /** Null for a standalone entry (the timesheet left-joins tickets). */
-  ticketNumber: string | null;
-  ticketSubject: string | null;
-  /** Null for an entry without an organization; absent on an older API. */
-  orgId?: string | null;
-  orgName?: string | null;
-  userName: string;
-}
-
 /** The answer to an edit. `approvalReset`: the entry was approved, and no longer is. */
 type SavedEntry = Partial<TsEntry> & { approvalReset?: true };
-
-/** #4628 §3.5 — one line naming the worked time whenever a minimum or the
- *  card's rounding moved the billed quantity. Returns null when they agree.
- *  The rounding itself is the shared labour rule (#9561, `laborHours`); only
- *  the locale key differs from TicketTimeBilling's copy. */
-function billedVsWorked(
-  t: (key: string, options?: Record<string, unknown>) => string,
-  durationMinutes: number | null,
-  billableMinutes: number | null | undefined
-): string | null {
-  const worked = laborHours(durationMinutes ?? 0);
-  const billed = laborHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
-  if (worked === billed) return null;
-  return t('longTail.time.TimesheetPage.billedVsWorked', { worked, billed });
-}
 
 interface TsDay {
   date: string;
@@ -112,12 +69,6 @@ interface TsSheet {
   weekStart: string;
   days: TsDay[];
   totals: { totalMinutes: number; billableMinutes: number; billableAmounts: CurrencyAmount[] };
-}
-
-interface User {
-  id: string;
-  name: string;
-  email: string;
 }
 
 interface EditForm {
@@ -188,15 +139,6 @@ function writeHash(week: string, tech: string | null): void {
 // Friendly error codes
 // ---------------------------------------------------------------------------
 
-const FRIENDLY: Record<string, string> = {
-  ADMIN_REQUIRED: 'friendly.adminRequired',
-  APPROVED_IMMUTABLE: 'friendly.approvedImmutable',
-  NOT_OWN_ENTRY: 'friendly.notOwnEntry',
-  ENTRY_BILLED: 'friendly.entryBilledEdit',
-  ENTRY_DRAWN_BY_BLOCK: 'friendly.entryDrawnByBlock',
-  INVALID_RANGE: 'times.endNotAfterStart',
-};
-
 // #8133: refusals of a DELETE. NOT_OWN_ENTRY and ENTRY_BILLED need delete
 // wording (the edit copy says "edit"); the rest reuse FRIENDLY.
 const DELETE_FRIENDLY: Record<string, string> = {
@@ -207,46 +149,48 @@ const DELETE_FRIENDLY: Record<string, string> = {
   ENTRY_NOT_FOUND: 'friendly.entryNotFound',
 };
 
-// Why entries were left out of an approval; any other code is "could not be changed".
-const SKIP_REASONS: Record<string, string> = {
-  ENTRY_RUNNING: 'skipped.running',
-  ENTRY_NOT_FOUND: 'skipped.notFound',
-};
-
-/** The most entries the API approves in one request. */
-const MAX_APPROVE = 200;
-
-/** Select all: ticked when every entry it covers is, half when some are. */
-function SelectAll({ ids, selected, onChange, label, visibleLabel, testId }: {
-  ids: string[];
-  selected: ReadonlySet<string>;
-  onChange: (ids: string[], on: boolean) => void;
-  label: string;
-  visibleLabel?: boolean;
-  testId: string;
-}) {
-  const count = ids.filter((id) => selected.has(id)).length;
-  const all = count === ids.length;
-  return (
-    <label className="inline-flex items-center gap-2 text-sm">
-      <input
-        type="checkbox"
-        checked={all}
-        ref={(el) => { if (el) el.indeterminate = count > 0 && !all; }}
-        onChange={() => onChange(ids, !all)}
-        aria-label={visibleLabel ? undefined : label}
-        data-testid={testId}
-      />
-      {visibleLabel && label}
-    </label>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
+type TimesheetView = 'week' | 'unapproved';
+const viewFromHash = (hash: string): TimesheetView =>
+  parseHashGrammar(hash, []).params.view?.[0] === 'unapproved' ? 'unapproved' : 'week';
+
+/** The frame: the views of the timesheet, one of which is on screen. */
 export default function TimesheetPage() {
+  const { t } = useTranslation('common');
+  const [view] = useHashState<TimesheetView>('week', viewFromHash);
+  usePageHistory();
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('longTail.time.TimesheetPage.title'));
+
+  // The week and the technician stay in the address, so going back shows them again.
+  const show = (next: string) => {
+    window.location.hash = writeHashKeys(window.location.hash, { view: next === 'unapproved' ? [next] : null, entry: null, page: null }, []);
+  };
+
+  return (
+    <div ref={focusRoot} className="flex flex-col gap-4" data-testid="timesheet-page">
+      <PageHeader title={t('longTail.time.TimesheetPage.title')} testId="timesheet-header" />
+      <OverflowTabs
+        tabs={[
+          { id: 'week', label: t('longTail.time.TimesheetPage.views.week'), icon: <CalendarDays className="h-4 w-4" /> },
+          { id: 'unapproved', label: t('longTail.time.TimesheetPage.views.unapproved'), icon: <ClipboardCheck className="h-4 w-4" /> },
+        ]}
+        activeTab={view}
+        onTabChange={show}
+        testIdPrefix="timesheet-view-"
+        ariaLabel={t('longTail.time.TimesheetPage.views.label')}
+        alwaysScroll
+      />
+      {view === 'unapproved' ? <UnapprovedEntries /> : <WeekTimesheet />}
+    </div>
+  );
+}
+
+/** One week of one technician. */
+function WeekTimesheet() {
   const { t, i18n } = useTranslation('common');
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
@@ -262,8 +206,7 @@ export default function TimesheetPage() {
   const [week, setWeek] = useHashState<string>(mondayUtc(new Date()), (h) => parseHash(h).week);
   const [tech, setTech] = useHashState<string | null>(null, (h) => parseHash(h).tech ?? undefined);
   const [sheet, setSheet] = useState<TsSheet | null>(null);
-  const [users, setUsers] = useState<User[]>([]);
-  const [usersFailed, setUsersFailed] = useState(false);
+  const { users, usersFailed, loadUsers } = useTechnicians();
   const [adminDenied, setAdminDenied] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -328,20 +271,6 @@ export default function TimesheetPage() {
     const key = DELETE_FRIENDLY[code];
     return key ? t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${key}`) : undefined;
   }, [t]);
-
-  // Load users once on mount
-  const loadUsers = useCallback(async () => {
-    try {
-      const body = await readBody<{ data?: User[] } | User[]>(await fetchWithAuth('/users'));
-      setUsers(Array.isArray(body) ? body : body.data ?? []);
-      setUsersFailed(false);
-    } catch (err) {
-      const error = loadErrorFromThrown(err);
-      // A role that may not list the users has no choice of technician: nothing to say.
-      setUsersFailed(error !== null && error.kind !== 'forbidden');
-    }
-  }, []);
-  useEffect(() => { void loadUsers(); }, [loadUsers]);
 
   // Load timesheet when week or tech changes.
   //
@@ -518,57 +447,14 @@ export default function TimesheetPage() {
     ? t('longTail.time.TimesheetPage.tooManySelected', { max: MAX_APPROVE })
     : undefined;
 
-  /** What a control says about its entry: ticket, note and duration. */
-  const entryName = (entry: TsEntry) => [
-    entry.ticketNumber,
-    entry.description || entry.ticketSubject || t('longTail.time.TimesheetPage.noDescription'),
-    entry.endedAt ? formatMinutes(entry.durationMinutes) : t('longTail.time.TimesheetPage.running'),
-  ].filter(Boolean).join(', ');
-
-  // Bulk approve/unapprove. The ref makes two quick presses one request.
-  const approving = useRef(false);
+  const approveEntries = useApproveEntries();
   const bulkApprove = useCallback(async (approve: boolean) => {
     const ids = Array.from(selected);
-    if (ids.length === 0 || ids.length > MAX_APPROVE || approving.current) return;
-    approving.current = true;
-    const outcome = watchOutcome();
-    try {
-      const result = await runAction<{ updated: number; skipped: number; skippedReasons: Record<string, number>; total: number }>({
-        request: () => fetchWithAuth('/time-entries/bulk-approve', {
-          method: 'POST',
-          body: JSON.stringify({ ids, approve }),
-        }),
-        errorFallback: t('longTail.time.TimesheetPage.errors.bulkApprovalFailed'),
-        parseSuccess: (data) => {
-          const d = data as { data: { updated: number; skipped: number; skippedReasons: Record<string, number>; total: number } };
-          return d.data;
-        },
-        friendly,
-        suppressErrorToast: outcome.suppressErrorToast,
-      });
-      if (result.skipped > 0) {
-        const reasons = Object.entries(result.skippedReasons ?? {})
-          .map(([code, count]) => t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${SKIP_REASONS[code] ?? 'skipped.other'}`, { count }))
-          .join(', ');
-        showToast({ type: 'warning', message: t('longTail.time.TimesheetPage.toasts.bulkSkipped', { updated: result.updated, skipped: result.skipped, reasons }) });
-      } else {
-        showToast({
-          type: 'success',
-          message: approve
-            ? t('longTail.time.TimesheetPage.toasts.bulkApproved', { count: result.updated })
-            : t('longTail.time.TimesheetPage.toasts.bulkUnapproved', { count: result.updated }),
-        });
-      }
-      // Only the submitted ids: by now the ticks may belong to another view.
-      setSelected((prev) => new Set(Array.from(prev).filter((id) => !ids.includes(id))));
-      void loadSheet(week, tech);
-    } catch (err) {
-      if (outcome.saidNotKnown()) { void loadSheet(week, tech); return; }
-      handleActionError(err, t('longTail.time.TimesheetPage.errors.bulkApprovalFailed'));
-    } finally {
-      approving.current = false;
-    }
-  }, [selected, week, tech, loadSheet]);
+    const outcome = await approveEntries(ids, approve);
+    // Only the submitted ids: by now the ticks may belong to another view.
+    if (outcome === 'done') setSelected((prev) => new Set(Array.from(prev).filter((id) => !ids.includes(id))));
+    if (outcome === 'done' || outcome === 'notKnown') void loadSheet(week, tech);
+  }, [selected, week, tech, loadSheet, approveEntries]);
 
   // Inline edit
   const editSession = useRef(0);
@@ -756,12 +642,9 @@ export default function TimesheetPage() {
   // In the language of the text around the date: the server writes English, and so must the first render here.
   const weekLabel = weekName(week, i18n.language);
 
-  const focusRoot = useRef<HTMLDivElement>(null);
-  useListFocus(focusRoot, t('longTail.time.TimesheetPage.title'));
-
   return (
-    <div ref={focusRoot} className="flex flex-col gap-4" data-testid="timesheet-page">
-      <PageHeader title={t('longTail.time.TimesheetPage.title')} testId="timesheet-header" actions={<>
+    <div className="flex flex-col gap-4" data-testid="timesheet-week">
+      <div className="flex flex-wrap items-center gap-2">
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
         {usersFailed && (
           <ReadFailed message={t('longTail.time.TimesheetPage.techniciansFailed')} onRetry={loadUsers} testId="timesheet-technicians-failed" retryTestId="timesheet-technicians-retry" />
@@ -822,7 +705,7 @@ export default function TimesheetPage() {
             {t('tickets:ticketTimeBilling.logTime')}
           </button>
         )}
-      </>} />
+      </div>
 
       {canLogTime && logOpen && (
         <section className="w-full max-w-md rounded-lg border bg-card p-4" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
@@ -1048,7 +931,7 @@ export default function TimesheetPage() {
                             disabled={!entry.endedAt}
                             title={entry.endedAt ? undefined : t('longTail.time.TimesheetPage.selectRunning')}
                             data-testid={`timesheet-select-${entry.id}`}
-                            aria-label={t('longTail.time.TimesheetPage.selectEntry', { entry: entryName(entry) })}
+                            aria-label={t('longTail.time.TimesheetPage.selectEntry', { entry: entryName(t, entry) })}
                             className="mt-0.5"
                           />
                           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -1111,7 +994,7 @@ export default function TimesheetPage() {
                               title={entry.isApproved && !canApprove ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : undefined}
                               data-focus-first=""
                               data-testid={`timesheet-edit-${entry.id}`}
-                              aria-label={t('longTail.time.TimesheetPage.editEntry', { entry: entryName(entry) })}
+                              aria-label={t('longTail.time.TimesheetPage.editEntry', { entry: entryName(t, entry) })}
                               className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
                             >
                               {t('common:actions.edit')}
@@ -1124,7 +1007,7 @@ export default function TimesheetPage() {
                                 type="button"
                                 onClick={() => setPendingDelete(entry)}
                                 data-testid={`timesheet-delete-${entry.id}`}
-                                aria-label={t('longTail.time.TimesheetPage.deleteEntry', { entry: entryName(entry) })}
+                                aria-label={t('longTail.time.TimesheetPage.deleteEntry', { entry: entryName(t, entry) })}
                                 className="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
                               >
                                 {t('common:actions.delete')}

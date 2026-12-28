@@ -7,6 +7,7 @@ vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => fa
 vi.mock('../../stores/auth', () => {
   const state = { user: { id: 'u-me' }, tokens: null };
   return {
+    registerOrgIdProvider: vi.fn(),
     fetchWithAuth: vi.fn(async (url: string) => ({
       ok: true, status: 200,
       json: async () => ({ data: url === '/users' ? [{ id: 'u-1', name: 'Sam', email: 's@example.com' }] : null }),

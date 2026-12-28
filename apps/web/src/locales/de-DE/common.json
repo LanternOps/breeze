@@ -2162,6 +2162,23 @@
           "other_other": "{{count}} konnten nicht geändert werden"
         },
         "title": "Stundenzettel",
+        "views": {
+          "label": "Ansichten der Zeiterfassung",
+          "week": "Woche",
+          "unapproved": "Nicht genehmigt"
+        },
+        "unapproved": {
+          "intro": "Abgeschlossene Einträge aus allen Wochen, die noch nicht genehmigt sind.",
+          "introOwn": "Ihre eigenen abgeschlossenen Einträge aus allen Wochen, die noch nicht genehmigt sind.",
+          "allTechnicians": "Alle Techniker",
+          "count_one": "{{shown}} Eintrag nicht genehmigt",
+          "count_other": "{{shown}} Einträge nicht genehmigt",
+          "selectPage": "Alle Einträge dieser Seite auswählen",
+          "open": "In der Woche öffnen",
+          "openEntry": "In der Woche öffnen: {{entry}}",
+          "empty": "Keine Einträge warten auf Genehmigung",
+          "loadFailed": "Die Einträge konnten nicht geladen werden."
+        },
         "selectTechnician": "Techniker auswählen",
         "techniciansFailed": "Die Techniker konnten nicht geladen werden.",
         "myTimesheet": "Mein Stundenzettel",
