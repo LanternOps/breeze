@@ -11,6 +11,7 @@ import { loginPathWithNext, useJwtClaims } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDefaultOwnerScope, type OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
+import { useHashParam } from '@/lib/useHashParam';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { EntityLink } from '../shared/EntityLink';
@@ -157,7 +158,9 @@ export default function TenantVariablesPage() {
   const [usage, setUsage] = useState<Usage>('loading');
   const [removing, setRemoving] = useState(false);
   const [search, setSearch] = useState('');
-  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
+  // The address holds the scope, never the search: that text can be a secret.
+  const [scopeParam, setScopeParam] = useHashParam('scope');
+  const scopeFilter: ScopeFilter = scopeParam === 'partner' || scopeParam === 'organization' ? scopeParam : 'all';
 
   const loadSeq = useRef(0);
   // The reload after a save or a delete leaves the list on screen.
@@ -414,7 +417,7 @@ export default function TenantVariablesPage() {
                   key={filter.value}
                   type="button"
                   onClick={() => {
-                    setScopeFilter(filter.value);
+                    setScopeParam(filter.value === 'all' ? '' : filter.value);
                     list.resetPage();
                   }}
                   aria-pressed={scopeFilter === filter.value}

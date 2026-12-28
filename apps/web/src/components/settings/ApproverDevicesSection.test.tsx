@@ -73,6 +73,16 @@ describe('ApproverDevicesSection', () => {
     expect(screen.queryByTestId('approver-device-dev-1')).toBeNull();
   });
 
+  it('does not say that there is none after the first one was added and the list could not be read again', async () => {
+    listApproverDevicesMock.mockResolvedValueOnce([]);
+    render(<ApproverDevicesSection passkeyCount={1} mfaMethod={null} />);
+    await screen.findByTestId('approver-devices-empty');
+    listApproverDevicesMock.mockRejectedValue(new Error('down'));
+    fireEvent.click(screen.getByTestId('approver-device-register'));
+    expect(await screen.findByTestId('approver-devices-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('approver-devices-empty')).toBeNull();
+  });
+
   it('lists approver devices with label, platform-bound badge, and dates', async () => {
     render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
 
