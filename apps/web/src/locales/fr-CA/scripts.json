@@ -142,7 +142,7 @@
         "alsoNotified": "Également notifiés :",
         "removeChannel": "Ne plus notifier {{name}}"
       },
-      "meaning": "Seule une action qui ne peut pas être lancée ou envoyée compte comme un échec ; une action ignorée à cause d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une action fait ensuite sur l’appareil n’arrête rien et n’avertit personne."
+      "meaning": "Seule une action qui ne peut pas être lancée ou envoyée compte comme un échec ; une action ignorée à cause d’un appareil hors ligne (avec l’option Ignorer), d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une action fait ensuite sur l’appareil n’arrête rien et n’avertit personne. Lorsqu’un appareil hors ligne est laissé de côté avec l’option Ignorer, les actions restantes ne s’exécutent sur cet appareil qu’avec Continuer."
     },
     "actions": {
       "saveAutomation": "Enregistrer la tâche",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Le travail en file d'attente attend l'appareil et s'exécute à sa prochaine connexion, ou expire après 7 jours. Ignorer fait échouer l'étape immédiatement."
+      "whenOffline": "Le travail en file d'attente attend l'appareil et s'exécute à sa prochaine connexion, ou expire après 7 jours. Ignorer laisse l'appareil de côté : l'étape est enregistrée comme ignorée, pas comme échouée. Avec Arrêter l’exécution ou Arrêter et notifier, les actions suivantes sont aussi ignorées sur cet appareil ; avec Continuer, elles s’exécutent quand même."
     },
     "placeholders": {
       "name": "Contrôle de maintenance quotidien",
@@ -596,16 +596,19 @@
       "exitCode": "Code de sortie"
     },
     "empty": "Aucune exécution trouvée. Essayez d’ajuster vos filtres.",
+    "requested": "Demandée {{time}}",
     "pageOnly": {
       "note": "La recherche, la période, le tri et « Arrêt en cours » ne portent que sur les {{count}} exécutions de cette page : {{shown}} affichées. Les autres états sont cherchés dans toutes les exécutions.",
       "empty": "Aucune exécution de cette page ne correspond. Il peut y en avoir une dans les autres pages."
     },
     "actions": {
       "viewDetails": "Voir les détails",
+      "runAgainOn": "Exécuter à nouveau sur {{device}}",
       "stop": "Arrêter",
       "forceStop": "Arrêter immédiatement",
       "confirmStopTitle": "Arrêter cette exécution ?",
-      "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
+      "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ.",
+      "confirmStopOnDevice": "Breeze demandera à l'appareil d'arrêter {{script}} sur {{device}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
     },
     "errors": {
       "noLongerCancellable": "Cette exécution est déjà terminée et ne peut plus être arrêtée.",
@@ -696,7 +699,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Impossible de récupérer le script",
-      "generic": "Une erreur est survenue",
       "save": "Impossible d’enregistrer le script",
       "duplicate": "Impossible de dupliquer le script"
     },
@@ -709,9 +711,11 @@
       "backToScripts": "Retour aux scripts",
       "executionHistory": "Historique d’exécution",
       "duplicate": "Dupliquer",
+      "run": "Exécuter sur des appareils",
       "create": "Créer le script",
       "saveChanges": "Enregistrer les modifications"
     },
+    "runUnsaved": "Enregistrez vos modifications pour exécuter le script : une exécution utilise la version enregistrée.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "Nouveau script",
@@ -725,7 +729,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Veuillez sélectionner au moins un appareil",
-      "executionFailed": "Échec de l’exécution"
+      "executionFailed": "Échec de l’exécution",
+      "sitesUnread": "Les sites n’ont pas pu être chargés ; les appareils ne peuvent pas être filtrés par site.",
+      "sitesForbidden": "Vous n’avez pas accès aux sites ; les appareils ne peuvent pas être filtrés par site."
     },
     "title": "Exécuter le script",
     "fields": {
@@ -780,6 +786,11 @@
       "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — afficher tous les appareils pour l'inclure.",
       "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — afficher tous les appareils pour les inclure.",
       "showAllDevices": "Afficher tous les appareils"
+    },
+    "leftOut": {
+      "some": "Seuls les appareils à l’état « {{status}} » sont affichés.",
+      "counted_one": "Seuls les appareils à l’état « {{status}} » sont affichés. {{formatted}} autre appareil peut exécuter ce script.",
+      "counted_other": "Seuls les appareils à l’état « {{status}} » sont affichés. {{formatted}} autres appareils peuvent exécuter ce script."
     },
     "orSeparator": " ou ",
     "progress": {
@@ -888,12 +899,12 @@
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
       "fetchExecutions": "Impossible de charger les exécutions",
+      "openRun": "L’exécution de ce lien n’a pas pu être ouverte.",
       "execute": "Impossible d’exécuter un script"
     },
     "loading": "Chargement des exécutions...",
     "actions": {
       "backToScripts": "Retour aux scripts",
-      "backToScript": "Retour au script",
       "runScript": "Exécuter un script"
     },
     "breadcrumb": {
@@ -961,6 +972,7 @@
       "source": "Provenance",
       "fallbackValue": "Valeur de repli"
     },
+    "categoriesUnread": "Les catégories des autres scripts n'ont pas pu être chargées; seules les catégories standard sont proposées.",
     "placeholders": {
       "name": "Nettoyer les fichiers temporaires",
       "description": "Décrivez ce que fait ce script...",
@@ -1040,7 +1052,9 @@
       "insertTitle": "Insérer une variable",
       "empty": "Aucune variable pour l'instant.",
       "secretUnavailable": "Secret — liez-le par un paramètre dont la source est « À partir d’une variable secrète ».",
-      "unknown": "Aucune variable ne correspond à {{keys}} — les appareils ciblés échoueront tant qu'elle n'existe pas."
+      "unknown": "Aucune variable ne correspond à {{keys}} — les appareils ciblés échoueront tant qu'elle n'existe pas.",
+      "unread": "Les variables n'ont pas pu être chargées; celles qui sont inconnues dans le script ne sont donc pas signalées.",
+      "forbidden": "Vous n'avez pas accès aux variables; celles qui sont inconnues dans le script ne sont donc pas signalées."
     },
     "parameterSources": {
       "runtime": "Demandé à l’exécution",
@@ -1257,11 +1271,14 @@
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",
       "alreadyInLibrary": "\"{{name}}\" est déjà dans votre bibliothèque",
       "import": "Impossible d’importer un script",
-      "duplicate": "Impossible de dupliquer le script"
+      "duplicate": "Impossible de dupliquer le script",
+      "runLink": "Le script de ce lien n’est pas dans la liste ; il ne peut pas être exécuté d’ici.",
+      "linkForbidden": "Vous n'avez pas l'autorisation que ce lien exige."
     },
     "toast": {
       "deleting": "Suppression de \"{{name}}\"...",
       "deleteCancelled": "Suppression du script annulée",
+      "deleteTooLate": "Trop tard pour annuler : « {{name}} » est déjà en cours de suppression",
       "deleted": "\"{{name}}\" supprimé"
     },
     "loading": "Chargement des scripts...",
@@ -1340,6 +1357,9 @@
     "exportLimit": "Vous pouvez exporter jusqu’à {{max}} scripts par bundle.",
     "importDoneTitle": "Importation terminée",
     "importDoneNothing": "Rien n’a été importé",
+    "importDonePartly": "Seule une partie des scripts a été importée. Les raisons sont ci-dessous.",
+    "importDoneFailed": "Aucun script n’a été importé. Les raisons sont ci-dessous.",
+    "importDoneSkipped": "Rien n’a été importé : tous les scripts ont été ignorés.",
     "importDoneOpen": "Ouvrir le script",
     "resultActionImported": "Importé",
     "resultActionRenamed": "Renommé depuis {{name}}",
@@ -1360,6 +1380,7 @@
     "saveFirst": "Enregistrez le script une première fois pour activer les exécutions de test.",
     "requiredParams": "Paramètres obligatoires sans valeur par défaut ({{params}}) — utilisez plutôt la boîte de dialogue Exécuter le script.",
     "offlineWarning": "L'appareil sélectionné est hors ligne — l'exécution attendra sa reconnexion.",
+    "sessionsUnread": "Les sessions de cet appareil n'ont pas pu être chargées; aucune ne peut donc être choisie.",
     "exitCode": "sortie {{code}}",
     "viewHistory": "Voir l'historique",
     "runAgain": "Exécuter à nouveau",
@@ -1376,7 +1397,7 @@
     },
     "errors": {
       "execute": "Impossible de démarrer l'exécution de test",
-      "save": "Échec de l'enregistrement — corrigez les erreurs ci-dessus et réessayez.",
+      "save": "Échec de l'enregistrement — corrigez ce que signale le formulaire et réessayez.",
       "notStarted": "L'exécution n'a pas démarré (l'appareil est peut-être en maintenance).",
       "pollDeadline": "Toujours aucun résultat — consultez l'historique des exécutions.",
       "pollFailed": "Impossible de lire le résultat — l'exécution a peut-être été supprimée ou votre accès a changé."
@@ -1406,6 +1427,8 @@
     "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",
     "reviewSummaryLabel": "Résumé du réviseur",
+    "savedScript": "Enregistré dans la bibliothèque",
+    "openSavedScript": "Ouvrir le script",
     "noReview": "Aucune revue par l’IA de ce script n’est enregistrée.",
     "dangerousPatterns": "Motifs dangereux trouvés dans le script",
     "scanHits": "Pourquoi l’analyse de sécurité a rejeté le script",

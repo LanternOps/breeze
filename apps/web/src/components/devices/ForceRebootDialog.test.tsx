@@ -239,3 +239,14 @@ describe('ForceRebootDialog (#8729)', () => {
     });
   });
 });
+
+it('stays open on Escape while its request is under way', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+  forceRebootMock.mockReturnValue(new Promise(() => {}));
+  const { onClose } = renderDialog();
+  await typeHostname('LAPTOP-07');
+  await userEvent.click(confirmButton());
+  expect(confirmButton()).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+});

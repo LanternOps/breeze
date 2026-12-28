@@ -157,7 +157,7 @@ function useOrgDevices(orgId: string, search: string): { status: 'loading' | 'er
           const body = (await res.json()) as { data?: Array<{ id: string; hostname?: string | null; displayName?: string | null }> };
           if (!Array.isArray(body.data)) throw new Error('devices malformed');
           // Only the device's own name: no `lastUser`, so no row can read as a match.
-          const devices = body.data.map((d) => ({ id: d.id, label: d.displayName || d.hostname || d.id }));
+          const devices = body.data.map((d) => ({ id: d.id, label: d.displayName || d.hostname || '' }));
           if (live) setState({ status: 'ready', devices });
         })
         .catch((err: unknown) => {
@@ -202,7 +202,7 @@ function InheritorContactSelect({ orgId, value, excludeContactId, invalid, onCha
       });
     return () => controller.abort();
   }, [orgId, page, attempt]);
-  const labelOf = (c: ContactOption) => c.name ?? c.email ?? c.id;
+  const labelOf = (c: ContactOption) => c.name ?? c.email ?? t('startRecipe.unnamedContact');
   // The current value stays listed even when it is the excluded person, so the
   // inline error beside it names something the technician can see and change.
   const excluded = excludeContactId?.toLowerCase() ?? null;
@@ -400,7 +400,7 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
   };
 
   const chooseCandidate = (c: { id: string; name: string | null; email: string | null }) => {
-    setPerson({ mode: 'contact', contactId: c.id, label: c.name ?? c.email ?? c.id });
+    setPerson({ mode: 'contact', contactId: c.id, label: c.name ?? c.email ?? t('startRecipe.unnamedContact') });
   };
 
   const toggleDevice = (id: string, label: string) => {
@@ -603,13 +603,13 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
             <ul className="space-y-1">
               {deviceIds.map((id) => (
                 <li key={id} data-testid={`start-recipe-device-selected-${id}`} className="flex items-center gap-2 text-sm">
-                  <span>{deviceLabels[id] ?? id}</span>
+                  <span>{deviceLabels[id] || t('common:labels.device')}</span>
                   <span className="text-xs text-muted-foreground">{t('startRecipe.devices.selectedByYou')}</span>
                   <button
                     type="button"
                     data-testid={`start-recipe-device-remove-${id}`}
                     className="ml-auto text-xs underline"
-                    onClick={() => toggleDevice(id, deviceLabels[id] ?? id)}
+                    onClick={() => toggleDevice(id, deviceLabels[id] ?? '')}
                   >
                     {t('startRecipe.devices.remove')}
                   </button>
@@ -644,7 +644,7 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
                       disabled={!chosen && deviceIds.length >= MAX_DEVICES}
                       onChange={() => toggleDevice(d.id, d.label)}
                     />
-                    <span>{d.label}</span>
+                    <span>{d.label || t('common:labels.device')}</span>
                     {chosen && <span className="text-xs text-muted-foreground">{t('startRecipe.devices.selectedByYou')}</span>}
                   </label>
                 </li>
@@ -693,7 +693,7 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
         <section data-testid="start-recipe-preview" className="space-y-3 rounded-md border p-3 text-sm" aria-live="polite">
           <h4 className="font-semibold">{t('startRecipe.preview.title')}</h4>
           {person.mode === 'contact' ? null : draft.person.resolved ? (
-            <p>{t('startRecipe.preview.personResolved', { name: draft.person.resolved.name ?? draft.person.resolved.email ?? draft.person.resolved.id })}</p>
+            <p>{t('startRecipe.preview.personResolved', { name: draft.person.resolved.name ?? draft.person.resolved.email ?? t('startRecipe.unnamedContact') })}</p>
           ) : draft.person.candidates.length > 0 ? (
             <div className="space-y-1">
               <p>{t('startRecipe.preview.personUnresolved')}</p>
@@ -709,7 +709,7 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
                         checked={false}
                         onChange={() => chooseCandidate(c)}
                       />
-                      {c.name ?? c.id}{c.email ? ` · ${c.email}` : ''}
+                      {c.name ?? t('startRecipe.unnamedContact')}{c.email ? ` · ${c.email}` : ''}
                     </label>
                   </li>
                 ))}

@@ -154,9 +154,9 @@ The **Organizations** page (`/organizations`) is an account board — one row pe
 - **Open tickets** shows the count for that organisation, with an SLA-breach count called out when there are breaches.
 - **Integrations** shows badges for connected integrations, with a distinct dashed style for integrations the partner has available but this organisation hasn't connected.
 
-A rollup band above the table totals accounts, trial and suspended counts, organisations with incomplete setup, organisations missing account data, open tickets (with SLA-breach count), and unlinked organisations.
+A rollup band above the table totals organisations, trial and suspended counts, organisations with incomplete setup, organisations missing account data, open tickets (with SLA-breach count), and unlinked organisations.
 
-Two independent controls narrow the board:
+Independent controls narrow and order the board. The page address carries them and the search, so a copied link opens the same view:
 
 - **Lens** switches which columns are emphasised: **Setup**, **Account**, or **Both**.
 - **Filter** narrows the row set: **All**, **Setup incomplete**, **Account data missing**, **Open tickets**, **Trial**, **Archived**, or **Unlinked**.
@@ -290,11 +290,11 @@ land on it.
 
 | Tab | Contents |
 |---|---|
-| **Overview** | Summary tiles for the customer, leading with fleet health, then open work and billing position; the billing address and the customer's sites sit alongside (v0.124.0+). |
+| **Overview** | Summary tiles for the customer, leading with fleet health, then open work and billing position; the billing address and the customer's sites sit alongside (v0.124.0+). Links lead to the customer's policies, software, network assets and map, printers, backups and custom fields. |
 | **Contacts** | The organisation's [contacts](#contacts), managed in place. |
 | **Sites** | The organisation's [sites](#sites). |
 | **Devices** | The full device list, pinned to this customer, with its own search and filters. |
-| **Tickets** | The ticket queue, pinned to this customer. |
+| **Tickets** | The ticket queue, pinned to this customer, with a search and pages. |
 | **Billing** | Contracts, Invoices and Quotes, each pinned to this customer. |
 | **Activity** | The audit trail for this organisation. |
 
@@ -380,7 +380,7 @@ This requires partner scope, `organizations:write`, and a satisfied MFA challeng
 
 Merging moves one organisation's data into a surviving organisation. Unlike archiving, it is **permanent**: the merged organisation is retired and cannot be recovered.
 
-Preview first. The preview reports how many rows would move and which would be dropped, so you can see the shape of the merge before committing. A merge above the automatic size limit is refused and needs to be scheduled manually with support.
+Preview first. The preview reports, for each kind of record (devices, tickets, billing and so on), how many records would move, how many of those would not be kept, how many stay with the old organisation and how many are permanently deleted, so you can see the shape of the merge before committing. A merge above the automatic size limit is refused and needs to be scheduled manually with support.
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -402,9 +402,26 @@ A **Site** represents a physical or logical location within an organisation -- f
 
 ### The Sites list
 
-**Fleet Management → Sites** (`/settings/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab is unchanged.
+**Fleet → Sites** (`/settings/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. The search finds a site by name, address or contact, and by organisation in the cross-organisation view. Columns can be sorted, hidden and reordered. The page address carries the search and sorting, so a copied link opens the same view. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab has the same list for one organisation.
 
 To move devices between sites, see [Moving devices to another site](/features/devices/#moving-devices-to-another-site).
+
+### The Site page
+
+From v0.134.0 every site has a page of its own. Open it from the Sites list, from the organisation record's **Sites** tab, or with search (Cmd/Ctrl+K).
+
+| Tab | Contents |
+|---|---|
+| **Overview** | The address, timezone and primary contact, and links to the site's lists. Counts are shown for devices, assigned policies, open alerts and network assets. |
+| **Devices** | The full device list of the site: agent devices, network devices and manual assets. |
+| **Configuration Policies** | What is assigned at the site and what reaches it from elsewhere. See [Policies on a site](#policies-on-a-site). |
+| **Details** | The site's own fields, to view or edit. |
+
+From **Overview** you open the site's open alerts, the tickets of its devices, its software, printers, network map, network assets, network monitoring, baselines and changes. Each list opens filtered to the site. The link to the organisation's tickets covers the whole organisation.
+
+Opening the page needs `sites:read`. The **Devices** and **Configuration Policies** tabs also need `devices:read`.
+
+**Delete Site** is in the menu of the page header, for users with `sites:write`. It is off while the site still has devices, removed devices included, and says so.
 
 ### Site Fields
 

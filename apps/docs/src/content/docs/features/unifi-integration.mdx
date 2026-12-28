@@ -11,7 +11,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 The UniFi integration discovers your Ubiquiti network fleet -- gateways, switches, and access points -- across the customer sites your connection can see and reconciles it into Breeze's unified network view, so UniFi hardware appears alongside your agent-discovered assets instead of duplicating them. It is strictly read-only: Breeze never changes your UniFi configuration.
 
-You configure it on the **UniFi** tab of the Integrations page: **Integrations → UniFi** (`/integrations#unifi`).
+You configure it on the **UniFi** tab of the Integrations page: **Settings → Integrations → UniFi** (`/integrations#unifi`).
 
 There are two ways to connect:
 
@@ -39,7 +39,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
 
   <Steps>
 
-  1. Open **Integrations → UniFi** and keep **Cloud (Site Manager API key)** selected.
+  1. Open **Settings → Integrations → UniFi** and keep **Cloud (Site Manager API key)** selected.
 
   2. Generate a **Site Manager API key** in your Ubiquiti account (UniFi Site Manager).
 
@@ -47,7 +47,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
 
   4. In the **Site mapping** card, Breeze lists every UniFi site your enabled keys can see, next to the host that runs it. Mapping is manual: Breeze does not match UniFi sites to Breeze sites by name, so choose the matching **Breeze site** (grouped by organization) for each UniFi site, then click **Save mappings**. The organization is derived from the site you pick; unmapped UniFi sites are simply not synced. To remove a mapping, clear its Breeze site before saving. Use **Refresh** to re-pull the live host/site list from UniFi.
 
-  5. Inventory syncs automatically about every half hour. Click **Sync now** to pull immediately, and review each run's created / updated / unchanged / removed counts in the **Sync history** table.
+  5. Inventory syncs automatically about every half hour. Click **Sync now** to pull immediately; Breeze tells you when that sync has finished or failed. Review each run's created / updated / unchanged / removed counts in the **Sync history** table.
 
   </Steps>
 
@@ -80,7 +80,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
 
   **Manage keys on the Site Manager API keys card**
 
-  Open **Integrations → UniFi**. The **Site Manager API keys** card lists each key with its label, status, last successful sync, the hosts and sites it sees, how many sites only that key sees (**Unique sites**), and the last four characters of the key. The full key is never shown again after you save it.
+  Open **Settings → Integrations → UniFi**. The **Site Manager API keys** card lists each key with its label, status, last successful sync, the hosts and sites it sees, how many sites only that key sees (**Unique sites**), and the last four characters of the key. The full key is never shown again after you save it.
 
   <Steps>
 
@@ -132,7 +132,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
 
   <Steps>
 
-  1. Open **Integrations → UniFi**, choose **Self-hosted controller**, optionally give it an **account label** (for example, "Acme HQ controllers"), and click **Connect**. This just creates the self-hosted integration -- there is nothing to validate yet, since no controller has been registered.
+  1. Open **Settings → Integrations → UniFi**, choose **Self-hosted controller**, optionally give it an **account label** (for example, "Acme HQ controllers"), and click **Connect**. This just creates the self-hosted integration -- there is nothing to validate yet, since no controller has been registered.
 
   2. In the **Controllers** card, register each controller: enter the **Controller URL**, pick the **Collector agent location** (the site where the agent that polls this controller lives, often your own internal organization; you match the controller's sites to customers after you register it), choose a **collector agent** (only agents at the selected site are offered), enter the controller's **local API key**, and click **Register controller**.
 
@@ -162,6 +162,8 @@ A cloud Site Manager key is deliberately shallow -- it can't see per-port PoE, t
 1. In the **Deep telemetry collectors** card, for each console set the **Breeze site** it serves, a **collector agent** (only online agents at that site can be selected), the **Controller URL** (for example `https://192.168.1.1`), and the console's **local Network Integration API key**.
 
 2. Click **Enable deep telemetry**. Breeze encrypts the local key, pushes the configuration to the chosen agent, and the agent begins polling on schedule (about once a minute). To change an existing collector, edit the fields and click **Update collector** -- leave the key blank to keep the stored one.
+
+   To stop deep telemetry for one console, click **Remove collector** and confirm. The agent stops polling that controller, the network map data that comes from it stops, and Breeze deletes its stored key and the telemetry read from it. The cloud sync of the console goes on.
 
 3. Open the **Deep telemetry** card and select a site to view its device table (ports delivering PoE out of the PoE-capable ports, with when PoE was last read, and client counts) and its connected-clients table.
 

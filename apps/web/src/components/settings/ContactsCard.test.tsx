@@ -3,7 +3,7 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
 }));
 
@@ -120,6 +120,7 @@ async function renderCard() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/organizations/o1#contacts');
 });
 
 /** Presses Delete on a row and confirms the question. */
@@ -206,6 +207,47 @@ describe('ContactsCard filters', () => {
 
     fireEvent.change(screen.getByTestId('org-contacts-filter-role'), { target: { value: '' } });
     await waitFor(() => expect(listCalls().at(-1)).not.toContain('role='));
+  });
+
+  it('opens again on the filters and page the address names, with one read', async () => {
+    mockApi({ contacts: { data: CONTACTS, pagination: { page: 2, limit: 25, total: 60 } } });
+    window.history.replaceState(null, '', `/organizations/o1#contacts&contacts.site=${SITE_HQ}&contacts.role=billing&contacts.page=2`);
+    await renderCard();
+    expect(listCalls()).toHaveLength(1);
+    expect(listCalls()[0]).toContain('page=2');
+    expect(listCalls()[0]).toContain(`siteId=${SITE_HQ}`);
+    expect(listCalls()[0]).toContain('role=billing');
+    expect(screen.getByTestId('org-contacts-filter-role')).toHaveValue('billing');
+  });
+
+  it('shows a site the address names and the list of sites does not have, so it can be taken off', async () => {
+    mockApi();
+    const gone = '99999999-9999-4999-8999-999999999999';
+    window.history.replaceState(null, '', `/organizations/o1#contacts&contacts.site=${gone}`);
+    await renderCard();
+    const select = screen.getByTestId('org-contacts-filter-site');
+    await waitFor(() => expect(select).toHaveDisplayValue('Site unavailable'));
+    fireEvent.change(select, { target: { value: '' } });
+    await waitFor(() => expect(listCalls().at(-1)).not.toContain('siteId='));
+  });
+
+  it('says that no contact matches the filters, and clears them', async () => {
+    mockApi({ contacts: { data: [], pagination: { page: 1, limit: 25, total: 0 } } });
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.role=billing');
+    render(<ContactsCard orgId={ORG_ID} />);
+    expect(await screen.findByTestId('org-contacts-no-match')).toHaveTextContent('No contacts match');
+    expect(screen.queryByTestId('org-contacts-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('org-contacts-no-match-clear-filters'));
+    expect(await screen.findByTestId('org-contacts-empty')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#contacts');
+  });
+
+  it('leaves out a filter the address names that cannot exist', async () => {
+    mockApi();
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.site=nope&contacts.role=nope&contacts.page=-2');
+    await renderCard();
+    expect(listCalls()[0]).not.toMatch(/siteId=|role=/);
+    expect(listCalls()[0]).toContain('page=1&');
   });
 
   it('returns to page 1 when a filter changes', async () => {

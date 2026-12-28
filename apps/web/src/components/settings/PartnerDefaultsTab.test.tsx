@@ -140,4 +140,10 @@ describe('PartnerDefaultsTab: auto-enrollment', () => {
     await user.selectOptions(select, '');
     expect(onChange).toHaveBeenLastCalledWith({ autoEnrollment: undefined });
   });
+
+  it('says at the field why a number of devices is refused', () => {
+    render(<ControlledTab onChange={vi.fn()} initial={{ defaultEnrollmentDeviceCount: 1001 }} />);
+    expect(screen.getByTestId('partner-enrollment-device-count')).toBeInvalid();
+    expect(screen.getByTestId('partner-enrollment-device-count')).toHaveAccessibleDescription(/Enter a whole number from 1 to 1000\./);
+  });
 });

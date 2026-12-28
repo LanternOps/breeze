@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correção de uma entrada anterior",
       "script.execute_group_target": "Execução de script em grupos de dispositivos solicitada",
       "automation.run.cancel": "Execução de automação cancelada",
       "alert.suppress": "Alerta suprimido",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Detalhe do log de auditoria",
       "subtitle": "{{action}} em {{resource}}",
-      "close": "Fechar",
       "activitySummary": "Resumo da atividade",
       "changesSnapshot": "Snapshot de alterações",
       "before": "Antes",
@@ -1478,6 +1478,19 @@
         "session": "Sessão:",
         "result": "Resultado:"
       }
+    },
+    "correction": {
+      "notSaved": "Solicitação não salva",
+      "unknown": "Resultado da solicitação desconhecido",
+      "notSavedSentence": "A solicitação que registrou isto não salvou suas alterações no banco de dados.",
+      "partNotSavedSentence": "A parte da solicitação que registrou isto não salvou suas alterações no banco de dados.",
+      "unknownSentence": "Não se sabe se a solicitação que registrou isto salvou suas alterações no banco de dados.",
+      "correctsAction": "Corrige a entrada: {{action}}",
+      "showCorrecting": "Mostrar a entrada de correção",
+      "showCorrected": "Mostrar a entrada corrigida",
+      "loadFailed": "Não foi possível carregar a outra entrada.",
+      "totalWithCorrected_one": "{{total}}, incluindo {{count}} corrigida",
+      "totalWithCorrected_other": "{{total}}, incluindo {{count}} corrigidas"
     },
     "auditLogViewer": {
       "title": "Trilha de auditoria",
@@ -1508,13 +1521,6 @@
         "fieldsUpdated_one": "{{count}} campo atualizado",
         "fieldsUpdated_other": "{{count}} campos atualizados",
         "reviewFullSnapshot": "Revisar snapshot completo"
-      },
-      "pagination": {
-        "showingRange": "Mostrando {{from}}-{{to}}",
-        "showingOf": "Mostrando {{from}}-{{to}} de {{total}}",
-        "previous": "Anterior",
-        "page": "Página {{page}}",
-        "next": "Próximo"
       },
       "results": {
         "success": "Bem-sucedida",

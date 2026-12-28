@@ -321,7 +321,7 @@ export default function AssignParkedDeviceDialog({
   const heading = reattachCandidate ? t('reattachDialog.title', { target: reattachCandidate.hostname }) : title;
 
   return (
-    <Dialog open={open} onClose={onClose} title={heading} maxWidth={reattachCandidate ? '2xl' : 'lg'} className="p-6">
+    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={heading} maxWidth={reattachCandidate ? '2xl' : 'lg'} className="p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <Inbox className="h-5 w-5 text-primary" aria-hidden="true" />

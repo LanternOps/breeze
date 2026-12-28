@@ -141,7 +141,7 @@ export async function cancelSoftwareDeployment(params: {
     },
   });
 
-  const statusMap = await getDeploymentStatusMap([id]);
+  const statusMap = await getDeploymentStatusMap([deployment]);
   const entry = statusMap.get(id);
 
   return {

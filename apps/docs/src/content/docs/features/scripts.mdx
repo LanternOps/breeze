@@ -17,11 +17,11 @@ The Breeze agent writes the script to a temporary file on the target device, run
 
 ## Script Library
 
-The **Scripts** page in the sidebar opens the Script Library, where you manage all your organization's scripts and import shared system scripts.
+The **Fleet → Scripts** page opens the Script Library, where you manage all your organization's scripts and import shared system scripts.
 
 ### Browsing and searching
 
-The Script Library displays your scripts in a searchable list with columns for name, language, category, target OS, and last run time. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort.
+The Script Library displays your scripts in a searchable list with columns for name, language, category, target OS, and last run time. While all organizations are on screen, an **Organization** column says whose each script is. The name opens the script; the last run time, and **Execution History** in the row menu, open its runs. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort, and the open library, import, export or run window.
 
 ### Partner-wide vs. organization scripts
 
@@ -131,6 +131,8 @@ This is the way to adapt a script from the system library without waiting for pe
 
 When you edit a script's content, the version number increments automatically. From the script editor, click **Execution History** to navigate to the script's execution page, or view the **Version History** panel to compare changes between versions using a side-by-side diff view. You can roll back to a previous version by clicking the **Rollback** button next to any earlier version.
 
+The page of a script also runs and deletes it. **Run on devices** opens the same dialog as the Scripts list; while you have unsaved changes it is off, because a run takes the saved version. **Delete** asks first, takes effect at once and is not offered for system scripts. If a save is refused, the reason is shown beside the save button.
+
 Each script's detail page also shows a **Provenance panel**: whether it was written by a person, by the AI assistant (as a reviewed proposal), imported, or shipped as a system script, plus — for AI-authored scripts — the reviewer's summary, risk tier, and who approved it. The scripts list has a matching **Origin** column and filter, with a "Reviewed" / "Edited since review" badge; editing an AI-authored script by hand clears the review badge, since what was reviewed is no longer exactly what would run. See [AI Script Authoring & Review](/features/ai-script-authoring/).
 
 ---
@@ -151,7 +153,7 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 4. **Fill in parameters.** If the script defines parameters, fill in the values. Required parameters are marked with an asterisk. Boolean parameters show as checkboxes; select parameters show as dropdowns.
 
-5. **Select target devices.** The device list shows only devices with a compatible OS. Filter by hostname search, site, or status (online/offline/maintenance). Click checkboxes to select individual devices, or click **Select all** to select every device listed. An **Advanced Filters** button opens the full filter builder for complex targeting. To run on saved device groups instead, switch **Run on** to **Device groups**; see [Running on device groups](#running-on-device-groups).
+5. **Select target devices.** The device list shows only devices with a compatible OS. Filter by hostname search, site, or status (online/offline/maintenance). The list starts with the online devices; a line above it says when the status filter leaves devices out, and **Show all devices** lists them too. Click checkboxes to select individual devices, or click **Select all** to select every device listed. An **Advanced Filters** button opens the full filter builder for complex targeting. To run on saved device groups instead, switch **Run on** to **Device groups**; see [Running on device groups](#running-on-device-groups).
 
 6. **Confirm and execute.** Click **Execute**. A confirmation banner appears showing the script name, device count, and run-as context. Click **Confirm Execute** to dispatch the script. A progress indicator shows submission status across all targeted devices.
 
@@ -169,16 +171,18 @@ Scripts can be set up to request a Windows System Restore checkpoint before they
 
 ## Viewing Execution History
 
-Navigate to **Scripts** and click a script name to open the editor, then click **Execution History** in the top-right corner. The Execution History page shows all past runs for the script.
+Navigate to **Fleet → Scripts** and click a script name to open the editor, then click **Execution History** in the top-right corner. The Execution History page shows all past runs for the script.
 
-- **Search and filter.** Filter by status (Pending, Running, Completed, Failed, Timeout), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname.
+- **Search and filter.** Filter by status (Pending, Running, Completed, Failed, Timeout), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname. A run that still waits for its device counts by the time it was asked for. The status is looked for in all runs; search, time range and sorting look at the page on screen.
 - **Sort columns.** Click column headers (Script, Device, Status, Started, Duration, Exit Code) to sort ascending or descending.
-- **View details.** Click any execution row to open the detail view with full stdout, stderr, exit code, error messages, and timing information.
-- **Paginate.** Results are paginated with 10 per page by default.
+- **View details.** Click any execution row to open the detail view with full stdout, stderr, exit code, error messages, and timing information. The reason of a run that failed or timed out is also on its row.
+- **Run again.** Click **Run again** on a row to run the script on the same device (see below).
+- **Share a view.** The page, the filters, the sorting and the open run are in the address, so a copied link opens the same view.
+- **Paginate.** Results are paginated with 50 per page by default.
 
 ### Script Execution History on a device
 
-Each device also has its own history. Open a device from **Devices** and select the **Scripts** tab, titled **Script Execution History**. It lists every script run reported for that device, regardless of who started it.
+Each device also has its own history. Open a device from **Devices & Assets** and select the **Scripts** tab, titled **Script Execution History**. It lists every script run reported for that device, regardless of who started it.
 
 - **Scripts view.** A toggle switches between **Latest per script** (one row per script, showing its most recent run and a run count) and **All runs** (every execution, newest first).
 - **Columns.** Script, Status, Started, Completed and Duration; the latest-per-script view also shows Last run and Last output.
@@ -188,9 +192,9 @@ Each device also has its own history. Open a device from **Devices** and select 
 
 ### Run again
 
-Open any past execution and click **Run again**. The Run modal reopens with the same device and the same parameter values already filled in, so re-running a fix on a machine that regressed is one click and a confirmation rather than a re-entry exercise. Change anything you like before confirming — nothing is locked.
+Click **Run again** on the row of a past execution on the script's execution history, or open any past execution and click **Run again** there. The Run modal reopens with the same device and the same parameter values already filled in, so re-running a fix on a machine that regressed is one click and a confirmation rather than a re-entry exercise. Change anything you like before confirming — nothing is locked.
 
-After the run is dispatched, a single-device re-run takes you to that device's **Scripts** tab with the new execution highlighted, so you can watch it finish in context. A multi-device run leaves you on the execution history.
+After the run is dispatched, a single-device re-run takes you to that device's **Scripts** tab with the new execution highlighted, so you can watch it finish in context. A multi-device run leaves you on the execution history. When some of the devices are refused, the Run window stays open with the reason for each of them.
 
 ---
 

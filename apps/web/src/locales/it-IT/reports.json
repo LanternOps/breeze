@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Aggiornato {{time}}",
       "subtitle": "Insight su flotta e servizi",
+      "tilesAsOfNow": "Solo le sessioni remote seguono l'intervallo di date. Le altre cifre mostrano la situazione attuale.",
       "title": "Analisi",
       "trend": {
         "operationalHealth": "Stato operativo",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Avvisi aperti in questo momento. L'intervallo di date non cambia questi numeri.",
           "count": "Conteggio",
           "severity": "Gravità",
           "title": "Statistiche avvisi"
@@ -110,6 +112,9 @@
         "sum": "Somma"
       },
       "coverageNote": "Le query coprono solo i primi {{count}} dispositivi online. I dispositivi offline e il resto di una flotta più grande non sono inclusi.",
+      "coverageNone": "Nessun dispositivo è online ora, quindi non c'è nulla da interrogare. I dispositivi offline non sono inclusi.",
+      "coverageOnline_one": "La query copre l'{{count}} dispositivo online in questo momento. I dispositivi offline non sono inclusi.",
+      "coverageOnline_other": "La query copre i {{count}} dispositivi online in questo momento. I dispositivi offline non sono inclusi.",
       "customRangeIncomplete": "Scegli una data di inizio e una di fine, prima l'inizio, per eseguire la query.",
       "description": "Scegli una metrica e un'aggregazione per interrogare i dispositivi online",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "Utilizzo CPU",
         "diskUsage": "Utilizzo disco",
         "memoryUtilization": "Utilizzo memoria",
-        "networkThroughput": "Throughput di rete"
+        "networkThroughput": "Throughput di rete, solo in entrata"
       },
       "metricTypes": {
         "performance": "Prestazioni"
@@ -154,7 +159,7 @@
       "defaultPeriodLabel": "Ultimi 30 giorni",
       "downtime": "Downtime {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Finestre di manutenzione escluse",
+        "maintenanceApplied": "Finestre di manutenzione dei criteri di configurazione escluse",
         "maintenanceSkipped": "Finestre di manutenzione non escluse: troppi dispositivi da verificare",
         "maintenanceUnavailable": "Finestre di manutenzione non escluse: stato non disponibile",
         "none": "Nessuna esclusione",
@@ -180,7 +185,7 @@
       },
       "form": {
         "cancel": "Annulla",
-        "excludeMaintenance": "Escludi i dispositivi in una finestra di manutenzione",
+        "excludeMaintenance": "Escludi i dispositivi in una finestra di manutenzione di un criterio di configurazione",
         "excludeWeekends": "Escludi i fine settimana",
         "measurementWindow": "Periodo di misurazione",
         "name": "Nome",
@@ -632,7 +637,12 @@
       "shownOfTotal": "Visualizzati {{shown}} di {{total}}.",
       "loadMore": "Carica altro",
       "filterOnShown": "Il filtro cerca solo nei report visualizzati.",
-      "runsAllOrganizations": "Esecuzioni di tutte le organizzazioni, non solo di quella selezionata in alto."
+      "runsAllOrganizations": "Esecuzioni di tutte le organizzazioni, non solo di quella selezionata in alto.",
+      "oneReport": {
+        "note": "Solo le esecuzioni di un report.",
+        "showAll": "Mostra tutte le esecuzioni",
+        "notShown": "L’esecuzione aperta non è tra quelle mostrate."
+      }
     },
     "reportBuilder": {
       "actions": {

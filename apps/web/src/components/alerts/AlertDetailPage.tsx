@@ -23,7 +23,10 @@ import {
   isOpenTicketStatus,
 } from './alertConfig';
 import AlertActionDialogs from './AlertActionDialogs';
+import AlertNotificationHistory, { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import AlertPlace from './AlertPlace';
+import AlertRelated from './AlertRelated';
+import { alertsListAddress } from '@/lib/alertsListAddress';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import ResolveButton from './ResolveButton';
 import { useAlertActions } from './useAlertActions';
@@ -95,6 +98,7 @@ type Alert = AlertSubjectFields & {
   // Phase 2 wave P2-1 (alert verdicts), Task 15. Null when the alert has no
   // verdict yet (or the org has AI agents disabled).
   aiVerdict?: AlertAiVerdictSummaryDto | null;
+  notifications: NotificationHistory[];
 };
 
 type ExternalTicket = {
@@ -149,6 +153,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const [psaTicketPending, setPsaTicketPending] = useState(false);
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
 
   // `refresh` re-reads an alert that is already shown. It never replaces the
   // record with a spinner; a fault is said above the record.
@@ -177,6 +182,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         deviceName,
         ruleName: data.rule?.name || data.ruleName,
         ruleId: data.rule?.id || data.ruleId,
+        notifications: normalizeNotifications(data.notifications),
         contextData: data.contextData ?? data.context,
         anomalyContext: data.anomalyContext ?? normalizeMetricAnomalyContext(data.contextData ?? data.context),
       });
@@ -292,6 +298,8 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
 
   usePageItemName(alert?.title);
 
+  // Drawn only after the read, so never on the server, which has no such address.
+  const listHref = loading ? '/alerts' : alertsListAddress(currentOrgId ?? null);
   const inRegion = (content: ReactNode) => <StateRegion label={t('alertDetailPage.alertFallback')}>{content}</StateRegion>;
 
   if (loading || error || !alert) {
@@ -301,7 +309,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
       <RecordState
         id={alertId}
         object={t('alertDetailPage.object')}
-        home={{ href: '/alerts', label: t('alertDetailPage.backToAlerts') }}
+        home={{ href: listHref, label: t('alertDetailPage.backToAlerts') }}
         copy={{ errorTitle: t('alertDetailPage.failedToFetchAlert') }}
         status={loading || !failure ? 'loading' : failure}
         // A refusal stays one until the person gets access: no Retry.
@@ -319,7 +327,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   return inRegion(
     <div className="space-y-6" data-testid="alert-detail-page">
       <Breadcrumbs items={[
-        { label: t('alertDetailPage.alertsBreadcrumb'), href: '/alerts' },
+        { label: t('alertDetailPage.alertsBreadcrumb'), href: listHref },
         { label: alert.title || t('alertDetailPage.alertFallback') }
       ]} />
 
@@ -688,6 +696,14 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
           </div>
         </div>
       </div>
+
+      <AlertNotificationHistory
+        notifications={alert.notifications}
+        className="rounded-lg border bg-card p-6 shadow-xs"
+        headingClassName="mb-3 text-sm font-semibold text-muted-foreground"
+      />
+
+      <AlertRelated key={alert.id} alertId={alert.id} orgId={alert.orgId} />
 
       {/* Context Data */}
       {alert.contextData && Object.keys(alert.contextData).length > 0 && (

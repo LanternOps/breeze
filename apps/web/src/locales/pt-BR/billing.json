@@ -396,7 +396,9 @@
         "bulkFailed": "Falha na ação em massa {{verb}}. Tente novamente.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorados{{failedText}}",
         "failedSuffix": ", {{failed}} falharam",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "cancelados",
+        "deletedVerb": "excluídos"
       },
       "cancelConfirm": {
         "title": "Cancelar contratos",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Contrato"
       },
-      "viewContract": "Ver contrato",
       "notLinked": "Sem vínculo",
       "rowSubtitle": "Aceito com o orçamento {{quoteNumber}} por {{signer}} em {{date}}",
       "rowSubtitleNoQuote": "Assinado por {{signer}} em {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Recusados / anulados / expirados"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "Não foi possível gerar a cópia certificada deste acordo; o arquivo original foi baixado no lugar."
+      "certifiedUnavailable": "Não foi possível gerar a cópia certificada deste acordo; o arquivo original foi baixado no lugar.",
+      "linked": "Vinculado a um contrato"
     },
     "templateEditor": {
       "usage": "Usado em {{quotes}} orçamentos · {{signed}} acordos assinados",
@@ -1667,7 +1669,10 @@
             "success": "Pedido registrado",
             "title": "Marcar itens como pedidos",
             "tracking": "Número de rastreio",
-            "vendor": "Fornecedor"
+            "vendor": "Fornecedor",
+            "qtyWrong": "Informe uma quantidade maior que 0 para {{items}}.",
+            "leftOut_one": "{{count}} linha selecionada ficou de fora porque já está pedida.",
+            "leftOut_other": "{{count}} linhas selecionadas ficaram de fora porque já estão pedidas."
           },
           "markOrdered": "Marcar como pedido",
           "receive": "Marcar como recebido",
@@ -1680,6 +1685,11 @@
             "ordered": "Pedido",
             "partiallyReceived": "Recebido em parte",
             "received": "Recebido"
+          },
+          "cancelConfirm": {
+            "title": "Cancelar esta linha do pedido?",
+            "message": "O pedido de {{qty}} × {{item}} será marcado como cancelado. Depois, a linha poderá ser pedida novamente.",
+            "keep": "Manter linha"
           }
         },
         "itemCount_one": "{{count}} item",
@@ -1822,7 +1832,8 @@
       "syncedMinutesAgo": "sincronizado há {{count}}min",
       "syncedUnknown": "horário de sincronização desconhecido",
       "toBeDiscontinued": "Será descontinuado",
-      "warehouses": "Depósitos: {{list}}"
+      "warehouses": "Depósitos: {{list}}",
+      "limitReached": "Mostrando os primeiros {{shown}} produtos. Refine a busca para encontrar outros."
     },
     "document": {
       "deviceSet": {
@@ -1843,7 +1854,8 @@
         "loadError": "Não foi possível carregar a visão do cliente desta proposta.",
         "retry": "Tentar novamente",
         "signatureInert": "Seu cliente assina aqui"
-      }
+      },
+      "downloadError": "Não foi possível baixar o PDF da cotação."
     },
     "page": {
       "accessDenied": "Você não tem permissão para visualizar cotações.",
@@ -1855,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignoradas{{failedText}}",
         "send": "Enviar",
         "sentVerb": "enviadas",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} falharam"
       },
       "bulkDelete": {
         "message_one": "Excluir o orçamento selecionado? Apenas RASCUNHOS são excluídos; isso não pode ser desfeito.",
@@ -2487,7 +2500,8 @@
     "stale": {
       "done": "A alteração foi feita, mas não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado.",
       "unknown": "Não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado."
-    }
+    },
+    "fromContract": "Do contrato {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Você não tem permissão para visualizar faturas.",
@@ -2506,7 +2520,8 @@
       "providerQueued": "{{enqueued}} na fila para o {{provider}}",
       "providerQueuedPartial": "{{enqueued}} na fila para o {{provider}}, {{skipped}} ignoradas",
       "providerQueuedFailed": "{{enqueued}} na fila para o {{provider}}, {{skipped}} ignoradas, {{failed}} não enfileiradas",
-      "providerFailed": "Falha ao enfileirar o envio ao {{provider}}. Tente novamente."
+      "providerFailed": "Falha ao enfileirar o envio ao {{provider}}. Tente novamente.",
+      "failedSuffix": ", {{failed}} falharam"
     },
     "bulkDelete": {
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
@@ -2623,7 +2638,7 @@
       "label": "Moeda de faturamento",
       "partnerDefault": "Não herdada: cada organização mantém sua própria moeda de faturamento. O padrão do parceiro ({{currency}}) só se aplica às organizações criadas daqui em diante.",
       "loading": "Verificando o que uma mudança para {{currency}} afetaria…",
-      "error": "Não foi possível carregar o resumo da mudança de moeda.",
+      "error": "Não foi possível ler o efeito desta mudança. Tente novamente ou altere a moeda sem vê-lo.",
       "panelTitle": "Alterar a moeda de faturamento para {{currency}}?",
       "none": "Nada nesta organização está carimbado em outra moeda.",
       "groupTitle": "Carimbado em {{currency}}",
@@ -2657,6 +2672,7 @@
       "changeSuccess": "Moeda de faturamento da organização atualizada"
     },
     "loadError": "Falha ao carregar as configurações de cobrança.",
+    "paymentsError": "Não foi possível carregar os lembretes de pagamento e o pagamento automático, ou você não tem acesso a eles. As outras configurações desta página ainda podem ser salvas.",
     "loading": "Carregando configurações de cobrança…",
     "saveButton": "Salvar configurações de cobrança",
     "saveError": "Falha ao salvar as configurações de cobrança da organização.",
@@ -2828,6 +2844,9 @@
     "loadError": "Não foi possível carregar os perfis de faturamento. Tente novamente.",
     "saveError": "Não foi possível salvar o perfil de faturamento.",
     "saved": "Perfil de faturamento salvo.",
+    "archived": "“{{name}}” foi arquivado.",
+    "defaultSet": "“{{name}}” agora é o padrão para {{currency}}.",
+    "restored": "“{{name}}” foi restaurado.",
     "empty": "Adicione um perfil de faturamento para configurar as tarifas de mão de obra.",
     "profile": "Perfil de faturamento",
     "allOtherWork": "Todos os outros trabalhos",
@@ -2836,7 +2855,11 @@
     "clone": "Duplicar perfil de faturamento",
     "setDefault": "Definir como padrão",
     "archive": "Arquivar",
-    "usageUnavailable": "O uso por organizações não está disponível.",
+    "defaultNoArchive": "É o padrão para {{currency}}. Defina outro perfil em {{currency}} como padrão antes de arquivá-lo.",
+    "usedBy_one": "{{count}} organização o usa:",
+    "usedBy_other": "{{count}} organizações o usam:",
+    "usageFailed": "Não foi possível ler as organizações que o usam.",
+    "usageDefault": "Também se aplica a toda organização em {{currency}} sem um perfil próprio.",
     "readOnlyNotice": "Você tem acesso somente leitura às tarifas de faturamento. Peça a um administrador para alterá-las.",
     "readOnlyNoPartnerWideNotice": "As tarifas de faturamento valem para todas as organizações, então alterá-las exige acesso total às organizações do parceiro. Você tem acesso somente leitura.",
     "edit": "Editar perfil de faturamento",
@@ -2901,7 +2924,13 @@
     "archiveUsedBy_other": "{{count}} organizações o usam e passam para as tarifas padrão:",
     "archiveUnnamed": "{{count}} organizações não listadas aqui, por exemplo suspensas",
     "archiveUnnamed_one": "{{count}} organização não listada aqui, por exemplo uma suspensa",
-    "archiveUnnamed_other": "{{count}} organizações não listadas aqui, por exemplo suspensas"
+    "archiveUnnamed_other": "{{count}} organizações não listadas aqui, por exemplo suspensas",
+    "archivedTitle": "Perfis de faturamento arquivados",
+    "restore": "Restaurar",
+    "restoreTitle": "Restaurar o perfil de faturamento?",
+    "restoreConfirm": "“{{name}}” pode ser escolhido novamente.",
+    "restoreUsedBy_one": "{{count}} organização ainda o tem atribuído e volta às tarifas dele:",
+    "restoreUsedBy_other": "{{count}} organizações ainda o têm atribuído e voltam às tarifas dele:"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pagamento automático",
@@ -2960,18 +2989,18 @@
     "turnOff": "Desativar",
     "cancel": "Cancelar",
     "processingWarning": "Os pagamentos automáticos futuros serão interrompidos. Um pagamento bancário já em processamento não pode ser cancelado.",
-    "unasked_one": "{{count}} cliente ainda não solicitado",
-    "unasked_other": "{{count}} clientes ainda não solicitados",
+    "unasked_one": "{{count}} organização ainda não solicitada",
+    "unasked_other": "{{count}} organizações ainda não solicitadas",
     "sendNow": "Enviar agora",
     "dismiss": "Dispensar",
     "select": "Selecionar",
-    "client": "Cliente",
+    "client": "Organização",
     "statusLabel": "Situação",
     "method": "Forma de pagamento",
     "selectClient": "Selecionar {{name}}",
-    "empty": "Nenhum cliente encontrado.",
-    "requestedCount_one": "Solicitação enviada a {{count}} cliente.",
-    "requestedCount_other": "Solicitações enviadas a {{count}} clientes.",
+    "empty": "Nenhuma organização encontrada.",
+    "requestedCount_one": "Solicitação enviada a {{count}} organização.",
+    "requestedCount_other": "Solicitações enviadas a {{count}} organizações.",
     "chargeDate": "Cobrança por volta de {{date}}",
     "excludeInvoice": "Excluir esta fatura dos pagamentos automáticos",
     "excludeRefusedProcessing": "O pagamento desta fatura já está em processamento e não pode ser interrompido. Você pode excluir a fatura quando o pagamento for concluído ou falhar.",
@@ -3058,15 +3087,15 @@
     },
     "fees": {
       "title": "Taxas de processamento",
-      "cardBps": "Taxa de cartão de crédito (pontos-base, 0–300)",
+      "cardBps": "Taxa de cartão de crédito (%, 0–3)",
       "ach": "Taxa de pagamento bancário (USD, 0.00–25.00)",
       "inactive": "As taxas de cartão ficam inativas até que o administrador do parceiro confirme as duas declarações abaixo.",
       "notified": "Notifiquei meu adquirente (Stripe) e as bandeiras de cartão há pelo menos 30 dias",
       "cost": "Esta taxa não excede meu custo de aceitação de cartões",
       "rules": "Somente cartões de crédito. Sem taxa de cartão em CA, CT, ME ou MA; no Colorado, o limite é de 2%. As taxas se aplicam apenas a pagamentos automáticos elegíveis dos EUA em USD. Links de pagamento avulso não têm taxa.",
       "legal": "O Breeze não oferece aconselhamento jurídico. Você é responsável pela elegibilidade das sobretaxas, pelos avisos e pelo tratamento tributário.",
-      "lowerAuthorization": "Clientes com termos autorizados menores: {{count}}. A autorização atual permanece válida até que aceitem os novos termos.",
-      "authorizedCard": "Autorizado: {{accepted}} pontos-base; configurado: {{configured}}",
+      "lowerAuthorization": "Organizações com termos autorizados menores: {{count}}. A autorização atual permanece válida até que aceitem os novos termos.",
+      "authorizedCard": "Autorizado: {{accepted}}; configurado: {{configured}}",
       "authorizedAch": "Autorizado: USD {{accepted}}; configurado: USD {{configured}}",
       "authorizedCap": "Limite autorizado: {{accepted}}; configurado: {{configured}}",
       "noCap": "sem limite",
@@ -3075,15 +3104,15 @@
       "requested": "Autorização atualizada solicitada. A autorização atual permanece válida.",
       "attestationOnFile": "Atestado registrado: {{name}} confirmou as duas declarações em {{date}}.",
       "attestationOnFileUnknown": "Atestado registrado: as duas declarações foram confirmadas em {{date}}.",
-      "reattestHelp": "Para atestar novamente, marque as duas declarações e salve. Isso registra um novo atestado em seu nome com a data atual, substituindo o registrado. A taxa autorizada por seus clientes não muda.",
-      "authorizedCardNone": "Nenhuma autorização registrada; configurado: {{configured}} pontos-base",
+      "reattestHelp": "Para atestar novamente, marque as duas declarações e salve. Isso registra um novo atestado em seu nome com a data atual, substituindo o registrado. A taxa autorizada pelas organizações não muda.",
+      "authorizedCardNone": "Nenhuma autorização registrada; configurado: {{configured}}",
       "authorizedAchNone": "Nenhuma autorização registrada; configurado: USD {{configured}}",
-      "lowerAuthorizationOrg": "Este cliente não autorizou os termos configurados. Qualquer autorização existente permanece válida até que ele aceite os novos termos.",
-      "blankPartner": "Em branco usa o padrão do Breeze (sem taxa). Para isentar um cliente, defina a taxa dele como 0 na página de faturamento desse cliente.",
-      "blankOrg": "Em branco usa o padrão do parceiro. Informe 0 para isentar este cliente.",
+      "lowerAuthorizationOrg": "Esta organização não autorizou os termos configurados. Qualquer autorização existente permanece válida até que ela aceite os novos termos.",
+      "blankPartner": "Em branco usa o padrão do Breeze (sem taxa). Para isentar uma organização, defina a taxa dela como 0 na página de faturamento dessa organização.",
+      "blankOrg": "Em branco usa o padrão do parceiro. Informe 0 para isentar esta organização.",
       "inactiveOrg": "As taxas de cartão ficam inativas até que um administrador do parceiro confirme as duas declarações sobre taxas na aba Payments das configurações de faturamento do parceiro.",
-      "missingAuthorization": "Nenhuma autorização registrada: {{count}}. Os pagamentos automáticos não podem cobrar estes clientes até que autorizem a forma de pagamento salva.",
-      "missingAuthorizationOrg": "Este cliente não tem autorização registrada para a forma de pagamento salva. Os pagamentos automáticos não podem cobrá-lo até que o cliente autorize.",
+      "missingAuthorization": "Nenhuma autorização registrada: {{count}}. Os pagamentos automáticos não podem cobrar estas organizações até que autorizem a forma de pagamento salva.",
+      "missingAuthorizationOrg": "Esta organização não tem autorização registrada para a forma de pagamento salva. Os pagamentos automáticos não podem cobrá-la até que ela autorize.",
       "requestMissingAuthorization": "Solicitar autorização"
     },
     "enrollmentTitle": "Adesão ao pagamento automático",
@@ -3095,7 +3124,7 @@
     },
     "needsAttention": {
       "method_unusable": "Não é possível cobrar a forma de pagamento salva.",
-      "stripe_account_changed": "A conta Stripe conectada mudou depois da adesão deste cliente.",
+      "stripe_account_changed": "A conta Stripe conectada mudou depois da adesão desta organização.",
       "key_missing_permissions": "A chave do Stripe não tem permissões necessárias para pagamentos automáticos.",
       "verification_failed": "A verificação da conta bancária falhou."
     },
@@ -3144,21 +3173,22 @@
     },
     "notEnabled": {
       "title": "Os pagamentos automáticos não estão ativados para sua conta",
-      "hint": "Os pagamentos automáticos ainda não foram ativados. Peça ao administrador do Breeze para ativá-los e depois volte para solicitar a adesão dos seus clientes."
+      "hint": "Os pagamentos automáticos ainda não foram ativados. Peça ao administrador do Breeze para ativá-los e depois volte para solicitar a adesão das suas organizações."
     },
     "invalidOffsetDays": "Insira um número inteiro de dias de 0 a 60 ou deixe em branco para herdar.",
     "invalidCapAmount": "Insira um valor maior que zero, com no máximo duas casas decimais.",
     "invalidCapCurrency": "Insira um código de moeda de três letras.",
-    "invalidCardFee": "Insira pontos-base inteiros de 0 a 300 ou deixe em branco para herdar.",
+    "invalidCardFee": "Insira uma porcentagem de 0 a 3 com no máximo duas casas decimais ou deixe em branco para herdar.",
     "invalidAchFee": "Insira um valor de 0.00 a 25.00 com duas casas decimais ou deixe em branco para herdar.",
     "invalidAttestation": "Marque as duas declarações ou nenhuma.",
     "listUnread": "Não foi possível ler a lista.",
     "listStale": "Não foi possível ler a lista novamente. Os status abaixo podem estar desatualizados.",
     "sendNowConfirm": {
       "title": "Enviar as solicitações agora?",
-      "message_one": "{{count}} cliente receberá um e-mail que solicita o pagamento automático:",
-      "message_other": "{{count}} clientes receberão um e-mail que solicita o pagamento automático:"
-    }
+      "message_one": "{{count}} organização receberá um e-mail que solicita o pagamento automático:",
+      "message_other": "{{count}} organizações receberão um e-mail que solicita o pagamento automático:"
+    },
+    "selectFirst": "Selecione pelo menos uma organização."
   },
   "reminders": {
     "title": "Lembretes de pagamento",
@@ -3182,8 +3212,8 @@
     },
     "save": "Salvar configurações de pagamento",
     "saving": "Salvando…",
-    "saved": "Configurações de lembretes salvas",
-    "saveFailed": "Não foi possível salvar as configurações de lembretes",
+    "saved": "Configurações de pagamento salvas",
+    "saveFailed": "Não foi possível salvar as configurações de pagamento",
     "loadFailed": "Não foi possível carregar as configurações de lembretes",
     "retry": "Tentar novamente",
     "loading": "Carregando configurações de pagamento…"

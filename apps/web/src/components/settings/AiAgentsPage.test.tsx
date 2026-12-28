@@ -37,6 +37,11 @@ vi.mock('../../stores/orgStore', () => ({
 // '../components/shared/Toast', so this intercepts runAction's own import too
 // (established pattern: AiAgentSchedulesSection.test.tsx).
 const showToast = vi.hoisted(() => vi.fn());
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo: (...args: unknown[]) => navigateTo(...args),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
 // W08 (#9921): the partner "Wisp enabled" card has its own suite; stubbed here so its reads stay out of these fetch assertions.
@@ -227,8 +232,11 @@ describe('AiAgentsPage — patch agent next occurrence and Run now', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ orgId: 'org-1' }) }),
     ));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success' }),
+      expect.objectContaining({ type: 'success', action: expect.objectContaining({ label: 'Open run' }) }),
     ));
+    const toast = showToast.mock.calls.map(([arg]) => arg).find((arg) => arg.type === 'success');
+    toast.action.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/ai-agents/runs/r-1');
   });
 
   it('surfaces a declined admission as a failure toast, not silence', async () => {
@@ -1432,6 +1440,7 @@ describe('AiAgentsPage deep link (#4187 UI critique)', () => {
 
     await screen.findByTestId('ai-agent-row-a1');
     expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull();
+    expect(screen.getByTestId('ai-agents-linked-agent')).toHaveTextContent('The linked agent no longer exists, or you cannot see it.');
   });
 
   // Review finding 6: the list carries disabled rows (`includeDisabled=1`), so
@@ -1442,8 +1451,18 @@ describe('AiAgentsPage deep link (#4187 UI critique)', () => {
     mockEndpoints([PARTNER_AGENT, DISABLED_AGENT]);
     render(<AiAgentsPage />);
 
-    await screen.findByTestId('ai-agents-disabled-section');
+    const section = await screen.findByTestId('ai-agents-disabled-section');
     expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull();
+    expect(screen.getByTestId('ai-agents-linked-agent')).toHaveTextContent(`The linked agent “${DISABLED_AGENT.name}” is disabled.`);
+    expect(section).toHaveAttribute('open');
+  });
+
+  it('says nothing about a linked agent it can open', async () => {
+    window.location.hash = '#agent=a2';
+    mockEndpoints([PARTNER_AGENT, ORG_AGENT]);
+    render(<AiAgentsPage />);
+    await screen.findByTestId('ai-agent-editor-drawer');
+    expect(screen.queryByTestId('ai-agents-linked-agent')).toBeNull();
   });
 
   // Same finding: the deep link is ONE-SHOT. The latch that stops every list

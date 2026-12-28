@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Corrección de una entrada anterior",
       "script.execute_group_target": "Ejecución de script en grupos de dispositivos solicitada",
       "automation.run.cancel": "Ejecución de automatización cancelada",
       "alert.suppress": "Alerta suprimida",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Detalle del registro de auditoría",
       "subtitle": "{{action}} en {{resource}}",
-      "close": "Cerrar",
       "activitySummary": "Resumen de actividad",
       "changesSnapshot": "Instantánea de cambios",
       "before": "Antes",
@@ -1478,6 +1478,19 @@
         "session": "Sesión:",
         "result": "Resultado:"
       }
+    },
+    "correction": {
+      "notSaved": "Solicitud no guardada",
+      "unknown": "Resultado de la solicitud desconocido",
+      "notSavedSentence": "La solicitud que registró esto no guardó sus cambios en la base de datos.",
+      "partNotSavedSentence": "La parte de la solicitud que registró esto no guardó sus cambios en la base de datos.",
+      "unknownSentence": "No se sabe si la solicitud que registró esto guardó sus cambios en la base de datos.",
+      "correctsAction": "Corrige la entrada: {{action}}",
+      "showCorrecting": "Mostrar la entrada que corrige",
+      "showCorrected": "Mostrar la entrada corregida",
+      "loadFailed": "No se pudo cargar la otra entrada.",
+      "totalWithCorrected_one": "{{total}}, incluida {{count}} corregida",
+      "totalWithCorrected_other": "{{total}}, incluidas {{count}} corregidas"
     },
     "auditLogViewer": {
       "title": "Pista de auditoría",
@@ -1508,13 +1521,6 @@
         "fieldsUpdated_one": "Campo {{count}} actualizado",
         "fieldsUpdated_other": "Campos {{count}} actualizados.",
         "reviewFullSnapshot": "Revisar la instantánea completa"
-      },
-      "pagination": {
-        "showingRange": "Mostrando {{from}}-{{to}}",
-        "showingOf": "Mostrando {{from}}-{{to}} de {{total}}",
-        "previous": "Anterior",
-        "page": "Página {{page}}",
-        "next": "Siguiente"
       },
       "results": {
         "success": "Correcta",

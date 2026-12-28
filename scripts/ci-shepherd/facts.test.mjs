@@ -380,7 +380,7 @@ test('jobIdentity maps a display name to its job, timeout and retry-shard label'
     ['Integration Tests (shard 11/16)', 'integration-test', 'integration-11', 'vitest'],
     ['Test Web (shard 3/4)', 'test-web', 'web-3', 'vitest'],
     ['Test API (shard 8/8)', 'test-api', 'api-8', 'vitest'],
-    ['Test Agent (race)', 'test-agent-race', 'agent-race', 'go'],
+    ['Test Agent (race, shard 2/2)', 'test-agent-race', 'agent-race-2', 'go'],
     ['Test Agent', 'test-agent', 'agent', 'go'],
   ];
   for (const [name, jobId, label, runner] of rows) {

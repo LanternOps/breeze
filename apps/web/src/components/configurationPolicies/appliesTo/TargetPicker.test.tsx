@@ -221,3 +221,34 @@ describe('TargetPicker', () => {
     expect(screen.getByTestId('target-picker-create-group')).toBeDisabled();
   });
 });
+
+describe('TargetPicker — more than one page, and a failed read', () => {
+  const many = Array.from({ length: 50 }, (_, i) => ({ id: `s${i}`, name: `Site ${i}` }));
+
+  it('says that only the first sites are listed when there are more', async () => {
+    fetchWithAuth.mockImplementation(async () => jsonResponse({ data: many, pagination: { total: 120 } }));
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('target-picker-level-site'));
+    expect(await screen.findByTestId('target-picker-more')).toHaveTextContent('Only the first 50 are listed. Search to find the others.');
+    expect(screen.getByTestId('target-picker-more').closest('ul')).toBeNull();
+  });
+
+  it('says nothing when the page holds all of them', async () => {
+    fetchWithAuth.mockImplementation(async () => jsonResponse({ data: many, pagination: { total: 50 } }));
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('target-picker-level-site'));
+    expect(await screen.findByTestId('target-picker-option-s0')).toBeInTheDocument();
+    expect(screen.queryByTestId('target-picker-more')).toBeNull();
+  });
+
+  it('a failed read can be tried again', async () => {
+    fetchWithAuth.mockImplementation(async () => jsonResponse({ error: 'Broken' }, 500));
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('target-picker-level-site'));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    serve();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId(`target-picker-option-${SITE}`)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

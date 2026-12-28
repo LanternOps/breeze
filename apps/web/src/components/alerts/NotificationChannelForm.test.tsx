@@ -67,7 +67,7 @@ describe('NotificationChannelForm — email recipients (#12148)', () => {
       <NotificationChannelForm
         onSubmit={onSubmit}
         submitLabel="Save"
-        defaultValues={{ type: 'slack' }}
+        defaultValues={{ type: 'slack', slackWebhookUrl: 'https://example.com/hook' }}
       />
     );
 
@@ -115,5 +115,42 @@ describe('NotificationChannelForm: SMS phone numbers (#12549)', () => {
     await fillNameAndSubmit(user, 'On-call SMS');
 
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+});
+
+// Without its address or key the server refuses the channel; the form says so at the field.
+describe('NotificationChannelForm — address and key', () => {
+  it.each([
+    ['slack', /webhook url/i, 'Enter the webhook URL.'],
+    ['teams', /webhook url/i, 'Enter the webhook URL.'],
+    ['webhook', /^url$/i, 'Enter the URL.'],
+    ['pagerduty', /integration key/i, 'Enter the integration key.'],
+  ] as const)('%s: names the missing field and submits once it is filled', async (type, label, message) => {
+    const onSubmit = vi.fn();
+    const user = userEvent.setup();
+    render(<NotificationChannelForm onSubmit={onSubmit} submitLabel="Save" defaultValues={{ type }} />);
+    await fillNameAndSubmit(user);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByLabelText(label)).toHaveAccessibleDescription(expect.stringContaining(message));
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText(label), 'https://example.com/hook');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('NotificationChannelForm: how a webhook signs in', () => {
+  it.each([
+    ['bearer', {}, ['Enter the token.']],
+    ['basic', {}, ['Enter the user name.', 'Enter the password.']],
+    ['basic', { webhookAuthUsername: 'ops' }, ['Enter the password.']],
+    ['basic', { webhookAuthPassword: 'secret' }, ['Enter the user name.']],
+  ] as const)('%s with %o names what is missing and does not submit', async (webhookAuthType, given, messages) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<NotificationChannelForm onSubmit={onSubmit} submitLabel="Save" defaultValues={{ type: 'webhook', webhookUrl: 'https://example.com/hook', webhookAuthType, ...given }} />);
+    await fillNameAndSubmit(user);
+    for (const message of messages) expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

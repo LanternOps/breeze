@@ -141,7 +141,7 @@ describe('OrganizationsBoardPage — row menu', () => {
     expect(ids).not.toContain('merge');
   });
 
-  it('Work in this org switches the workspace; Settings navigates to the org settings page', async () => {
+  it('Work in this organization switches the workspace; Settings navigates to the org settings page', async () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();

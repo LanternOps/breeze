@@ -396,7 +396,9 @@
         "bulkFailed": "Bulk {{verb}} ist fehlgeschlagen. Wiederholen.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "failedSuffix": ", {{failed}} fehlgeschlagen",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "gekündigt",
+        "deletedVerb": "gelöscht"
       },
       "cancelConfirm": {
         "title": "Verträge kündigen",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Vertrag"
       },
-      "viewContract": "Vertrag ansehen",
       "notLinked": "Nicht zugeordnet",
       "rowSubtitle": "Mit Angebot {{quoteNumber}} angenommen von {{signer}} am {{date}}",
       "rowSubtitleNoQuote": "Unterzeichnet von {{signer}} am {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Abgelehnt / annulliert / abgelaufen"
       },
       "downloadOriginal": "Originaldatei",
-      "certifiedUnavailable": "Die beglaubigte Kopie konnte für diese Vereinbarung nicht erstellt werden – stattdessen wurde die Originaldatei heruntergeladen."
+      "certifiedUnavailable": "Die beglaubigte Kopie konnte für diese Vereinbarung nicht erstellt werden – stattdessen wurde die Originaldatei heruntergeladen.",
+      "linked": "Einem Vertrag zugeordnet"
     },
     "templateEditor": {
       "usage": "Verwendet in {{quotes}} Angeboten · {{signed}} unterzeichneten Vereinbarungen",
@@ -1667,7 +1669,10 @@
             "success": "Bestellung erfasst",
             "title": "Artikel als bestellt markieren",
             "tracking": "Sendungsnummer",
-            "vendor": "Anbieter"
+            "vendor": "Anbieter",
+            "qtyWrong": "Geben Sie für {{items}} eine Menge über 0 ein.",
+            "leftOut_one": "{{count}} ausgewählte Position wurde ausgelassen, weil sie bereits bestellt ist.",
+            "leftOut_other": "{{count}} ausgewählte Positionen wurden ausgelassen, weil sie bereits bestellt sind."
           },
           "markOrdered": "Als bestellt markieren",
           "receive": "Als erhalten markieren",
@@ -1680,6 +1685,11 @@
             "ordered": "Bestellt",
             "partiallyReceived": "Teilweise erhalten",
             "received": "Erhalten"
+          },
+          "cancelConfirm": {
+            "title": "Diese Bestellposition stornieren?",
+            "message": "Die Bestellung von {{qty}} × {{item}} wird als storniert markiert. Die Position kann danach erneut bestellt werden.",
+            "keep": "Position behalten"
           }
         },
         "itemCount_one": "{{count}} Artikel",
@@ -1822,7 +1832,8 @@
       "syncedMinutesAgo": "vor {{count}} Min. synchronisiert",
       "syncedUnknown": "Synchronisierungszeit unbekannt",
       "toBeDiscontinued": "Wird eingestellt",
-      "warehouses": "Lager: {{list}}"
+      "warehouses": "Lager: {{list}}",
+      "limitReached": "Es werden die ersten {{shown}} Produkte angezeigt. Grenzen Sie die Suche ein, um andere zu finden."
     },
     "document": {
       "deviceSet": {
@@ -1843,7 +1854,8 @@
         "loadError": "Die Kundenansicht dieses Angebots konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
         "signatureInert": "Hier unterschreibt Ihr Kunde"
-      }
+      },
+      "downloadError": "Die Angebots-PDF konnte nicht heruntergeladen werden."
     },
     "page": {
       "accessDenied": "Sie sind nicht berechtigt, Angebote anzuzeigen.",
@@ -1855,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "send": "Senden",
         "sentVerb": "gesendet",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} fehlgeschlagen"
       },
       "bulkDelete": {
         "message_one": "Das ausgewählte Angebot löschen? Nur ENTWÜRFE werden gelöscht; dies kann nicht rückgängig gemacht werden.",
@@ -2487,7 +2500,8 @@
     "stale": {
       "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
       "unknown": "Diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet."
-    }
+    },
+    "fromContract": "Aus Vertrag {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Sie sind nicht berechtigt, Rechnungen anzuzeigen.",
@@ -2506,7 +2520,8 @@
       "providerQueued": "{{enqueued}} für {{provider}} eingereiht",
       "providerQueuedPartial": "{{enqueued}} für {{provider}} eingereiht, {{skipped}} übersprungen",
       "providerQueuedFailed": "{{enqueued}} für {{provider}} eingereiht, {{skipped}} übersprungen, {{failed}} konnten nicht eingereiht werden",
-      "providerFailed": "Die {{provider}}-Übertragung konnte nicht eingereiht werden. Erneut versuchen."
+      "providerFailed": "Die {{provider}}-Übertragung konnte nicht eingereiht werden. Erneut versuchen.",
+      "failedSuffix": ", {{failed}} fehlgeschlagen"
     },
     "bulkDelete": {
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
@@ -2623,7 +2638,7 @@
       "label": "Abrechnungswährung",
       "partnerDefault": "Nicht geerbt: Jede Organisation behält ihre eigene Abrechnungswährung. Der Partnerstandard ({{currency}}) gilt nur für Organisationen, die ab jetzt angelegt werden.",
       "loading": "Auswirkungen einer Änderung auf {{currency}} werden geprüft…",
-      "error": "Die Zusammenfassung der Währungsänderung konnte nicht geladen werden.",
+      "error": "Die Auswirkung dieser Änderung konnte nicht gelesen werden. Versuchen Sie es erneut oder ändern Sie die Währung, ohne sie zu sehen.",
       "panelTitle": "Abrechnungswährung auf {{currency}} ändern?",
       "none": "In dieser Organisation ist nichts in einer anderen Währung gestempelt.",
       "groupTitle": "Gestempelt in {{currency}}",
@@ -2657,6 +2672,7 @@
       "changeSuccess": "Abrechnungswährung der Organisation aktualisiert"
     },
     "loadError": "Die Abrechnungseinstellungen konnten nicht geladen werden.",
+    "paymentsError": "Zahlungserinnerungen und automatische Zahlung konnten nicht geladen werden, oder Sie haben keinen Zugriff darauf. Die übrigen Einstellungen dieser Seite lassen sich weiterhin speichern.",
     "loading": "Abrechnungseinstellungen werden geladen…",
     "saveButton": "Abrechnungseinstellungen speichern",
     "saveError": "Die Abrechnungseinstellungen der Organisation konnten nicht gespeichert werden.",
@@ -2828,6 +2844,9 @@
     "loadError": "Abrechnungsprofile konnten nicht geladen werden. Versuchen Sie es erneut.",
     "saveError": "Abrechnungsprofil konnte nicht gespeichert werden.",
     "saved": "Abrechnungsprofil gespeichert.",
+    "archived": "„{{name}}“ ist archiviert.",
+    "defaultSet": "„{{name}}“ ist jetzt der Standard für {{currency}}.",
+    "restored": "„{{name}}“ ist wiederhergestellt.",
     "empty": "Fügen Sie ein Abrechnungsprofil hinzu, um Arbeitstarife festzulegen.",
     "profile": "Abrechnungsprofil",
     "allOtherWork": "Alle sonstigen Arbeiten",
@@ -2836,7 +2855,11 @@
     "clone": "Abrechnungsprofil duplizieren",
     "setDefault": "Als Standard festlegen",
     "archive": "Archivieren",
-    "usageUnavailable": "Die Nutzung durch Organisationen ist nicht verfügbar.",
+    "defaultNoArchive": "Dies ist der Standard für {{currency}}. Legen Sie ein anderes {{currency}}-Profil als Standard fest, bevor Sie es archivieren.",
+    "usedBy_one": "{{count}} Organisation verwendet es:",
+    "usedBy_other": "{{count}} Organisationen verwenden es:",
+    "usageFailed": "Die Organisationen, die es verwenden, konnten nicht gelesen werden.",
+    "usageDefault": "Es gilt außerdem für jede Organisation mit {{currency}}, die kein eigenes Profil hat.",
     "readOnlyNotice": "Sie haben nur Lesezugriff auf die Abrechnungssätze. Bitten Sie eine Administratorin oder einen Administrator, sie zu ändern.",
     "readOnlyNoPartnerWideNotice": "Die Abrechnungssätze gelten für alle Organisationen; zum Ändern ist voller Zugriff auf die Partnerorganisationen nötig. Sie haben nur Lesezugriff.",
     "edit": "Abrechnungsprofil bearbeiten",
@@ -2901,7 +2924,13 @@
     "archiveUsedBy_other": "{{count}} Organisationen verwenden es und wechseln zu den Standardsätzen:",
     "archiveUnnamed": "{{count}} hier nicht genannte Organisationen, zum Beispiel gesperrte",
     "archiveUnnamed_one": "{{count}} hier nicht genannte Organisation, zum Beispiel eine gesperrte",
-    "archiveUnnamed_other": "{{count}} hier nicht genannte Organisationen, zum Beispiel gesperrte"
+    "archiveUnnamed_other": "{{count}} hier nicht genannte Organisationen, zum Beispiel gesperrte",
+    "archivedTitle": "Archivierte Abrechnungsprofile",
+    "restore": "Wiederherstellen",
+    "restoreTitle": "Abrechnungsprofil wiederherstellen?",
+    "restoreConfirm": "„{{name}}“ kann wieder ausgewählt werden.",
+    "restoreUsedBy_one": "{{count}} Organisation ist ihm noch zugeordnet und erhält seine Sätze wieder:",
+    "restoreUsedBy_other": "{{count}} Organisationen sind ihm noch zugeordnet und erhalten seine Sätze wieder:"
   },
   "autopay": {
     "chargeConfirmTitle": "Automatische Zahlung bestätigen",
@@ -2960,18 +2989,18 @@
     "turnOff": "Ausschalten",
     "cancel": "Abbrechen",
     "processingWarning": "Künftige automatische Zahlungen werden gestoppt. Eine bereits verarbeitete Bankzahlung kann nicht zurückgerufen werden.",
-    "unasked_one": "{{count}} Kunde noch nicht angefragt",
-    "unasked_other": "{{count}} Kunden noch nicht angefragt",
+    "unasked_one": "{{count}} Organisation noch nicht angefragt",
+    "unasked_other": "{{count}} Organisationen noch nicht angefragt",
     "sendNow": "Jetzt senden",
     "dismiss": "Ausblenden",
     "select": "Auswählen",
-    "client": "Kunde",
+    "client": "Organisation",
     "statusLabel": "Zustand",
     "method": "Zahlungsmethode",
     "selectClient": "{{name}} auswählen",
-    "empty": "Keine Kunden gefunden.",
-    "requestedCount_one": "Anfrage an {{count}} Kunden gesendet.",
-    "requestedCount_other": "Anfragen an {{count}} Kunden gesendet.",
+    "empty": "Keine Organisationen gefunden.",
+    "requestedCount_one": "Anfrage an {{count}} Organisation gesendet.",
+    "requestedCount_other": "Anfragen an {{count}} Organisationen gesendet.",
     "chargeDate": "Abbuchung am oder um den {{date}}",
     "excludeInvoice": "Diese Rechnung von automatischen Zahlungen ausschließen",
     "excludeRefusedProcessing": "Die Zahlung für diese Rechnung wird bereits verarbeitet und kann nicht gestoppt werden. Sie können die Rechnung ausschließen, sobald die Zahlung abgeschlossen oder fehlgeschlagen ist.",
@@ -3058,15 +3087,15 @@
     },
     "fees": {
       "title": "Bearbeitungsgebühren",
-      "cardBps": "Kreditkartengebühr (Basispunkte, 0–300)",
+      "cardBps": "Kreditkartengebühr (%, 0–3)",
       "ach": "Bankzahlungsgebühr (USD, 0.00–25.00)",
       "inactive": "Kartengebühren sind erst aktiv, wenn Ihr Partneradministrator beide folgenden Erklärungen bestätigt.",
       "notified": "Ich habe meinen Acquirer (Stripe) und die Kartennetzwerke vor mindestens 30 Tagen benachrichtigt",
       "cost": "Diese Gebühr übersteigt nicht meine Kosten für die Kartenakzeptanz",
       "rules": "Nur Kreditkarten. Keine Kartengebühr in CA, CT, ME oder MA; in Colorado gilt eine Obergrenze von 2 %. Gebühren gelten nur für berechtigte automatische US-Zahlungen in USD. Einmalige Zahlungslinks sind gebührenfrei.",
       "legal": "Breeze bietet keine Rechtsberatung. Sie sind für die Zulässigkeit von Zuschlägen, Hinweise und die steuerliche Behandlung verantwortlich.",
-      "lowerAuthorization": "Kunden mit niedrigeren autorisierten Bedingungen: {{count}}. Ihre bisherige Autorisierung gilt, bis sie aktualisierte Bedingungen akzeptieren.",
-      "authorizedCard": "Autorisiert: {{accepted}} Basispunkte; eingestellt: {{configured}}",
+      "lowerAuthorization": "Organisationen mit niedrigeren autorisierten Bedingungen: {{count}}. Ihre bisherige Autorisierung gilt, bis sie aktualisierte Bedingungen akzeptieren.",
+      "authorizedCard": "Autorisiert: {{accepted}}; eingestellt: {{configured}}",
       "authorizedAch": "Autorisiert: USD {{accepted}}; eingestellt: USD {{configured}}",
       "authorizedCap": "Autorisiertes Limit: {{accepted}}; eingestellt: {{configured}}",
       "noCap": "kein Limit",
@@ -3075,15 +3104,15 @@
       "requested": "Aktualisierte Autorisierung angefordert. Die bisherige Autorisierung bleibt gültig.",
       "attestationOnFile": "Bestätigung hinterlegt: {{name}} hat am {{date}} beide Erklärungen bestätigt.",
       "attestationOnFileUnknown": "Bestätigung hinterlegt: Beide Erklärungen wurden am {{date}} bestätigt.",
-      "reattestHelp": "Für eine erneute Bestätigung aktivieren Sie beide Erklärungen und speichern. Dadurch wird eine neue Bestätigung mit Ihrem Namen und dem aktuellen Datum erfasst, die die hinterlegte ersetzt. Die autorisierten Gebühren Ihrer Kunden ändern sich dadurch nicht.",
-      "authorizedCardNone": "Keine Autorisierung hinterlegt; eingestellt: {{configured}} Basispunkte",
+      "reattestHelp": "Für eine erneute Bestätigung aktivieren Sie beide Erklärungen und speichern. Dadurch wird eine neue Bestätigung mit Ihrem Namen und dem aktuellen Datum erfasst, die die hinterlegte ersetzt. Die autorisierten Gebühren der Organisationen ändern sich dadurch nicht.",
+      "authorizedCardNone": "Keine Autorisierung hinterlegt; eingestellt: {{configured}}",
       "authorizedAchNone": "Keine Autorisierung hinterlegt; eingestellt: USD {{configured}}",
-      "lowerAuthorizationOrg": "Dieser Kunde hat die eingestellten Bedingungen nicht autorisiert. Eine bestehende Autorisierung gilt weiter, bis er aktualisierte Bedingungen akzeptiert.",
-      "blankPartner": "Leer verwendet den Breeze-Standard (keine Gebühr). Um einen einzelnen Kunden auszunehmen, setzen Sie seine Gebühr auf dessen Abrechnungsseite auf 0.",
-      "blankOrg": "Leer übernimmt den Partnerstandard. Geben Sie 0 ein, um diesen Kunden auszunehmen.",
+      "lowerAuthorizationOrg": "Diese Organisation hat die eingestellten Bedingungen nicht autorisiert. Eine bestehende Autorisierung gilt weiter, bis sie aktualisierte Bedingungen akzeptiert.",
+      "blankPartner": "Leer verwendet den Breeze-Standard (keine Gebühr). Um eine einzelne Organisation auszunehmen, setzen Sie ihre Gebühr auf deren Abrechnungsseite auf 0.",
+      "blankOrg": "Leer übernimmt den Partnerstandard. Geben Sie 0 ein, um diese Organisation auszunehmen.",
       "inactiveOrg": "Kartengebühren sind erst aktiv, wenn ein Partneradministrator beide Gebührenerklärungen auf der Registerkarte „Payments“ der Partner-Abrechnungseinstellungen bestätigt.",
-      "missingAuthorization": "Keine Autorisierung hinterlegt: {{count}}. Automatische Zahlungen können diese Kunden erst belasten, wenn sie ihre gespeicherte Zahlungsmethode autorisieren.",
-      "missingAuthorizationOrg": "Für die gespeicherte Zahlungsmethode dieses Kunden ist keine Autorisierung hinterlegt. Automatische Zahlungen können ihn erst belasten, wenn er sie autorisiert.",
+      "missingAuthorization": "Keine Autorisierung hinterlegt: {{count}}. Automatische Zahlungen können diese Organisationen erst belasten, wenn sie ihre gespeicherte Zahlungsmethode autorisieren.",
+      "missingAuthorizationOrg": "Für die gespeicherte Zahlungsmethode dieser Organisation ist keine Autorisierung hinterlegt. Automatische Zahlungen können sie erst belasten, wenn sie sie autorisiert.",
       "requestMissingAuthorization": "Autorisierung anfordern"
     },
     "enrollmentTitle": "Anmeldung zur automatischen Zahlung",
@@ -3095,7 +3124,7 @@
     },
     "needsAttention": {
       "method_unusable": "Die gespeicherte Zahlungsmethode kann nicht belastet werden.",
-      "stripe_account_changed": "Das verbundene Stripe-Konto hat sich nach der Anmeldung dieses Kunden geändert.",
+      "stripe_account_changed": "Das verbundene Stripe-Konto hat sich nach der Anmeldung dieser Organisation geändert.",
       "key_missing_permissions": "Dem Stripe-Schlüssel fehlen Berechtigungen, die automatische Zahlungen benötigen.",
       "verification_failed": "Die Verifizierung des Bankkontos ist fehlgeschlagen."
     },
@@ -3144,21 +3173,22 @@
     },
     "notEnabled": {
       "title": "Automatische Zahlungen sind für Ihr Konto nicht aktiviert",
-      "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Kunden anzufordern."
+      "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Organisationen anzufordern."
     },
     "invalidOffsetDays": "Geben Sie eine ganze Zahl von 0 bis 60 Tagen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
     "invalidCapAmount": "Geben Sie einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
     "invalidCapCurrency": "Geben Sie einen dreistelligen Währungscode ein.",
-    "invalidCardFee": "Geben Sie ganze Basispunkte von 0 bis 300 ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
+    "invalidCardFee": "Geben Sie einen Prozentsatz von 0 bis 3 mit höchstens zwei Nachkommastellen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
     "invalidAchFee": "Geben Sie einen Betrag von 0.00 bis 25.00 mit zwei Dezimalstellen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
     "invalidAttestation": "Bestätigen Sie beide Aussagen oder keine.",
     "listUnread": "Die Liste konnte nicht gelesen werden.",
     "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
     "sendNowConfirm": {
       "title": "Anfragen jetzt senden?",
-      "message_one": "{{count}} Kunde erhält eine E-Mail mit der Bitte um automatische Zahlung:",
-      "message_other": "{{count}} Kunden erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
-    }
+      "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",
+      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
+    },
+    "selectFirst": "Wählen Sie mindestens eine Organisation aus."
   },
   "reminders": {
     "title": "Zahlungserinnerungen",
@@ -3182,8 +3212,8 @@
     },
     "save": "Zahlungseinstellungen speichern",
     "saving": "Wird gespeichert…",
-    "saved": "Erinnerungseinstellungen gespeichert",
-    "saveFailed": "Erinnerungseinstellungen konnten nicht gespeichert werden",
+    "saved": "Zahlungseinstellungen gespeichert",
+    "saveFailed": "Zahlungseinstellungen konnten nicht gespeichert werden",
     "loadFailed": "Erinnerungseinstellungen konnten nicht geladen werden",
     "retry": "Erneut versuchen",
     "loading": "Zahlungseinstellungen werden geladen…"

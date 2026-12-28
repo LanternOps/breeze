@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Önceki bir kaydın düzeltmesi",
       "script.execute_group_target": "Cihaz gruplarında betik çalıştırılması istendi",
       "automation.run.cancel": "Otomasyon çalıştırması iptal edildi",
       "alert.suppress": "Uyarı bastırıldı",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Denetim Günlüğü Ayrıntısı",
       "subtitle": "{{action}}, {{resource}} üzerinde",
-      "close": "Kapat",
       "activitySummary": "Etkinlik Özeti",
       "changesSnapshot": "Anlık Görüntüyü Değiştirir",
       "before": "Önce",
@@ -1478,6 +1478,19 @@
         "session": "Oturum:",
         "result": "Sonuç:"
       }
+    },
+    "correction": {
+      "notSaved": "İsteğin değişiklikleri kaydedilmedi",
+      "unknown": "İsteğin sonucu bilinmiyor",
+      "notSavedSentence": "Bunu kaydeden istek, veritabanı değişikliklerini kaydetmedi.",
+      "partNotSavedSentence": "İsteğin bunu kaydeden bölümü, veritabanı değişikliklerini kaydetmedi.",
+      "unknownSentence": "Bunu kaydeden isteğin veritabanı değişikliklerini kaydedip kaydetmediği bilinmiyor.",
+      "correctsAction": "Düzelttiği kayıt: {{action}}",
+      "showCorrecting": "Düzelten kaydı göster",
+      "showCorrected": "Düzeltilen kaydı göster",
+      "loadFailed": "Diğer kayıt yüklenemedi.",
+      "totalWithCorrected_one": "{{total}}, bunların {{count}} tanesi düzeltildi",
+      "totalWithCorrected_other": "{{total}}, bunların {{count}} tanesi düzeltildi"
     },
     "auditLogViewer": {
       "title": "Denetim İzi",
@@ -1508,13 +1521,6 @@
         "fieldsUpdated_one": "{{count}} alanı güncellendi",
         "fieldsUpdated_other": "{{count}} alanları güncellendi",
         "reviewFullSnapshot": "Tam anlık görüntüyü inceleyin"
-      },
-      "pagination": {
-        "showingRange": "Gösterilen {{from}}-{{to}}",
-        "showingOf": "{{from}}-{{to}} / {{total}} gösteriliyor",
-        "previous": "Önceki",
-        "page": "Sayfa {{page}}",
-        "next": "Sonraki"
       },
       "results": {
         "success": "Başarılı",

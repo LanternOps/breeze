@@ -22,6 +22,7 @@ import { clearSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { clearRememberedEnrollmentArtifacts } from '@/lib/rememberedEnrollmentArtifacts';
 import { claimUnansweredActions, clearUnansweredActions } from '@/lib/unansweredActions';
 import { clearTicketComposerDrafts } from '@/lib/ticketComposerDrafts';
+import { clearAlertsList, setAlertsListOwner } from '@/lib/alertsListAddress';
 import { totpEnrolledAfterPrimaryChange } from '@/lib/mfaFactorState';
 import { getSafeNext, loginPathWithNext } from '@/lib/authNext';
 import { isGlobalScopeRoute } from '@/lib/routeScope';
@@ -288,6 +289,8 @@ export const useAuthStore = create<AuthState>()(
         // Unsent ticket replies and internal notes belong to this user; the
         // next sign-in on this tab must not find them in the composer.
         clearTicketComposerDrafts();
+        // The address of the alerts list, with this user's search and filter.
+        clearAlertsList();
         // Virtual machine actions and restores that had no answer yet.
         clearUnansweredActions();
         // An evicted session must never come back via a stray throttle-recovery
@@ -437,6 +440,10 @@ export const useAuthStore = create<AuthState>()(
 // and never imports this store. Covers rehydration, login, logout and setUser.
 setPartnerPreviewsSignedIn(useAuthStore.getState().isAuthenticated);
 useAuthStore.subscribe((state) => setPartnerPreviewsSignedIn(state.isAuthenticated));
+
+// The remembered address of the alerts list belongs to the signed-in user.
+setAlertsListOwner(useAuthStore.getState().user?.id ?? null);
+useAuthStore.subscribe((state) => setAlertsListOwner(state.user?.id ?? null));
 
 // Org-context injection — orgStore registers a provider to avoid circular imports
 let _getOrgId: (() => string | null) | null = null;

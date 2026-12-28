@@ -954,7 +954,6 @@
     "apps/api/src/__tests__/integration/invoiceCheckout.integration.test.ts": 5.6,
     "apps/api/src/__tests__/integration/invoiceCurrencyStamping.integration.test.ts": 4.4,
     "apps/api/src/__tests__/integration/invoiceEnrichment.integration.test.ts": 5.3,
-    "apps/api/src/__tests__/integration/invoiceEventsAfterCommit.integration.test.ts": 4.5,
     "apps/api/src/__tests__/integration/invoiceIssueCurrencyMismatch.integration.test.ts": 5.3,
     "apps/api/src/__tests__/integration/invoiceIssueRace.integration.test.ts": 4.6,
     "apps/api/src/__tests__/integration/invoiceLineDetail.freeze.integration.test.ts": 6.8,

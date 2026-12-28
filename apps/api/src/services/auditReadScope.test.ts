@@ -44,9 +44,9 @@ describe('auditLogReadCondition (#7696)', () => {
   it('partner scope without access to every org: records of AI calls only when they are its own', () => {
     for (const partnerOrgAccess of ['selected', 'none', null, undefined] as const) {
       const q = render(auditLogReadCondition({ ...auth('partner', PARTNER, [ORG]), partnerOrgAccess }))!;
-      expect(q.sql).toMatch(/"audit_logs"\."action" !~ \$\d+ OR "audit_logs"\."actor_id"::text = \$\d+/);
+      expect(q.sql).toMatch(/"audit_logs"\."action" END !~ \$\d+ OR "audit_logs"\."actor_id"::text = \$\d+/);
       expect(q.params).toContain('user-1');
-      const pattern = new RegExp(q.params[2] as string);
+      const pattern = new RegExp(q.params.find((p) => String(p).startsWith('^')) as string);
       for (const action of ['ai.tool.get_quote', 'ai.security.tool_authority_changed', 'ai.external_tool.call', 'mcp.tool.get_quote', 'mcp.tools.call', 'wisp.ceiling_refused']) {
         expect(pattern.test(action), action).toBe(true);
       }
@@ -63,10 +63,50 @@ describe('auditLogReadCondition (#7696)', () => {
       { wispGrant: { grantId: 'g', grantRevisionId: 'r' } },
     ]) {
       const q = render(auditLogReadCondition({ ...limited, ...over } as AuditReadAuth))!;
-      expect(q.sql).toMatch(/"audit_logs"\."action" !~ \$\d+/);
+      expect(q.sql).toMatch(/"audit_logs"\."action" END !~ \$\d+/);
       expect(q.sql).not.toContain('actor_id');
       expect(q.params).not.toContain('user-1');
     }
+  });
+
+  // A correcting entry is readable by exactly the callers who can read the entry it corrects (#14783).
+  describe('a correcting entry on a partner-level row is judged by the action it corrects', () => {
+    const JUDGED = `CASE WHEN "audit_logs"."action" = $ THEN "audit_logs"."details"->>'correctsAction' ELSE "audit_logs"."action" END`;
+    const NAMED = `("audit_logs"."action" <> $ OR "audit_logs"."details"->>'correctsAction' IS NOT NULL)`;
+    const limited = { ...auth('partner', PARTNER, [ORG]), partnerOrgAccess: 'selected' } as AuditReadAuth;
+    const rendered = (caller: AuditReadAuth) => {
+      const q = render(auditLogReadCondition(caller))!;
+      return { sql: q.sql.replace(/\$\d+/g, '$'), params: q.params };
+    };
+    /** The pattern an action is judged with: AI calls match it, ordinary actions do not. */
+    const pattern = (params: unknown[]) => new RegExp(params.find((p) => String(p).startsWith('^')) as string);
+
+    it('a caller who reads every organization: no limit on either', () => {
+      const q = rendered(auth('partner', PARTNER, [ORG]));
+      expect(q.sql).not.toContain('correctsAction');
+      expect(q.params).toEqual([ORG, PARTNER]);
+    });
+
+    it('a limited signed-in person: of an AI call only their own, of an ordinary entry any', () => {
+      const q = rendered(limited);
+      expect(q.sql).toContain(`(${JUDGED} !~ $ OR "audit_logs"."actor_id"::text = $)`);
+      // Also for their own row: a correction that does not name an action is not readable.
+      expect(q.sql).toContain(` and ${NAMED}`);
+      expect(q.params.filter((p) => p === 'audit.entry.corrected')).toHaveLength(2);
+      expect(q.params).toContain('user-1');
+      expect(pattern(q.params).test('ai.tool.get_quote')).toBe(true);
+      expect(pattern(q.params).test('partner.settings.update')).toBe(false);
+    });
+
+    it.each([
+      ['a key', { principal: { kind: 'api_key', apiKeyId: 'k' } }],
+      ['a client grant', { principal: { kind: 'oauth_grant', grantId: 'g' } }],
+      ['a Wisp grant', { wispGrant: { grantId: 'g', grantRevisionId: 'r' } }],
+    ])('%s: of an ordinary entry only', (_name, over) => {
+      const q = rendered({ ...limited, ...over } as AuditReadAuth);
+      expect(q.sql).toContain(`${JUDGED} !~ $ and ${NAMED}`);
+      expect(q.sql).not.toContain('actor_id');
+    });
   });
 
   it('partner scope with zero accessible orgs still reaches its partner-scoped rows', () => {

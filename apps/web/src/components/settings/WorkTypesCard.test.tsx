@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WorkTypesCard, { type WorkTypesCardHandle } from './WorkTypesCard';
 import { createRef } from 'react';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
@@ -34,11 +35,30 @@ describe('WorkTypesCard', () => {
     expect(resetWorkTypeCache).toHaveBeenCalledOnce();
   });
 
+  it('asks before another rename drops the name being typed', async () => {
+    fetchMock.mockImplementation(async () => response({ workTypes: [
+      { id: 'wt-1', name: 'Remote', isActive: true }, { id: 'wt-2', name: 'On-site', isActive: true },
+    ] }));
+    const ref = createRef<WorkTypesCardHandle>();
+    render(<WorkTypesCard ref={ref} />);
+    fireEvent.click(await screen.findByTestId('work-type-rename-wt-1'));
+    fireEvent.change(screen.getByTestId('work-type-edit-name'), { target: { value: 'Remote work' } });
+    act(() => ref.current!.rename('wt-1'));
+    expect(screen.getByTestId('work-type-edit-name')).toHaveValue('Remote work');
+    fireEvent.click(screen.getByTestId('work-type-rename-wt-2'));
+    expect(screen.getByTestId('work-type-edit-name')).toHaveValue('Remote work');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(screen.getByTestId('work-type-edit-name')).toHaveValue('On-site');
+  });
+
   it('labels the destructive action Archive and invalidates picker data after archiving', async () => {
     render(<WorkTypesCard />);
     const archive = await screen.findByTestId('work-type-archive-wt-1');
     expect(archive).toHaveTextContent(/archive/i);
     fireEvent.click(archive);
+    expect(screen.getByTestId('work-type-archive-dialog')).toHaveTextContent(/“Remote” can no longer be chosen.*categories that have it as their default lose/);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method)).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('work-type-archive-confirm'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/billing-profiles/work-types/wt-1', expect.objectContaining({ method: 'DELETE' })));
     await waitFor(() => expect(resetWorkTypeCache).toHaveBeenCalledOnce());
   });
@@ -50,6 +70,7 @@ describe('WorkTypesCard', () => {
     mutationResponse = response({ workType: { id: 'wt-1', name: 'Remote', isActive: false }, clearedCategoryCount: 2 });
     render(<WorkTypesCard />);
     fireEvent.click(await screen.findByTestId('work-type-archive-wt-1'));
+    fireEvent.click(screen.getByTestId('work-type-archive-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success', message: expect.stringMatching(/2 categor/i) }),
     ));
@@ -59,9 +80,39 @@ describe('WorkTypesCard', () => {
     mutationResponse = response({ workType: { id: 'wt-1', name: 'Remote', isActive: false }, clearedCategoryCount: 0 });
     render(<WorkTypesCard />);
     fireEvent.click(await screen.findByTestId('work-type-archive-wt-1'));
+    fireEvent.click(screen.getByTestId('work-type-archive-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success', message: expect.not.stringMatching(/categor/i) }),
     ));
+  });
+
+  it('restores an archived work type and says so', async () => {
+    fetchMock.mockImplementation(async (_url, init) => init?.method
+      ? mutationResponse
+      : response({ workTypes: [{ id: 'wt-1', name: 'Remote', isActive: false }] }));
+    render(<WorkTypesCard />);
+    fireEvent.click(await screen.findByTestId('work-type-restore-wt-1'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Remote” is restored.' }));
+    expect(fetchMock).toHaveBeenCalledWith('/billing-profiles/work-types/wt-1', { method: 'PATCH', body: '{"isActive":true}' });
+  });
+
+  it.each([
+    ['a new name', 'work-type-new-name'],
+    ['a changed name', 'work-type-edit-name'],
+  ])('asks before %s that was typed is left behind, and keeps it when another work type is archived', async (_, field) => {
+    fetchMock.mockImplementation(async (_url, init) => init?.method ? mutationResponse : response({ workTypes: [
+      { id: 'wt-1', name: 'Remote', isActive: true }, { id: 'wt-2', name: 'Onsite', isActive: true }] }));
+    render(<PageWithGuard><WorkTypesCard /></PageWithGuard>);
+    fireEvent.click(await screen.findByTestId('work-type-rename-wt-1'));
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(screen.getByTestId(field), { target: { value: 'Night' } });
+    expect(asksBeforeLeaving()).toBe(true);
+
+    fireEvent.click(screen.getByTestId('work-type-archive-wt-2'));
+    fireEvent.click(screen.getByTestId('work-type-archive-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Onsite” is archived.' }));
+    expect(await screen.findByTestId(field)).toHaveValue('Night');
+    expect(asksBeforeLeaving()).toBe(true);
   });
 
   // A 401 on the INITIAL load is a session problem, not "work types are

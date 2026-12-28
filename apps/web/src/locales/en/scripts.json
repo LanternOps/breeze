@@ -142,7 +142,7 @@
         "alsoNotified": "Also notified:",
         "removeChannel": "Stop notifying {{name}}"
       },
-      "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody."
+      "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody. After an offline device set to Skip, the remaining actions run on that device only with Continue."
     },
     "actions": {
       "saveAutomation": "Save job",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Queued work waits for the device and runs on its next check-in, or expires after 7 days. Skip fails the step immediately."
+      "whenOffline": "Queued work waits for the device and runs on its next check-in, or expires after 7 days. Skip leaves the device out: the step is recorded as skipped, not failed. With Stop Execution or Stop & Notify, the later actions are skipped on that device too; with Continue they still run."
     },
     "placeholders": {
       "name": "Daily maintenance check",
@@ -596,6 +596,7 @@
       "exitCode": "Exit Code"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "requested": "Requested {{time}}",
     "pageOnly": {
       "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
       "empty": "No run on this page matches. There can be one on the other pages."
@@ -606,10 +607,12 @@
     },
     "actions": {
       "viewDetails": "View details",
+      "runAgainOn": "Run again on {{device}}",
       "stop": "Stop",
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
-      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
+      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately.",
+      "confirmStopOnDevice": "Breeze will ask the device to stop {{script}} on {{device}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
     }
   },
   "scriptAiInput": {
@@ -696,7 +699,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Failed to fetch script",
-      "generic": "An error occurred",
       "save": "Failed to save script",
       "duplicate": "Failed to duplicate script"
     },
@@ -709,9 +711,11 @@
       "backToScripts": "Back to Scripts",
       "executionHistory": "Execution History",
       "duplicate": "Duplicate",
+      "run": "Run on devices",
       "create": "Create Script",
       "saveChanges": "Save Changes"
     },
+    "runUnsaved": "Save your changes to run the script: a run takes the saved version.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "New Script",
@@ -725,7 +729,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Please select at least one device",
-      "executionFailed": "Execution failed"
+      "executionFailed": "Execution failed",
+      "sitesUnread": "The sites could not be loaded, so the devices cannot be narrowed to one.",
+      "sitesForbidden": "You do not have access to the sites, so the devices cannot be narrowed to one."
     },
     "toasts": {
       "runsWhenOnline": "Runs when the device is online",
@@ -786,6 +792,11 @@
       "offlineFiltered_one": "No {{status}} devices match. {{count}} compatible device is hidden by the status filter — show all devices to include it.",
       "offlineFiltered_other": "No {{status}} devices match. {{count}} compatible devices are hidden by the status filter — show all devices to include them.",
       "showAllDevices": "Show all devices"
+    },
+    "leftOut": {
+      "some": "Only {{status}} devices are listed.",
+      "counted_one": "Only {{status}} devices are listed. {{formatted}} more device can run this script.",
+      "counted_other": "Only {{status}} devices are listed. {{formatted}} more devices can run this script."
     },
     "orSeparator": " or ",
     "progress": {
@@ -888,12 +899,12 @@
     "errors": {
       "fetchScript": "Failed to fetch script",
       "fetchExecutions": "Failed to fetch executions",
+      "openRun": "The run of this link could not be opened.",
       "execute": "Failed to execute script"
     },
     "loading": "Loading executions...",
     "actions": {
       "backToScripts": "Back to Scripts",
-      "backToScript": "Back to Script",
       "runScript": "Run Script"
     },
     "breadcrumb": {
@@ -961,6 +972,7 @@
       "source": "Source",
       "fallbackValue": "Fallback value"
     },
+    "categoriesUnread": "The categories of the other scripts could not be loaded, so only the standard ones are offered.",
     "placeholders": {
       "name": "Clear Temp Files",
       "description": "Describe what this script does...",
@@ -1040,7 +1052,9 @@
       "insertTitle": "Insert a variable",
       "empty": "No variables yet.",
       "secretUnavailable": "Secret — bind it through a parameter with source \"From a secret variable\".",
-      "unknown": "No variable exists for {{keys}} — targeted devices will fail until you create it."
+      "unknown": "No variable exists for {{keys}} — targeted devices will fail until you create it.",
+      "unread": "The variables could not be loaded, so unknown ones in the script are not pointed out.",
+      "forbidden": "You do not have access to the variables, so unknown ones in the script are not pointed out."
     },
     "parameterSources": {
       "runtime": "Asked at run time",
@@ -1257,11 +1271,14 @@
       "deleteTryAgain": "Failed to delete script. Please try again.",
       "alreadyInLibrary": "\"{{name}}\" is already in your library",
       "import": "Failed to import script",
-      "duplicate": "Failed to duplicate script"
+      "duplicate": "Failed to duplicate script",
+      "runLink": "The script of this link is not in the list, so it cannot be run from here.",
+      "linkForbidden": "You do not have the permission that this link needs."
     },
     "toast": {
       "deleting": "Deleting \"{{name}}\"...",
       "deleteCancelled": "Script deletion cancelled",
+      "deleteTooLate": "Too late to undo: “{{name}}” is already being deleted",
       "deleted": "\"{{name}}\" deleted"
     },
     "loading": "Loading scripts...",
@@ -1340,6 +1357,9 @@
     "exportLimit": "You can export up to {{max}} scripts per bundle.",
     "importDoneTitle": "Import complete",
     "importDoneNothing": "Nothing was imported",
+    "importDonePartly": "Only a part of the scripts was imported. The reasons are below.",
+    "importDoneFailed": "No script was imported. The reasons are below.",
+    "importDoneSkipped": "Nothing was imported: every script was skipped.",
     "importDoneOpen": "Open script",
     "resultActionImported": "Imported",
     "resultActionRenamed": "Renamed from {{name}}",
@@ -1361,6 +1381,7 @@
     "saveFirst": "Save the script once to enable test runs.",
     "requiredParams": "Required parameters without defaults ({{params}}) — use the Run Script dialog instead.",
     "offlineWarning": "The selected device is offline — the run will wait until it reconnects.",
+    "sessionsUnread": "The sessions of this device could not be loaded, so none of them can be chosen.",
     "exitCode": "exit {{code}}",
     "viewHistory": "View history",
     "runAgain": "Run again",
@@ -1377,7 +1398,7 @@
     },
     "errors": {
       "execute": "Failed to start the test run",
-      "save": "Save failed — fix the errors above and try again.",
+      "save": "Save failed — fix what the form points out and try again.",
       "notStarted": "The run was not started (the device may be in maintenance).",
       "pollDeadline": "Still no result — check the execution history for the outcome.",
       "pollFailed": "Could not read the run result — it may have been deleted or your access changed."
@@ -1406,6 +1427,8 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
     "reviewSummaryLabel": "Reviewer summary",
+    "savedScript": "Saved to the library",
+    "openSavedScript": "Open the script",
     "noReview": "No AI review of this script is recorded.",
     "dangerousPatterns": "Dangerous patterns found in the script",
     "scanHits": "Why the security scan rejected the script",

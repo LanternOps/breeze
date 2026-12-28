@@ -95,7 +95,7 @@ function mockPlainServerError() {
 const countAlertReads = () =>
   fetchWithAuth.mock.calls.filter(
     ([url, init]) => typeof url === 'string' && url.includes(ALERT_ID)
-      && !url.endsWith('/tickets') && !url.endsWith('/external-tickets') && (init as { method?: string } | undefined)?.method !== 'POST'
+      && !url.endsWith('/tickets') && !url.endsWith('/external-tickets') && !url.endsWith('/correlations') && (init as { method?: string } | undefined)?.method !== 'POST'
   ).length;
 
 beforeEach(() => {

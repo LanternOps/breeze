@@ -347,7 +347,7 @@ describe('ArchiveOrgModal — focus', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     answer(jsonResponse({ error: 'No' }, false, 409));
     await waitFor(() => expect(submit).not.toHaveAttribute('aria-disabled'));
-    expect(submit).toHaveFocus();
+    await waitFor(() => expect(submit).toHaveFocus());
   });
 
   it('goes to the title of the result, so that a second or held Enter closes nothing', async () => {
@@ -359,7 +359,7 @@ describe('ArchiveOrgModal — focus', () => {
     submit.focus();
     const user = userEvent.setup();
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('Archiving started')).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Archiving started')).toHaveFocus());
     await user.keyboard('{Enter>3/}');
     expect(onDoneClose).not.toHaveBeenCalled();
     expect(screen.getByTestId('org-archive-purge-summary')).toBeInTheDocument();

@@ -19,9 +19,11 @@ import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
 import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
 import { assetTypeIcons } from '../discovery/assetTypeIcon';
-import { isWebPort, sortPorts } from '../discovery/portCatalog';
+import { findWebPages } from '@breeze/shared';
+import { sortPorts } from '../discovery/portCatalog';
 import { typeConfig, approvalStatusConfig } from '../discovery/DiscoveredAssetList';
 import type { NetworkDeviceDetailPageProps, Tab } from './networkDevice/types';
+import { latestSighting } from './networkDevice/lastSeen';
 import { useNetworkAsset } from './networkDevice/useNetworkAsset';
 import { IdentityCard } from './networkDevice/IdentityCard';
 import PhysicalPlacementCard from './PhysicalPlacementCard';
@@ -42,6 +44,8 @@ import { SnmpSection } from './networkDevice/SnmpSection';
 import { NetworkAssetSettingsModal } from './networkDevice/settings/NetworkAssetSettingsModal';
 import { buildDetailHash, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
 import { usePageItemName } from '../layout/usePageItemName';
+
+const NOT_CHECKED = findWebPages(null);
 
 export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetailPageProps) {
   usePageHistory();
@@ -176,9 +180,8 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
 
   const displayName = asset.label || asset.hostname || asset.ip;
   const openPorts = sortPorts(asset.openPorts ?? []);
-  // Page-level proxy entry point: default to the first scanned web-ish port,
-  // else 443 — so the action exists even when the scan recorded no ports.
-  const defaultWebPort = openPorts.find((p) => isWebPort(p.port, p.service));
+  const webPages = asset.webPages ?? NOT_CHECKED;
+  const lastSeenAt = latestSighting(asset.lastSeen, extras.reachability ?? null);
   const snmpData = asset.snmpData ?? {};
   const timezone = resolveAssetTimezone(extras.siteTimezone);
   const HealthCard = resolveHealthCard({ assetType: asset.type, collection, snmpEnabled: !!extras.snmpMonitoringEnabled });
@@ -268,7 +271,8 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         approvalMeta={approvalMeta}
         approvalLabel={approvalLabel}
         TypeIcon={TypeIcon}
-        defaultWebPort={defaultWebPort}
+        webPages={webPages}
+        lastSeenAt={lastSeenAt}
         suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
         devices={devices}
         devicesError={devicesError}
@@ -386,6 +390,9 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
             <OpenPortsSection
               sectionRef={portsSectionRef}
               openPorts={openPorts}
+              webPages={webPages.pages}
+              lastSeenAt={lastSeenAt}
+              timezone={timezone}
               assetId={asset.id}
               assetIp={asset.ip}
               suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}

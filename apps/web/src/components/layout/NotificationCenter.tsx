@@ -22,6 +22,8 @@ import { showToast } from '../shared/Toast';
 import { replyArrivalCounts, replyHref, replyToastsFor, type ReplyFields } from './replyToast';
 import { NOTIFICATIONS_CHANGED_EVENT, announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
 import { fetchWithAuth } from '../../stores/auth';
@@ -227,7 +229,9 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification, fields: 
     case 'integration':
       return '/integrations';
     case 'system':
-      return '/settings/organization';
+      // Covers unrelated subjects (policies, contracts, patches, deploy keys)
+      // and each producer stores its own link. Without one there is no page to
+      // guess, as for 'ai' above (#15408).
     case 'unknown':
       return undefined;
   }
@@ -792,7 +796,19 @@ export default function NotificationCenter() {
 
           <div className="border-t px-4 py-2">
             <a
-              href="/settings/organization"
+              href="/settings/profile#notifications"
+              onClick={(event) => {
+                // Read before the claim: the hash that is already there fires no
+                // hashchange, so the profile page would not scroll back to it.
+                const alreadyThere = window.location.hash === event.currentTarget.hash;
+                const section = document.getElementById(event.currentTarget.hash.slice(1));
+                if (claimSamePageHashClick(event) && alreadyThere && section) {
+                  scrollWithinNearest(section, { block: 'start' });
+                }
+                // As in handleNavigate: the panel would stay open over the page.
+                // A modified click opens a tab and leaves this page as it is.
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setIsOpen(false);
+              }}
               className="text-xs font-medium text-primary hover:underline"
             >
               {t('layout.notifications.preferences')}

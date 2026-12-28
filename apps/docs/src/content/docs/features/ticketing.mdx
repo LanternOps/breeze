@@ -27,13 +27,13 @@ Across the top, view tabs slice the queue:
 | **Closed** | Resolved and closed tickets, newest first |
 | **Archived** | Deleted tickets, with a **Restore** action -- only visible to Partner Admins and Org Admins (see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)) |
 
-Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
+Below the tabs, a filter bar narrows any view by **organization**, **status**, **priority**, **category**, **assignee**, and **device**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low. The menu at the end of a row holds what you can do without opening the ticket first, such as **Assign to me**, and opens the ticket's organization and device.
 
 ### Finding replies
 
 You can combine these filters or use either one on its own.
 
-- **Unread replies** shows tickets with reply notifications you haven't read. The count on a row updates the next time the list loads. Viewing the thread on the ticket page, in **Ticket reply** or on your phone marks your reply notifications for that ticket as read.
+- **Unread replies** shows tickets with reply notifications you haven't read. On the open tabs it also lists a resolved or closed ticket with a reply you haven't read, because a reply in the customer portal doesn't reopen the ticket. The count on a row updates the next time the list loads. Viewing the thread on the ticket page, in **Ticket reply** or on your phone marks your reply notifications for that ticket as read.
 - **Waiting for technician** shows open tickets where the requester or another participant wrote the latest public message. Internal notes, deleted messages and system activity don't count. Reading the message clears your unread count but leaves the ticket waiting for a public response.
 
 ### Ticket types
@@ -41,7 +41,7 @@ You can combine these filters or use either one on its own.
 Every ticket has a **type**: **Incident**, **Service request**, **Problem**, or **Change request**. The type tells your team what kind of work a ticket is, separately from its category.
 
 - **Defaults.** New tickets are Incidents, whether they come from an alert, the portal, email, the API, the AI assistant, or a technician. Planned work -- tickets created for a service deliverable occurrence or a project task -- starts as a Service request. The **Create ticket** form defaults to Incident and lets you pick another type.
-- **In the queue.** Each row shows a type chip, and **Type** is one of the conditions under **Add filter**. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Change Requests** -- next to **Tickets**, which shows every type. The queue tab, the filters, the search and the sort are kept in the page URL, so a view can be bookmarked or shared and survives a reload.
+- **In the queue.** Each row shows a type chip, and **Type** is one of the conditions under **Add filter**. **Tickets** in the left menu opens the queue with every type; filter by **Type** to see only incidents, service requests, problems or change requests. The queue tab, the filters, the search and the sort are kept in the page URL, so a view can be bookmarked or shared and survives a reload.
 - **On a ticket.** Users with ticket edit permission change the type from the **Ticket type** selector in the workbench; read-only users see the chip. Changing the type is recorded in the ticket's activity as an internal note. It does not recalculate the SLA or re-run category rules.
 - **In the portal.** Customers see the type as a label next to the ticket number, but cannot choose it: tickets they submit get the default type.
 
@@ -182,7 +182,7 @@ While live, the console refreshes the visible thread every 3 seconds and renews 
 
 ### Deleting and Restoring Tickets
 
-Click **Delete**, next to **Move to another org…** in the ticket header, to remove a ticket. A confirm dialog explains that the ticket is hidden from every queue and can be restored by an admin, then deletes it. The same **Delete** action is available from the bulk action bar for a batch of selected tickets.
+Click **Delete**, next to **Move to another org…** in the ticket header, to remove a ticket. A confirm dialog explains that the ticket is hidden from every queue and can be restored by an admin, then deletes it. The same **Delete** action is in the menu at the end of each queue row, and in the bulk action bar for a batch of selected tickets.
 
 A deleted ticket disappears immediately from every list, from stats, from the customer portal, from AI tools, and from email threading -- a customer replying to an old email about a deleted ticket can't reopen it. No notification is sent to the requester when a ticket is deleted.
 
@@ -244,7 +244,7 @@ A ticket can carry a **Checklist** of steps to tick off as the work is done. Ste
 
 ### Checklist templates
 
-Reusable procedures live under **Settings → Ticketing → Templates**, in **Checklist templates**. A template is available to all organizations or to one, and has a name, a description, internal instructions and its steps; an inactive template stays linked where it is already used but stops appearing in pickers. On a ticket, **Apply template** either adds the template's steps to the existing checklist or replaces the unticked steps while keeping the completed ones.
+Reusable procedures live under **Settings → Ticketing → Templates**, in **Checklist templates**. A template is available to all organizations or to one, and has a name, a description, internal instructions and its steps; an inactive template stays linked where it is already used but stops appearing in pickers. On a ticket, **Apply template** either adds the template's steps to the existing checklist or replaces the unticked steps while keeping the completed ones. Steps can be renamed, moved and deleted in the template; checklists already on tickets keep the steps they have.
 
 Two shortcuts arrived in v0.124.0:
 
@@ -306,9 +306,9 @@ Tickets enter the queue in several ways:
 
 <Aside type="note" title="Service Management has to be on">
   Ticketing is part of the **Service Management** module, which is a partner-level
-  switch (**Settings → Partner → Company → Modules**). With it turned **off**,
-  Breeze runs as monitoring and management only: the Service Desk and Billing
-  sections leave the sidebar and *every* path above refuses to create a new
+  switch (**Settings → Partner → Modules**). With it turned **off**,
+  Breeze runs as monitoring and management only: **Tickets** and the
+  **Service & Billing** area leave the left menu and *every* path above refuses to create a new
   ticket — technician, portal, alert, inbound email, the AI assistant's ticket
   tool, and the API. Existing tickets stay readable, and turning the module back
   on restores everything with its history intact. See
@@ -391,7 +391,7 @@ Emails that Breeze can't automatically turn into a ticket land in a **review que
 
 ### Unknown sender handling
 
-A sender is "unknown" when it isn't a portal user, a mapped customer domain, or a reply to an existing ticket. Customer domains are managed under **Settings → Organizations → [organization] → Domains**; **Settings → Ticketing → Inbound email** shows a read-only summary of them (see [Customer domain verification](/features/portal-domain-verification/)). Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
+A sender is "unknown" when it isn't a portal user, a mapped customer domain, or a reply to an existing ticket. Customer domains are managed under **Organizations → [organization] → Settings → Domains**; **Settings → Ticketing → Inbound email** shows a read-only summary of them (see [Customer domain verification](/features/portal-domain-verification/)). Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
 
 | Option | Behavior |
 |---|---|
@@ -458,7 +458,7 @@ Instead of forwarding to your Breeze inbound address, you can connect a Microsof
 
 1. Enter the shared mailbox address and an optional display name, then click **Connect**. Breeze redirects you to Microsoft, where a **Global Administrator** grants one-time admin consent.
 2. Scope Breeze's access to **only** this mailbox. The card shows an exact **Application Access Policy** snippet (a `New-DistributionGroup` plus `New-ApplicationAccessPolicy` pair) to run in Exchange Online PowerShell as a tenant admin. Until you do this, the connection shows **Needs attention**, because the underlying mail permission is tenant-wide by default.
-3. Click **Re-test**. Once Breeze can read the mailbox, the status flips to **Connected**.
+3. Click **Re-test**. Once Breeze can read the mailbox, the status flips to **Connected**. If it can't, the message says why.
 
 </Steps>
 
@@ -550,7 +550,7 @@ Go to **Settings → Ticketing** to configure statuses, priority labels, and SLA
 
 Every ticket status maps to one of six core states: **New**, **Open**, **Pending**, **On Hold**, **Resolved**, and **Closed**. Within each core state you can create as many custom statuses as your workflow needs -- for example "Waiting on vendor" under Pending, or "Needs review" under Resolved. Custom statuses appear in the workbench status picker, grouped by their core state. Tickets that pre-date custom statuses show the core state label directly.
 
-Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on any row to reorder statuses, which sets the order they appear in the picker.
+Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on a row to reorder the statuses of the same group, which sets the order they appear in the picker.
 
 ### Priority labels and partner-wide SLA defaults
 
@@ -576,7 +576,7 @@ The built-in **Partner Viewer** role does not include `time_entries:read` on new
 
 A **work type** says *what* the work was -- Remote, On-site, Project, After hours. The technician picks it on the time entry; Breeze decides what the customer pays for it by looking the work type up on the organization's billing profile -- see [Rates](/features/rates/) for how profiles, coverage, minimums and rounding work, and how to manage the work-type list itself. Work types are partner-wide, so one list covers every customer organization you manage, and a ticket category can name a default one for entries logged without a pick.
 
-The work-type picker appears everywhere technicians log time: the ticket's **Log time** quick-add, the **Start timer** form, the row editor on **/timesheet** (which also gains a **Work Type** column), the mobile app's timer, and the Outlook add-in's time widget. Choosing nothing is always allowed -- an entry with no work type is valid, and is priced from the profile's **All other work** row.
+The work-type picker appears everywhere technicians log time: the ticket's **Log time** quick-add, the **Start timer** form, the row editor on **/timesheet** (which shows each entry's work type), the mobile app's timer, and the Outlook add-in's time widget. Choosing nothing is always allowed -- an entry with no work type is valid, and is priced from the profile's **All other work** row.
 
 ### Rates
 
@@ -687,7 +687,7 @@ The Parts card on the ticket rail lets you record physical or consumable items u
 
 ### Timesheet
 
-Open **/timesheet** from the sidebar to see a week-at-a-glance view of all your time entries, grouped by day with billable totals. Billable amounts -- here and in the ticket's Time & Billing rail -- are totalled **per currency**; if a technician's week spans organizations that bill in different currencies, you see one total per currency rather than a single combined figure. Use the week navigation buttons to move backwards and forwards. Technicians with a wildcard-permission admin role can switch to any other technician's timesheet via the dropdown.
+Open **Service & Billing → Timesheets** (`/timesheet`) to see a week-at-a-glance view of all your time entries, grouped by day with billable totals. Billable amounts -- here and in the ticket's Time & Billing rail -- are totalled **per currency**; if a technician's week spans organizations that bill in different currencies, you see one total per currency rather than a single combined figure. Use the week navigation buttons to move backwards and forwards. Technicians with a wildcard-permission admin role can switch to any other technician's timesheet via the dropdown.
 
 Admins can select one or more completed entries and click **Approve selected** to mark them approved. Approved entries become immutable for non-admins. When an admin saves a change to an approved entry, its approval is removed, and the message says that the entry has to be approved again.
 

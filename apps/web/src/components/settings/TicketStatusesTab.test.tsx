@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import TicketStatusesTab, { moveFlatList, type StatusRow } from './TicketStatusesTab';
+import TicketStatusesTab, { moveWithinGroup, type StatusRow } from './TicketStatusesTab';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
@@ -201,60 +201,45 @@ describe('TicketStatusesTab', () => {
   });
 
   describe('reorder', () => {
-    it('POSTs full ids array (flat across groups) on move-down', async () => {
-      // s-new (sortOrder 0, new) and s-custom (sortOrder 2, open)
-      mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_CUSTOM_OPEN]);
+    // Open and In Progress share a table; Pinned (another table) ranks between them.
+    const PINNED = { ...STATUS_INACTIVE, id: 's-between', name: 'Pinned', sortOrder: 2 } satisfies StatusRow;
+    const LATER = { ...STATUS_CUSTOM_OPEN, sortOrder: 3 } satisfies StatusRow;
+    const rowsOf = (coreStatus: string) =>
+      [...screen.getByTestId(`status-group-${coreStatus}`).querySelectorAll('tr')].map((row) => row.dataset.testid);
+
+    it('moves a status past the next one of its own table, and says that the order is saved', async () => {
+      mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, PINNED, LATER]);
       render(<TicketStatusesTab />);
 
-      await screen.findByTestId(`status-down-${STATUS_NEW_SYSTEM.id}`);
+      fireEvent.click(await screen.findByTestId('status-down-s-open'));
 
-      let postBody: Record<string, unknown> = {};
-      fetchMock.mockImplementation(async (input, init) => {
-        const url = String(input);
-        if (url === '/ticket-config' && (!init?.method || init.method === 'GET')) {
-          return makeJsonResponse({ data: { statuses: [STATUS_NEW_SYSTEM, STATUS_CUSTOM_OPEN], priorities: {} } });
-        }
-        if (url === '/ticket-config/statuses/reorder' && init?.method === 'POST') {
-          postBody = JSON.parse(String(init.body)) as Record<string, unknown>;
-          return makeJsonResponse({ data: {} });
-        }
-        return makeJsonResponse({ error: 'unexpected' }, false, 404);
-      });
-
-      fireEvent.click(screen.getByTestId(`status-down-${STATUS_NEW_SYSTEM.id}`));
-
-      await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledWith(
-          '/ticket-config/statuses/reorder',
-          expect.objectContaining({ method: 'POST' })
-        );
-      });
-
-      // Full flat ids array — swapped order
-      expect(postBody.ids).toEqual([STATUS_CUSTOM_OPEN.id, STATUS_NEW_SYSTEM.id]);
+      expect(rowsOf('open')).toEqual(['status-row-s-custom', 'status-row-s-open']);
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Order saved' }));
+      const post = fetchMock.mock.calls.find(([url]) => url === '/ticket-config/statuses/reorder');
+      expect(JSON.parse(String(post![1]!.body))).toEqual({ ids: ['s-new', 's-custom', 's-between', 's-open'] });
+      expect(invalidateTicketConfig).toHaveBeenCalled();
     });
 
-    it('disables up arrow on first item and down arrow on last item', async () => {
-      mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_CUSTOM_OPEN]);
+    it('offers no arrow where the table ends', async () => {
+      mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, LATER]);
       render(<TicketStatusesTab />);
 
-      await screen.findByTestId(`status-up-${STATUS_NEW_SYSTEM.id}`);
-      expect(screen.getByTestId(`status-up-${STATUS_NEW_SYSTEM.id}`)).toBeDisabled();
-      expect(screen.getByTestId(`status-down-${STATUS_NEW_SYSTEM.id}`)).not.toBeDisabled();
-      expect(screen.getByTestId(`status-down-${STATUS_CUSTOM_OPEN.id}`)).toBeDisabled();
+      expect(await screen.findByTestId('status-up-s-new')).toBeDisabled();
+      expect(screen.getByTestId('status-down-s-new')).toBeDisabled();
+      expect(screen.getByTestId('status-up-s-open')).toBeDisabled();
+      expect(screen.getByTestId('status-down-s-open')).toBeEnabled();
+      expect(screen.getByTestId('status-down-s-custom')).toBeDisabled();
     });
+  });
 
-    it('calls invalidateTicketConfig after successful reorder', async () => {
-      mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_CUSTOM_OPEN]);
-      render(<TicketStatusesTab />);
-
-      await screen.findByTestId(`status-down-${STATUS_NEW_SYSTEM.id}`);
-      fireEvent.click(screen.getByTestId(`status-down-${STATUS_NEW_SYSTEM.id}`));
-
-      await waitFor(() => {
-        expect(invalidateTicketConfig).toHaveBeenCalled();
-      });
-    });
+  it.each([
+    [STATUS_CUSTOM_OPEN, 'Status "In Progress" is now inactive'],
+    [STATUS_INACTIVE, 'Status "Dormant" is active again'],
+  ])('says which status was switched on or off', async (status, message) => {
+    mockGetStatuses([status]);
+    render(<TicketStatusesTab />);
+    fireEvent.click(await screen.findByTestId(`status-toggle-${status.id}`));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message }));
   });
 
   describe('isSystem rows', () => {
@@ -478,34 +463,15 @@ describe('TicketStatusesTab', () => {
   });
 });
 
-describe('moveFlatList', () => {
-  const statuses = [
-    { ...STATUS_NEW_SYSTEM, sortOrder: 0 },
-    { ...STATUS_OPEN_SYSTEM, sortOrder: 1 },
-    { ...STATUS_CUSTOM_OPEN, sortOrder: 2 },
-  ];
+describe('moveWithinGroup', () => {
+  const statuses = [STATUS_OPEN_SYSTEM, STATUS_NEW_SYSTEM, STATUS_CUSTOM_OPEN];
 
-  it('moves an item down: swaps with the next item in flat list', () => {
-    expect(moveFlatList(statuses, STATUS_NEW_SYSTEM.id, 1)).toEqual([
-      STATUS_OPEN_SYSTEM.id, STATUS_NEW_SYSTEM.id, STATUS_CUSTOM_OPEN.id
-    ]);
+  it('swaps with the neighbour of the same core status and leaves the others in place', () => {
+    expect(moveWithinGroup(statuses, 's-custom', -1)).toEqual(['s-new', 's-custom', 's-open']);
   });
 
-  it('moves an item up', () => {
-    expect(moveFlatList(statuses, STATUS_CUSTOM_OPEN.id, -1)).toEqual([
-      STATUS_NEW_SYSTEM.id, STATUS_CUSTOM_OPEN.id, STATUS_OPEN_SYSTEM.id
-    ]);
-  });
-
-  it('returns null at the top edge', () => {
-    expect(moveFlatList(statuses, STATUS_NEW_SYSTEM.id, -1)).toBeNull();
-  });
-
-  it('returns null at the bottom edge', () => {
-    expect(moveFlatList(statuses, STATUS_CUSTOM_OPEN.id, 1)).toBeNull();
-  });
-
-  it('returns null for unknown id', () => {
-    expect(moveFlatList(statuses, 'nonexistent', 1)).toBeNull();
+  it('returns null at the end of the group and for an unknown id', () => {
+    expect(moveWithinGroup(statuses, 's-new', 1)).toBeNull();
+    expect(moveWithinGroup(statuses, 'nonexistent', 1)).toBeNull();
   });
 });

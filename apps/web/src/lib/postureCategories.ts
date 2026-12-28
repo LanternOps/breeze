@@ -4,8 +4,8 @@
  * MANAGEMENT_POSTURE_CATEGORIES (apps/api/src/routes/agents/schemas.ts) —
  * the ingest enum is the source of truth; add new categories there first.
  *
- * Labels are product/technical vocabulary (RMM, MDM, SIEM…) and deliberately
- * not i18n'd, matching the original DeviceManagementTab convention.
+ * CATEGORY_LABELS are the English names the device's Management tab shows. The
+ * fleet report names a category in the user's language (`fleetPosture.categories`).
  */
 
 export type DetectionStatus = "active" | "installed" | "unknown";

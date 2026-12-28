@@ -148,6 +148,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
 
       <CisListView
         list={list}
+        object={t('common:stateParts.objects.baselines')}
         label={t('cisHardeningCisBaselinesTab.title')}
         loadingLabel={t('cisHardeningCisBaselinesTab.loading')}
         emptyText={t('cisHardeningCisBaselinesTab.empty')}

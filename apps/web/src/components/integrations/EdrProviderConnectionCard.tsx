@@ -241,6 +241,8 @@ export default function EdrProviderConnectionCard({
     }
   };
 
+  const [deleteCounts, setDeleteCounts] = useState<EdrDeleteConfirmCounts | null>(null);
+
   const setActionsEnabled = async (next: boolean) => {
     setBusy("actions");
     try {
@@ -312,50 +314,35 @@ export default function EdrProviderConnectionCard({
     }
   };
 
-  const handleDelete = async () => {
+  // A bare DELETE is refused with 409 CONFIRM_COUNTS carrying what would be
+  // removed: that opens the question, and Confirm repeats the call with the
+  // counts it showed. If they changed meanwhile, the question asks again.
+  const handleDelete = async (confirmed: EdrDeleteConfirmCounts | null) => {
+    setDeleteCounts(null);
     setBusy("delete");
     const errorFallback = t("edrProviders.errorDelete");
     try {
-      // Step 1: a bare DELETE is refused with 409 CONFIRM_COUNTS carrying what
-      // would be removed. That 409 is an expected step, not an error to toast.
-      let counts: EdrDeleteConfirmCounts | null = null;
-      try {
-        await deleteEdrConnection(connection.id, null, {
-          errorFallback,
-          successMessage: t("edrProviders.deletedToast"),
-          suppressErrorToast: (status, code) => status === 409 && code === "CONFIRM_COUNTS",
-        });
-        onChanged();
-        return;
-      } catch (err) {
-        if (!(err instanceof ActionError) || err.status !== 409 || err.code !== "CONFIRM_COUNTS") throw err;
-        const body = (err.body ?? {}) as Partial<EdrDeleteConfirmCounts>;
-        counts = {
-          detections: Number(body.detections ?? 0),
-          endpoints: Number(body.endpoints ?? 0),
-          tenants: Number(body.tenants ?? 0),
-        };
-      }
-      if (
-        !window.confirm(
-          t("edrProviders.deleteConfirm", {
-            name: connection.name,
-            detections: counts.detections,
-            endpoints: counts.endpoints,
-            tenants: counts.tenants ?? 0,
-          }),
-        )
-      ) {
-        return;
-      }
-      // Step 2: repeat with the counts the user just saw.
       await deleteEdrConnection(
         connection.id,
-        { detections: counts.detections, endpoints: counts.endpoints },
-        { errorFallback, successMessage: t("edrProviders.deletedToast") },
+        confirmed && { detections: confirmed.detections, endpoints: confirmed.endpoints },
+        {
+          errorFallback,
+          successMessage: t("edrProviders.deletedToast"),
+          // An expected step, not an error to toast.
+          suppressErrorToast: (status, code) => status === 409 && code === "CONFIRM_COUNTS",
+        },
       );
       onChanged();
     } catch (err) {
+      if (err instanceof ActionError && err.status === 409 && err.code === "CONFIRM_COUNTS") {
+        const body = (err.body ?? {}) as Partial<EdrDeleteConfirmCounts>;
+        setDeleteCounts({
+          detections: Number(body.detections ?? 0),
+          endpoints: Number(body.endpoints ?? 0),
+          tenants: Number(body.tenants ?? 0),
+        });
+        return;
+      }
       handleActionError(err, errorFallback);
     } finally {
       setBusy(null);
@@ -637,11 +624,28 @@ export default function EdrProviderConnectionCard({
             <button type="button" data-testid="edr-connection-save" disabled={saveDisabled} onClick={() => void handleSave()} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
               <Save className="h-4 w-4" /> {t("common:actions.save")}
             </button>
-            <button type="button" data-testid="edr-connection-delete" disabled={busy !== null} onClick={() => void handleDelete()} className="ml-auto inline-flex items-center gap-2 rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive disabled:opacity-50">
+            <button type="button" data-testid="edr-connection-delete" disabled={busy !== null} onClick={() => void handleDelete(null)} className="ml-auto inline-flex items-center gap-2 rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive disabled:opacity-50">
               <Trash2 className="h-4 w-4" /> {t("common:actions.delete")}
             </button>
           </div>
         </>
+      )}
+      {deleteCounts && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleteCounts(null)}
+          onConfirm={() => void handleDelete(deleteCounts)}
+          title={t("edrProviders.deleteTitle")}
+          message={t("edrProviders.deleteConfirm", {
+            name: connection.name,
+            detections: deleteCounts.detections,
+            endpoints: deleteCounts.endpoints,
+            tenants: deleteCounts.tenants ?? 0,
+          })}
+          confirmLabel={t("common:actions.delete")}
+          confirmTestId="edr-connection-delete-confirm"
+          dialogTestId="edr-connection-delete-dialog"
+        />
       )}
     </div>
   );

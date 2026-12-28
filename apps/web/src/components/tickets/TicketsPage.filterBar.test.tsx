@@ -919,7 +919,7 @@ describe('what an empty or failed queue says (F16, F17)', () => {
   it('an empty archive under a search never reads "No archived tickets"', async () => {
     list = () => json({ data: [] });
     open('/tickets#queue=archived&q=vpn');
-    expect(await screen.findByText('No results match')).toBeInTheDocument();
+    expect(await screen.findByText('No tickets match')).toBeInTheDocument();
     expect(screen.queryByText('No archived tickets.')).toBeNull();
   });
 
@@ -946,5 +946,146 @@ describe('what an empty or failed queue says (F16, F17)', () => {
     await board();
     expect(listUrls()).toHaveLength(before + 1);
     expect(screen.queryByTestId('tickets-error')).toBeNull();
+  });
+});
+
+describe('what the queue offers', () => {
+  it.each([
+    ['tickets:write', [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }], true],
+    ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
+    ['permissions not loaded yet', undefined, false],
+  ])('%s: New ticket, the tick boxes and the bulk bar', async (_name, permissions, offered) => {
+    auth.permissions = permissions;
+    open('/tickets');
+    await board();
+    expect(screen.queryByTestId('tickets-create-button') !== null).toBe(offered);
+    expect(screen.queryByTestId('ticket-select-tk-1') !== null).toBe(offered);
+    expect(screen.queryByTestId('tickets-select-all-header') !== null).toBe(offered);
+    press('j');
+    press('x');
+    await tick(20);
+    expect(screen.queryByTestId('tickets-bulk-bar') !== null).toBe(offered);
+  });
+
+  it.each([
+    ['tickets:write', [{ resource: 'tickets', action: 'write' }], true],
+    ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
+  ])('%s: New ticket in an empty queue', async (_name, permissions, offered) => {
+    auth.permissions = permissions;
+    list = () => json({ data: [], pagination: { total: 0 } });
+    open('/tickets');
+    await screen.findByTestId('tickets-empty');
+    expect(screen.queryByTestId('tickets-empty-create') !== null).toBe(offered);
+    expect(screen.getByTestId('tickets-empty-closed')).toBeInTheDocument();
+  });
+});
+
+describe('status and device', () => {
+  const DEVICE = '55555555-5555-4555-8555-555555555555';
+  beforeEach(() => { auth.permissions!.push({ resource: 'devices', action: 'read' }); });
+
+  it('narrows the tab to one status', async () => {
+    open('/tickets');
+    await board();
+    filterBy('status', 'pending');
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=open&status=pending'));
+    expect(chip('status')).toHaveTextContent('Status is Pending');
+  });
+
+  it('offers only the statuses of the tab', async () => {
+    open('/tickets#queue=closed');
+    await board();
+    addFilter('status');
+    fireEvent.click(chip('status')!);
+    const choices = [...screen.getByTestId<HTMLSelectElement>('value-enum-select').options].map((o) => o.text);
+    expect(choices).toEqual(['Resolved', 'Closed']);
+  });
+
+  it('narrows unread replies on an open tab to the resolved tickets it lists', async () => {
+    open(`/tickets#${filtersParam({ unreadReplies: true })}`);
+    await board();
+    addFilter('status');
+    fireEvent.click(chip('status')!);
+    const choices = [...screen.getByTestId<HTMLSelectElement>('value-enum-select').options].map((o) => o.text);
+    expect(choices).toContain('Resolved');
+    go(`#${filtersParam({ unreadReplies: true, status: 'resolved' })}`);
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=open&status=resolved&unreadReplies=true'));
+    expect(screen.queryByText('This tab has no tickets with that status')).toBeNull();
+  });
+
+  it('a link whose device is no id can be corrected from the device list', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!url.startsWith('/devices/options')) return base(input, init);
+      if (url.includes('WS-OLD')) return json({ error: 'Invalid includeIds' }, 400);
+      return json({ data: [{ id: DEVICE, hostname: 'WS-01', displayName: null, status: 'online', osType: 'windows', orgId: 'org-1', siteId: 's-1' }], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
+    });
+    open(`/tickets#${filtersParam({ device: 'WS-OLD' })}`);
+    await waitFor(() => expect(chip('device')).toBeInTheDocument());
+    fireEvent.click(chip('device')!);
+    fireEvent.click(await screen.findByRole('radio', { name: /WS-01/ }));
+    fireEvent.click(screen.getByTestId('tickets-filter-bar-chip-device-apply'));
+    await waitFor(() => expect(lastQuery()).toBe(`statusGroup=open&deviceId=${DEVICE}`));
+  });
+
+  it('on a tab without that status, loads nothing and offers to remove only the status', async () => {
+    open(`/tickets#${filtersParam({ status: 'pending', priority: 'high' })}`);
+    await board();
+    fetchMock.mockClear();
+    chooseTab('closed');
+    expect(await screen.findByText('This tab has no tickets with that status')).toBeInTheDocument();
+    expect(listUrls()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove status filter' }));
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=closed&sort=newest&priority=high'));
+  });
+
+  it('finds a device by name and lists its tickets', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/devices/options')
+      ? json({ data: [{ id: DEVICE, hostname: 'WS-01', displayName: null, status: 'online', osType: 'windows', orgId: 'org-1', siteId: 's-1' }], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } })
+      : base(input, init)));
+    open('/tickets');
+    await board();
+    addFilter('device');
+    fireEvent.click(await screen.findByRole('radio', { name: /WS-01/ }));
+    fireEvent.click(screen.getByTestId('tickets-filter-bar-chip-device-apply'));
+    await waitFor(() => expect(lastQuery()).toBe(`statusGroup=open&deviceId=${DEVICE}`));
+    expect(chip('device')).toHaveTextContent('Device is WS-01');
+  });
+
+  it('with two conditions in the way, takes them away one by one and keeps the rest', async () => {
+    open(`/tickets#${filtersParam({ status: 'pending', assignee: SAM, priority: 'high' })}`);
+    await board();
+    history.pushState(null, '', `/tickets#queue=mine&${filtersParam({ status: 'closed', assignee: SAM, priority: 'high' })}`);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove assignee filter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove status filter' }));
+    await waitFor(() => expect(lastQuery()).toContain('priority=high'));
+    expect(lastQuery()).not.toMatch(/status=closed|assignee=2222/);
+  });
+
+  it('does not offer the device to a person who may not read devices', async () => {
+    auth.permissions = [{ resource: 'tickets', action: 'write' }];
+    open('/tickets');
+    await board();
+    expect(() => addFilter('device')).toThrow();
+  });
+
+  it('a link to a device without a ticket here still names the device', async () => {
+    list = () => json({ data: [], pagination: { total: 0 } });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/devices/options') && String(input).includes(DEVICE)
+      ? json({ data: [{ id: DEVICE, hostname: 'WS-01', displayName: null, status: 'online', osType: 'windows', orgId: 'org-1', siteId: 's-1' }], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } })
+      : base(input, init)));
+    open(`/tickets#${filtersParam({ device: DEVICE })}`);
+    await waitFor(() => expect(chip('device')).toHaveTextContent('Device is WS-01'));
+  });
+
+  it('a link to a device filter names the device from its tickets', async () => {
+    list = () => json({ data: [ticket(1, { deviceId: DEVICE, deviceHostname: 'WS-01' })], pagination: { total: 1 } });
+    open(`/tickets#${filtersParam({ device: DEVICE })}`);
+    await board();
+    expect(chip('device')).toHaveTextContent('Device is WS-01');
   });
 });

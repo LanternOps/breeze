@@ -120,8 +120,8 @@ const vulns: VulnerabilityStats = {
 };
 const offlineRows: OfflineDevice[] = ['a', 'b', 'c', 'd', 'e', 'f'].map((s, i) => ({
   id: `d${i}`,
-  name: `host-${s}`,
-  lastSeen: '2026-10-01T00:00:00Z',
+  hostname: `host-${s}`,
+  lastSeenAt: '2026-10-01T00:00:00Z',
 }));
 const alertRows: AlertRow[] = [
   {
@@ -176,7 +176,7 @@ const cards: Array<[string, () => ReactElement]> = [
       />
     ),
   ],
-  ['FleetStatusCard', () => <FleetStatusCard devices={loaded(devices)} offline={loaded(offlineRows)} alerts={loaded(alertsSummary)} />],
+  ['FleetStatusCard', () => <FleetStatusCard devices={loaded(devices)} offline={loaded(offlineRows)} alerts={loaded(alertsSummary)} showOrg={false} onChanged={() => {}} />],
   ['SecurityPostureCard', () => <SecurityPostureCard security={loaded(security)} />],
   ['PatchComplianceCard', () => <PatchComplianceCard patch={loaded(patch)} />],
   ['VulnerabilitiesCard', () => <VulnerabilitiesCard vulns={loaded(vulns)} devices={loaded(devices)} />],

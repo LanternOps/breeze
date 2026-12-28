@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', () => ({
     json: vi.fn().mockResolvedValue({ data: [] }),
   }),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { permissions: [] } }),
 }));
 
 import AnalyticsPage from './AnalyticsPage';

@@ -10,3 +10,15 @@ export const MAINTENANCE_SCHEDULE_TYPES = ['maintenance_window', 'maintenance'] 
 export function isMaintenanceScheduleType(scheduleType: string): boolean {
   return (MAINTENANCE_SCHEDULE_TYPES as readonly string[]).includes(scheduleType);
 }
+
+/**
+ * The schedule type of a software deployment in which each device waits for the
+ * maintenance window of its own Configuration Policy. It links no
+ * maintenance_window_id and is not a maintenance schedule type, so the step
+ * that admits those never takes it.
+ */
+export const POLICY_WINDOW_SCHEDULE_TYPE = 'policy_window';
+
+export function isPolicyWindowScheduleType(scheduleType: string): boolean {
+  return scheduleType === POLICY_WINDOW_SCHEDULE_TYPE;
+}

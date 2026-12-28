@@ -67,7 +67,7 @@ const STATUSES: DeviceStatus[] = ['online', 'offline', 'maintenance', 'decommiss
 function listRegistry(all = false): Map<DeviceActionId, DeviceAction> {
   const can = (r: PermissionResource, a: PermissionAction) => all || allowed(r, a);
   const handlers = Object.fromEntries(DEVICE_ACTION_IDS.map((id) => [id, async () => {}]));
-  return new Map(buildDeviceActions({ t, can, handlers, messagingEnabled: false }).map((a) => [a.id as DeviceActionId, a]));
+  return new Map(buildDeviceActions({ t, can, handlers, messagingEnabled: true }).map((a) => [a.id as DeviceActionId, a]));
 }
 
 const label = (id: DeviceActionId) => listRegistry(true).get(id)!.label;

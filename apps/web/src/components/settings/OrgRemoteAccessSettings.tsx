@@ -248,7 +248,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
         ) : sites.length === 0 ? (
           <p className="text-sm italic text-muted-foreground">{t('orgRemoteAccessSettings.sites.empty')}</p>
         ) : shownSites.length === 0 ? (
-          <NoMatchState testId="remote-access-sites-no-match" onClearFilters={() => setSiteSearch('')} />
+          <NoMatchState object={t('common:stateParts.objects.sites')} testId="remote-access-sites-no-match" onClearFilters={() => setSiteSearch('')} />
         ) : null}
 
         {shownSites.map(site => {

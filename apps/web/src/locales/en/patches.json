@@ -99,6 +99,7 @@
       "thirdParty": "3rd-Party",
       "critical": "Critical",
       "lastActivity": "Last Activity",
+      "lastInstalled": "Last patch installed",
       "reboot": "Reboot"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "{{count}}d ago"
     },
     "activity": {
+      "never": "Never",
+      "neverHint": "No patch installation with a date on record",
       "noActivity": "No activity recorded",
       "installed": "Installed {{time}}",
       "scanned": "Scanned {{time}}",
@@ -437,7 +440,6 @@
       "scanning": "Scanning...",
       "newRing": "New Ring",
       "scan": "Scan",
-      "close": "Close",
       "saving": "Saving...",
       "creating": "Creating...",
       "saveChanges": "Save Changes",
@@ -520,6 +522,7 @@
     "empty": "No patch jobs yet. Jobs created by policies, update rings, or Breeze AI will appear here.",
     "columns": {
       "name": "Job",
+      "organization": "Organization",
       "status": "Status",
       "devices": "Devices",
       "createdBy": "Created by",
@@ -537,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} completed",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completed, {{failed}} failed",
     "createdBySystem": "System",
+    "unknownOrganization": "Unknown organization",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Previous",
@@ -734,7 +738,6 @@
       "deferral": "Deferral",
       "deadline": "Deadline",
       "devices": "Devices",
-      "compliance": "Compliance",
       "updated": "Updated",
       "actions": "Actions",
       "autoApprove": "Auto-approve",

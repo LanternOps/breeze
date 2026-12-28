@@ -10,12 +10,14 @@ type Answer = {
   description: { channels: Array<{ id: string; name: string; enabled: boolean }>;
     escalationPolicy: { id: string; name: string } | null; owner: 'partner' | 'organization' | null };
 };
-export default function DeliveryPreview({ orgId, severity, kind, siteId, monitorId, escalationOverride, refreshToken }: {
+export default function DeliveryPreview({ orgId, severity, kind, siteId, monitorId, escalationOverride, refreshToken, channels: knownChannels = [] }: {
   orgId: string | null; severity: AlertSeverity; kind?: MonitorKind; siteId?: string; monitorId?: string;
   escalationOverride?: { id: string; name: string } | null;
   /** Bump this (e.g. after a routing rule/channel/escalation policy is created or edited elsewhere on the
    * page) to force a re-resolve even though severity/kind/site/monitor haven't changed. See #6497 G1-3. */
   refreshToken?: number;
+  /** The channels that the page has read: the answer names only those that are used, and a skipped one is looked up here. */
+  channels?: ReadonlyArray<{ id: string; name: string }>;
 }) {
   const { t, i18n } = useTranslation('monitoring');
   const [attempt, retry] = useState(0);
@@ -62,10 +64,13 @@ export default function DeliveryPreview({ orgId, severity, kind, siteId, monitor
     <p>{t('editor.deliveryPreview.destination', { severity: t(/* i18n-dynamic */ `severities.${severity}`), channels })}</p>
     <p className="text-muted-foreground">{t(/* i18n-dynamic */ `editor.deliveryPreview.${sourceKey}`, { name: answer.routingRuleName ?? '' })}</p>
     {escalation && <p>{t('editor.deliveryPreview.escalation', { name: escalation.name })}</p>}
-    <ul data-testid="delivery-preview-skipped">{answer.skippedChannelIds.map(channel => <li key={channel.id}>
-      {t('editor.deliveryPreview.skipped', { id: channel.id,
-        reason: t(/* i18n-dynamic */ `editor.deliveryPreview.skipReasons.${channel.reason}`) })}
-    </li>)}</ul>
+    <ul data-testid="delivery-preview-skipped">{answer.skippedChannelIds.map(channel => {
+      const name = [...knownChannels, ...answer.description.channels].find(known => known.id === channel.id)?.name;
+      const reason = t(/* i18n-dynamic */ `editor.deliveryPreview.skipReasons.${channel.reason}`);
+      return <li key={channel.id}>
+        {name ? t('editor.deliveryPreview.skipped', { name, reason }) : t('editor.deliveryPreview.skippedUnknown', { reason })}
+      </li>;
+    })}</ul>
     {!siteId && <p className="text-xs text-muted-foreground">{t('editor.deliveryPreview.withoutSite')}</p>}
   </div>;
 }
