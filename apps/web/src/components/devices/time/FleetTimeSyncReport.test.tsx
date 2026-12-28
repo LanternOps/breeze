@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FleetTimeSyncReport from './FleetTimeSyncReport';
 import type { FleetTimeDomainSummary, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 const m = vi.hoisted(() => ({
@@ -601,6 +601,31 @@ describe('names, removed devices, search and order', () => {
     fireEvent.change(screen.getByTestId('time-filter-role'), { target: { value: 'dc' } });
     await waitFor(() => expect(lastRequest()).toMatchObject({ search: 'desk', role: 'dc' }));
     expect(screen.getByTestId('time-filter-role')).toHaveValue('dc');
+  });
+
+  it('keeps the list and the focus on the column while the new order is read, and takes no ticks meanwhile', async () => {
+    render(<FleetTimeSyncReport />);
+    const header = await screen.findByTestId('time-sort-device');
+    header.focus();
+    let answer!: (value: unknown) => void;
+    m.fetch.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(header);
+    await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device' }));
+    expect(screen.getByTestId('time-sort-device')).toHaveFocus();
+    expect(screen.getByTestId('time-results')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('time-sync-select-Member')).toBeDisabled();
+    expect(screen.getByTestId('time-select-page')).toBeDisabled();
+    await act(async () => answer(response(result([row('Newer')]))));
+    expect(await screen.findByTestId('time-row-Newer')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-row-Member')).toBeNull();
+    expect(screen.getByTestId('time-results')).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByTestId('time-sort-device')).toHaveFocus();
+
+    // A read that fails leaves no old rows under the new order.
+    m.fetch.mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByTestId('time-sort-device'));
+    expect(await screen.findByTestId('time-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-row-Newer')).toBeNull();
   });
 
   it('goes back to the former order with Back', async () => {

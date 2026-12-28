@@ -225,3 +225,40 @@ it('exports the devices of the list in its order', async () => {
     }
   });
 });
+
+it('orders devices that are the same in every column by their id, in both directions and over the pages', async () => {
+  const f = await fixture();
+  await addDevices(f.a.id, f.near.id, Array.from({ length: 6 }, () => ({ hostname: 'twin' })));
+  await withDbAccessContext(f.orgContext, async () => {
+    for (const sort of FLEET_TIME_SORT_KEYS)
+      for (const sortDir of ['asc', 'desc'] as const) {
+        const ids: string[] = [];
+        for (let page = 1; page <= 6; page++) {
+          const { data } = await listFleetTimeStatus({ search: 'twin', sort, sortDir, page, limit: 1 }, f.siteAuth);
+          ids.push(...data.map((row) => row.deviceId));
+        }
+        expect(ids, `${sort} ${sortDir}`).toEqual([...new Set(ids)].sort());
+        expect(ids).toHaveLength(6);
+      }
+  });
+});
+
+it('sorts a device with a blank display name by the hostname that stands for it', async () => {
+  const f = await fixture();
+  await addDevices(f.a.id, f.near.id, [{ hostname: 'pc-1', displayName: '  ' }]);
+  await withDbAccessContext(f.orgContext, async () => {
+    const read = (sort: 'device' | 'health') =>
+      hosts({ search: 'pc-', includeDecommissioned: false, sort }, f.siteAuth);
+    expect((await read('device')).hosts).toEqual(['pc-2', 'pc-1', 'pc-3', 'pc-10', 'pc-silent']);
+  });
+});
+
+it('puts a role that is not known last in both directions', async () => {
+  const f = await fixture();
+  await addDevices(f.a.id, f.near.id, [{ hostname: 'pc-0', status: { role: 'unknown' } }]);
+  await withDbAccessContext(f.orgContext, async () => {
+    for (const sortDir of ['asc', 'desc'] as const)
+      expect((await hosts({ search: 'pc-', includeDecommissioned: false, sort: 'role', sortDir }, f.siteAuth)).hosts.slice(-2))
+        .toEqual(['pc-0', 'pc-silent']);
+  });
+});

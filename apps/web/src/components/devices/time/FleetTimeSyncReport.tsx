@@ -34,9 +34,10 @@ import TimeSyncActions from './TimeSyncActions';
 import { formatNumber } from '../../../lib/i18n/format';
 import { localDateInputValue } from '../../../lib/localDate';
 /** What a read gave, with the view it answers. */
-type Loaded =
+type Loaded = { filters: string } & (
   | { view: 'list'; result: FleetTimeResult }
-  | { view: 'domain'; result: FleetTimeDomainsResult };
+  | { view: 'domain'; result: FleetTimeDomainsResult }
+);
 const rowId = (row: FleetTimeRow) => row.deviceId;
 export default function FleetTimeSyncReport() {
   usePageHistory();
@@ -58,6 +59,12 @@ export default function FleetTimeSyncReport() {
   const query = useMemo(
     () => fleetQuery(state, currentOrgId).toString(),
     [state, currentOrgId],
+  );
+  // All but the search, the order and the page. While only those change, the rows stay until the
+  // answer is here, so that the column or the button that was used keeps the focus.
+  const filters = useMemo(
+    () => `${refresh}|${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
+    [state, currentOrgId, refresh],
   );
   const org = currentOrgId || state.orgId;
   const { view } = state;
@@ -83,6 +90,8 @@ export default function FleetTimeSyncReport() {
   const targets = [...selection.tickedRows().values()].map(({ row }) => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname) }));
   // The organization of the header; undefined until the store knows it.
   const previousOrg = useRef<string | null | undefined>(undefined);
+  // Counts the switches: the search box starts anew at each, also without its unsent text.
+  const [switches, setSwitches] = useState(0);
   const change = (patch: Partial<FleetState>) => {
     // The address, not `state`: a search sends itself a moment after the last key, from an older render.
     const address = readFleetHash(window.location.hash.replace(/^#/, ''));
@@ -101,8 +110,9 @@ export default function FleetTimeSyncReport() {
     const address = readFleetHash(window.location.hash.replace(/^#/, ''));
     const foreign = !!currentOrgId && !!address.orgId && address.orgId !== currentOrgId;
     if (!switched && !foreign) return;
-    const next = { ...address, orgId: currentOrgId ?? '', siteId: '', domain: '', noDomain: '', page: 1 } as const;
+    const next = { ...address, orgId: currentOrgId ?? '', siteId: '', domain: '', noDomain: '', q: '', page: 1 } as const;
     setState(next);
+    setSwitches((n) => n + 1);
     // In place of the entry, or Back would bring the filters of the other organization back.
     window.history.replaceState(window.history.state, '', `#${fleetHash(next)}`);
     // `state.orgId`: Back and Forward can bring an address of another organization.
@@ -117,7 +127,7 @@ export default function FleetTimeSyncReport() {
     let active = true;
     setLoading(true);
     setError(false);
-    setLoaded(null);
+    setLoaded((shown) => (shown?.filters === filters ? shown : null));
     void (async () => {
       try {
         const response = await fetchWithAuth(`/time-status${view === 'domain' ? '/domains' : ''}?${query}`, {
@@ -125,9 +135,11 @@ export default function FleetTimeSyncReport() {
         });
         if (!response.ok) throw new Error('load failed');
         const result = await response.json();
-        if (active) setLoaded({ view, result } as Loaded);
+        if (active) setLoaded({ filters, view, result } as Loaded);
       } catch {
-        if (active) setError(true);
+        if (!active) return;
+        setLoaded(null);
+        setError(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -136,7 +148,7 @@ export default function FleetTimeSyncReport() {
       active = false;
       controller.abort();
     };
-  }, [query, view, refresh]);
+  }, [query, view, filters]);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -171,6 +183,7 @@ export default function FleetTimeSyncReport() {
     rangeDays <= 400,
   );
   async function download(history: boolean) {
+    const askedFor = previousOrg.current;
     setExporting(true);
     setExportError(false);
     try {
@@ -187,22 +200,26 @@ export default function FleetTimeSyncReport() {
       );
       if (!response.ok) throw new Error('export failed');
       const blob = await response.blob();
+      // The organization was switched meanwhile: the file would hold the devices of the former one.
+      if (previousOrg.current !== askedFor) return;
       downloadBlob(
         blob,
         history ? 'time-status-history.csv' : 'time-status.csv',
       );
     } catch {
-      setExportError(true);
+      if (previousOrg.current === askedFor) setExportError(true);
     } finally {
       setExporting(false);
     }
   }
+  const current = loaded?.filters === filters;
   return (
     <div className="space-y-4" data-testid="fleet-time-sync">
       <PageHeader title={t('timeFleet.title')} description={t('timeFleet.subtitle')} />
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex h-10 items-center rounded-md border bg-background px-3">
           <SearchBox
+            key={switches}
             value={state.q}
             onChange={(q) => change({ q, page: 1 })}
             scope={t('timeFleet.searchPlaceholder')}
@@ -286,7 +303,7 @@ export default function FleetTimeSyncReport() {
               type="button"
               className="ml-2 rounded border border-border px-3 py-2"
               data-testid="time-clear-org"
-              onClick={() => change({ orgId: '', siteId: '', domain: '', noDomain: '', page: 1 })}
+              onClick={() => change({ orgId: '', siteId: '', domain: '', noDomain: '', q: '', page: 1 })}
             >
               {t('timeFleet.clearOrganization')}
             </button>
@@ -400,7 +417,7 @@ export default function FleetTimeSyncReport() {
         </div>
       )}
       {loading && (
-        <p role="status" data-testid="time-loading">
+        <p role="status" className={current ? 'sr-only' : undefined} data-testid="time-loading">
           {t('timeFleet.loading')}
         </p>
       )}
@@ -416,8 +433,8 @@ export default function FleetTimeSyncReport() {
           </button>
         </div>
       )}
-      {!loading && !error && loaded?.view === view && (
-        <>
+      {!error && loaded && current && (
+        <div className="space-y-4" data-testid="time-results" aria-busy={loading}>
           <p className="text-sm text-muted-foreground" data-testid="time-count">
             {loaded.view === 'list'
               ? t('timeFleet.count', { count: loaded.result.total })
@@ -429,6 +446,7 @@ export default function FleetTimeSyncReport() {
             <TimeRows
               rows={loaded.result.data}
               selection={canRunCommands ? selection : undefined}
+              busy={loading}
               sort={parseFleetSort(state.sort)}
               onSort={(key) => change({ sort: nextFleetSort(state.sort, key), page: 1 })}
             />
@@ -453,7 +471,7 @@ export default function FleetTimeSyncReport() {
             <button
               type="button"
               data-testid="time-previous"
-              disabled={state.page <= 1}
+              disabled={loading || state.page <= 1}
               onClick={() => change({ page: state.page - 1 })}
             >
               {t('timeFleet.previous')}
@@ -462,13 +480,13 @@ export default function FleetTimeSyncReport() {
             <button
               type="button"
               data-testid="time-next"
-              disabled={loaded.result.page * loaded.result.limit >= loaded.result.total}
+              disabled={loading || loaded.result.page * loaded.result.limit >= loaded.result.total}
               onClick={() => change({ page: state.page + 1 })}
             >
               {t('timeFleet.next')}
             </button>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

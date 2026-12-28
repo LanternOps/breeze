@@ -20,10 +20,12 @@ const colors = {
 /** The columns in their order; the findings of a device are a set, which has no order. */
 const COLUMNS = ['device', 'organization', 'health', 'findings', 'role', 'source', 'received'] as const;
 const isSortKey = (key: string): key is FleetSortKey => (FLEET_SORT_KEYS as readonly string[]).includes(key);
-export function TimeRows({ rows, selection, sort, onSort }: {
+export function TimeRows({ rows, selection, busy, sort, onSort }: {
   rows: FleetTimeRow[];
   /** The ticked devices; absent for a reader who cannot act on them. */
   selection?: ListSelectionApi<FleetTimeRow, unknown>;
+  /** The next rows are being read: these take no ticks any more. */
+  busy: boolean;
   /** The order the server gave; null: its own. */
   sort: { key: FleetSortKey; dir: 'asc' | 'desc' } | null;
   onSort: (key: FleetSortKey) => void;
@@ -41,6 +43,7 @@ export function TimeRows({ rows, selection, sort, onSort }: {
                   type="checkbox"
                   data-testid="time-select-page"
                   aria-label={t('common:list.selection.selectPage')}
+                  disabled={busy}
                   checked={pageState === 'all'}
                   ref={(input) => {
                     if (input) input.indeterminate = pageState === 'some';
@@ -84,7 +87,7 @@ export function TimeRows({ rows, selection, sort, onSort }: {
                     data-testid={`time-sync-select-${r.deviceId}`}
                     aria-label={t('common:list.selection.selectRow', { name })}
                     title={selection.selectableReason(r) ?? undefined}
-                    disabled={selection.selectableReason(r) !== null}
+                    disabled={busy || selection.selectableReason(r) !== null}
                     checked={selection.isSelected(r.deviceId)}
                     onChange={(event) => selection.toggleRow(r, {
                       shiftKey: (event.nativeEvent as MouseEvent).shiftKey,

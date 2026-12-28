@@ -2,12 +2,14 @@ import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const m = vi.hoisted(() => ({ fetch: vi.fn() }));
+const m = vi.hoisted(() => ({ fetch: vi.fn(), download: vi.fn() }));
+vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: m.download }));
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetch, registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../../lib/fetchAllSites', () => ({ fetchAllSites: vi.fn(async () => []) }));
 
 import FleetTimeSyncReport from './FleetTimeSyncReport';
+import { view } from './fixtures';
 import { useOrgStore } from '../../../stores/orgStore';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -16,12 +18,14 @@ const SITE = '33333333-3333-4333-8333-333333333333';
 const FILTERS = `view=list&domain=example.com&siteId=${SITE}&page=3`;
 
 const lastQuery = () => Object.fromEntries([...new URLSearchParams(String(m.fetch.mock.calls.at(-1)![0]).split('?')[1])].filter(([key]) => key !== 'includeDecommissioned'));
+const row = (id: string) => ({ deviceId: id, hostname: id, displayName: null, status: 'online', orgId: B, orgName: 'Customer', siteId: null, siteName: null, view: view() });
 const choose = (state: { currentOrgId: string | null; allOrgs?: boolean }) =>
   act(async () => useOrgStore.setState({ allOrgs: false, ...state }));
 
 describe('FleetTimeSyncReport and the organization of the header', () => {
   beforeEach(() => {
     window.location.hash = '';
+    m.download.mockReset();
     m.fetch.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [], total: 0, page: 1, limit: 50, domains: [] }) });
     useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [] });
   });
@@ -88,5 +92,39 @@ describe('FleetTimeSyncReport and the organization of the header', () => {
     window.location.hash = `${FILTERS}&orgId=${B}`;
     await waitFor(() => expect(window.location.hash).toContain(`orgId=${A}`));
     await waitFor(() => expect(lastQuery()).toEqual({ page: '1', limit: '50', orgId: A }));
+  });
+
+  it('leaves nothing of the search behind at a switch, also of text that was not sent yet', async () => {
+    window.location.hash = 'q=former';
+    render(<FleetTimeSyncReport />);
+    await choose({ currentOrgId: B });
+    await waitFor(() => expect(lastQuery().search).toBe('former'));
+    await choose({ currentOrgId: A });
+    await waitFor(() => expect(lastQuery()).toEqual({ page: '1', limit: '50', orgId: A }));
+    expect(screen.getByTestId('time-search')).toHaveValue('');
+    expect(window.location.hash).not.toContain('former');
+
+    fireEvent.change(screen.getByTestId('time-search'), { target: { value: 'unsent' } });
+    await choose({ currentOrgId: B });
+    expect(screen.getByTestId('time-search')).toHaveValue('');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+    expect(m.fetch.mock.calls.some(([url]) => String(url).includes('unsent'))).toBe(false);
+  });
+
+  it('hides the rows of the former organization at once, and saves no file that was asked for it', async () => {
+    const answer = (name: string) => ({ ok: true, status: 200, json: async () => ({ data: [row(name)], total: 1, page: 1, limit: 50, domains: [] }) });
+    let file!: (value: unknown) => void;
+    m.fetch.mockResolvedValue(answer('former'));
+    render(<FleetTimeSyncReport />);
+    await choose({ currentOrgId: B });
+    await screen.findByTestId('time-row-former');
+    m.fetch.mockReturnValueOnce(new Promise((resolve) => { file = resolve; }));
+    fireEvent.click(screen.getByTestId('time-export-current'));
+    m.fetch.mockReturnValue(new Promise(() => {}));
+    await choose({ currentOrgId: A });
+    expect(screen.queryByTestId('time-row-former')).toBeNull();
+    await act(async () => file({ ok: true, blob: async () => new Blob(['former']) }));
+    expect(m.download).not.toHaveBeenCalled();
+    expect(screen.getByTestId('time-export-current')).toBeEnabled();
   });
 });

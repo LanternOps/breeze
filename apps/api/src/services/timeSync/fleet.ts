@@ -12,7 +12,6 @@ import type { AuthContext } from '../../middleware/auth';
 import { deviceScopeCondition, siteScopeCondition } from '../aiToolsSiteScope';
 import { deviceSearchCondition } from '../../routes/devices/searchFilter';
 import {
-  nameExpr,
   natural,
   naturalName,
   sortDirection,
@@ -110,6 +109,8 @@ const fleetOrder = [
   asc(devices.hostname),
   asc(devices.id),
 ];
+/** The name on screen, as `shownName` gives it. */
+const nameValue = sql`coalesce(${naturalName(sql`${devices.displayName}`)}, ${naturalName(sql`${devices.hostname}`)})`;
 /** The value of a column that the database orders by; blank where the row has none. */
 const sortValues: Record<
   Exclude<(typeof FLEET_TIME_SORT_KEYS)[number], 'health'>,
@@ -133,7 +134,7 @@ function rowOrder({ sort, sortDir = 'asc' }: ParsedFleetFilters): SQL[] {
   const names = sort === 'device' ? sortDir : 'asc';
   return [
     ...sortValues[sort]().map((value) => sql`${value} ${sortDirection(sortDir)}`),
-    sql`${nameExpr()} ${sortDirection(names)}`,
+    sql`${nameValue} ${sortDirection(names)}`,
     asc(devices.id),
   ];
 }
