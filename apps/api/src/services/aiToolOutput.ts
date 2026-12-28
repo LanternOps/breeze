@@ -1456,9 +1456,6 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   // (routes/incidentActions.ts writes summary: description).
   get_incident_timeline: new Set(['description', 'metadata', 'result', 'summary']),
   generate_incident_report: new Set(['description', 'metadata', 'summary']),
-  // Extension names/versions are self-reported by the browser profile; a
-  // sideloaded extension's name is whatever its author chose.
-  get_browser_security: new Set(['name', 'version', 'extensionId', 'details']),
   // Per-device install history: the installer's/OS's own error text.
   manage_patches: new Set(['errorMessage']),
   // #9532: the affected software's name/version/vendor come from the agent's

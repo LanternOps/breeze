@@ -14,7 +14,7 @@
  *   (iv)  an unrestricted (all-sites) caller sees both.
  *
  * Also covers end-to-end:
- *   - get_browser_security and get_sensitive_data_overview fail closed (empty
+ *   - get_sensitive_data_overview fails closed (empty
  *     result, no query) when a site-restricted caller's org never resolves;
  *   - get_compliance_status rejects a policyId belonging to an org the caller
  *     cannot access ("Policy not found"), mirroring getPolicyWithOrgCheck.
@@ -25,7 +25,6 @@ import { describe, it, expect } from 'vitest';
 import { withDbAccessContext } from '../../db';
 import {
   devices,
-  browserExtensions,
   softwarePolicies,
   softwareComplianceStatus,
   automationPolicies,
@@ -40,7 +39,6 @@ import {
 } from '../../db/schema';
 import { createPartner, createOrganization, createSite, createRole, createUser } from './db-utils';
 import { getTestDb } from './setup';
-import { registerBrowserTools } from '../../services/aiToolsBrowser';
 import { registerComplianceTools } from '../../services/aiToolsCompliance';
 import { registerPamTools } from '../../services/aiToolsPam';
 import { registerPeripheralTools } from '../../services/aiToolsPeripherals';
@@ -116,104 +114,6 @@ async function seedDevice(orgId: string, siteId: string) {
 }
 
 describe('security/compliance AI read tools — site scope + cross-org', () => {
-  // ------------------------------------------------------------------
-  // get_browser_security
-  // ------------------------------------------------------------------
-  describe('get_browser_security', () => {
-    it('site-restricted caller: hides out-of-site, shows in-site, denies cross-org, unrestricted sees both', async () => {
-      const partner = await createPartner();
-      const org = await createOrganization({ partnerId: partner.id });
-      const otherOrg = await createOrganization({ partnerId: partner.id });
-      const siteAllowed = await createSite({ orgId: org.id });
-      const siteForbidden = await createSite({ orgId: org.id });
-
-      const inScopeDevice = await seedDevice(org.id, siteAllowed.id);
-      const outScopeDevice = await seedDevice(org.id, siteForbidden.id);
-      const otherOrgSite = await createSite({ orgId: otherOrg.id });
-      const otherOrgDevice = await seedDevice(otherOrg.id, otherOrgSite.id);
-
-      const now = new Date();
-      await getTestDb().insert(browserExtensions).values([
-        {
-          orgId: org.id,
-          deviceId: inScopeDevice.id,
-          browser: 'chrome',
-          extensionId: 'ext-in-scope',
-          name: 'In Scope Extension',
-          source: 'store',
-          permissions: [],
-          riskLevel: 'low',
-          firstSeenAt: now,
-          lastSeenAt: now,
-        },
-        {
-          orgId: org.id,
-          deviceId: outScopeDevice.id,
-          browser: 'chrome',
-          extensionId: 'ext-out-scope',
-          name: 'Out Of Scope Extension',
-          source: 'store',
-          permissions: [],
-          riskLevel: 'low',
-          firstSeenAt: now,
-          lastSeenAt: now,
-        },
-        {
-          orgId: otherOrg.id,
-          deviceId: otherOrgDevice.id,
-          browser: 'chrome',
-          extensionId: 'ext-other-org',
-          name: 'Other Org Extension',
-          source: 'store',
-          permissions: [],
-          riskLevel: 'low',
-          firstSeenAt: now,
-          lastSeenAt: now,
-        },
-      ]);
-
-      const handler = handlerFor(registerBrowserTools, 'get_browser_security');
-
-      // (i) + (ii): site-restricted caller
-      const restrictedAuth = makeAuth(org.id, [siteAllowed.id]);
-      const restrictedRaw = await withOrgContext(org.id, () => handler({}, restrictedAuth));
-      const restricted = JSON.parse(restrictedRaw);
-      const restrictedNames = restricted.extensions.map((e: any) => e.name ?? e.extensionId);
-      expect(restrictedNames).toContain('In Scope Extension');
-      expect(restrictedNames).not.toContain('Out Of Scope Extension');
-      expect(JSON.stringify(restricted)).not.toContain(outScopeDevice.id);
-
-      // (iii) cross-org: querying with orgId of the other org is denied by canAccessOrg
-      const crossOrgRaw = await withOrgContext(org.id, () =>
-        handler({ orgId: otherOrg.id }, restrictedAuth),
-      );
-      const crossOrg = JSON.parse(crossOrgRaw);
-      expect(crossOrg.error).toBeDefined();
-
-      // (iv) unrestricted caller sees both in-org extensions
-      const unrestrictedAuth = makeAuth(org.id, undefined);
-      const unrestrictedRaw = await withOrgContext(org.id, () => handler({}, unrestrictedAuth));
-      const unrestricted = JSON.parse(unrestrictedRaw);
-      const unrestrictedNames = unrestricted.extensions.map((e: any) => e.name ?? e.extensionId);
-      expect(unrestrictedNames).toContain('In Scope Extension');
-      expect(unrestrictedNames).toContain('Out Of Scope Extension');
-    });
-
-    it('fails closed with empty results when a site-restricted caller has no resolvable org', async () => {
-      const handler = handlerFor(registerBrowserTools, 'get_browser_security');
-      // orgId null, no input.orgId — the site-restriction guard must return
-      // an empty shape without ever issuing a query.
-      const auth = makeAuth(null, [randomUUID()]);
-      const raw = await withNoOrgContext(() => handler({}, auth));
-      const parsed = JSON.parse(raw);
-      expect(parsed).toEqual({
-        summary: { total: 0, low: 0, medium: 0, high: 0, critical: 0, sideloaded: 0 },
-        extensions: [],
-        violations: [],
-      });
-    });
-  });
-
   // ------------------------------------------------------------------
   // get_software_compliance
   // ------------------------------------------------------------------

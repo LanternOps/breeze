@@ -164,7 +164,7 @@ describe('tier-3 approval scope classification', () => {
       'edr_endpoint_action', 'manage_ai_agents',
       // W03 (#6757): whole-tool supervised backstop; all six power actions classified.
       // W04 (#6758): whole-tool supervised backstops; every action classified.
-      'manage_browser_policy', 'manage_device_software', 'manage_hyperv_vm', 'manage_peripheral_policy',
+      'manage_device_software', 'manage_hyperv_vm', 'manage_peripheral_policy',
       'manage_services', 'manage_software_policy', 'manage_startup_items',
       // #8883 W5: whole-tool supervised backstop; create/update/reorder/delete classified.
       'manage_ticket_routing_rules',
@@ -568,10 +568,6 @@ describe('W04 static classes (#6758)', () => {
     ['manage_software_policy', 'create', 3, 'supervised'],
     ['manage_software_policy', 'update', 3, 'supervised'],
     ['manage_software_policy', 'delete', 3, 'supervised'],
-    ['manage_browser_policy', 'list', 1, undefined],
-    ['manage_browser_policy', 'create', 3, 'supervised'],
-    ['manage_browser_policy', 'update', 3, 'supervised'],
-    ['manage_browser_policy', 'apply', 3, 'supervised'],
     ['manage_peripheral_policy', 'create', 3, 'supervised'],
     ['manage_peripheral_policy', 'update', 3, 'supervised'],
     ['manage_peripheral_policy', 'disable', 3, 'supervised'],
@@ -591,13 +587,11 @@ describe('W04 static classes (#6758)', () => {
 
   it('the backstop tools classify every write per action (enumeration, not the whole-tool default)', () => {
     expect(TIER3_SUPERVISED_ACTIONS.manage_software_policy?.sort()).toEqual(['create', 'delete', 'update']);
-    expect(TIER3_SUPERVISED_ACTIONS.manage_browser_policy?.sort()).toEqual(['apply', 'create', 'update']);
     expect(TIER3_SUPERVISED_ACTIONS.manage_peripheral_policy?.sort()).toEqual(['add_exception', 'create', 'disable', 'remove_exception', 'update']);
     expect(TIER3_SUPERVISED_ACTIONS.remediate_sensitive_data?.sort()).toEqual(
       ['accept_risk', 'encrypt', 'false_positive', 'mark_remediated', 'quarantine', 'secure_delete'],
     );
     expect(TIER1_ACTIONS.manage_software_policy?.sort()).toEqual(['get', 'list']);
-    expect(TIER1_ACTIONS.manage_browser_policy).toEqual(['list']);
   });
 
   it('configure_network_baseline moved registry tier 2 → 3 with the whole-tool supervised class (D1)', () => {
@@ -839,7 +833,6 @@ const W04_EXPECTED: Record<string, Record<string, W02Class>> = {
     read_key: 't2', get_value: 't2', set_value: 'supervised', create_key: 'supervised', delete_key: 'supervised',
   },
   manage_software_policy: { list: 't1', get: 't1', create: 'supervised', update: 'supervised', delete: 'supervised' },
-  manage_browser_policy: { list: 't1', create: 'supervised', update: 'supervised', apply: 'supervised' },
   manage_peripheral_policy: {
     create: 'supervised', update: 'supervised', disable: 'supervised', add_exception: 'supervised', remove_exception: 'supervised',
   },
@@ -862,10 +855,10 @@ const W04_COLLECT_EVIDENCE: ReadonlyArray<readonly [readonly string[], W02Class]
 ];
 
 describe('W04 class rows (#6758)', () => {
-  it('covers all 19 W04 tools exactly once', () => {
+  it('covers all 18 W04 tools exactly once', () => {
     const tools = [...Object.keys(W04_EXPECTED), ...Object.keys(W04_WHOLE_TOOL), 'collect_evidence'];
-    expect(new Set(tools).size).toBe(19);
-    expect(tools).toHaveLength(19);
+    expect(new Set(tools).size).toBe(18);
+    expect(tools).toHaveLength(18);
   });
 
   it.each(Object.keys(W04_EXPECTED))('%s: W04_EXPECTED covers exactly the action enum', (tool) => {

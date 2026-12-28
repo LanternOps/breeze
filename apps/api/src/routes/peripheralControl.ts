@@ -193,7 +193,7 @@ function resolveOrgIdForWrite(
 // Postgres RLS does NOT defend it — so a site-restricted org user must not read
 // peripheral/USB events for devices in other sites within the same org.
 // `allowedSiteIds` is only ever set for org-scope users (see permissions.ts), so
-// `orgId` is guaranteed present whenever narrowing applies. Mirrors browserSecurity.ts.
+// `orgId` is guaranteed present whenever narrowing applies. Mirrors sentinelOne.ts.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined,

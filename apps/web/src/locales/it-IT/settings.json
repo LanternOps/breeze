@@ -4341,7 +4341,6 @@
         "get_audit_retention": "Leggere la conservazione del registro di audit",
         "get_backup_health": "Stato dei backup",
         "get_backup_status": "Stato dei backup",
-        "get_browser_security": "Sicurezza del browser",
         "get_catalog_item": "Ricerca di un articolo del catalogo",
         "get_cis_compliance": "Report di conformità CIS",
         "get_cis_device_report": "Report CIS del dispositivo",
@@ -4478,7 +4477,6 @@
         "manage_billing_catalog": "Gestire il listino di fatturazione",
         "manage_billing_profiles": "Gestire i tariffari di fatturazione",
         "manage_billing_settings": "Gestire le impostazioni di fatturazione",
-        "manage_browser_policy": "Gestire le policy del browser",
         "manage_compliance_policies": "Gestire le policy di conformità",
         "manage_configuration_policy": "Gestire le policy di configurazione",
         "manage_contract_documents": "Gestire gli accordi firmati",
@@ -4819,12 +4817,6 @@
           "reporting_totals": "Totali del report di fatturazione",
           "update_org": "Aggiornare le impostazioni di fatturazione dell'organizzazione",
           "update_partner": "Aggiornare le impostazioni di fatturazione del partner"
-        },
-        "manage_browser_policy": {
-          "apply": "Applicare una policy del browser",
-          "create": "Creare una policy del browser",
-          "list": "Elencare le policy del browser",
-          "update": "Aggiornare una policy del browser"
         },
         "manage_compliance_policies": {
           "deactivate": "Disattivare una policy di conformità"
