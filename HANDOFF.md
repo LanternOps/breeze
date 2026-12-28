@@ -18,7 +18,6 @@ None. Two additions that other waves may use:
 
 - W15b was written before its tests. Instead of red-first there are 11 faults put into the code on purpose, see "Seen red".
 - The empty text is also unsure when a source is connected but the viewer is not told how old or complete its sync is (`stale` or `partial` null). The plan names only `connected: null`.
-- `findingColumns.tsx` is a file of its own beside `FindingList.tsx`.
 - "Open" is drawn as on without being in the filter: the list hands the bar a view of its filter with that condition added. Taking it out asks for all four states.
 - The provider card also shows customers with an old, a failed or a first sync still to come, each only above zero.
 - The server's coverage notes are English sentences; the overview shows one translated sentence instead.
