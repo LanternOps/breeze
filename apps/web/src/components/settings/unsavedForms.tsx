@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { replaceUrl } from '@/lib/replaceUrl';
+import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
+import { claimHashChange } from '@/lib/samePageHistory';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { useDiscardGuard } from './useDiscardGuard';
 
@@ -48,33 +49,35 @@ export function useUnsavedForms(options: {
       confirmLabel: t('discardChanges.confirm'),
     },
   });
+  // The hash whose change of view was confirmed.
+  const confirmed = useRef<string | null>(null);
   const leaveView = (changeView: () => void) => {
-    change.current = changeView;
+    change.current = () => {
+      const { hash } = window.location;
+      changeView();
+      // The browser reports it later, maybe before the cards have signed off: not a second question.
+      if (window.location.hash !== hash) confirmed.current = window.location.hash;
+    };
     requestClose();
   };
 
   const latest = useRef({ ...options, dirty: dirtyForms.length > 0, leaveView });
   latest.current = { ...options, dirty: dirtyForms.length > 0, leaveView };
-  // The hash whose change of view was confirmed.
-  const confirmed = useRef<string | null>(null);
-  useEffect(() => {
-    // Capture: before the hash hooks of the page adopt the new hash.
-    const onHashChange = (event: HashChangeEvent) => {
-      const { hash } = window.location;
-      const { view, viewOf, dirty, leaveView: leave } = latest.current;
-      const isConfirmed = confirmed.current === hash;
-      confirmed.current = null;
-      if (isConfirmed || !dirty || !viewOf || viewOf(hash.replace(/^#/, '')) === view) return;
-      event.stopImmediatePropagation();
-      replaceUrl(event.oldURL);
-      leave(() => {
-        confirmed.current = hash;
-        window.location.hash = hash;
-      });
-    };
-    window.addEventListener('hashchange', onHashChange, true);
-    return () => window.removeEventListener('hashchange', onHashChange, true);
-  }, []);
+  // A claim: before the page adopts the new hash, and the cards with their edits are gone.
+  useEffect(() => claimHashChange((event) => {
+    const { hash } = window.location;
+    const { view, viewOf, dirty, leaveView: leave } = latest.current;
+    const isConfirmed = confirmed.current === hash;
+    confirmed.current = null;
+    if (isConfirmed || !dirty || !viewOf || viewOf(hash.replace(/^#/, '')) === view) return false;
+    // A hash that was written plainly made an entry without the router's state.
+    seedRouterHistoryState();
+    replaceUrl(event.oldURL);
+    leave(() => {
+      window.location.hash = hash;
+    });
+    return true;
+  }), []);
 
   return { register, leaveView, leaveViewDialog: discardDialog };
 }
