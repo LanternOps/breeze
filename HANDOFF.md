@@ -1,74 +1,57 @@
-# Handoff: #15470, a CIS fix stays "in progress"
+# Round 2
 
-- PR: #15495, https://github.com/LanternOps/breeze/pull/15495 (branch `fix/15470-cis-fix-settles`, base `main`, open, not merged)
-- `origin/main` had not moved at the last push, so there is no merge commit.
-- No migration.
+PR #15495, https://github.com/LanternOps/breeze/pull/15495, branch `fix/15470-cis-fix-settles`, open, not merged. Last commit `b9539a47cb`. No migration.
 
-## Answers the brief asks for
+## Changes
 
-- **Premise:** holds. 22 of the first 28 integration tests failed on the old code, for the expected reason.
-- **Claim-time check:** `apply_cis_remediation` is registered in `DEVICE_ACTION_REVALIDATED_TYPES` (and `REVALIDATION_REQUIRED_TYPES`). The assistant's path still works; there is a test for it.
-- **Web page:** `CisRemediationsTab` does not read `details` and shows no failure reason today, not even one from the agent. So nothing was built. The new text is in the API as `details.error`.
-- **A new fix after a failed one:** can be requested. The request route does not look at earlier actions for the same check. A test covers dispatching a second one.
-- **Docs:** `cis-hardening.mdx` has a short section on offline devices, and new wording for the `in_progress` and `failed` rows. `apps/api/src/data/docsIndex.json` was regenerated from it with its script.
-
-## Behaviour beyond the letter of the brief
-
-- A command cancelled after delivery (suspension, offboarding) gives "Cancelled after the device received it (reason). The change may have been applied; run a scan to check."
-- `propagateTimedOutDeviceCommand` has a new optional `neverDelivered`. A row without `deliver_by` that was never claimed ends on the execution clock, so the kind of timeout alone would give the wrong text.
-- If the command row is gone, the repair pass closes the action at once with the "did not report a result" text.
-
-## Review summary
-
-Reviewer: one in-session subagent, one round. No blockers.
-
-Fixed: the text for a cancel after delivery; `completedAt` in the repair pass; two missing tests; the docs `failed` row.
-
-Not changed: see "Decisions for the owner", and:
-- 100 actions that fail to close on every run could hold up the repair pass; the neighbouring pass has the same limit.
-- A claim-time cancel locks the command, then the action. An organization move locks them the other way round. The result handler already uses the same order as the cancel. A deadlock is inferred from reading, not reproduced.
+1. **Approver check at the claim.** `apply_cis_remediation` has its own revalidation, `revalidateCisRemediation` in `services/deviceActionCommandRevalidation.ts`: the requester check first, unchanged, then the approver of the action in `payload.actionId`, which must be on this command and this device.
+   - The approver needs two reads: the resolver for permissions does not look at whether the user is active, so the "is active" resolver is asked as well. `resolveRequesterActive` is exported for that.
+   - The new cancel reason is `approver_not_authorized`. Text on the action: "Cancelled before the device received it: no active approver of this fix holds devices:execute for this device, its organization or its site". It is also true for an action without an approver.
+   - All reads are on the claim's own connection, no Redis. In the agent's organization context the action is readable; a partner technician is resolved through the two resolvers (tested on the heartbeat claim).
+   - A read that fails with an error holds the command for the next claim, as for every other claim check. An action that is not found, or has no approver, is cancelled.
+   - Same person for both: read once.
+2. **Primary key.** `settleCisRemediationWithoutResult` takes `actionId` from the payload (reaper, cancel) or the row (repair). The `command_id` and `in_progress` conditions stay. Without a valid id it uses `command_id` alone.
+3. **Docs.** The offline paragraph names the approver, and has the sentence on baselines and later scans. Checked in the code first: only the approve route, the dispatch job, the result handler and the settle write to an action, and nothing cancels its command when a baseline or scan result changes. `docsIndex.json` regenerated.
+4. **Merges.** `origin/main` merged twice, because it moved during the checks. One conflict, in the reaper's list of passes: both sides added one, both are kept.
+5. `commandDispatch.registrations.test.ts` pins which check each type has; it now expects the new one.
 
 ## Checks
 
+After the last merge:
+
 | Check | Result |
 |---|---|
-| New integration file | 31 passed |
-| Named integration suites, plus claim-cancel audit and requester-on-delivery | 17 files, 394 passed (before the review fixes) |
-| Named API unit suites | 63 files, 2,682 passed (before the review fixes) |
-| The 26 affected API unit files, after the review fixes | 390 passed |
-| API contract tests | 290 files, 9,585 passed, 3 skipped |
-| Web `cisHardening` and one other named suite | 12 files, 141 passed |
-| `deviceActionCommandRevalidation.test.ts` and eslint on its source, after the last commit (comment only) | 27 passed; lint clean |
+| Integration file of this PR | 57 passed (part of the next line) |
+| Integration suites that name the listed modules, plus claim-cancel audit, requester-on-delivery and late patch result | 13 files, 254 passed |
+| API unit suites that name the listed modules, plus reaper, cancel and settled patch suites | 61 files, 1,433 passed |
+| `npx vitest run contract` | 290 files, 9,589 passed, 3 skipped |
+
+After the first merge, not repeated after the second:
+
+| Check | Result |
+|---|---|
+| `pnpm test:docs-automation` | 6 passed |
 | `pnpm pre-pr` | 58 passed, 1 failed: `typecheck @breeze/api` was killed for lack of memory. No result; left to CI |
 
 ## Seen red
 
-- First round, before the implementation: 22 failed, 6 passed.
-- Second round, before the review fixes: 7 failed, 24 passed.
-- 12 deliberate breaks, each caught and reverted (failed tests in brackets): no status guard (3), no `command_id` match (2), `details` replaced (7), `neverDelivered` ignored (1), no approval limit (1), approval limit only (1), no grace period (1), repair ignores running commands (1), newest first (1), missing command row skipped (1), requester check off (5), result handler limited to `in_progress` (1).
-
-## Refused calls
-
-None of the REST writes was refused.
+- Before the change: 18 of the 57 integration tests failed, for the expected reasons (the command was delivered, or the wrong action was closed).
+- 10 deliberate breaks, each caught and reverted (failed tests in brackets): no active check (3), no permission check (8), action not matched to the command (1), action without approver delivered (4), bad payload delivered (2), requester result ignored (2), same person read twice (1), settle ignores the action id (1), settle without the command condition (2), settle without the id check (5).
 
 ## Not verified
 
 - The API typecheck.
-- The whole API and web unit suites, the `rls-coverage` config, and the other integration suites.
+- The whole API and web unit suites, the `rls-coverage` config and the other integration suites.
 - CI on the PR: not watched.
-- A real agent, a real offline device, the web page in a browser.
-- The repair pass on a large table.
-- The combined integration run was not repeated after the review fixes.
+- A real agent or a real offline device.
+- No second reviewer read the round 2 changes.
 
-## Decisions for the owner
+## For the owner
 
-1. **Index.** `cis_remediation_actions` has no index that leads with `command_id`. A partial index on `(command_id) WHERE status = 'in_progress'` would serve both the close and the repair. It needs a migration, so it is not in this PR. Recommended if the table gets large.
-2. **Platform admin without a membership.** A CIS fix requested by one is treated at claim like the other device actions, such as reboot: it is cancelled. Kept the same for consistency.
-3. **The "did not check in in time. Nothing was changed." text.** Used as the brief gives it. It can be inexact in rare cases: the device did check in but the command was held until its deadline, or a send reported as failed did reach the device. A real answer that arrives later still wins.
-4. **Failure reason in the web page.** None is shown today. Worth a follow-up.
-
-One private note for the orchestrator: look at `apps/api/src/jobs/cisJobs.ts`.
+- The approver is judged by the same rule as the requester. Someone with both an organization role and a partner role is judged on the organization role at the claim. Dispatch accepts either role, so such an approver can pass at dispatch and be refused at the claim.
+- The index on `command_id` from round 1 is no longer needed for closing an action. The fallback, for a payload without a valid id, still scans.
+- `docsIndex.json`: a full regeneration on the merged tree also adds a section from another change on `main`. That is left out of this PR.
 
 ## Release note
 
-A CIS fix no longer stays "in progress" when its device never answers: it closes as failed or cancelled with a reason, and fixes that were already stuck are closed too. An offline device can now receive an approved fix for up to 7 days after the approval.
+A CIS fix no longer stays "in progress" when its device never answers: it closes as failed or cancelled with a reason, and fixes that were already stuck are closed too. An offline device can receive an approved fix for up to 7 days after the approval, as long as the people who requested and approved it may still do so.
