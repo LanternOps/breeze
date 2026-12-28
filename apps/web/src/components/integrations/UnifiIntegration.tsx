@@ -48,6 +48,7 @@ export default function UnifiIntegration() {
     translateDeviceStatus,
     collectorDrafts,
     savingCollector,
+    removingCollector,
     selfHostedCollectors,
     controllerSites,
     controllerDraft,
@@ -72,6 +73,7 @@ export default function UnifiIntegration() {
     handleRegisterController,
     handleSaveControllerMappings,
     handleSaveCollector,
+    handleRemoveCollector,
     handleLoadTelemetry,
     handleConnect,
     handleConnectSelfHosted,
@@ -259,6 +261,8 @@ export default function UnifiIntegration() {
           savingCollector={savingCollector}
           updateDraft={updateDraft}
           onSaveCollector={handleSaveCollector}
+          removingCollector={removingCollector}
+          onRemoveCollector={handleRemoveCollector}
         />
       )}
 

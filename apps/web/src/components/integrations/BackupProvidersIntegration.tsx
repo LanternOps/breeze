@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HardDrive, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -12,6 +12,7 @@ import BackupProviderConnectionCard, {
 } from "./BackupProviderConnectionCard";
 import BackupProviderCustomerMapping, { type BackupProviderCustomer } from "./BackupProviderCustomerMapping";
 import { BACKUP_PROVIDER_FORMS, canSubmitCreate, createCredentials, getBackupProviderForm } from "./backupProviderForms";
+import { Dialog } from "../shared/Dialog";
 import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
@@ -41,14 +42,21 @@ export default function BackupProvidersIntegration() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const loadSeq = useRef(0);
+  const customerSeq = useRef<Record<string, number>>({});
+
   // A failed read is never an empty list: an empty grid reads as "nothing to
   // map", a false all-clear.
   const loadCustomers = useCallback(async (connectionId: string) => {
+    const seq = (customerSeq.current[connectionId] ?? 0) + 1;
+    customerSeq.current[connectionId] = seq;
+    const isNewest = () => customerSeq.current[connectionId] === seq;
     setRetrying((r) => ({ ...r, [connectionId]: true }));
     let error: LoadError | null = null;
     try {
       const res = await fetchWithAuth(`/backup/providers/connections/${connectionId}/customers`);
       const body = await res.json().catch(() => null);
+      if (!isNewest()) return;
       if (res.ok && Array.isArray(body?.data)) {
         setCustomers((c) => ({ ...c, [connectionId]: body.data }));
       } else {
@@ -58,31 +66,36 @@ export default function BackupProvidersIntegration() {
       console.error("[BackupProvidersIntegration] customers:", err);
       error = loadErrorFromThrown(err);
     }
+    if (!isNewest()) return;
     setCustomerErrors((e) => ({ ...e, [connectionId]: error }));
     setRetrying((r) => ({ ...r, [connectionId]: false }));
   }, []);
 
+  // The spinner is for the first read only (`loading` starts true): a later one
+  // keeps the cards mounted, and with them what was typed into them.
   const load = useCallback(async () => {
     if (isOrgScoped) return;
-    setLoading(true);
-    setLoadError(null);
+    const seq = ++loadSeq.current;
     try {
       const response = await fetchWithAuth("/backup/providers/connections");
       if (!response.ok) throw new Error(`${response.status}`);
       const payload = await response.json();
+      if (seq !== loadSeq.current) return;
       const rows: BackupProviderConnection[] = Array.isArray(payload?.data) ? payload.data : [];
       setConnections(rows);
+      setLoadError(null);
 
       // Each connection answers for itself: one that fails keeps its own error.
       await Promise.all(rows.map((row) => loadCustomers(row.id)));
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       console.error("[BackupProvidersIntegration] load:", err);
       // Never fall through to the empty state: "no provider connected" and
       // "we could not ask" are different facts, and only one of them is an
       // all-clear.
       setLoadError(t("backupProviders.errorLoad"));
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [isOrgScoped, loadCustomers, t]);
 
@@ -126,6 +139,8 @@ export default function BackupProvidersIntegration() {
       </p>
     );
   }
+
+  const testTitle = testResult?.success ? t("backupProviders.testSuccess") : t("backupProviders.testFailed");
 
   return (
     <div className="space-y-6">
@@ -261,11 +276,9 @@ export default function BackupProvidersIntegration() {
       )}
 
       {testResult && (
-        <div data-testid="backup-test-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
-            <h3 className="text-lg font-semibold">
-              {testResult.success ? t("backupProviders.testSuccess") : t("backupProviders.testFailed")}
-            </h3>
+        <Dialog open onClose={() => setTestResult(null)} title={testTitle} labelledBy="backup-test-modal-title" className="p-6">
+          <div data-testid="backup-test-modal">
+            <h3 id="backup-test-modal-title" className="text-lg font-semibold">{testTitle}</h3>
             {testResult.success ? (
               <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
                 <p>{t("backupProviders.testSignedIn", { name: testResult.rootName ?? "" })}</p>
@@ -273,7 +286,7 @@ export default function BackupProvidersIntegration() {
               </div>
             ) : (
               <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-                <p>{testResult.error ?? testResult.message}</p>
+                <p className="break-words">{testResult.error ?? testResult.message}</p>
                 <p className="mt-2 text-muted-foreground">{t(/* i18n-dynamic */ getBackupProviderForm(testResult.provider).helpKey)}</p>
               </div>
             )}
@@ -283,7 +296,7 @@ export default function BackupProvidersIntegration() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );
