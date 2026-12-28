@@ -3573,6 +3573,14 @@
     "notConfigured": "Não configurado",
     "notLinked": "Ainda não vinculado a um dispositivo gerenciado.",
     "openWebUi": "Abrir interface web",
+    "webPages": {
+      "none": "Nenhuma página web foi encontrada neste dispositivo",
+      "unchecked": "Ainda não foi verificado se este dispositivo tem páginas web",
+      "notConfirmed": "A verificação não conferiu se uma página web responde nesta porta.",
+      "notVerified": "Não foi possível verificar o certificado deste dispositivo para este endereço. Para conectar, marque a caixa abaixo.",
+      "otherPort": "Outra porta",
+      "otherPortHint": "Abrir uma página web em uma porta que a verificação não cobre"
+    },
     "ports": {
       "insecure": "Não criptografado",
       "insecureHint": "Este serviço envia credenciais em texto simples. Desative-o no dispositivo, se possível.",

@@ -503,6 +503,7 @@ describe('POST /devices/query: network and manual asset classes (W3a1)', () => {
       orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'printer-host', label: 'Lobby printer', ipAddress: '10.200.0.7',
       macAddress: 'aa:bb:cc:dd:ee:ff', manufacturer: 'Acme', model: 'P-1', source: 'scan', tags: ['floor-1'],
       isOnline: true, statusObservedAt: observed, statusSource: 'scan', lastSeenAt: observed,
+      openPorts: [{ port: 9100, service: 'jetdirect' }, { port: 80, service: 'http' }],
     }]);
     const [man] = await insertManualAssets([{
       orgId: f.p1.orgB, siteId: f.p1.siteB1, name: 'Spare laptop', serialNumber: 'SN-1', assetTag: 'TAG-1', location: 'Store room',
@@ -518,6 +519,7 @@ describe('POST /devices/query: network and manual asset classes (W3a1)', () => {
       rowId: `network:${net}`, class: 'network', orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'Lobby printer',
       displayName: 'Lobby printer', status: 'online', lanIp: '10.200.0.7', wanIp: null, macAddress: 'aa:bb:cc:dd:ee:ff',
       manufacturer: 'Acme', model: 'P-1', source: 'scan', assetType: 'printer', tags: ['floor-1'], agentId: null, os: null,
+      webPages: [{ port: 80, scheme: 'http', confirmed: false }],
     });
     expect(network.orgName).toEqual(expect.any(String));
     expect(network.lastSeenAt).toBe(observed.toISOString());
