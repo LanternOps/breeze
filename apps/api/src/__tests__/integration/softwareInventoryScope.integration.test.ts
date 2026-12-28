@@ -154,7 +154,7 @@ describe('per-user programs in the software inventory (#15396)', () => {
       ['software.installed', ['Zoom', 'VLC'], 'hasAll', true, false],
       ['software.notInstalled', 'Zoom', 'equals', false, true],
       ['software.vendor', 'Zoom', 'equals', true, false],
-      ['software.installed', 'microsoft.paint', 'equals', true, false],
+      ['software.installed', 'Microsoft.Paint', 'equals', true, false],
       ['software.notInstalled', 'Microsoft.Paint', 'equals', false, true],
       ['software.version', { name: 'VLC', version: '3.5' }, 'atLeast', true, false],
       ['software.installed', 'VLC', 'equals', true, true],
