@@ -1,3 +1,5 @@
+// First: a stop request is answered from here on. #15349.
+import { startupStopGuard } from './config/stopWhileStarting';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ quiet: true });
 // Canonicalize NODE_ENV before any module reads it (some routes/services gate
@@ -1873,6 +1875,9 @@ function installSignalHandlers(): void {
   };
   process.once('SIGINT', () => onSignal('SIGINT'));
   process.once('SIGTERM', () => onSignal('SIGTERM'));
+  // A stop that came during the start (#15349).
+  const waiting = startupStopGuard.handOver();
+  if (waiting) onSignal(waiting);
 
   // Guard against unhandled rejections from the Claude Agent SDK's
   // fire-and-forget handleControlRequest. When a session is closed while
@@ -2354,6 +2359,7 @@ async function bootstrap(): Promise<void> {
   // detached startup tasks launched below run under withoutAutoPrepareCounting.
   // A no-op when the flag is off.
   startAutoPrepareCounting();
+  startupStopGuard.finishBootBeforeStop();
   server = serve({
     fetch: app.fetch,
     port
