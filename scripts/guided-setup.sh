@@ -3465,21 +3465,24 @@ is_bootstrap_env_key() {
   return 1
 }
 
-env_active_keys() {
-  local file="$1"
+# Prints the keys set in SOURCE whose lines differ in CANDIDATE. A key with the same
+# lines in both has the same value, so only these need reading back one by one.
+env_changed_keys() {
+  local source="$1" candidate="$2"
   awk '
-    function parse_active_key(line, normalized, parts) {
-      normalized = line
-      sub(/^[[:space:]]+/, "", normalized)
-      if (normalized !~ /^[A-Za-z_][A-Za-z0-9_]*=/) return ""
-      split(normalized, parts, "=")
-      return parts[1]
+    /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=/ {
+      key = $0
+      sub(/^[[:space:]]+/, "", key)
+      sub(/=.*/, "", key)
+      if (FILENAME == ARGV[1]) {
+        if (!(key in old)) order[++n] = key
+        old[key] = old[key] $0 "\n"
+      } else {
+        new[key] = new[key] $0 "\n"
+      }
     }
-    {
-      key = parse_active_key($0)
-      if (key != "" && !seen[key]++) print key
-    }
-  ' "${file}"
+    END { for (i = 1; i <= n; i++) if (old[order[i]] != new[order[i]]) print order[i] }
+  ' "${source}" "${candidate}"
 }
 
 env_file_value() {
@@ -3527,8 +3530,8 @@ validate_env_rewrite_candidate() {
     return 1
   fi
 
-  if ! keys="$(env_active_keys "${source}")"; then
-    warn "Could not read existing keys from ${source}."
+  if ! keys="$(env_changed_keys "${source}" "${candidate}")"; then
+    warn "Could not compare the keys of ${source}."
     return 1
   fi
 
@@ -3602,8 +3605,8 @@ validate_set_env_candidate() {
     return 1
   fi
 
-  if ! keys="$(env_active_keys "${source}")"; then
-    warn "Could not read existing keys from ${source}."
+  if ! keys="$(env_changed_keys "${source}" "${candidate}")"; then
+    warn "Could not compare the keys of ${source}."
     return 1
   fi
 
