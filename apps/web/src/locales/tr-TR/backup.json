@@ -213,7 +213,6 @@
     "storageUsageTrendByProviderOverTime": "Zaman içinde sağlayıcıya göre depolama kullanım eğilimi",
     "providerUsageHistoryChart": "Sağlayıcı kullanım geçmişi tablosu",
     "total": "Toplam",
-    "backupOverview": "Yedeklemeye Genel Bakış",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Koruma kapsamını, depolama eğilimlerini ve son etkinlikleri izleyin.",
     "runAllBackups": "Tüm yedeklemeleri çalıştır",
     "noBackupMetricsYetConfigureABackupPolicy": "Henüz yedekleme ölçümü yok. Koruma kapsamını izlemeye başlamak için bir yedekleme ilkesi yapılandırın.",

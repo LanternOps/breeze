@@ -473,7 +473,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
       <MaturityBadge feature="backup_mssql" variant="banner" disclaimer={t('mssqlDashboard.earlyAccess')} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-foreground">{t('mssqlDashboard.sqlServerBackup')}</h2>
+          <h2 className="text-lg font-semibold text-foreground">{t('mssqlDashboard.sqlServerBackup')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('mssqlDashboard.manageMssqlInstancesDatabasesAndBackupChains')} </p>
         </div>
