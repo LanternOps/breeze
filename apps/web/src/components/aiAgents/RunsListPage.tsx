@@ -7,6 +7,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency } from '@/lib/i18n/format';
 import { formatTimeAgo } from '@/lib/formatTime';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
@@ -16,6 +17,7 @@ import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import ReadFailed from '../shared/ReadFailed';
+import { LinkOrganizationNotice, OrganizationRefused, useOrganizationRefused } from './LinkOrganization';
 import { OrganizationFilter, useOrganizationFilter } from './OrganizationFilter';
 import { RunTrigger } from './RunTrigger';
 import { replaceUrl } from '../../lib/replaceUrl';
@@ -556,6 +558,8 @@ export default function RunsListPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string>();
+  /** The HTTP status of the refusal that `error` speaks of. */
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string>();
   const [nextCursor, setNextCursor] = useState<string | null>(null);
 
@@ -563,6 +567,7 @@ export default function RunsListPage() {
   const [statusFilter, setStatusFilter] = useState<AiAgentRunStatus | ''>('');
   const [askedOrg, setAskedOrg] = useState('');
   const orgFilter = useOrganizationFilter(askedOrg);
+  const orgRefused = useOrganizationRefused(orgFilter, errorStatus);
   const hasActiveFilter = Boolean(agentFilter || statusFilter || orgFilter);
 
   const changeFilters = useCallback((agentId: string, status: AiAgentRunStatus | '', orgId: string) => {
@@ -571,6 +576,13 @@ export default function RunsListPage() {
     setAskedOrg(orgId);
     writeFiltersToLocation(agentId, status, orgId);
   }, []);
+  // A switch to the organization of the link is a step into that link: its other filters stay.
+  useEffect(() => keepHashAcrossOrgSwitch(() => {
+    const orgId = parseOrgFromLocation();
+    return orgId && orgId === useOrgStore.getState().currentOrgId
+      ? writeHashKeys(window.location.hash, { org: null }, [])
+      : null;
+  }), []);
   const clearFilters = useCallback(() => changeFilters('', '', ''), [changeFilters]);
 
   // When the shown runs were last read, and whether a live update failed since.
@@ -698,8 +710,8 @@ export default function RunsListPage() {
   useEffect(() => {
     if (!agentsLoaded || !agentFilter) return;
     if (agents.some((agent) => agent.id === agentFilter)) return;
-    changeFilters('', statusFilter, orgFilter);
-  }, [agentsLoaded, agents, agentFilter, statusFilter, orgFilter, changeFilters]);
+    changeFilters('', statusFilter, askedOrg);
+  }, [agentsLoaded, agents, agentFilter, statusFilter, askedOrg, changeFilters]);
 
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
@@ -718,6 +730,7 @@ export default function RunsListPage() {
       } else {
         setLoading(true);
         setError(undefined);
+        setErrorStatus(null);
         setLoadMoreError(undefined);
       }
       try {
@@ -736,7 +749,10 @@ export default function RunsListPage() {
             ? stableT('aiAgentsPage.runs.errors.loadMore')
             : stableT('aiAgentsPage.runs.errors.load', { status: response.status });
           if (append) setLoadMoreError(message);
-          else setError(message);
+          else {
+            setError(message);
+            setErrorStatus(response.status);
+          }
           return;
         }
         const body = (await response.json()) as Partial<RunsResponse>;
@@ -937,7 +953,7 @@ export default function RunsListPage() {
                 data-testid="runs-list-filter-agent"
                 aria-label={t('aiAgentsPage.runs.filters.agent')}
                 value={agentFilter}
-                onChange={(event) => changeFilters(event.target.value, statusFilter, orgFilter)}
+                onChange={(event) => changeFilters(event.target.value, statusFilter, askedOrg)}
                 className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">{t('aiAgentsPage.runs.filters.allAgents')}</option>
@@ -966,7 +982,7 @@ export default function RunsListPage() {
                 data-testid="runs-list-filter-status"
                 aria-label={t('aiAgentsPage.runs.filters.status')}
                 value={statusFilter}
-                onChange={(event) => changeFilters(agentFilter, event.target.value as AiAgentRunStatus | '', orgFilter)}
+                onChange={(event) => changeFilters(agentFilter, event.target.value as AiAgentRunStatus | '', askedOrg)}
                 className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">{t('aiAgentsPage.runs.filters.allStatuses')}</option>
@@ -1024,7 +1040,17 @@ export default function RunsListPage() {
         </p>
       )}
 
-      {!loading && error && (
+      <LinkOrganizationNotice
+        orgId={askedOrg}
+        onStay={() => changeFilters(agentFilter, statusFilter, '')}
+        testId="runs-list-link-org"
+      />
+
+      {!loading && error && orgRefused && (
+        <OrganizationRefused onClear={() => changeFilters(agentFilter, statusFilter, '')} testId="runs-list-org-refused" />
+      )}
+
+      {!loading && error && !orgRefused && (
         <div
           data-testid="runs-list-error"
           className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center"

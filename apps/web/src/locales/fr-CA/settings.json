@@ -3,6 +3,14 @@
     "live": {
       "label": "Mise à jour en direct"
     },
+    "organization": {
+      "refused": "Cette organisation ne peut pas être affichée.",
+      "showAll": "Afficher toutes les organisations",
+      "otherInLink": "Ce lien concerne {{linked}}, mais {{current}} est sélectionnée dans l'en-tête. Vous voyez {{current}}.",
+      "unknownInLink": "Ce lien concerne une organisation que vous ne pouvez pas voir. Vous voyez {{current}}, sélectionnée dans l'en-tête.",
+      "switchTo": "Passer à {{name}}",
+      "stay": "Rester sur {{name}}"
+    },
     "list": {
       "clearFilters": "Effacer les filtres",
       "emptyDescription": "Les exécutions déclenchées par des alertes, des horaires, des billets et des actions manuelles apparaîtront ici une fois qu'un agent les aura exécutées.",

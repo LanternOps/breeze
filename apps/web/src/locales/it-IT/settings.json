@@ -3,6 +3,14 @@
     "live": {
       "label": "Aggiornamento in tempo reale"
     },
+    "organization": {
+      "refused": "Questa organizzazione non può essere mostrata.",
+      "showAll": "Mostra tutte le organizzazioni",
+      "otherInLink": "Questo link riguarda {{linked}}, ma nell'intestazione è selezionata {{current}}. Stai vedendo {{current}}.",
+      "unknownInLink": "Questo link riguarda un'organizzazione che non puoi vedere. Stai vedendo {{current}}, selezionata nell'intestazione.",
+      "switchTo": "Passa a {{name}}",
+      "stay": "Resta su {{name}}"
+    },
     "list": {
       "clearFilters": "Cancella filtri",
       "emptyDescription": "Le esecuzioni attivate da avvisi, pianificazioni, ticket e azioni manuali appariranno qui una volta che un agente le avrà eseguite.",

@@ -3,6 +3,14 @@
     "live": {
       "label": "Atualizando ao vivo"
     },
+    "organization": {
+      "refused": "Esta organização não pode ser exibida.",
+      "showAll": "Mostrar todas as organizações",
+      "otherInLink": "Este link é de {{linked}}, mas {{current}} está selecionada no cabeçalho. Você está vendo {{current}}.",
+      "unknownInLink": "Este link é de uma organização que você não pode ver. Você está vendo {{current}}, selecionada no cabeçalho.",
+      "switchTo": "Mudar para {{name}}",
+      "stay": "Continuar em {{name}}"
+    },
     "list": {
       "clearFilters": "Limpar filtros",
       "emptyDescription": "As execuções acionadas por alertas, agendamentos, tickets e ações manuais aparecerão aqui assim que um agente as executar.",

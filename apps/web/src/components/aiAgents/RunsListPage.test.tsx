@@ -10,8 +10,11 @@ let mockCurrentOrgId: string | null = 'org-1';
 let mockAllOrgs = false;
 const mockOrganizations = [{ id: 'org-2', name: 'Zenith Dental' }, { id: 'org-1', name: 'Acme Corp' }];
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: unknown) => unknown) =>
-    selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockAllOrgs, organizations: mockOrganizations, organizationsLoaded: true, error: null }),
+  useOrgStore: Object.assign(
+    (selector: (s: unknown) => unknown) =>
+      selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockAllOrgs, organizations: mockOrganizations, organizationsLoaded: true, error: null }),
+    { getState: () => ({ currentOrgId: mockCurrentOrgId }) },
+  ),
 }));
 
 // #12951: the Stop control is offered only to a viewer with `ai_agents:write`.
@@ -26,9 +29,16 @@ vi.mock('../shared/Toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../shared/Toast')>()),
   showToast: vi.fn(),
 }));
+const applyOrgSwitchMock = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: applyOrgSwitchMock,
+}));
 
 import RunsListPage from './RunsListPage';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { fetchWithAuth } from '../../stores/auth';
+import germanSettings from '../../locales/de-DE/settings.json';
 import { showToast } from '../shared/Toast';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -1408,13 +1418,121 @@ describe('RunsListPage organization filter', () => {
     expect(select).toHaveValue('');
   });
 
-  it('opens with the organization of the address, and says when it is not one the reader knows', async () => {
-    window.history.pushState({}, '', '/ai-agents/runs#org=org-9');
+  it('opens with the organization of the address', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
     mockEndpoints({ runs: [] });
     render(<RunsListPage />);
-    expect(await screen.findByTestId('runs-list-filter-org')).toHaveDisplayValue('Unknown organization');
-    expect(runsUrls()[0]).toBe('/ai/agents/runs?limit=25&orgId=org-9');
+    expect(await screen.findByTestId('runs-list-filter-org')).toHaveDisplayValue('Zenith Dental');
+    expect(runsUrls()[0]).toBe('/ai/agents/runs?limit=25&orgId=org-2');
     expect(await screen.findByTestId('runs-list-empty')).toHaveTextContent('No runs match these filters. Change or clear the filters.');
+  });
+
+  it.each([
+    ['one the person may not see', 'org-9', 403, { error: 'Access to this organization denied' }],
+    ['a malformed one', 'x', 400, { success: false, error: { name: 'ZodError' } }],
+  ])('says that the organization of the address cannot be shown, and clears it: %s', async (_case, org, status, body) => {
+    window.history.pushState({}, '', `/ai-agents/runs#status=failed&org=${org}`);
+    fetchMock.mockImplementation(async (url) => {
+      if (!String(url).startsWith('/ai/agents/runs')) return json({ data: [{ id: 'a1', name: 'Triage', kind: 'triage' }] });
+      return String(url).includes('orgId=') ? json(body, false, status) : json({ data: [RUN_2], nextCursor: null });
+    });
+    render(<RunsListPage />);
+    const refused = await screen.findByTestId('runs-list-org-refused');
+    expect(refused).toHaveTextContent('This organization cannot be shown.');
+    expect(refused).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('runs-list-filter-org')).toHaveDisplayValue('Unknown organization');
+    expect(screen.queryByTestId('runs-list-error')).toBeNull();
+    fireEvent.click(within(refused).getByRole('button', { name: 'Show all organizations' }));
+    await screen.findByTestId('runs-list-row-run-2');
+    expect(window.location.hash).toBe('#status=failed');
+  });
+
+  it('a refusal that is not about the organization keeps its own message', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
+    mockEndpoints({ runsOk: false, runsStatus: 403 });
+    render(<RunsListPage />);
+    expect(await screen.findByTestId('runs-list-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('runs-list-org-refused')).toBeNull();
+  });
+
+  it('keeps the organization when the agent changes, and agent and status when the organization changes', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#status=failed&org=org-2');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await screen.findByRole('option', { name: 'Triage' });
+    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: 'a1' } });
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&agentId=a1&status=failed&orgId=org-2'));
+    fireEvent.change(screen.getByTestId('runs-list-filter-org'), { target: { value: 'org-1' } });
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&agentId=a1&status=failed&orgId=org-1'));
+    expect(Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))).toEqual({ agent: 'a1', status: 'failed', org: 'org-1' });
+  });
+
+  it('keeps the organization when an agent that is gone is dropped', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&org=org-2');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(window.location.hash).toBe('#org=org-2'));
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
+  });
+
+  it('follows the organization of the address', async () => {
+    mockEndpoints();
+    render(<RunsListPage />);
+    await screen.findByTestId('runs-list-row-run-1');
+    window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
+    fireEvent(window, new Event('hashchange'));
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
+    expect(screen.getByTestId('runs-list-filter-org')).toHaveValue('org-2');
+  });
+
+  describe('a link for another organization than the one of the header', () => {
+    beforeEach(() => {
+      mockCurrentOrgId = 'org-1';
+      mockAllOrgs = false;
+      applyOrgSwitchMock.mockClear();
+      mockEndpoints();
+    });
+
+    it('says whose runs are shown, and switches to the organization of the link with its other filters', async () => {
+      window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&status=failed&org=org-2');
+      render(<RunsListPage />);
+      await screen.findByTestId('runs-list-row-run-1');
+      // Also after the agent that is gone was dropped from the address.
+      await waitFor(() => expect(window.location.hash).toBe('#status=failed&org=org-2'));
+      const note = screen.getByTestId('runs-list-link-org');
+      expect(note).toHaveTextContent('This link is for Zenith Dental, but Acme Corp is selected in the header. You see Acme Corp.');
+      fireEvent.click(within(note).getByRole('button', { name: 'Switch to Zenith Dental' }));
+      expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-2', 'Switched to Zenith Dental');
+      // Any other organization of the header drops the filters, as before.
+      expect(orgSwitchKeptHash()).toBeNull();
+      mockCurrentOrgId = 'org-2';
+      expect(orgSwitchKeptHash()).toBe('status=failed');
+    });
+
+    it('offers no switch to an organization that the person cannot see, and lets them stay', async () => {
+      window.history.pushState({}, '', '/ai-agents/runs#org=org-9');
+      render(<RunsListPage />);
+      const note = await screen.findByTestId('runs-list-link-org');
+      expect(note).toHaveTextContent('This link is for an organization that you cannot see. You see Acme Corp, which is selected in the header.');
+      expect(within(note).getAllByRole('button').map((b) => b.textContent)).toEqual(['Stay with Acme Corp']);
+      fireEvent.click(within(note).getByRole('button'));
+      expect(screen.queryByTestId('runs-list-link-org')).toBeNull();
+      expect(window.location.hash).toBe('');
+    });
+
+    it('says nothing when the link is for the organization of the header', async () => {
+      window.history.pushState({}, '', '/ai-agents/runs#org=org-1');
+      render(<RunsListPage />);
+      await screen.findByTestId('runs-list-row-run-1');
+      expect(screen.queryByTestId('runs-list-link-org')).toBeNull();
+    });
+  });
+
+  it('in German, the hint for an empty list names the clear button by its word', () => {
+    const { clearFilters, emptyFilteredDescription } = germanSettings.aiAgentsRuns.list;
+    expect(clearFilters).toBe('Filter zurücksetzen');
+    expect(emptyFilteredDescription).toContain('zurück');
+    expect(emptyFilteredDescription).not.toMatch(/lösch/i);
   });
 
   it('leaves the choice to the header while one organization is selected there', async () => {
