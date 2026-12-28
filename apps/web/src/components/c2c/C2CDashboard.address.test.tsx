@@ -16,7 +16,7 @@ import C2CDashboard from './C2CDashboard';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
-import { answer, CONFIG, CONNECTION, findCell, item, itemParams, JOB, openTab } from './c2cTestApi';
+import { answer, CONFIG, CONNECTION, deferred, findCell, item, itemParams, JOB, openTab } from './c2cTestApi';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 let lists: Record<string, unknown[]>;
@@ -112,8 +112,48 @@ describe('Cloud Backup: the address says where the person is', () => {
   it('says that a configuration of a link is not there', async () => {
     at('#configs&config=cfg-gone');
     render(<C2CDashboard />);
-    expect((await screen.findByTestId('c2c-config-link-missing')).textContent).toBe('The configuration that this link names is not in this list.');
+    expect((await screen.findByTestId('c2c-config-link-problem')).textContent).toBe('The configuration that this link names is not in this list.');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens a later page although the list before it was shorter', async () => {
+    const later = deferred<Response>();
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input).split('?')[0]!;
+      if (path !== '/c2c/items') return answer({ data: lists[path] });
+      const params = itemParams(String(input));
+      if (params.get('itemType')) return answer({ data: [item('few')], total: 1 });
+      return params.get('offset') === '50' ? later.promise : answer({ data: [item('first')], total: 120 });
+    });
+    at('#items&items.type=file');
+    render(<C2CDashboard />);
+    await findCell('Item few');
+    await goTo('#items&items.page=2');
+    await act(async () => later.resolve(answer({ data: [item('second page')], total: 120 })));
+    expect(await findCell('Item second page')).toBeTruthy();
+    expect(window.location.hash).toContain('items.page=2');
+    expect(pager()).toContain('of 120');
+  });
+
+  it('says why the configuration of a link does not open for a person who may not edit', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'read' }] } as never });
+    at('#configs&config=cfg-1');
+    render(<C2CDashboard />);
+    expect((await screen.findByTestId('c2c-config-link-problem')).textContent)
+      .toBe('You do not have the permission to edit the configuration "Nightly mail".');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does not say that the connections were not read while they are read', async () => {
+    const wait = deferred<Response>();
+    fetchMock.mockImplementation(async (input) =>
+      (String(input) === '/c2c/connections' ? wait.promise : answer({ data: lists[String(input).split('?')[0]!] ?? [] })));
+    at('#configs&config=cfg-1');
+    render(<C2CDashboard />);
+    const form = await screen.findByRole('dialog');
+    expect(form.textContent).not.toContain('were not read');
+    await act(async () => wait.resolve(answer({ data: [CONNECTION] })));
+    expect(form.textContent).toContain('Head office mail');
   });
 
   it('keeps the tab when it comes back from Microsoft, and shows an error with a percent sign as it is', async () => {
@@ -234,6 +274,44 @@ describe('Cloud Backup: typed text is not lost without a question', () => {
     expect(question()).toBeTruthy();
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Files');
     expect(window.location.hash).toMatch(/^#configs/);
+
+    // Staying keeps the form; leaving goes where Back wanted to go.
+    fireEvent.click(within(screen.getByTestId('settings-discard-confirm').parentElement!).getByRole('button', { name: 'Cancel' }));
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Files');
+    await goTo('#jobs');
+    await act(async () => void fireEvent.click(screen.getByTestId('settings-discard-confirm')));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#jobs/));
+    expect(await screen.findByTestId('c2c-jobs-list')).toBeTruthy();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(question()).toBeNull();
+  });
+
+  it('does not close another form, or its place in the address, when a save ends after Back', async () => {
+    lists['/c2c/configs'] = [CONFIG, { ...CONFIG, id: 'cfg-2', name: 'Files' }];
+    const save = deferred<Response>();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, options) => (options?.method === 'PATCH' ? save.promise : read(input, options)));
+    at('#configs&config=cfg-1');
+    render(<C2CDashboard />);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Mail' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await goTo('#jobs');
+    await act(async () => void fireEvent.click(screen.getByTestId('settings-discard-confirm')));
+    await screen.findByTestId('c2c-jobs-list');
+    await goTo('#configs&config=cfg-2');
+    await screen.findByRole('dialog', { name: 'Edit the configuration "Files"' });
+    await act(async () => save.resolve(answer(CONFIG)));
+    expect(screen.getByRole('dialog', { name: 'Edit the configuration "Files"' })).toBeTruthy();
+    expect(window.location.hash).toContain('config=cfg-2');
+  });
+
+  it('closes an untouched wizard when Back shows another tab', async () => {
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Connection' }));
+    await goTo('#jobs');
+    expect(await screen.findByTestId('c2c-jobs-list')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('asks before the wizard drops what was entered, and not before', async () => {

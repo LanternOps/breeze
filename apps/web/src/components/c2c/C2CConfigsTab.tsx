@@ -145,9 +145,11 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
 
   return (
     <div className="space-y-3">
-      {linkedMissing && (
-        <p role="status" className="text-sm text-muted-foreground" data-testid="c2c-config-link-missing">
-          {t('longTail.c2c.C2CDashboard.configActions.linkMissing')}
+      {(linkedMissing || (linked && !canWrite)) && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="c2c-config-link-problem">
+          {linkedMissing
+            ? t('longTail.c2c.C2CDashboard.configActions.linkMissing')
+            : t('longTail.c2c.C2CDashboard.configActions.linkReadOnly', { name: linked?.name })}
         </p>
       )}
       {canWrite && (

@@ -32,6 +32,8 @@ export interface C2cItems {
   setFilter(patch: Partial<Pick<ItemsView, 'search' | 'itemType' | 'userEmail'>>): void;
   /** A filter is set, so an empty list does not mean that nothing was backed up. */
   filtered: boolean;
+  /** What the pager counts with: null while the page is beyond the total of the read before, so that it waits for the answer. */
+  total: number | null;
   /** The page and its size as the rows on screen have them: after a failed read, those of the read before. */
   page: number;
   /** The rows on screen belong to an earlier search or page, because the latest read failed. */
@@ -63,12 +65,15 @@ export function useC2cItems(
   const older = !!list.error && list.rowsKey !== null && list.rowsKey !== query;
   const shown = new URLSearchParams(older && list.rowsKey !== null ? list.rowsKey : query);
   const shownSize = Number(shown.get('limit')) as ListPageSize;
+  const offset = Number(shown.get('offset') ?? 0);
+  const counted = list.rowsKey === shown.toString() || list.total === null || offset < list.total;
 
   return {
     list, older, filtered,
+    total: counted ? list.total : null,
     search: view.search, itemType: view.itemType, userEmail: view.userEmail,
     setFilter: (patch) => change({ ...patch, page: 1 }),
-    page: Number(shown.get('offset') ?? 0) / shownSize + 1,
+    page: offset / shownSize + 1,
     pageSize: shownSize,
     // The page that failed can be asked for again.
     setPage: (page) => (page === view.page ? list.reload() : change({ page })),

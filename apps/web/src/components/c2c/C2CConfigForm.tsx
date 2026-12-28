@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -72,6 +72,13 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
   const [saving, setSaving] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const storage = useKeptList<StorageConfig>('storage', (signal) =>
     fetchWithAuth('/backup/configs', { orgIdOverride: orgId, signal }));
 
@@ -135,6 +142,8 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
     setSaving(false);
     if (outcome.kind === 'signedOut') return;
     onSettled();
+    // Back can have closed the form meanwhile; another one may be open by now.
+    if (!mounted.current) return;
     if (outcome.kind === 'done') onClose();
     else if (outcome.kind === 'unknown') setUnknown(true);
   };
@@ -193,7 +202,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
         {config ? (
           <div className="text-sm">
             <span className="font-medium">{t('longTail.c2c.configForm.connection')}: </span>
-            {connection?.displayName ?? (connections.rows === null
+            {connection?.displayName ?? (connections.rows === null && connections.loading ? t('stateParts.loading') : connections.rows === null
               ? t('longTail.c2c.configForm.unreadConnection', { id: config.connectionId })
               : t('longTail.c2c.configForm.unknownConnection', { id: config.connectionId }))}
             {connection && isRevoked(connection) && (

@@ -1930,6 +1930,7 @@
           "needsConnection": "Aggiungi prima una connessione: una configurazione ne richiede una non revocata.",
           "connectionsUnread": "Non è stato possibile leggere le connessioni, quindi ora non si può creare alcuna configurazione.",
           "linkMissing": "La configurazione indicata da questo link non è in questo elenco.",
+          "linkReadOnly": "Non hai l’autorizzazione per modificare la configurazione \"{{name}}\".",
           "connectionRemoved": "La sua connessione \"{{name}}\" è stata rimossa.",
           "switchOffRemoved": "Disattiva la configurazione o eliminala.",
           "deleteTitle": "Eliminare la configurazione \"{{name}}\"?",

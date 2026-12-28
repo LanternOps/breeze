@@ -1930,6 +1930,7 @@
           "needsConnection": "Fügen Sie zuerst eine Verbindung hinzu: Eine Konfiguration braucht eine, die nicht widerrufen ist.",
           "connectionsUnread": "Die Verbindungen konnten nicht gelesen werden, daher kann jetzt keine Konfiguration erstellt werden.",
           "linkMissing": "Die Konfiguration, die dieser Link nennt, ist nicht in dieser Liste.",
+          "linkReadOnly": "Sie haben keine Berechtigung, die Konfiguration „{{name}}“ zu bearbeiten.",
           "connectionRemoved": "Ihre Verbindung „{{name}}“ wurde entfernt.",
           "switchOffRemoved": "Schalten Sie die Konfiguration aus oder löschen Sie sie.",
           "deleteTitle": "Konfiguration „{{name}}“ löschen?",
@@ -1947,7 +1948,7 @@
           "file": "Datei",
           "calendar_event": "Kalender",
           "contact": "Kontakt",
-          "chat_message": "Chatten"
+          "chat_message": "Chat"
         },
         "filterByUserEmail": "Vollständige E-Mail-Adresse des Benutzers",
         "browseItems": "Elemente durchsuchen",

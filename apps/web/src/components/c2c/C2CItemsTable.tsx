@@ -120,7 +120,7 @@ export function C2CItemsTable({ items, listId, label, errorTitle, testId, select
           <ListPager
             page={items.page}
             pageSize={items.pageSize}
-            total={list.total}
+            total={items.total}
             pageRowCount={rows.length}
             onPageChange={items.setPage}
             onPageSizeChange={items.setPageSize}

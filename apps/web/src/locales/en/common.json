@@ -1930,6 +1930,7 @@
           "needsConnection": "Add a connection first: a configuration needs one that is not revoked.",
           "connectionsUnread": "The connections could not be read, so no configuration can be created now.",
           "linkMissing": "The configuration that this link names is not in this list.",
+          "linkReadOnly": "You do not have the permission to edit the configuration \"{{name}}\".",
           "connectionRemoved": "Its connection \"{{name}}\" was removed.",
           "switchOffRemoved": "Switch the configuration off or delete it.",
           "deleteTitle": "Delete the configuration \"{{name}}\"?",

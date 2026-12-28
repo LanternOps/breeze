@@ -1929,7 +1929,8 @@
           "new": "Yeni yapılandırma",
           "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
           "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
-          "linkMissing": "Bu bağlantının gösterdiği yapılandırma bu listede yok.",
+          "linkMissing": "Bu URL'nin gösterdiği yapılandırma bu listede yok.",
+          "linkReadOnly": "\"{{name}}\" yapılandırmasını düzenleme izniniz yok.",
           "connectionRemoved": "Bağlantısı \"{{name}}\" kaldırıldı.",
           "switchOffRemoved": "Yapılandırmayı kapatın veya silin.",
           "deleteTitle": "\"{{name}}\" yapılandırması silinsin mi?",
@@ -1946,7 +1947,7 @@
           "email": "E-posta",
           "file": "Dosya",
           "calendar_event": "Takvim",
-          "contact": "İletişim",
+          "contact": "Kişi",
           "chat_message": "Sohbet"
         },
         "filterByUserEmail": "Kullanıcının tam e-posta adresi",
