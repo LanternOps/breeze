@@ -45,8 +45,10 @@ var harmlessNames = map[string]*regexp.Regexp{
 	"golang.org/x/net/icmp": regexp.MustCompile(`^(Echo|Message|ParseMessage)$`),
 	"github.com/gosnmp/gosnmp": regexp.MustCompile(`^(AES\w*|Asn1BER|Auth(NoPriv|Priv)|AuthorizationError|Counter(32|64)|DES|EndOfMibView|Err[A-Z]\w*|Gauge32|Integer|MD5|NewLogger|No[A-Z]\w*|Null|OctetString` +
 		`|SHA\d*|SNMPError|Snmp(PDU|Packet|V3\w*|Version)|TimeTicks|ToBigInt|Uinteger32|UserSecurityModel|UsmSecurityParameters|Version(1|2c|3)|WalkFunc)$`),
-	"net/http":   regexp.MustCompile(`^(ErrUseLastResponse|Header|Method\w+|NewRequestWithContext|Request|Status\w+)$`),
-	"crypto/tls": regexp.MustCompile(`^Config$`),
+	"net/http": regexp.MustCompile(`^(ErrUseLastResponse|Header|Method\w+|NewRequestWithContext|Request|Status\w+)$`),
+	// A client on a connection that is already open.
+	"crypto/tls":  regexp.MustCompile(`^(Client|Config)$`),
+	"crypto/x509": regexp.MustCompile(`^(CertPool|Certificate|NewCertPool|VerifyOptions)$`),
 	// Not the scans: a scanner without a binding does not run as a guarded one, but
 	// PingSweep and ScanARP take any.
 	"github.com/breeze-rmm/agent/internal/discovery": regexp.MustCompile(`^(Adjacency\w+|CollectSNMPBound|DeviceAdjacency|DiscoveredHost|HTTPAdjacencyPoster|LegacyAdjacencyFromSections` +
@@ -320,7 +322,7 @@ func TestSystemOpenersAreReachedOnlyThroughTheVariable(t *testing.T) {
 	}
 	// Only a test replaces the real functions.
 	seams := map[string]bool{"openers": true, "scanARP": true, "pingSweep": true, "scanPorts": true, "discoverSNMP": true, "readARPCache": true,
-		"openPhysicalSession": true, "collectPhysicalFor": true, "physicalTargetWorkers": true, "physicalTargetBudget": true}
+		"openPhysicalSession": true, "collectPhysicalFor": true, "physicalTargetWorkers": true, "physicalTargetBudget": true, "webRoots": true}
 	for _, path := range sourceFiles(t, "*.go") {
 		ast.Inspect(parseFile(t, path), func(n ast.Node) bool {
 			switch n := n.(type) {

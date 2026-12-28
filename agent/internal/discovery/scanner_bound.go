@@ -169,7 +169,12 @@ func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
 	}
 
 	if scanPorts && ctx.Err() == nil {
-		for ip, openPorts := range scanPortsWith(ctx, b, portTargets, portRanges, s.config.Timeout, s.config.Concurrency) {
+		found := scanPortsWith(ctx, b, portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
+		if s.config.WebCheck {
+			checkWebPorts(ctx, b, found, s.config.Concurrency)
+			s.scanned = scannedAddresses(portTargets)
+		}
+		for ip, openPorts := range found {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
 			host.Methods = addMethod(host.Methods, "port_scan")
@@ -273,10 +278,15 @@ func (s *Scanner) hostNamer(timeout time.Duration) func(ctx context.Context, hos
 }
 
 func (s *Scanner) classifyHost(host *DiscoveredHost) {
-	if s.config.IdentifyOS {
-		host.OSFingerprint = fingerprintOS(*host)
+	s.markScanned(host)
+	seen := *host
+	if s.config.webExtras {
+		seen = withoutWebExtras(seen)
 	}
-	host.AssetType, host.Manufacturer, host.Model = ClassifyAsset(*host)
+	if s.config.IdentifyOS {
+		host.OSFingerprint = fingerprintOS(seen)
+	}
+	host.AssetType, host.Manufacturer, host.Model = ClassifyAsset(seen)
 	host.LastSeen = time.Now()
 }
 

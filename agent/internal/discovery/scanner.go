@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +36,8 @@ type ScanConfig struct {
 	// only for a server that knows the answer (#15481): OpenPort.Web, and an empty
 	// OpenPorts for a host whose ports were scanned and are all closed.
 	WebCheck bool
+	// webExtras: the port list is the default one with webExtraPorts.
+	webExtras bool
 	// Bind holds a guarded scan to one proven interface. ScanContext and
 	// CredentialedPassContext need it, and Scan refuses it.
 	Bind *netguard.Binding
@@ -56,14 +60,16 @@ type SNMPInfo struct {
 
 // DiscoveredHost represents a device found during discovery.
 type DiscoveredHost struct {
-	IP             string     `json:"ip"`
-	MAC            string     `json:"mac,omitempty"`
-	Hostname       string     `json:"hostname,omitempty"`
-	NetbiosName    string     `json:"netbiosName,omitempty"`
-	AssetType      string     `json:"assetType"`
-	Manufacturer   string     `json:"manufacturer,omitempty"`
-	Model          string     `json:"model,omitempty"`
-	OpenPorts      []OpenPort `json:"openPorts,omitempty"`
+	IP           string `json:"ip"`
+	MAC          string `json:"mac,omitempty"`
+	Hostname     string `json:"hostname,omitempty"`
+	NetbiosName  string `json:"netbiosName,omitempty"`
+	AssetType    string `json:"assetType"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	Model        string `json:"model,omitempty"`
+	// OpenPorts is nil when the ports were not scanned. Only a scan with WebCheck
+	// tells that from an empty list.
+	OpenPorts      []OpenPort `json:"openPorts,omitzero"`
 	OSFingerprint  string     `json:"osFingerprint,omitempty"`
 	SNMPData       *SNMPInfo  `json:"snmpData,omitempty"`
 	ResponseTimeMs float64    `json:"responseTimeMs,omitempty"`
@@ -77,6 +83,8 @@ type Scanner struct {
 	config ScanConfig
 	// guarded is what the guarded part resolved, once.
 	guarded *scanTargets
+	// scanned is set by a port scan with WebCheck.
+	scanned map[netip.Addr]struct{}
 }
 
 var (
@@ -176,6 +184,10 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 			return nil, err
 		}
 		portResults := scanPorts(portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
+		if s.config.WebCheck {
+			checkWebPorts(context.Background(), nil, portResults, s.config.Concurrency)
+			s.scanned = scannedAddresses(portTargets)
+		}
 		for ip, openPorts := range portResults {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
@@ -208,11 +220,7 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 				host.Hostname = hostname
 			}
 		}
-		if s.config.IdentifyOS {
-			host.OSFingerprint = fingerprintOS(*host)
-		}
-		host.AssetType, host.Manufacturer, host.Model = ClassifyAsset(*host)
-		host.LastSeen = time.Now()
+		s.classifyHost(host)
 	}
 
 	result := sortedHosts(hosts)
@@ -243,6 +251,12 @@ func normalizeConfig(config ScanConfig) ScanConfig {
 	}
 	if len(config.PortRanges) == 0 {
 		config.PortRanges = []string{"22,80,443,445,3389,161,139,135,5985,5986,9100"}
+		if config.WebCheck {
+			for _, port := range webExtraPorts {
+				config.PortRanges[0] += "," + strconv.Itoa(port)
+			}
+			config.webExtras = true
+		}
 	}
 	// Issue #6234: never default to "public" when the profile configured v3.
 	config.SNMPCredentials = ResolveSNMPCredentials(config.SNMPCredentials, config.SNMPCommunities)

@@ -1,0 +1,678 @@
+package discovery
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/netguard"
+)
+
+// fakeLAN is a network of devices behind the dialTCP opener: each has a real local
+// listener, and what is sent to it is noted under the address that was dialled.
+type fakeLAN struct {
+	t       *testing.T
+	mu      sync.Mutex
+	real    map[string]string
+	dials   map[string]int
+	sent    map[string]string
+	unbound int
+	// before runs before a connection to a port is opened; it may refuse it.
+	before func(ctx context.Context, address string) error
+}
+
+func newFakeLAN(t *testing.T) *fakeLAN {
+	t.Helper()
+	recordOpeners(t) // puts the real ones back after the test
+	lan := &fakeLAN{t: t, real: map[string]string{}, dials: map[string]int{}, sent: map[string]string{}}
+	openers.dialTCP = lan.dial
+	openers.neighbors = func(context.Context, *netguard.Binding) map[string]string { return nil }
+	arpCache := readARPCache
+	t.Cleanup(func() { readARPCache = arpCache })
+	readARPCache = func() map[string]string { return nil }
+	return lan
+}
+
+func (l *fakeLAN) dial(ctx context.Context, b *netguard.Binding, address string, timeout time.Duration) (net.Conn, error) {
+	l.mu.Lock()
+	target := l.real[address]
+	l.dials[address]++
+	if b == nil {
+		l.unbound++
+	}
+	l.mu.Unlock()
+	if target == "" {
+		return nil, errFixture
+	}
+	if l.before != nil {
+		if err := l.before(ctx, address); err != nil {
+			return nil, err
+		}
+	}
+	conn, err := net.DialTimeout("tcp", target, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return &notingConn{Conn: conn, lan: l, address: address}, nil
+}
+
+type notingConn struct {
+	net.Conn
+	lan     *fakeLAN
+	address string
+}
+
+func (c *notingConn) Write(p []byte) (int, error) {
+	c.lan.mu.Lock()
+	c.lan.sent[c.address] += string(p)
+	c.lan.mu.Unlock()
+	return c.Conn.Write(p)
+}
+
+func (l *fakeLAN) device(address string, serve func(net.Conn)) {
+	l.t.Helper()
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() { _ = ln.Close() })
+	l.mu.Lock()
+	l.real[address] = ln.Addr().String()
+	l.mu.Unlock()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				serve(conn)
+			}()
+		}
+	}()
+}
+
+func (l *fakeLAN) dialled(address string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.dials[address]
+}
+
+func (l *fakeLAN) sentTo(address string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sent[address]
+}
+
+func silentDevice(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) }
+
+func answers(text string) func(net.Conn) {
+	return func(conn net.Conn) {
+		if _, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+			_, _ = io.WriteString(conn, text)
+		}
+	}
+}
+
+// bannerDevice speaks first, as SSH and FTP do.
+func bannerDevice(conn net.Conn) {
+	_, _ = io.WriteString(conn, "SSH-2.0-OpenSSH_9.6\r\n")
+	silentDevice(conn)
+}
+
+var deviceCertificate = sync.OnceValues(func() (tls.Certificate, *x509.Certificate) {
+	srv := httptest.NewTLSServer(nil) // its certificate names 127.0.0.1
+	defer srv.Close()
+	return srv.TLS.Certificates[0], srv.Certificate()
+})
+
+// secureDevice serves TLS, and says plain to a request without it, as nginx, Apache
+// and Go do.
+func secureDevice(plain string, change func(*tls.Config), serve func(net.Conn)) func(net.Conn) {
+	cert, _ := deviceCertificate()
+	config := &tls.Config{Certificates: []tls.Certificate{cert}}
+	if change != nil {
+		change(config)
+	}
+	return func(conn net.Conn) {
+		r := bufio.NewReader(conn)
+		first, err := r.Peek(1)
+		if err != nil {
+			return
+		}
+		if first[0] != 0x16 {
+			if _, err := http.ReadRequest(r); err == nil {
+				_, _ = io.WriteString(conn, plain)
+			}
+			return
+		}
+		secure := tls.Server(readerConn{conn, r}, config)
+		if secure.Handshake() == nil {
+			serve(secure)
+		}
+		_ = secure.Close()
+	}
+}
+
+type readerConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c readerConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+const (
+	httpOK      = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+	plainToTLS  = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
+	oldTLSReply = "" // hangs up on plain HTTP
+)
+
+func webScan(t *testing.T, change func(*ScanConfig)) map[string]DiscoveredHost {
+	t.Helper()
+	config := ScanConfig{Subnets: []string{"192.168.1.20"}, Methods: []string{"port_scan"}, Timeout: time.Second, Concurrency: 32, WebCheck: true}
+	change(&config)
+	hosts, err := NewScanner(config).Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return byIP(hosts)
+}
+
+func byIP(hosts []DiscoveredHost) map[string]DiscoveredHost {
+	out := map[string]DiscoveredHost{}
+	for _, h := range hosts {
+		out[h.IP] = h
+	}
+	return out
+}
+
+// webOf is the JSON of web for one port: "absent", "null", or the object without the
+// time, which is checked here.
+func webOf(t *testing.T, host DiscoveredHost, port int) string {
+	t.Helper()
+	i := slices.IndexFunc(host.OpenPorts, func(p OpenPort) bool { return p.Port == port })
+	if i < 0 {
+		t.Fatalf("port %d of %s is not open: %v", port, host.IP, host.OpenPorts)
+	}
+	raw, err := json.Marshal(host.OpenPorts[i])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		t.Fatal(err)
+	}
+	web, ok := entry["web"]
+	if !ok {
+		return "absent"
+	}
+	if string(web) == "null" {
+		return "null"
+	}
+	var object map[string]string
+	if err := json.Unmarshal(web, &object); err != nil {
+		t.Fatal(err)
+	}
+	at, err := time.Parse(time.RFC3339, object["checkedAt"])
+	if err != nil || time.Since(at) > time.Minute || time.Since(at) < -time.Second {
+		t.Fatalf("checkedAt %q", object["checkedAt"])
+	}
+	delete(object, "checkedAt")
+	raw, _ = json.Marshal(object)
+	return string(raw)
+}
+
+func TestWebCheck_JSONHasThreeAnswers(t *testing.T) {
+	for want, port := range map[string]OpenPort{
+		`{"port":22,"service":"ssh"}`:             {Port: 22, Service: "ssh"},
+		`{"port":80,"service":"http","web":null}`: {Port: 80, Service: "http", Web: WebCheck{Checked: true}},
+		`{"port":80,"service":"","web":{"scheme":"http","checkedAt":"2026-01-02T03:04:05Z"}}`: {Port: 80, Web: WebCheck{Checked: true, Server: &WebServer{Scheme: "http", CheckedAt: "2026-01-02T03:04:05Z"}}},
+		`{"port":443,"service":"https","web":{"scheme":"https","tls":"untrusted","checkedAt":"2026-01-02T03:04:05Z"}}`: {Port: 443, Service: "https",
+			Web: WebCheck{Checked: true, Server: &WebServer{Scheme: "https", TLS: "untrusted", CheckedAt: "2026-01-02T03:04:05Z"}}},
+	} {
+		if got, err := json.Marshal(port); err != nil || string(got) != want {
+			t.Errorf("%s %v, want %s", got, err, want)
+		}
+	}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	host := DiscoveredHost{IP: "192.168.1.20", AssetType: "unknown", Methods: []string{"ping"}, FirstSeen: at, LastSeen: at}
+	const head, tail = `{"ip":"192.168.1.20","assetType":"unknown",`, `"methods":["ping"],"firstSeen":"2026-01-02T03:04:05Z","lastSeen":"2026-01-02T03:04:05Z"}`
+	if got, _ := json.Marshal(host); string(got) != head+tail {
+		t.Errorf("not scanned: %s", got)
+	}
+	host.OpenPorts = []OpenPort{}
+	if got, _ := json.Marshal(host); string(got) != head+`"openPorts":[],`+tail {
+		t.Errorf("all closed: %s", got)
+	}
+}
+
+func TestWebCheck_WhatDevicesAnswer(t *testing.T) {
+	lan := newFakeLAN(t)
+	_, root := deviceCertificate()
+	previous := webRoots
+	t.Cleanup(func() { webRoots = previous })
+	webRoots = x509.NewCertPool()
+	webRoots.AddCert(root)
+
+	page := answers(httpOK)
+	oldTLS := func(c *tls.Config) { c.MinVersion, c.MaxVersion = tls.VersionTLS10, tls.VersionTLS10 }
+	const http, https, untrusted = `{"scheme":"http"}`, `{"scheme":"https"}`, `{"scheme":"https","tls":"untrusted"}`
+	// One host each, so that the silent ones wait side by side.
+	cases := []struct {
+		name  string
+		port  int
+		serve func(net.Conn)
+		want  string
+	}{
+		{"plain page", 80, page, http},
+		{"401", 80, answers("HTTP/1.1 401 Unauthorized\r\n\r\n"), http},
+		{"500 of an HTTP/1.0 server", 8080, answers("HTTP/1.0 500 Oops\r\n\r\n"), http},
+		{"status without a reason", 8080, answers("HTTP/1.1 200\r\n\r\n"), http},
+		{"redirect", 80, answers("HTTP/1.1 302 Found\r\nLocation: http://192.168.1.99/\r\n\r\n"), http},
+		{"huge headers", 80, answers("HTTP/1.1 200 OK\r\nX-Pad: " + strings.Repeat("x", 1<<20) + "\r\n\r\n"), http},
+		{"a real 400 over HTTP", 80, answers(plainToTLS), http},
+		{"HTTPS", 443, secureDevice(plainToTLS, nil, page), untrusted},
+		{"HTTPS where HTTP is usual, 400", 8080, secureDevice(plainToTLS, nil, page), untrusted},
+		{"HTTPS where HTTP is usual, no answer", 8888, secureDevice(oldTLSReply, nil, page), untrusted},
+		{"HTTP where HTTPS is usual", 8443, page, http},
+		{"HTTP that waits on a TLS hello", 10000, func(conn net.Conn) {
+			r := bufio.NewReader(conn)
+			if first, _ := r.Peek(1); len(first) == 1 && first[0] == 'G' {
+				_, _ = io.WriteString(conn, httpOK)
+			}
+			silentDevice(conn)
+		}, http},
+		{"HTTPS with a slow answer", 8006, secureDevice(plainToTLS, nil, func(conn net.Conn) { time.Sleep(webFirstLimit); page(conn) }), untrusted},
+		{"HTTPS only with an old TLS", 443, secureDevice(plainToTLS, oldTLS, page), https},
+		{"HTTPS only with an old TLS, HTTP usual", 81, secureDevice(plainToTLS, oldTLS, page), https},
+		{"old TLS that says nothing over HTTP", 443, secureDevice(oldTLSReply, oldTLS, page), "null"},
+		{"silent", 80, silentDevice, "null"},
+		{"silent, HTTPS usual", 443, silentDevice, "null"},
+		{"SSH", 8080, bannerDevice, "null"},
+		{"hangs up", 5000, func(net.Conn) {}, "null"},
+		{"not a status line", 5001, answers("HTTP/1.1 okay\r\n\r\n"), "null"},
+		{"never ends its line", 8000, func(conn net.Conn) {
+			_, _ = io.WriteString(conn, strings.Repeat("HTTP/1.1 ", 1<<16))
+			silentDevice(conn)
+		}, "null"},
+		{"TLS without HTTP", 4443, secureDevice(oldTLSReply, nil, bannerDevice), "null"},
+	}
+	var subnets, ports []string
+	address := func(i int) string { return "192.168.1." + strconv.Itoa(i+10) }
+	for i, c := range cases {
+		subnets = append(subnets, address(i))
+		if port := strconv.Itoa(c.port); !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+		lan.device(net.JoinHostPort(address(i), strconv.Itoa(c.port)), c.serve)
+	}
+	subnets = append(subnets, "127.0.0.1")
+	lan.device("127.0.0.1:443", secureDevice(plainToTLS, nil, page))
+	began := time.Now()
+	hosts := webScan(t, func(c *ScanConfig) { c.Subnets, c.PortRanges = subnets, ports })
+	if took := time.Since(began); took > webCheckLimit+3*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	for i, c := range cases {
+		if got := webOf(t, hosts[address(i)], c.port); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	if got := webOf(t, hosts["127.0.0.1"], 443); got != `{"scheme":"https","tls":"trusted"}` {
+		t.Errorf("trusted certificate: %s", got)
+	}
+	if n := lan.dialled("192.168.1.99:80"); n != 0 {
+		t.Error("the redirect was followed")
+	}
+	// The scan's own connect, and then one request.
+	if n, sent := lan.dialled(address(0)+":80"), lan.sentTo(address(0)+":80"); n != 2 ||
+		sent != "GET / HTTP/1.1\r\nHost: "+address(0)+"\r\nUser-Agent: BreezeRMM-Discovery/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n" {
+		t.Errorf("%d connections, sent %q", n, sent)
+	}
+	if sent := lan.sentTo(address(2) + ":8080"); !strings.Contains(sent, "\r\nHost: "+address(2)+":8080\r\n") {
+		t.Errorf("sent %q", sent)
+	}
+}
+
+// A raw print port prints whatever it receives.
+func TestWebCheck_SendsNothingToOtherPorts(t *testing.T) {
+	if want := []int{80, 81, 443, 4443, 5000, 5001, 7443, 8000, 8006, 8080, 8081, 8443, 8888, 9443, 10000}; !slices.Equal(sortedWebPorts(), want) {
+		t.Fatalf("candidates %v", sortedWebPorts())
+	}
+	lan := newFakeLAN(t)
+	others := []string{"22", "515", "631", "3389", "9100", "9101", "9102", "8009", "79", "82", "444"}
+	for _, port := range append(slices.Clone(others), "80") {
+		lan.device("192.168.1.20:"+port, answers(httpOK))
+	}
+	host := webScan(t, func(c *ScanConfig) { c.PortRanges = []string{"1-10001"} })["192.168.1.20"]
+	for _, port := range others {
+		number, _ := strconv.Atoi(port)
+		address := "192.168.1.20:" + port
+		if lan.sentTo(address) != "" || lan.dialled(address) != 1 || webOf(t, host, number) != "absent" {
+			t.Errorf("port %s: %d connections, sent %q, web %s", port, lan.dialled(address), lan.sentTo(address), webOf(t, host, number))
+		}
+	}
+	if got := webOf(t, host, 80); got != `{"scheme":"http"}` {
+		t.Errorf("port 80: %s", got)
+	}
+	// A candidate that is closed is not tried again.
+	if n := lan.dialled("192.168.1.20:443"); n != 1 {
+		t.Errorf("closed port 443 was tried %d times", n)
+	}
+}
+
+func sortedWebPorts() []int {
+	var out []int
+	for port := range webPorts {
+		out = append(out, port)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Without webCheck the server gets exactly what it always got.
+func TestWithoutWebCheck_TheResultIsTheOldOne(t *testing.T) {
+	lan := newFakeLAN(t)
+	previous := pingSweep
+	t.Cleanup(func() { pingSweep = previous })
+	pingSweep = func([]net.IP, time.Duration, int) []PingResult {
+		return []PingResult{{IP: net.IPv4(192, 168, 1, 20), RTT: time.Millisecond}, {IP: net.IPv4(192, 168, 1, 21), RTT: time.Millisecond}}
+	}
+	for _, port := range []string{"22", "80", "443", "8080", "8443", "9100"} {
+		lan.device("192.168.1.20:"+port, answers(httpOK))
+	}
+	hosts, err := NewScanner(ScanConfig{Subnets: []string{"192.168.1.20/31"}, Methods: []string{"ping", "port_scan"}, IdentifyOS: true, Timeout: time.Second}).Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range hosts {
+		hosts[i].FirstSeen, hosts[i].LastSeen = time.Time{}, time.Time{}
+	}
+	got, _ := json.Marshal(hosts)
+	const seen = `"firstSeen":"0001-01-01T00:00:00Z","lastSeen":"0001-01-01T00:00:00Z"}`
+	want := `[{"ip":"192.168.1.20","assetType":"printer","openPorts":[{"port":22,"service":"ssh"},{"port":80,"service":"http"},{"port":443,"service":"https"},` +
+		`{"port":9100,"service":"printer"}],"osFingerprint":"Unix","responseTimeMs":1,"methods":["ping","port_scan"],` + seen +
+		`,{"ip":"192.168.1.21","assetType":"unknown","responseTimeMs":1,"methods":["ping"],` + seen + `]`
+	if string(got) != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if len(lan.sent) != 0 || lan.dialled("192.168.1.20:80") != 1 || lan.dialled("192.168.1.20:8080") != 0 {
+		t.Errorf("sent %v, dialled %v", lan.sent, lan.dials)
+	}
+}
+
+func TestWebCheck_PortList(t *testing.T) {
+	const old = "22,80,443,445,3389,161,139,135,5985,5986,9100"
+	for _, c := range []struct {
+		web  bool
+		own  []string
+		want []string
+	}{
+		{false, nil, []string{old}},
+		{true, nil, []string{old + ",8080,8443,9443,8006,10000"}},
+		{true, []string{"22"}, []string{"22"}},
+		{false, []string{"22"}, []string{"22"}},
+	} {
+		if got := NewScanner(ScanConfig{WebCheck: c.web, PortRanges: c.own}).config.PortRanges; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("webCheck %t, own list %v: %v", c.web, c.own, got)
+		}
+	}
+}
+
+// An empty list says "scanned, all closed". A host whose ports were not scanned must
+// not get it.
+func TestWebCheck_EmptyPortsOnlyWhereTheyWereScanned(t *testing.T) {
+	newFakeLAN(t)
+	ping, arp, snmp := pingSweep, scanARP, discoverSNMP
+	t.Cleanup(func() { pingSweep, scanARP, discoverSNMP = ping, arp, snmp })
+	pingSweep = func([]net.IP, time.Duration, int) []PingResult { return []PingResult{{IP: net.IPv4(192, 168, 1, 20)}} }
+	scanARP = func([]*net.IPNet, map[string]struct{}, time.Duration) (map[string]string, error) {
+		return map[string]string{"192.168.1.21": "00:1a:8c:00:00:01"}, nil
+	}
+	discoverSNMP = func([]net.IP, []SNMPCredential, time.Duration, int) map[string]*SNMPInfo {
+		return map[string]*SNMPInfo{"192.168.1.22": {SysName: "SW"}}
+	}
+	scan := func(methods ...string) map[string]DiscoveredHost {
+		return webScan(t, func(c *ScanConfig) { c.Subnets, c.Methods = []string{"192.168.1.20/30"}, methods })
+	}
+	scanned := func(h DiscoveredHost) bool { return h.OpenPorts != nil && len(h.OpenPorts) == 0 }
+	hosts := scan("arp", "ping", "port_scan", "snmp")
+	if len(hosts) != 3 || !scanned(hosts["192.168.1.20"]) || hosts["192.168.1.21"].OpenPorts != nil || hosts["192.168.1.22"].OpenPorts != nil {
+		t.Errorf("only the host that answered the ping was scanned: %+v", hosts)
+	}
+	hosts = scan("arp", "port_scan", "snmp")
+	if len(hosts) != 2 || !scanned(hosts["192.168.1.21"]) || !scanned(hosts["192.168.1.22"]) {
+		t.Errorf("all were scanned: %+v", hosts)
+	}
+	for ip, h := range scan("arp", "ping", "snmp") {
+		if h.OpenPorts != nil {
+			t.Errorf("%s: no port scan ran: %+v", ip, h)
+		}
+	}
+}
+
+// The ports that only the web check adds do not change what a host is taken for.
+func TestWebCheck_AddedPortsDoNotChangeTheType(t *testing.T) {
+	added := []string{"8080", "8443", "9443", "8006", "10000"}
+	for name, ports := range map[string][]string{"nothing": nil, "SSH": {"22"}, "web": {"80", "443"}, "Windows": {"135", "139", "445"}, "SSH and web": {"22", "443"}, "printer": {"80", "9100"}} {
+		for _, ip := range []string{"192.168.1.20", "192.168.1.1"} {
+			t.Run(name+" "+ip, func(t *testing.T) {
+				lan := newFakeLAN(t)
+				previous := pingSweep
+				t.Cleanup(func() { pingSweep = previous })
+				pingSweep = func(targets []net.IP, _ time.Duration, _ int) []PingResult { return []PingResult{{IP: targets[0]}} }
+				for _, port := range append(slices.Clone(added), ports...) {
+					lan.device(ip+":"+port, answers(httpOK))
+				}
+				scan := func(web bool) DiscoveredHost {
+					return webScan(t, func(c *ScanConfig) {
+						c.Subnets, c.Methods, c.IdentifyOS, c.WebCheck = []string{ip}, []string{"ping", "port_scan"}, true, web
+					})[ip]
+				}
+				before, after := scan(false), scan(true)
+				if len(after.OpenPorts) != len(before.OpenPorts)+len(added) {
+					t.Fatalf("open ports %v", after.OpenPorts)
+				}
+				if after.AssetType != before.AssetType || after.OSFingerprint != before.OSFingerprint || after.Manufacturer != before.Manufacturer {
+					t.Errorf("%s %q, was %s %q", after.AssetType, after.OSFingerprint, before.AssetType, before.OSFingerprint)
+				}
+			})
+		}
+	}
+	// A profile that names 8443 itself is classified by it, as before.
+	lan := newFakeLAN(t)
+	lan.device("192.168.1.20:22", bannerDevice)
+	lan.device("192.168.1.20:8443", answers(httpOK))
+	if h := webScan(t, func(c *ScanConfig) { c.PortRanges = []string{"22,8443"} })["192.168.1.20"]; h.AssetType != "server" {
+		t.Errorf("own list: %s", h.AssetType)
+	}
+}
+
+// Small devices have few sockets: one host gets one connection at a time, and all
+// hosts together no more than the scan's own number.
+func TestWebCheck_StaysWithinTheConcurrency(t *testing.T) {
+	lan := newFakeLAN(t)
+	var mu sync.Mutex
+	open, perHost, most, mostPerHost := 0, map[string]int{}, 0, 0
+	for i := range 6 {
+		ip := "192.168.1." + strconv.Itoa(20+i)
+		for _, port := range []string{"80", "81", "8000"} {
+			lan.device(ip+":"+port, func(conn net.Conn) {
+				if _, err := http.ReadRequest(bufio.NewReader(conn)); err != nil {
+					return
+				}
+				mu.Lock()
+				open, perHost[ip] = open+1, perHost[ip]+1
+				most, mostPerHost = max(most, open), max(mostPerHost, perHost[ip])
+				mu.Unlock()
+				time.Sleep(20 * time.Millisecond)
+				mu.Lock()
+				open, perHost[ip] = open-1, perHost[ip]-1
+				mu.Unlock()
+				_, _ = io.WriteString(conn, httpOK)
+			})
+		}
+	}
+	hosts := webScan(t, func(c *ScanConfig) {
+		c.Subnets, c.PortRanges, c.Concurrency = []string{"192.168.1.16/28"}, []string{"80,81,8000"}, 3
+	})
+	if len(hosts) != 6 || most > 3 || mostPerHost != 1 {
+		t.Errorf("%d hosts, %d at once, %d at one host", len(hosts), most, mostPerHost)
+	}
+}
+
+func boundWebScanner(b *netguard.Binding, subnet string, ports ...string) *Scanner {
+	return NewScanner(ScanConfig{Subnets: []string{subnet}, Methods: []string{"port_scan"}, PortRanges: ports, Timeout: time.Second, Concurrency: 8,
+		WebCheck: true, Bind: b})
+}
+
+func TestBoundWebCheck_AsksBeforeEachConnection(t *testing.T) {
+	lan := newFakeLAN(t)
+	lan.device("192.168.1.20:8080", secureDevice(plainToTLS, nil, answers(httpOK)))
+	b := fixtureBinding
+	var proofs atomic.Int32
+	b.Proven = func(ctx context.Context, _ time.Duration) error { proofs.Add(1); return ctx.Err() }
+	hosts, err := boundWebScanner(&b, "192.168.1.20", "8080").ScanContext(context.Background())
+	if err != nil || len(hosts) != 1 {
+		t.Fatal(hosts, err)
+	}
+	if got := webOf(t, hosts[0], 8080); got != `{"scheme":"https","tls":"untrusted"}` {
+		t.Error(got)
+	}
+	// The port scan, the plain request and the one over TLS.
+	if n := lan.dialled("192.168.1.20:8080"); n != 3 || lan.unbound != 0 || int(proofs.Load()) != n {
+		t.Errorf("%d connections, %d unbound, %d proofs", n, lan.unbound, proofs.Load())
+	}
+}
+
+// When the guard cuts a connection, the port says nothing: it is asked again after
+// the next proof, and stays unchecked if that does not come.
+func TestBoundWebCheck_AReportIsNoAnswer(t *testing.T) {
+	for name, always := range map[string]bool{"once": false, "every time": true} {
+		t.Run(name, func(t *testing.T) {
+			lan := newFakeLAN(t)
+			lan.device("192.168.1.20:80", answers(httpOK))
+			b := fixtureBinding
+			var mu sync.Mutex
+			next, report := context.WithCancel(context.Background())
+			b.Reported = func() (bool, context.Context) {
+				mu.Lock()
+				defer mu.Unlock()
+				if next.Err() != nil {
+					next, report = context.WithCancel(context.Background())
+				}
+				return false, next
+			}
+			lan.before = func(context.Context, string) error {
+				if n := lan.dialled("192.168.1.20:80"); n == 1 || n > 2 && !always {
+					return nil // the port scan; or the network is quiet again
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				report()
+				return errFixture
+			}
+			hosts, err := boundWebScanner(&b, "192.168.1.20", "80").ScanContext(context.Background())
+			if err != nil || len(hosts) != 1 {
+				t.Fatal(hosts, err)
+			}
+			want := `{"scheme":"http"}`
+			if always {
+				want = "absent"
+			}
+			if got := webOf(t, hosts[0], 80); got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+			if n := lan.dialled("192.168.1.20:80"); n > 1+webTries {
+				t.Errorf("tried %d times", n)
+			}
+		})
+	}
+}
+
+func TestBoundWebCheck_EndsWithItsContext(t *testing.T) {
+	lan := newFakeLAN(t)
+	entered := make(chan struct{}, 1)
+	for i := range 20 {
+		lan.device("192.168.1."+strconv.Itoa(16+i)+":80", func(conn net.Conn) {
+			if n, _ := conn.Read(make([]byte, 1)); n == 1 { // the request, not the port scan
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+			}
+			silentDevice(conn)
+		})
+	}
+	b := fixtureBinding
+	began := time.Now()
+	hosts, err := boundWebScanner(&b, "192.168.1.16/27", "80").ScanContext(cancelOnce(t, entered))
+	if hosts != nil || err == nil || time.Since(began) > webFirstLimit {
+		t.Fatalf("%v %v after %v", hosts, err, time.Since(began))
+	}
+	asked := 0
+	for i := range 20 {
+		if lan.dialled("192.168.1."+strconv.Itoa(16+i)+":80") > 1 {
+			asked++
+		}
+	}
+	if asked > 8 {
+		t.Errorf("%d hosts were asked after the end", asked)
+	}
+}
+
+// Through the real binding: its connections hold every write behind the proof.
+func TestBoundWebCheck_ThroughTheRealDialer(t *testing.T) {
+	b := loopbackBinding(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer srv.Close()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	var mu sync.Mutex
+	var sends []string
+	b.Sending = func(kind string) { mu.Lock(); sends = append(sends, kind); mu.Unlock() }
+	got := checkWebPort(t.Context(), &b, "127.0.0.1", port, true)
+	if got.Server == nil || got.Server.Scheme != "https" || got.Server.TLS != "untrusted" {
+		t.Fatalf("%+v", got)
+	}
+	if len(sends) < 2 || slices.ContainsFunc(sends, func(k string) bool { return k != "tcp" }) {
+		t.Fatal(sends)
+	}
+	b.Proven = func(context.Context, time.Duration) error { return netguard.ErrNetworkChanged }
+	sends = nil
+	if got := checkWebPort(t.Context(), &b, "127.0.0.1", port, true); got.Checked || len(sends) != 0 {
+		t.Fatalf("without a proof: %+v %v", got, sends)
+	}
+}
+
+// The credentialed pass may find a host whose ports the first pass scanned.
+func TestBoundWebCheck_EmptyPortsOfAHostFoundBySNMP(t *testing.T) {
+	recordOpeners(t)
+	b := fixtureBinding
+	s := NewScanner(ScanConfig{Subnets: []string{"192.168.1.30"}, Methods: []string{"port_scan", "snmp"}, PortRanges: []string{"80"}, WebCheck: true, Bind: &b,
+		SNMPCommunities: []string{"fixture"}, Timeout: 50 * time.Millisecond})
+	hosts, err := s.ScanContext(context.Background())
+	if err != nil || len(hosts) != 0 {
+		t.Fatal(hosts, err)
+	}
+	for ip, want := range map[string]bool{"192.168.1.30": true, "192.168.1.31": false} {
+		hosts, err = s.CredentialedPassContext(context.Background(), []DiscoveredHost{snmpHost(ip)})
+		if err != nil || len(hosts) != 1 || (hosts[0].OpenPorts != nil) != want {
+			t.Errorf("%+v %v", hosts, err)
+		}
+	}
+}
