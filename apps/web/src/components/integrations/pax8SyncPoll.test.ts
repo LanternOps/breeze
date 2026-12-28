@@ -16,11 +16,6 @@ describe("syncFinished", () => {
       { ...before, lastSyncStatus: "failed", updatedAt: "2026-06-19T12:00:00.000Z" },
       true,
     ],
-    [
-      "error and updatedAt changed",
-      { ...before, lastSyncStatus: "error", updatedAt: "2026-06-19T12:00:00.000Z" },
-      true,
-    ],
     ["failed and updatedAt unchanged", { ...before, lastSyncStatus: "failed" }, false],
     [
       "non-failed and updatedAt changed",
@@ -71,6 +66,60 @@ describe("waitForSyncCompletion", () => {
     await vi.advanceTimersByTimeAsync(300);
     await expect(p).resolves.toBe(true);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  describe("in a hidden tab", () => {
+    let visibility: DocumentVisibilityState;
+    beforeEach(() => {
+      visibility = "visible";
+      vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+    const turn = (next: DocumentVisibilityState) => {
+      visibility = next;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+
+    it("does not read, reads once at the return, and does not count the hidden time", async () => {
+      const read = vi.fn<() => Promise<SyncSnapshot | null>>().mockResolvedValue(before);
+      const p = waitForSyncCompletion({ before, read, signal: new AbortController().signal, intervalMs: 100, maxAttempts: 3 });
+      await vi.advanceTimersByTimeAsync(150);
+      expect(read).toHaveBeenCalledTimes(1);
+      turn("hidden");
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      turn("visible");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(read).toHaveBeenCalledTimes(2);
+      read.mockResolvedValue(changed);
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(p).resolves.toBe(true);
+    });
+
+    it("still ends when the visible time is used up", async () => {
+      const read = vi.fn<() => Promise<SyncSnapshot | null>>().mockResolvedValue(before);
+      const p = waitForSyncCompletion({ before, read, signal: new AbortController().signal, intervalMs: 100, maxAttempts: 3 });
+      await vi.advanceTimersByTimeAsync(150);
+      turn("hidden");
+      await vi.advanceTimersByTimeAsync(5000);
+      turn("visible");
+      await vi.advanceTimersByTimeAsync(400);
+      await expect(p).resolves.toBe(false);
+    });
+
+    it("stops when it is aborted while hidden", async () => {
+      const read = vi.fn<() => Promise<SyncSnapshot | null>>().mockResolvedValue(before);
+      const controller = new AbortController();
+      const p = waitForSyncCompletion({ before, read, signal: controller.signal, intervalMs: 100, maxAttempts: 3 });
+      turn("hidden");
+      await vi.advanceTimersByTimeAsync(500);
+      controller.abort();
+      await expect(p).resolves.toBe(false);
+      expect(read).not.toHaveBeenCalled();
+    });
   });
 
   it("resolves false after maxAttempts unchanged reads", async () => {

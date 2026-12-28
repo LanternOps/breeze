@@ -930,10 +930,13 @@
     "failedToScheduleASentinelOneSync": "SentinelOne senkronizasyonu planlanamadı.",
     "sentineloneSyncTriggered": "SentinelOne senkronizasyonu tetiklendi",
     "syncTriggered": "Senkronizasyon tetiklendi",
-    "syncFinished": "SentinelOne senkronizasyonu tamamlandı",
     "syncFailed": "SentinelOne senkronizasyonu başarısız oldu",
     "syncFailedReason": "SentinelOne senkronizasyonu başarısız oldu: {{reason}}",
-    "syncPartial": "SentinelOne senkronizasyonu eksik verilerle tamamlandı: {{reason}}",
+    "syncRetrying": "Son deneme başarısız oldu. Breeze yeniden deniyor.",
+    "syncRetryingReason": "Son deneme başarısız oldu: {{reason}}. Breeze yeniden deniyor.",
+    "syncEnded": "Bir SentinelOne senkronizasyonu sona erdi: {{time}}",
+    "syncEndedPartial": "Bir SentinelOne senkronizasyonu eksik verilerle sona erdi ({{time}}): {{reason}}",
+    "syncNotConnected": "SentinelOne artık bağlı değil.",
     "syncStillRunning": "Eşitleme hâlâ sürüyor veya durumu alınamıyor. Birkaç dakika sonra tekrar kontrol edin.",
     "failedToMapTheSentinelOneSite": "SentinelOne sitesi eşlenemedi.",
     "sentineloneIntegration": "SentinelOne Entegrasyonu",
@@ -1141,7 +1144,7 @@
     "removeCollector": "Toplayıcıyı kaldır",
     "removeCollectorConfirm": {
       "title": "{{name}} için derin telemetri kaldırılsın mı?",
-      "message": "Breeze, {{name}} cihazını {{url}} adresindeki toplayıcı aracı üzerinden okumayı bırakır. Bu denetleyicinin kayıtlı anahtarı ve ondan okunan port, aktarım hızı ve istemci verileri silinir. Bulut senkronizasyonundan gelen cihazlar kalır."
+      "message": "Breeze, {{name}} için {{url}} adresindeki denetleyiciyi okumayı bırakır. Bu denetleyiciden gelen ağ haritası verileri de kesilir. Bu denetleyicinin kayıtlı anahtarı ve ondan okunan port, aktarım hızı ve istemci verileri silinir. Bulut senkronizasyonundan gelen cihazlar kalır."
     },
     "enableDeepTelemetry": "Derin telemetriyi etkinleştir",
     "wired": "Kablolu",

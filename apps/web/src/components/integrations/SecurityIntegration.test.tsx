@@ -31,6 +31,7 @@ vi.mock("@/lib/navigation", () => ({
   navigateTo: (...args: unknown[]) => navigateTo(...args),
 }));
 
+import { formatDateTime } from "@/lib/dateTimeFormat";
 import SecurityIntegration from "./SecurityIntegration";
 import { useOrgStore } from "../../stores/orgStore";
 
@@ -438,35 +439,47 @@ describe("SecurityIntegration", () => {
       });
     };
 
-    it("keeps the panel and the typed fields, and says when the sync finished", async () => {
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const ended = (iso: string) => `A SentinelOne sync ended at ${formatDateTime(iso)}`;
+
+    it("keeps the panel and the typed fields, and says when a sync ended, not that the requested one did", async () => {
       await startSync();
       await syncEnds({});
       expect(screen.queryByTestId("s1-loading")).toBeNull();
       expect(screen.getByTestId("s1-sync")).toBeDisabled();
 
       await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z" });
-      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished");
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
+      expect(screen.getByTestId("s1-sync-message")).not.toHaveTextContent("finished");
       expect(screen.queryByTestId("s1-loading")).toBeNull();
       expect(screen.getByTestId("s1-name")).toHaveValue("Typed name");
       expect(screen.getByTestId("s1-api-token")).toHaveValue("typed-token");
       expect(screen.getByTestId("s1-sync")).toBeEnabled();
     });
 
-    it("says that the sync failed, with the reason, once the retries are over", async () => {
+    it("says that a failed try is tried again, and calls the sync failed only when the wait is over", async () => {
       await startSync();
       await syncEnds({ lastSyncStatus: "error", lastSyncError: "Token expired", updatedAt: "2026-06-19T12:00:00.000Z" });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(15_000);
-      });
+      await wait(60_000);
+      expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("The last try failed: Token expired. Breeze tries again.");
+      expect(screen.getByTestId("s1-sync")).toBeDisabled();
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+
+      await wait(60_000);
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync failed: Token expired");
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "SentinelOne sync failed: Token expired" }));
+      expect(screen.getByTestId("s1-sync")).toBeEnabled();
     });
 
-    it("does not call a sync failed whose retry succeeds", async () => {
+    it("does not call a sync failed whose second try runs for 20 seconds and succeeds", async () => {
       await startSync();
       await syncEnds({ lastSyncStatus: "error", lastSyncError: "Upstream busy", updatedAt: "2026-06-19T12:00:00.000Z" });
-      await syncEnds({ lastSyncAt: "2026-06-19T12:00:05.000Z" });
-      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished");
+      await wait(20_000);
+      await syncEnds({ lastSyncAt: "2026-06-19T12:00:25.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:25.000Z"));
       expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     });
 
@@ -490,25 +503,43 @@ describe("SecurityIntegration", () => {
       });
       expect(screen.getByTestId("s1-sync-message")).not.toHaveTextContent("failed");
       await syncEnds({ lastSyncAt: "2026-06-19T12:01:00.000Z" });
-      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished");
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:01:00.000Z"));
     });
 
     it("says that a sync was only partly read", async () => {
       await startSync();
       await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z", lastSyncStatus: "partial", lastSyncError: "Results were truncated" });
-      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished with gaps: Results were truncated");
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(
+        `${ended("2026-06-19T12:00:00.000Z")}, with gaps: Results were truncated`,
+      );
     });
 
-    it("does not take a sync that ended before the click for the new one", async () => {
-      render(<SecurityIntegration />);
-      await screen.findByTestId("s1-name");
-      server = { lastSyncAt: "2026-06-18T18:00:00.000Z" }; // a scheduled sync, since the page was opened
-      fireEvent.click(screen.getByTestId("s1-sync"));
-      await waitFor(() => expect(showToast).toHaveBeenCalled());
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3100);
-      });
-      expect(screen.getByTestId("s1-sync-message")).not.toHaveTextContent("finished");
+    it.each([["answers", false], ["fails", true]])(
+      "does not take a sync that ended before the click for the new one when the read before the click %s",
+      async (_label, fails) => {
+        render(<SecurityIntegration />);
+        await screen.findByTestId("s1-name");
+        server = { lastSyncAt: "2026-06-18T18:00:00.000Z" }; // a scheduled sync, since the page was opened
+        if (fails) fetchWithAuth.mockImplementationOnce(async () => jsonResponse({ error: "busy" }, 503));
+        fireEvent.click(screen.getByTestId("s1-sync"));
+        await waitFor(() => expect(showToast).toHaveBeenCalled());
+        await wait(6100);
+        expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered");
+
+        await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z" });
+        expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
+      },
+    );
+
+    it("stops and says so when somebody else disconnected SentinelOne", async () => {
+      await startSync();
+      mockPartnerLoad({ integration: null });
+      await wait(3100);
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne is not connected any more.");
+      expect(screen.queryByTestId("s1-sync")).toBeNull();
+      const reads = fetchWithAuth.mock.calls.length;
+      await wait(9000);
+      expect(fetchWithAuth.mock.calls).toHaveLength(reads);
     });
   });
 

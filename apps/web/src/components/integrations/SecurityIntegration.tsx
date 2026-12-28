@@ -24,7 +24,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
-import { waitForSyncCompletion, type SyncSnapshot } from "./pax8SyncPoll";
+import { pollUntil, type SyncSnapshot } from "./pax8SyncPoll";
 
 type Integration = {
   id: string;
@@ -68,9 +68,6 @@ type SyncState = {
   status: "idle" | "syncing" | "done" | "warning" | "error";
   message?: string;
 };
-
-// A failed sync is tried again twice within seconds, and each try is recorded.
-const S1_FAILURE_READS = 4;
 
 const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
   idle: "text-muted-foreground",
@@ -339,21 +336,22 @@ export default function SecurityIntegration() {
     const controller = new AbortController();
     syncAbortRef.current = controller;
     setSyncState({ status: "syncing" });
-    const read = async () => {
+    // undefined: the read failed; null: there is no connection.
+    const read = async (): Promise<Integration | null | undefined> => {
       const res = await fetchWithAuth("/s1/integration");
-      if (!res.ok) return null;
-      const json = (await res.json().catch(() => ({}))) as { data?: Integration | null };
-      return json.data ?? null;
+      if (!res.ok) return undefined;
+      return ((await res.json()) as { data?: Integration | null }).data;
     };
+    const snapshot = (row: Integration): SyncSnapshot => ({
+      lastSyncAt: row.lastSyncAt ?? null,
+      updatedAt: row.updatedAt ?? null,
+    });
     try {
       // Read before asking: a scheduled sync may have ended since the page was
-      // opened, and that one must not count as the new one.
-      const start = (await read().catch(() => null)) ?? integration;
-      const before: SyncSnapshot = {
-        lastSyncAt: start?.lastSyncAt ?? null,
-        updatedAt: start?.updatedAt ?? null,
-      };
-      syncBeforeRef.current = before;
+      // opened, and that one must not count as the new one. When this read
+      // fails, the first good one after the request is the start instead.
+      const start = await read().catch(() => undefined);
+      syncBeforeRef.current = start ? snapshot(start) : null;
       await runAction({
         request: () =>
           fetchWithAuth("/s1/sync", {
@@ -366,40 +364,75 @@ export default function SecurityIntegration() {
         successMessage: t("securityIntegration.sentineloneSyncTriggered"),
         onUnauthorized: UNAUTHORIZED,
       });
-      setSyncState({
-        status: "syncing",
-        message: t("securityIntegration.syncTriggered"),
-      });
-      let latest: Integration | null = null;
-      const finished = await waitForSyncCompletion({
-        before,
-        failureReads: S1_FAILURE_READS,
+      const waiting = () =>
+        setSyncState({
+          status: "syncing",
+          message: t("securityIntegration.syncTriggered"),
+        });
+      waiting();
+      const seen: {
+        disconnected: boolean;
+        ended: Integration | null;
+        failed: Integration | null;
+      } = { disconnected: false, ended: null, failed: null };
+      await pollUntil({
         signal: controller.signal,
-        read: async () => (latest = await read()),
+        check: async () => {
+          const now = await read();
+          if (now === undefined || controller.signal.aborted) return false;
+          if (now === null) {
+            seen.disconnected = true;
+            return true;
+          }
+          const before = syncBeforeRef.current;
+          if (!before) {
+            syncBeforeRef.current = snapshot(now);
+            return false;
+          }
+          const synced = (now.lastSyncAt ?? null) !== before.lastSyncAt;
+          const touched = (now.updatedAt ?? null) !== before.updatedAt;
+          if (now.lastSyncStatus === "error" && (synced || touched)) {
+            // The server records every try and does not say which is the last,
+            // so this is not the end before the wait is over.
+            seen.failed = now;
+            setSyncState({
+              status: "syncing",
+              message: now.lastSyncError
+                ? t("securityIntegration.syncRetryingReason", { reason: now.lastSyncError.replace(/[.\s]+$/, "") })
+                : t("securityIntegration.syncRetrying"),
+            });
+            return false;
+          }
+          if (seen.failed) {
+            seen.failed = null;
+            waiting();
+          }
+          if (synced) seen.ended = now;
+          return synced;
+        },
       });
       if (controller.signal.aborted) return;
       await load(true);
       if (controller.signal.aborted) return;
-      const end = latest as Integration | null;
-      const reason = end?.lastSyncError ?? "";
-      if (!finished) {
-        const message = t("securityIntegration.syncStillRunning");
-        setSyncState({ status: "warning", message });
-        showToast({ type: "warning", message });
-      } else if (end?.lastSyncStatus === "error") {
-        const message = reason
+      const say = (status: "done" | "warning" | "error", message: string) => {
+        setSyncState({ status, message });
+        showToast({ type: status === "done" ? "success" : status, message });
+      };
+      if (seen.disconnected) {
+        say("warning", t("securityIntegration.syncNotConnected"));
+      } else if (seen.ended) {
+        // Only that a sync ended: a scheduled one leaves the same trace.
+        const time = formatDateTime(seen.ended.lastSyncAt);
+        if (seen.ended.lastSyncStatus === "partial")
+          say("warning", t("securityIntegration.syncEndedPartial", { time, reason: seen.ended.lastSyncError ?? "" }));
+        else say("done", t("securityIntegration.syncEnded", { time }));
+      } else if (seen.failed) {
+        const reason = seen.failed.lastSyncError;
+        say("error", reason
           ? t("securityIntegration.syncFailedReason", { reason })
-          : t("securityIntegration.syncFailed");
-        setSyncState({ status: "error", message });
-        showToast({ type: "error", message });
-      } else if (end?.lastSyncStatus === "partial") {
-        const message = t("securityIntegration.syncPartial", { reason });
-        setSyncState({ status: "warning", message });
-        showToast({ type: "warning", message });
+          : t("securityIntegration.syncFailed"));
       } else {
-        const message = t("securityIntegration.syncFinished");
-        setSyncState({ status: "done", message });
-        showToast({ type: "success", message });
+        say("warning", t("securityIntegration.syncStillRunning"));
       }
     } catch (err) {
       const message =
@@ -415,7 +448,7 @@ export default function SecurityIntegration() {
         syncBeforeRef.current = null;
       }
     }
-  }, [isPartnerAdmin, integration, load, t]);
+  }, [isPartnerAdmin, load, t]);
 
   const handleDisconnect = useCallback(async () => {
     if (!isPartnerAdmin) return;

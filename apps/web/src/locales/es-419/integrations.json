@@ -930,10 +930,13 @@
     "failedToScheduleASentinelOneSync": "No se pudo programar una sincronización de SentinelOne.",
     "sentineloneSyncTriggered": "sincronización SentinelOne activada",
     "syncTriggered": "Sincronización activada",
-    "syncFinished": "La sincronización de SentinelOne terminó",
     "syncFailed": "Falló la sincronización de SentinelOne",
     "syncFailedReason": "Falló la sincronización de SentinelOne: {{reason}}",
-    "syncPartial": "La sincronización de SentinelOne terminó con datos incompletos: {{reason}}",
+    "syncRetrying": "El último intento falló. Breeze lo vuelve a intentar.",
+    "syncRetryingReason": "El último intento falló: {{reason}}. Breeze lo vuelve a intentar.",
+    "syncEnded": "Una sincronización de SentinelOne terminó: {{time}}",
+    "syncEndedPartial": "Una sincronización de SentinelOne terminó con datos incompletos ({{time}}): {{reason}}",
+    "syncNotConnected": "SentinelOne ya no está conectado.",
     "syncStillRunning": "La sincronización sigue en curso o su estado no está disponible. Vuelve a revisar en unos minutos.",
     "failedToMapTheSentinelOneSite": "No se pudo mapear el sitio SentinelOne.",
     "sentineloneIntegration": "Integración SentinelOne",
@@ -1141,7 +1144,7 @@
     "removeCollector": "Quitar recolector",
     "removeCollectorConfirm": {
       "title": "¿Quitar la telemetría profunda de {{name}}?",
-      "message": "Breeze deja de leer {{name}} mediante el agente recolector en {{url}}. Se eliminan la clave guardada de este controlador y los datos de puertos, rendimiento y clientes leídos de él. Los dispositivos de la sincronización en la nube se conservan."
+      "message": "Breeze deja de leer el controlador en {{url}} para {{name}}. También dejan de llegar los datos del mapa de red que proceden de este controlador. Se eliminan la clave guardada de este controlador y los datos de puertos, rendimiento y clientes leídos de él. Los dispositivos de la sincronización en la nube se conservan."
     },
     "enableDeepTelemetry": "Habilitar telemetría profunda",
     "wired": "cableado",

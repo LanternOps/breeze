@@ -930,10 +930,13 @@
     "failedToScheduleASentinelOneSync": "Impossible de programmer une synchronisation SentinelOne.",
     "sentineloneSyncTriggered": "SentinelOne synchronisation déclenchée",
     "syncTriggered": "Synchronisation déclenchée",
-    "syncFinished": "Synchronisation SentinelOne terminée",
     "syncFailed": "Échec de la synchronisation SentinelOne",
     "syncFailedReason": "Échec de la synchronisation SentinelOne : {{reason}}",
-    "syncPartial": "La synchronisation SentinelOne s'est terminée avec des données manquantes : {{reason}}",
+    "syncRetrying": "La dernière tentative a échoué. Breeze réessaie.",
+    "syncRetryingReason": "La dernière tentative a échoué : {{reason}}. Breeze réessaie.",
+    "syncEnded": "Une synchronisation SentinelOne s'est terminée : {{time}}",
+    "syncEndedPartial": "Une synchronisation SentinelOne s'est terminée avec des données manquantes ({{time}}) : {{reason}}",
+    "syncNotConnected": "SentinelOne n'est plus connecté.",
     "syncStillRunning": "La synchronisation est toujours en cours ou son statut est indisponible. Revérifiez dans quelques minutes.",
     "failedToMapTheSentinelOneSite": "Impossible d’associer le site SentinelOne.",
     "sentineloneIntegration": "SentinelOne Intégration",
@@ -1141,7 +1144,7 @@
     "removeCollector": "Retirer le collecteur",
     "removeCollectorConfirm": {
       "title": "Retirer la télémétrie profonde de {{name}} ?",
-      "message": "Breeze cesse de lire {{name}} via l'agent collecteur à l'adresse {{url}}. La clé enregistrée de ce contrôleur et les données de ports, de débit et de clients lues sont supprimées. Les appareils de la synchronisation cloud restent."
+      "message": "Breeze cesse de lire le contrôleur à l'adresse {{url}} pour {{name}}. Les données de la carte du réseau qui viennent de ce contrôleur s'arrêtent aussi. La clé enregistrée de ce contrôleur et les données de ports, de débit et de clients lues sont supprimées. Les appareils de la synchronisation cloud restent."
     },
     "enableDeepTelemetry": "Activer la télémétrie profonde",
     "wired": "Filaire",

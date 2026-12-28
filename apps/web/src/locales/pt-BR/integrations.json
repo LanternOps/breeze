@@ -930,10 +930,13 @@
     "failedToScheduleASentinelOneSync": "Falha ao agendar uma sincronização do SentinelOne.",
     "sentineloneSyncTriggered": "Sincronização do SentinelOne acionada",
     "syncTriggered": "Sincronização acionada",
-    "syncFinished": "Sincronização do SentinelOne concluída",
     "syncFailed": "Falha na sincronização do SentinelOne",
     "syncFailedReason": "Falha na sincronização do SentinelOne: {{reason}}",
-    "syncPartial": "A sincronização do SentinelOne terminou com dados faltando: {{reason}}",
+    "syncRetrying": "A última tentativa falhou. O Breeze tenta de novo.",
+    "syncRetryingReason": "A última tentativa falhou: {{reason}}. O Breeze tenta de novo.",
+    "syncEnded": "Uma sincronização do SentinelOne terminou: {{time}}",
+    "syncEndedPartial": "Uma sincronização do SentinelOne terminou com dados faltando ({{time}}): {{reason}}",
+    "syncNotConnected": "O SentinelOne não está mais conectado.",
     "syncStillRunning": "A sincronização ainda está em andamento ou o status não está disponível. Verifique novamente em alguns minutos.",
     "failedToMapTheSentinelOneSite": "Falha ao mapear o site SentinelOne.",
     "sentineloneIntegration": "Integração SentinelOne",
@@ -1141,7 +1144,7 @@
     "removeCollector": "Remover coletor",
     "removeCollectorConfirm": {
       "title": "Remover a telemetria profunda de {{name}}?",
-      "message": "O Breeze deixa de ler {{name}} pelo agente coletor em {{url}}. A chave armazenada deste controlador e os dados de portas, taxa de transferência e clientes lidos dele são excluídos. Os dispositivos da sincronização na nuvem permanecem."
+      "message": "O Breeze deixa de ler o controlador em {{url}} para {{name}}. Os dados do mapa da rede que vêm deste controlador também param. A chave armazenada deste controlador e os dados de portas, taxa de transferência e clientes lidos dele são excluídos. Os dispositivos da sincronização na nuvem permanecem."
     },
     "enableDeepTelemetry": "Ativar telemetria profunda",
     "wired": "Cabeada",
