@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { triggersAllowTriggerDevice, type DeploymentTargetConfig, type FilterConditionGroup, type FlowFormTarget, type FlowFormTrigger } from '@breeze/shared';
 import { DeviceTargetSelector } from '../../filters/DeviceTargetSelector';
+import { TargetSummary } from './TargetSummary';
 
 type PickMode = 'all' | 'manual' | 'groups' | 'filter';
 
@@ -142,7 +143,7 @@ export function TargetSection({
       )}
       {partnerWide && <p className="text-xs text-muted-foreground">{t('flowEditor.form.target.partnerWide')}</p>}
       {readOnly ? (
-        <pre className="rounded border bg-muted/40 p-2 text-xs" data-testid="flow-form-target-readonly">{JSON.stringify(value, null, 2)}</pre>
+        <TargetSummary target={value} orgId={orgId} partnerWide={partnerWide} />
       ) : (
         <DeviceTargetSelector
           value={value}

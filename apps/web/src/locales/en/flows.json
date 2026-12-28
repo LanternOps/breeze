@@ -4,7 +4,7 @@
   "empty": {
     "title": "No flows yet",
     "body": "A flow is a saved list of steps that Breeze follows the same way on every run. It can start on a schedule, on an event, from a webhook, or when you start it. Use a flow when the work has several steps, needs an approval, or calls other tools. It uses no AI unless a step asks for it. To run a script on a schedule, a job is simpler.",
-    "how": "Build one with New automation, ask Breeze AI to draft it, or move an existing job from the Jobs page.",
+    "how": "Build one with New flow, ask Breeze AI to draft it, or move an existing job from the Jobs page.",
     "jobsLink": "Go to Jobs"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Flows",
     "open": "Open",
+    "viewRuns": "View runs",
     "deleteDraft": "Delete draft",
     "deleteDraftMessage_one": "Delete {{count}} draft? This cannot be undone.",
     "deleteDraftMessage_other": "Delete {{count}} drafts? This cannot be undone.",
     "enableTitle": "Enable flows",
     "enableReadFailed": "Could not load the flow, so it was not enabled.",
+    "runReadFailed": "Could not load the flow, so it was not started.",
     "enableWaiting_one": "{{waiting}} of the {{total}} selected flows has a step that needs approval. It will wait for a person at that step on every run. To approve steps in advance, enable the flow on its own.",
     "enableWaiting_other": "{{waiting}} of the {{total}} selected flows have a step that needs approval. They will wait for a person at that step on every run. To approve steps in advance, enable each flow on its own.",
     "enableNoneWaiting": "None of the {{total}} selected flows has a step that needs approval.",
@@ -904,11 +906,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "New automation",
+    "titleNew": "New flow",
     "titleEdit": "Edit {{name}}",
     "subtitle": "Build the flow with the form, or edit its document directly. Both tabs edit the same document.",
     "backToFlow": "Back to the flow",
     "tabs": {
+      "label": "Views of the flow",
       "form": "Form",
       "document": "Document"
     },
@@ -928,6 +931,8 @@
     "conflict": "Someone else saved this flow while you were editing. Your changes are still here. Reload to get the latest version; reloading discards your changes.",
     "reload": "Reload",
     "saveInvalid": "The flow was not saved because the document has errors. Fix the issues listed and save again.",
+    "parameterNames": "A parameter name is refused, so nothing was done. Correct the marked name first.",
+    "parameterNamesDocument": "A parameter name on the Form tab is refused. Correct it there first; until then this document cannot be changed.",
     "notDraft": "This flow is enabled, so it can't be saved. Disable it first.",
     "webhookNext": "Saved. Webhook flows are enabled from the flow page: create the webhook secret there, give it to the sender, then enable the flow.",
     "webhookTabLink": "Open the Webhook tab",
@@ -978,7 +983,12 @@
         "choose": "Choose which devices the actions run on. All devices is only the starting point.",
         "keep": "Use all devices",
         "partnerWide": "A flow for all organizations can target all devices, a device group for all organizations, or a filter. It cannot target specific devices or one organization's groups.",
-        "groupUnavailable": "A chosen device group is not available to this flow. Untick it to remove it."
+        "groupUnavailable": "A chosen device group is not available to this flow. Untick it to remove it.",
+        "namesFailed": "The names could not be read.",
+        "hiddenDevices_one": "{{count}} device was removed or is not visible to you.",
+        "hiddenDevices_other": "{{count}} devices were removed or are not visible to you.",
+        "hiddenGroups_one": "{{count}} device group was removed or is not visible to you.",
+        "hiddenGroups_other": "{{count}} device groups were removed or are not visible to you."
       },
       "actions": {
         "title": "Actions",
@@ -996,6 +1006,15 @@
         "parameterName": "Parameter name",
         "parameterValue": "Parameter value",
         "parameterAdd": "Add a parameter",
+        "parameterNameTaken": "Another parameter already has this name.",
+        "parameterNameSame": "On the device this is the same name as {{name}}. Choose another one.",
+        "parameterNameInvalid": "Start with a letter or an underscore. Then use only letters, digits, underscores and hyphens.",
+        "parameterExtra": "Not one of the script's own parameters.",
+        "parameterUnused": "This flow also holds the value {{value}}. It is not used.",
+        "parameterUnusedSecret": "This flow also holds a value of its own. It is not shown here and not used.",
+        "parameterDefault": "Default: {{value}}",
+        "parameterEmpty": "An empty value is sent in place of the default.",
+        "parameterUnset": "No value",
         "severityInfo": "Info",
         "severityWarning": "Warning",
         "severityCritical": "Critical",
