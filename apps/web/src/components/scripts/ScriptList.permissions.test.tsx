@@ -46,8 +46,12 @@ describe('ScriptList offers the actions a person may use', () => {
     const table = await draw(permissions);
 
     const menu = table.queryByTestId('script-menu-s1');
-    expect(menu !== null).toBe(rowActions.length > 0);
-    if (menu) fireEvent.click(menu);
+    // Everyone who may read the scripts can open their runs.
+    expect(menu !== null).toBe(permissions !== undefined);
+    if (menu) {
+      fireEvent.click(menu);
+      expect(screen.getByTestId('script-action-runs-s1')).toBeInTheDocument();
+    }
     expect(['edit', 'duplicate', 'delete'].filter((id) => screen.queryByTestId(`script-action-${id}-s1`))).toEqual(rowActions);
 
     const tick = table.queryByTestId('script-table-select-s1');
@@ -58,7 +62,6 @@ describe('ScriptList offers the actions a person may use', () => {
 
   it('a person who may only read still opens a script', async () => {
     const table = await draw([grant('read')]);
-    fireEvent.click(table.getByTestId('script-name-s2'));
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
+    expect(table.getByTestId('script-name-s2')).toHaveAttribute('href', '/scripts/s2');
   });
 });
