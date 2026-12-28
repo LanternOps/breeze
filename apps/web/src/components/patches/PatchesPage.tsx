@@ -49,7 +49,8 @@ import {
   NEW_RING, carriesRing, openJobFromHash, orgAgnosticPatchesHash, parsePatchesHash, ringEditorFromHash,
   withOpenJob, withOpenPatch, withPatchesTab, withRing, withRingEditor, type PatchesTab,
 } from './patchesHash';
-import { usePatchCatalog, usePatchListView, type PatchDecision } from './usePatchCatalog';
+import { titlesApart } from './patchTellApart';
+import { usePatchCatalog, usePatchListView, type PatchDecision, type TickedPatch } from './usePatchCatalog';
 import { usePatchListLinks } from './usePatchListLinks';
 
 type TabKey = PatchesTab;
@@ -480,7 +481,7 @@ export default function PatchesPage() {
   }, [patchesUrl]);
 
   // The patches Deploy was pressed on, and the ring they are approved in (null: for the whole partner).
-  const [installChoice, setInstallChoice] = useState<{ ringId: string | null; patches: Patch[] }>({ ringId: null, patches: [] });
+  const [installChoice, setInstallChoice] = useState<{ ringId: string | null; patches: TickedPatch[] }>({ ringId: null, patches: [] });
 
   // ---- Handlers ----
 
@@ -913,7 +914,7 @@ export default function PatchesPage() {
   // "Deploy" on approved patches: installing happens on the Compliance tab
   // (select devices → Install), so go there and keep the chosen patches in view.
   // Nothing has been installed yet, hence the neutral toast.
-  const handleDeploy = useCallback((chosen: Patch[]) => {
+  const handleDeploy = useCallback((chosen: TickedPatch[]) => {
     if (chosen.length === 0) return;
     setInstallChoice({ ringId: selectedRingId, patches: chosen });
     setActiveTab('compliance');
@@ -925,17 +926,19 @@ export default function PatchesPage() {
   // What is approved in one ring, or for the whole partner, can be declined in another ring.
   const chosenForInstall = useMemo(() => {
     if (installChoice.ringId !== selectedRingId) return [];
-    const current = new Map(patches.map((patch) => [patch.id, patch]));
+    const current = new Map<string, TickedPatch>(patches.map((patch) => [patch.id, patch]));
     return installChoice.patches
       .map((patch) => current.get(patch.id) ?? patch)
       .filter((patch) => patch.approvalStatus === 'approved');
   }, [installChoice, patches, selectedRingId]);
 
-  // The open patch can leave the page, by a decision or another page of rows; its details stay.
-  const openedPatch = useRef<Patch | null>(null);
-  openedPatch.current = detailsPatchId === null
-    ? null
-    : patches.find((patch) => patch.id === detailsPatchId) ?? (openedPatch.current?.id === detailsPatchId ? openedPatch.current : null);
+  // The open patch can leave the page, by a decision or another page of rows; its details
+  // stay. Another ring, or organization, can say something else of it: that one is read anew.
+  const detailsOf = JSON.stringify([currentOrgId, selectedRingId]);
+  const openedPatch = useRef<{ of: string; patch: Patch } | null>(null);
+  const openedRow = detailsPatchId === null ? undefined : patches.find((patch) => patch.id === detailsPatchId);
+  if (openedRow) openedPatch.current = { of: detailsOf, patch: openedRow };
+  else if (openedPatch.current?.of !== detailsOf || openedPatch.current.patch.id !== detailsPatchId) openedPatch.current = null;
 
   // ---- Derived ----
 
@@ -1157,7 +1160,7 @@ export default function PatchesPage() {
           <PatchComplianceDeviceList
             ringId={selectedRingId}
             onOpenJob={openJob}
-            chosenPatchTitles={chosenForInstall.map((patch) => patch.title)}
+            chosenPatchTitles={titlesApart(t, chosenForInstall)}
           />
         </>
       )}
@@ -1177,7 +1180,7 @@ export default function PatchesPage() {
       {activeTab === 'patches' && (
         <PatchDetailsDrawer
           patchId={detailsPatchId}
-          patch={openedPatch.current}
+          patch={openedPatch.current?.patch ?? null}
           rings={rings}
           ringsLoading={ringsLoading}
           ringsFailure={ringsFailure}

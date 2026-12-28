@@ -9,6 +9,8 @@ export type DeclineScope = { allRings: true } | { ringId?: string };
 type Props = {
   count: number;
   titles: readonly string[];
+  /** How many ticks are gone since they were set; said in the question. */
+  lost: number;
   /** How many of them are approved now: their approvals are what a decline clears. */
   approvedCount: number;
   /** The selected update ring, or null for the partner-wide decision. Its name can be unknown. */
@@ -26,7 +28,7 @@ type Props = {
  * The newest decision wins (`patchManualDecisions.ts`): a partner-wide decline
  * overrides older ring approvals, and any decline blocks installing by hand.
  */
-export function PatchBulkDeclineDialog({ count, titles, approvedCount, ring, isLoading, onClose, onConfirm }: Props) {
+export function PatchBulkDeclineDialog({ count, titles, lost, approvedCount, ring, isLoading, onClose, onConfirm }: Props) {
   const { t } = useTranslation('patches');
   const [allRings, setAllRings] = useState(approvedCount > 0);
   // The text and the request come from this one value.
@@ -48,7 +50,7 @@ export function PatchBulkDeclineDialog({ count, titles, approvedCount, ring, isL
       confirmTestId="confirm-bulk-decline"
       isLoading={isLoading}
     >
-      <PatchTitles titles={titles} />
+      <PatchTitles titles={titles} lost={lost} />
       <label htmlFor="patch-bulk-decline-all-rings" className="mt-4 flex items-start gap-2 text-sm">
         <input
           id="patch-bulk-decline-all-rings"

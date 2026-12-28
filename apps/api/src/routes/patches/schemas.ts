@@ -18,6 +18,8 @@ export const PATCH_SORT_KEYS = [
 export const PATCH_SEARCH_MAX_LENGTH = 200;
 /** Longest `filter` parameter, in characters. */
 const PATCH_FILTER_MAX_LENGTH = 8_000;
+/** Most patches one `rows=selection` answer holds; with more of them it holds none past it and is marked `truncated`. */
+export const PATCH_SELECTION_MAX_ROWS = 10_000;
 
 /** The fields the patch list can be filtered by, each with the values it knows. */
 const PATCH_FILTER_VALUES = {
@@ -54,10 +56,10 @@ const patchFilterGroupSchema: z.ZodType<PatchFilterGroup> = z.lazy(() => z.stric
 
 /**
  * How a list page asks for the catalog, on GET /patches and on
- * GET /update-rings/:id/patches. Sending any of `view`, `search` and `filter`
- * (or, where the route did not sort by it before, a sort key) reads the
- * catalog view (`catalogViewTerms` in list.ts); without them both routes answer
- * as they always did.
+ * GET /update-rings/:id/patches: `view=catalog` reads the catalog view
+ * (`catalogViewTerms` in list.ts). GET /patches also reads it for a `search` or
+ * a `filter` alone; the ring route takes none of these without `view`. Without
+ * them both routes answer as they always did.
  */
 export const catalogViewQueryShape = {
   /** Reads the catalog view also without a search or a filter. */
@@ -74,8 +76,18 @@ export const catalogViewQueryShape = {
     }
   }).pipe(withFilterBounds(patchFilterGroupSchema)).optional(),
   sortBy: z.enum(PATCH_SORT_KEYS).optional(),
-  sortDir: z.enum(['asc', 'desc']).optional()
+  sortDir: z.enum(['asc', 'desc']).optional(),
+  /**
+   * With `view=catalog`: every matching patch in one answer, each with what a
+   * selection needs (`catalogSelectionAnswer` in list.ts), and no pages.
+   */
+  rows: z.literal('selection').optional()
 };
+
+/** `rows=selection` is a form of the catalog view and has no pages. */
+export const selectionHasNoPages = (query: { view?: string; rows?: string; page?: string; limit?: string }): boolean =>
+  query.rows === undefined || (query.view === 'catalog' && query.page === undefined && query.limit === undefined);
+export const SELECTION_HAS_NO_PAGES = { message: 'rows=selection needs view=catalog and takes neither page nor limit', path: ['rows'] };
 
 export const listPatchesSchema = z.object({
   page: z.string().optional(),
@@ -86,7 +98,7 @@ export const listPatchesSchema = z.object({
   severity: z.enum(['critical', 'important', 'moderate', 'low', 'unknown']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   ...catalogViewQueryShape
-});
+}).refine(selectionHasNoPages, SELECTION_HAS_NO_PAGES);
 
 export const listPatchDevicesSchema = z.object({
   page: z.string().optional(),

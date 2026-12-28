@@ -286,7 +286,10 @@
       "bulkInRing": "In ring {{ring}}: {{message}}",
       "bulkInAllRings": "For all rings: {{message}}",
       "loadFailed": "The patches could not be loaded.",
-      "selectAllMatching": "Not all matching patches could be selected. Your selection was not changed.",
+      "selectAllMatching": "The matching patches could not be selected. Your selection was not changed.",
+      "tooManyToSelect": "There are too many matching patches to select at once. Narrow the list with a search or a filter.",
+      "checkFailed": "The selected patches could not be checked, so nothing was changed. Try again.",
+      "tooManyToCheck": "The list is too long to check the selected patches, so nothing was changed. Narrow it with a search or a filter and select them again.",
       "staleList": "{{message}} Showing the previously loaded list, which may be out of date."
     },
     "severity": {
@@ -368,6 +371,11 @@
     },
     "bulkTitles": {
       "more": "and {{count}} more"
+    },
+    "ticksLost": {
+      "line_one": "{{count}} patch was decided or removed meanwhile and is no longer selected.",
+      "line_other": "{{count}} patches were decided or removed meanwhile and are no longer selected.",
+      "nothingLeft": "All patches this was meant for were decided or removed meanwhile. Nothing was changed."
     },
     "bulkDecline": {
       "titleOne": "Decline {{count}} patch?",

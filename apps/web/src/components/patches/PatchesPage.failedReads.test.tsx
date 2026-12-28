@@ -175,18 +175,20 @@ describe('the patch list without rows (/patches F12)', () => {
 
 describe('rows that are read again', () => {
   const DECLINED = { '/patches/patch-1/decline': ok({ id: 'patch-1', status: 'declined' }) };
-  const declineIt = async () => {
+  /** The list answers with `then` from the moment the ticks are checked and the question is open. */
+  const declineIt = async (then: (typeof answers)[string]) => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Select Critical Security Update' })[0]!);
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
-    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    const confirm = await screen.findByTestId('confirm-bulk-decline');
+    answers['/patches?view=catalog'] = then;
+    fireEvent.click(confirm);
   };
 
   it.each(FAULTS)('%s: the patches stay under a notice, and Retry reads them again', async (_name, fault) => {
     Object.assign(answers, DECLINED);
     open('patches');
     await screen.findAllByText('Critical Security Update');
-    answers['/patches?view=catalog'] = fault;
-    await declineIt();
+    await declineIt(fault);
     const notice = await screen.findByTestId('patch-list-stale-error');
     expect(screen.getAllByText('Critical Security Update').length).toBeGreaterThan(0);
     answers['/patches?view=catalog'] = ok({ data: [row('patch-2', 'Another Update')] });
@@ -199,8 +201,7 @@ describe('rows that are read again', () => {
     Object.assign(answers, DECLINED);
     open('patches');
     await screen.findAllByText('Critical Security Update');
-    answers['/patches?view=catalog'] = status(403);
-    await declineIt();
+    await declineIt(status(403));
     expect(await screen.findByTestId('patch-list-failed')).toHaveTextContent(/access/i);
     expect(screen.queryAllByText('Critical Security Update')).toHaveLength(0);
   });

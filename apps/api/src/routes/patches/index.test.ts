@@ -1207,7 +1207,37 @@ describe('patch routes', () => {
       expect(Object.keys(vi.mocked(db.select).mock.calls[0]![0] as object)).toEqual(['id', 'source']);
     });
 
+    it('rows=selection reads every matching patch with one statement, and no page', async () => {
+      const capture: ChainCapture = {};
+      vi.mocked(db.select).mockReturnValueOnce(selectChain([
+        { ...visibleRow(IDS[0], 'apple', true), title: 'A', version: '1', externalId: 'x1' },
+        { ...visibleRow(IDS[1], 'apple', false), title: 'B', version: null, externalId: 'x2' },
+      ], capture) as any);
+      const res = await ask({ view: 'catalog', rows: 'selection', search: 'x' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        data: [{ id: IDS[0], source: 'apple', title: 'A', version: '1', externalId: 'x1', approvalStatus: 'pending', deferUntil: null }],
+        total: 1,
+        truncated: false,
+      });
+      expect(vi.mocked(db.select)).toHaveBeenCalledTimes(1);
+      expect(exprContains(capture.where, OUTSTANDING_SCOPE[0])).toBe(true);
+    });
+
+    it('rows=selection stops at 10,000 patches and says so', async () => {
+      const rowsOf = (count: number) => Array.from({ length: count }, (_, i) => ({ ...visibleRow(`row-${i}`, 'apple', true), title: 't', version: null, externalId: 'x' }));
+      for (const [count, truncated] of [[10_000, false], [10_001, true]] as const) {
+        vi.mocked(db.select).mockReturnValueOnce(selectChain(rowsOf(count)) as any);
+        const body = await (await ask({ view: 'catalog', rows: 'selection' })).json();
+        expect([body.data.length, body.total, body.truncated]).toEqual([10_000, count, truncated]);
+      }
+    });
+
     it.each([
+      ['a selection outside the view', { rows: 'selection' }],
+      ['a selection with a page', { view: 'catalog', rows: 'selection', page: '2' }],
+      ['a selection with a limit', { view: 'catalog', rows: 'selection', limit: '50' }],
+      ['another form of the rows', { view: 'catalog', rows: 'all' }],
       ['a sort key the list does not have', { sortBy: 'devices' }],
       ['another view', { view: 'all' }],
       ['a search that is too long', { search: 'x'.repeat(201) }],

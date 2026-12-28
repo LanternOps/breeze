@@ -286,7 +286,10 @@
       "bulkInRing": "En el anillo {{ring}}: {{message}}",
       "bulkInAllRings": "Para todos los anillos: {{message}}",
       "loadFailed": "No se pudieron cargar los parches.",
-      "selectAllMatching": "No se pudieron seleccionar todos los parches coincidentes. Tu selección no cambió.",
+      "selectAllMatching": "No se pudieron seleccionar los parches coincidentes. Tu selección no cambió.",
+      "tooManyToSelect": "Hay demasiados parches coincidentes para seleccionarlos a la vez. Reduce la lista con una búsqueda o un filtro.",
+      "checkFailed": "No se pudieron comprobar los parches seleccionados, por lo que no se cambió nada. Inténtalo de nuevo.",
+      "tooManyToCheck": "La lista es demasiado larga para comprobar los parches seleccionados, por lo que no se cambió nada. Redúcela con una búsqueda o un filtro y vuelve a seleccionarlos.",
       "staleList": "{{message}} Se muestra la lista cargada anteriormente, que puede estar desactualizada."
     },
     "severity": {
@@ -368,6 +371,11 @@
     },
     "bulkTitles": {
       "more": "y {{count}} más"
+    },
+    "ticksLost": {
+      "line_one": "Mientras tanto se decidió o eliminó {{count}} parche, que ya no está seleccionado.",
+      "line_other": "Mientras tanto se decidieron o eliminaron {{count}} parches, que ya no están seleccionados.",
+      "nothingLeft": "Mientras tanto se decidieron o eliminaron todos los parches de esta acción. No se cambió nada."
     },
     "bulkDecline": {
       "titleOne": "¿Rechazar {{count}} parche?",

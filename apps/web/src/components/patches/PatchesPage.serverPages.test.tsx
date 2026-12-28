@@ -21,8 +21,9 @@ vi.mock('../../lib/authScope', () => {
 
 import PatchesPage from './PatchesPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 import { encodeListFilter } from '../shared/list/useListHashState';
-import { answerCatalog, isCatalogUrl } from './patchCatalogTestKit';
+import { answerCatalog, isCatalogUrl, isSelectionUrl, selectionOf } from './patchCatalogTestKit';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const ring = { id: A, name: 'Pilot', enabled: true, ringOrder: 0, deferralDays: 0, gracePeriodHours: 0, autoApprove: { enabled: false } };
@@ -38,8 +39,12 @@ const RING = `/update-rings/${A}/patches?view=catalog`;
 let answers: Record<string, Answer>;
 /** Holds one request of the list until it is let go. */
 let hold: ((url: string) => Promise<void> | null) | null;
+/** Answers the reads for the ticks in place of the list's own rows. */
+let onSelection: ((url: string) => Response) | null;
 
 const reads = () => vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url)).filter(isCatalogUrl);
+/** The reads of a whole list for the ticks, as opposed to those of a page. */
+const selections = () => vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url)).filter(isSelectionUrl);
 const asked = (url: string) => new URLSearchParams(url.slice(url.indexOf('?')));
 const posted = (url: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([sent]) => String(sent) === url).map(([, init]) => JSON.parse(String(init?.body)));
 
@@ -70,6 +75,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   org.id = 'org-1';
   hold = null;
+  onSelection = null;
   answers = {
     '/update-rings': ok({ data: [ring] }),
     [CATALOG]: ok({ data: many(6000) }),
@@ -78,6 +84,7 @@ beforeEach(() => {
   vi.mocked(fetchWithAuth).mockImplementation(async (input, init) => {
     const url = String(input);
     await hold?.(url);
+    if (onSelection && isSelectionUrl(url)) return onSelection(url);
     return answerCatalog(url, (key) => (answers[key] ?? ok({}))(init));
   });
 });
@@ -89,7 +96,6 @@ describe('one page at a time', () => {
     expect(rows()).toHaveLength(25);
     expect(reads()).toHaveLength(1);
     expect(screen.getByText('6,000 of 6,000 patches')).toBeInTheDocument();
-    expect(screen.queryByTestId('patches-truncated-notice')).toBeNull();
     fireEvent.click(screen.getByTestId('patch-list-pager-last'));
     await firstIs('5976');
     expect(rows().at(-1)).toBe('6000');
@@ -244,91 +250,278 @@ describe('ticks over several pages', () => {
     ]);
   });
 
-  it('"all matching" is read on the click alone, with the filter, and takes every page', async () => {
+  it('names two patches of one title apart by version and id, also when they are on different pages', async () => {
+    const list = many(26);
+    list[0] = patch('0001', { title: 'Cumulative Update', version: '1.0', externalId: 'KB1' });
+    list[25] = patch('0026', { title: 'Cumulative Update', version: '2.0', externalId: 'KB2' });
+    answers[CATALOG] = ok({ data: list });
+    open();
+    await waitFor(() => expect(rows()).toHaveLength(25));
+    fireEvent.click(within(table()!).getByRole('button', { name: 'Select Cumulative Update' }));
+    tick('0002');
+    fireEvent.click(screen.getByTestId('patch-list-pager-next'));
+    await waitFor(() => expect(rows()).toEqual(['Cumulative Update']));
+    fireEvent.click(within(table()!).getByRole('button', { name: 'Select Cumulative Update' }));
+    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    const question = await screen.findByRole('dialog');
+    expect(within(question).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Cumulative Update · Package version 1.0 · Catalog ID KB1', 'Update 0002', 'Cumulative Update · Package version 2.0 · Catalog ID KB2',
+    ]);
+  });
+
+  it('"all matching" is one read on the click alone, with the search and the filter, and takes every page', async () => {
     answers[CATALOG] = ok({ data: [patch('other'), ...many(450, { severity: 'low' })] });
-    open(`patches&${filters(['severity', 'low'])}`);
+    open(`patches&${filters(['severity', 'low'])}&patches.q=update`);
     await firstIs('0001');
     tick('0001');
-    expect(reads()).toHaveLength(1);
+    expect(selections()).toEqual([]);
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
     expect(await screen.findByText('450 selected')).toBeInTheDocument();
-    expect(reads().slice(1).map((url) => [asked(url).get('limit'), asked(url).get('page')])).toEqual([['200', '1'], ['200', '2'], ['200', '3']]);
+    expect(reads()).toHaveLength(1);
+    expect(selections()).toHaveLength(1);
+    const query = asked(selections()[0]!);
+    expect([query.get('rows'), query.get('search'), query.get('limit'), query.get('page')]).toEqual(['selection', 'update', null, null]);
+    expect(JSON.parse(query.get('filter')!).conditions).toEqual([{ field: 'severity', operator: 'equals', value: 'low' }]);
     expect(screen.queryByTestId('patch-select-all-matching')).toBeNull();
   });
 
-  it('"all matching" that cannot be read says so and keeps the ticks', async () => {
+  it('the answer of "all matching" is the selection: a tick that it does not hold goes', async () => {
     open();
     await firstIs('0001');
     tick('0001');
-    answers[CATALOG] = async () => body({}, 500);
+    // 0001 left the list since the page was read, and another one came.
+    answers[CATALOG] = ok({ data: [...many(450).slice(1), patch('0451')] });
+    answers['/patches/bulk-approve'] = async (init) => body({ approved: JSON.parse(String(init?.body)).patchIds, failed: [] });
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
-    expect(await screen.findByText('Not all matching patches could be selected. Your selection was not changed.')).toBeInTheDocument();
+    expect(await screen.findByText('450 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
+    await waitFor(() => expect(posted('/patches/bulk-approve').flatMap(({ patchIds }) => patchIds)).toHaveLength(450));
+    const sent = posted('/patches/bulk-approve').flatMap(({ patchIds }) => patchIds);
+    expect(sent).not.toContain('0001');
+    expect(sent).toContain('0451');
+  });
+
+  it('"all matching" of too many patches says so and selects nothing more', async () => {
+    onSelection = () => body(selectionOf(many(100), true));
+    open();
+    await firstIs('0001');
+    tick('0001');
+    fireEvent.click(screen.getByTestId('patch-select-all-matching'));
+    expect(await screen.findByText(/There are too many matching patches to select at once/)).toBeInTheDocument();
     expect(screen.getByText('1 selected')).toBeInTheDocument();
   });
 
-  it('"all matching" keeps a decision that was made while it was read', async () => {
-    let declined = false;
-    answers[CATALOG] = async () => body({ data: many(450).map((row) => (declined && row.id === '0002' ? { ...row, approvalStatus: 'rejected' } : row)) });
-    answers['/patches/0002/decline'] = async () => { declined = true; return body({ id: '0002', status: 'declined' }); };
-    answers['/patches/bulk-approve'] = async (init) => body({ approved: JSON.parse(String(init?.body)).patchIds, failed: [] });
+  it.each<[string, () => Response]>([
+    ['fails', () => body({}, 500)],
+    ['is no selection', () => body({ data: many(3) })],
+  ])('"all matching" that %s says so and keeps the ticks', async (_name, answer) => {
+    onSelection = answer;
     open();
     await firstIs('0001');
     tick('0001');
-    const release = gate((url) => url.includes('limit=200&page=2'));
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
-    await waitFor(() => expect(reads().at(-1)).toContain('limit=200&page=2'));
-    // Page 1 was read with 0002 pending; now it is declined in its row.
+    expect(await screen.findByText('The matching patches could not be selected. Your selection was not changed.')).toBeInTheDocument();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+  });
+
+  it('"all matching" does not bring back a patch that was decided while it was read', async () => {
+    let declined = false;
+    answers[CATALOG] = async () => body({ data: many(450).map((row) => (declined && row.id === '0002' ? { ...row, approvalStatus: 'rejected' } : row)) });
+    answers['/patches/0002/decline'] = async () => { declined = true; return body({ id: '0002', status: 'declined' }); };
+    open();
+    await firstIs('0001');
+    tick('0001');
+    // Its answer is of the time before the decision.
+    onSelection = () => body(selectionOf(many(450)));
+    const release = gate(isSelectionUrl);
+    fireEvent.click(screen.getByTestId('patch-select-all-matching'));
+    await waitFor(() => expect(selections()).toHaveLength(1));
     fireEvent.click(within(table()!).getByTestId('patch-row-0002-review'));
     fireEvent.click(await screen.findByTestId('patch-approval-action-decline'));
     fireEvent.click(screen.getByTestId('patch-approval-submit'));
     const confirm = screen.queryByTestId('confirm-fleet-action');
     if (confirm) fireEvent.click(confirm);
-    await waitFor(() => expect(declined).toBe(true));
-    // Another page, so that no row on screen can put it right.
-    fireEvent.click(await screen.findByTestId('patch-list-pager-page-2'));
-    await firstIs('0026');
+    await waitFor(() => expect(within(table()!).getByTestId('patch-row-0002-approval')).toHaveTextContent('Declined'));
     await release();
-    expect(await screen.findByText('450 selected')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
-    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
-    await waitFor(() => expect(posted('/patches/bulk-approve').flatMap(({ patchIds }) => patchIds)).toHaveLength(449));
-    expect(posted('/patches/bulk-approve').flatMap(({ patchIds }) => patchIds)).not.toContain('0002');
-  });
-
-  it.each([
-    ['is read once more when the catalog moved under it', 1, '450 selected'],
-    ['says so when it stays short', 9, 'Not all matching patches could be selected. Your selection was not changed.'],
-  ])('"all matching" %s', async (_name, short, says) => {
-    open();
-    await firstIs('0001');
-    tick('0001');
-    answers[CATALOG] = ok({ data: many(450) });
-    // A row that slid from page 2 to page 1 after that was read: 0201 is never given.
-    let left = short;
-    const serve = vi.mocked(fetchWithAuth).getMockImplementation()!;
-    vi.mocked(fetchWithAuth).mockImplementation(async (input, init) => {
-      const response = await serve(input, init);
-      if (!String(input).includes('limit=200&page=2') || left === 0) return response;
-      left -= 1;
-      const answer = await response.json();
-      return body({ ...answer, data: [...answer.data.slice(1), patch('0001')] });
-    });
-    fireEvent.click(screen.getByTestId('patch-select-all-matching'));
-    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    expect(screen.getByTestId('patch-select-all-matching')).toBeEnabled();
   });
 
   it('"all matching" of a list that was left ticks nothing in the next one', async () => {
     open();
     await firstIs('0001');
     tick('0001');
-    const release = gate((url) => url.includes('limit=200'));
+    const release = gate(isSelectionUrl);
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
-    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(selections()).toHaveLength(1));
     searchFor('0002');
     await waitFor(() => expect(rows()).toEqual(['0002']));
     await release();
     expect(screen.queryByText(/\d+ selected/)).toBeNull();
   });
+});
+
+describe('the ticks are checked before a bulk action', () => {
+  /** The list as the server has it now; what the page read before stays on screen. */
+  const now = (list: Array<Record<string, unknown>>) => { answers[CATALOG] = ok({ data: list }); };
+  const press = (action: 'approve' | 'decline') => fireEvent.click(screen.getByTestId(`patch-bulk-${action}`));
+  const nothingSent = () => {
+    expect(posted('/patches/bulk-approve')).toEqual([]);
+    expect(posted('/patches/bulk-decline')).toEqual([]);
+  };
+
+  it('a patch that somebody else declined is not approved: it loses its tick, and the question says so', async () => {
+    answers['/patches/bulk-approve'] = ok({ approved: ['b'], failed: [] });
+    now([patch('a'), patch('b'), patch('c')]);
+    open(`patches&${filters(['status', 'pending'])}`);
+    await firstIs('a');
+    tick('a');
+    tick('b');
+    now([patch('a', { approvalStatus: 'rejected' }), patch('b'), patch('c')]);
+    // Anything that reads the list again: a declined patch is not in it any more.
+    fireEvent.click(within(table()!).getByRole('button', { name: /Severity/ }));
+    await waitFor(() => expect(rows()).toEqual(['b', 'c']));
+    press('approve');
+    const question = await screen.findByRole('dialog');
+    expect(question).toHaveTextContent('1 patch was decided or removed meanwhile and is no longer selected.');
+    expect(within(question).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Update b']);
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-bulk-approve'));
+    await waitFor(() => expect(posted('/patches/bulk-approve')).toEqual([{ patchIds: ['b'] }]));
+  });
+
+  it('also when its row still shows the old status, and one that is gone altogether; then the rows are read again', async () => {
+    now([patch('a'), patch('b'), patch('c')]);
+    open();
+    await firstIs('a');
+    ['a', 'b', 'c'].forEach(tick);
+    now([patch('a', { approvalStatus: 'approved' }), patch('c')]);
+    press('decline');
+    const question = await screen.findByRole('dialog');
+    expect(question).toHaveTextContent('2 patches were decided or removed meanwhile and are no longer selected.');
+    expect(within(question).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Update c']);
+    await waitFor(() => expect(rows()).toEqual(['a', 'c']));
+    expect(within(table()!).getByTestId('patch-row-a-approval')).toHaveTextContent('Approved');
+  });
+
+  it('is read without the search and the filter, and says nothing when nothing changed', async () => {
+    open(`patches&${filters(['status', 'pending'])}&patches.q=update`);
+    await firstIs('0001');
+    tick('0001');
+    press('approve');
+    const question = await screen.findByRole('dialog');
+    expect(within(question).queryByTestId('patch-bulk-lost')).toBeNull();
+    expect(selections()).toHaveLength(1);
+    expect([...asked(selections()[0]!).keys()]).toEqual(['view', 'rows']);
+  });
+
+  it('says that nothing is left instead of asking', async () => {
+    now([patch('a'), patch('b')]);
+    open();
+    await firstIs('a');
+    tick('a');
+    now([patch('a', { approvalStatus: 'rejected' }), patch('b')]);
+    press('approve');
+    expect(await screen.findByText('All patches this was meant for were decided or removed meanwhile. Nothing was changed.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    nothingSent();
+  });
+
+  it('shows on the button that it works, and opens the question only then', async () => {
+    open();
+    await firstIs('0001');
+    tick('0001');
+    const release = gate(isSelectionUrl);
+    press('approve');
+    await waitFor(() => expect(screen.getByTestId('patch-bulk-approve')).toHaveAttribute('aria-busy', 'true'));
+    expect(screen.getByTestId('patch-bulk-decline')).toBeDisabled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await release();
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('patch-bulk-approve')).not.toHaveAttribute('aria-busy');
+  });
+
+  it('a check that fails sends nothing, keeps the ticks and says so', async () => {
+    open();
+    await firstIs('0001');
+    tick('0001');
+    onSelection = () => body({}, 500);
+    press('approve');
+    expect(await screen.findByText('The selected patches could not be checked, so nothing was changed. Try again.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    nothingSent();
+  });
+
+  it('asks nothing when another tick is set while it checks', async () => {
+    open();
+    await firstIs('0001');
+    tick('0001');
+    const release = gate(isSelectionUrl);
+    press('approve');
+    await waitFor(() => expect(selections()).toHaveLength(1));
+    tick('0002');
+    await release();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+  });
+
+  it('a list that is too long to give at once is read with the search and the filter of the ticks', async () => {
+    onSelection = (url) => body(asked(url).has('filter') ? selectionOf([patch('0001')]) : selectionOf(many(20).slice(5), true));
+    open(`patches&${filters(['severity', 'critical'])}`);
+    await firstIs('0001');
+    tick('0001');
+    press('approve');
+    const question = await screen.findByRole('dialog');
+    expect(within(question).queryByTestId('patch-bulk-lost')).toBeNull();
+    expect(selections()).toHaveLength(2);
+  });
+
+  it('and when that does not tell either, it says so and sends nothing', async () => {
+    onSelection = () => body(selectionOf(many(20).slice(5), true));
+    open();
+    await firstIs('0001');
+    tick('0001');
+    press('approve');
+    expect(await screen.findByText(/The list is too long to check the selected patches/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    nothingSent();
+  });
+
+  it('Deploy takes along only what is still approved, and says how many are not', async () => {
+    const approved = { approvalStatus: 'approved' };
+    now([patch('a', approved), patch('b', approved)]);
+    open();
+    await firstIs('a');
+    tick('a');
+    tick('b');
+    now([patch('a', { approvalStatus: 'rejected' }), patch('b', approved)]);
+    fireEvent.click(screen.getByTestId('patch-bulk-deploy'));
+    const panel = await screen.findByTestId('patch-install-choice');
+    expect(vi.mocked(showToast)).toHaveBeenCalledWith({ type: 'warning', message: '1 patch was decided or removed meanwhile and is no longer selected.' });
+    expect(panel).toHaveTextContent('Update b');
+    expect(panel).not.toHaveTextContent('Update a');
+  });
+});
+
+it('a filter that is longer than the API takes counts as one that cannot be read', async () => {
+  const long = Array.from({ length: 200 }, (): [string, unknown] => ['severity', 'critical']);
+  open(`patches&${filters(...long)}`);
+  expect(await screen.findByTestId('patch-list-filter-unreadable')).toBeInTheDocument();
+  expect(reads()).toEqual([]);
+  expect(screen.queryByTestId('patch-list-failed')).toBeNull();
+});
+
+it('the open details of a patch that is not on the page of another ring are read anew', async () => {
+  answers[RING] = ok({ data: [patch('x', { title: 'Name in the ring', severity: 'low' })] });
+  answers['/patches/x'] = ok(patch('x', { title: 'Name everywhere' }));
+  open(`patches/x&ring=${A}`);
+  expect(await screen.findByRole('dialog', { name: 'Name in the ring' })).toBeInTheDocument();
+  await waitFor(() => expect(rows()).toEqual(['Name in the ring']));
+  fireEvent.change(screen.getByRole('combobox', { name: /ring/i, hidden: true }), { target: { value: '' } });
+  await firstIs('0001');
+  expect(await screen.findByRole('dialog', { name: 'Name everywhere' })).toBeInTheDocument();
 });
 
 describe('after a decision', () => {

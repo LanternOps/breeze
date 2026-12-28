@@ -286,7 +286,10 @@
       "bulkInRing": "{{ring}} halkasında: {{message}}",
       "bulkInAllRings": "Tüm halkalar için: {{message}}",
       "loadFailed": "Yamalar yüklenemedi.",
-      "selectAllMatching": "Eşleşen yamaların tümü seçilemedi. Seçiminiz değiştirilmedi.",
+      "selectAllMatching": "Eşleşen yamalar seçilemedi. Seçiminiz değiştirilmedi.",
+      "tooManyToSelect": "Eşleşen yama sayısı tek seferde seçilemeyecek kadar fazla. Listeyi bir arama veya filtreyle daraltın.",
+      "checkFailed": "Seçili yamalar denetlenemedi, bu nedenle hiçbir şey değiştirilmedi. Yeniden deneyin.",
+      "tooManyToCheck": "Liste, seçili yamaları denetlemek için çok uzun; bu nedenle hiçbir şey değiştirilmedi. Listeyi bir arama veya filtreyle daraltıp yamaları yeniden seçin.",
       "staleList": "{{message}} Daha önce yüklenen, eski olabilecek liste gösteriliyor."
     },
     "severity": {
@@ -368,6 +371,11 @@
     },
     "bulkTitles": {
       "more": "ve {{count}} tane daha"
+    },
+    "ticksLost": {
+      "line_one": "Bu arada {{count}} yama için karar verildi veya yama kaldırıldı; artık seçili değil.",
+      "line_other": "Bu arada {{count}} yama için karar verildi veya yamalar kaldırıldı; artık seçili değiller.",
+      "nothingLeft": "Bu işlemin kapsadığı tüm yamalar için bu arada karar verildi veya yamalar kaldırıldı. Hiçbir şey değiştirilmedi."
     },
     "bulkDecline": {
       "titleOne": "{{count}} yama reddedilsin mi?",

@@ -36,7 +36,8 @@ function List({ patches, ...props }: { patches: Patch[] } & Omit<ComponentProps<
     decision: null,
     reload: () => {},
     decide: () => {},
-    readAllMatching: async () => catalogPage(patches, (patch) => patch, { ...query, page: 1, limit: patches.length }).data,
+    readMatching: async () => catalogPage(patches, (patch) => patch, { ...query, page: 1, limit: patches.length }).data,
+    readTicked: async () => new Map(patches.map((patch) => [patch.id, patch])),
   };
   return <PatchList catalog={catalog} view={view} {...props} />;
 }

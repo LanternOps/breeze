@@ -9,6 +9,7 @@ import {
   patchJobs,
   patches,
   devicePatches,
+  devices,
 } from '../db/schema';
 import {
   resolveRingDeviceCountsWithWarnings,
@@ -19,13 +20,17 @@ import { getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPo
 import { getPagination, inferPatchOs } from './patches/helpers';
 import {
   catalogLatestOsSql,
+  catalogSelectionAnswer,
   catalogViewReadsDecisions,
   catalogViewTerms,
   inOrderOf,
   pageOfCatalogView,
+  ringViewSource,
+  visibleCatalogColumns,
   type CatalogView,
+  type VisibleCatalogRow,
 } from './patches/list';
-import { catalogViewQueryShape } from './patches/schemas';
+import { catalogViewQueryShape, SELECTION_HAS_NO_PAGES, selectionHasNoPages } from './patches/schemas';
 import {
   catalogEffectiveDescriptionSql,
   catalogEffectiveIdentitySql,
@@ -169,6 +174,25 @@ async function ringHeldIndefinitely(
   });
 }
 
+/**
+ * Runs a `read` that goes over all of a ring's devices, bound as one list.
+ * The planner takes such a list for a single row and picks nested loops, which
+ * go through the whole list again for every device; and compiling a statement
+ * of this size (JIT) costs more than it saves. The two settings change how the
+ * rows are found and never which. They are local to the request's transaction
+ * and put back afterwards; a read that fails ends that transaction.
+ */
+async function overWholeRing<T>(read: () => Promise<T>): Promise<T> {
+  const [prior] = (await db.execute(sql`
+    SELECT current_setting('enable_nestloop') AS nestloop, current_setting('jit') AS jit,
+      set_config('enable_nestloop', 'off', true) AS a, set_config('jit', 'off', true) AS b
+  `)) as unknown as Array<{ nestloop: string; jit: string }>;
+  if (!prior) throw new Error('overWholeRing: reading the settings returned no row');
+  const result = await read();
+  await db.execute(sql`SELECT set_config('enable_nestloop', ${prior.nestloop}, true), set_config('jit', ${prior.jit}, true)`);
+  return result;
+}
+
 /** The caller's devices, narrowed to the header's organization (checked by the caller of this) and the site restriction. */
 function callerDeviceScopeOf(c: { get(key: 'auth'): AuthContext; get(key: 'permissions'): unknown }, orgId: string | undefined) {
   return resolveOutstandingDeviceScope(c.get('auth'), {
@@ -256,7 +280,9 @@ const ringIdParamSchema = z.object({
   id: z.string().guid(),
 });
 
-const ringPatchesQuerySchema = z.object({
+const CATALOG_VIEW_KEYS: ReadonlySet<string> = new Set(Object.keys(catalogViewQueryShape));
+
+const ringPatchesQueryFields = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   source: z.enum(['microsoft', 'apple', 'linux', 'third_party', 'custom']).optional(),
@@ -268,6 +294,14 @@ const ringPatchesQuerySchema = z.object({
   // The catalog view, as on GET /patches.
   ...catalogViewQueryShape,
 });
+// This route took no search, filter or order before the view: a caller that
+// does not ask for it (`view=catalog`) gets its answer whatever else it sends.
+const ringPatchesQuerySchema = z.preprocess(
+  (sent) => (typeof sent === 'object' && sent !== null && (sent as { view?: unknown }).view !== 'catalog'
+    ? Object.fromEntries(Object.entries(sent).filter(([key]) => !CATALOG_VIEW_KEYS.has(key)))
+    : sent),
+  ringPatchesQueryFields.refine(selectionHasNoPages, SELECTION_HAS_NO_PAGES),
+);
 
 /** `?orgId=` of the held-indefinitely counts: they name the patches the list with `held` then shows. */
 const heldQuerySchema = z.object({ orgId: z.string().guid().optional() });
@@ -841,9 +875,11 @@ updateRingRoutes.get(
     }
     // The rows behind the ring list's "held indefinitely" count, by the same
     // judgement. One bound array: the list can exceed a page.
+    let heldOnly: SQL | undefined;
     if (query.held) {
       const held = await ringHeldIndefinitely(c, ring, (await resolveRingDevicesByPolicy([id])).get(id), query.orgId);
-      visibility.push(sql`${patches.id} = ANY(${sql.param(held.patchIds)}::uuid[])`);
+      heldOnly = sql`${patches.id} = ANY(${sql.param(held.patchIds)}::uuid[])`;
+      visibility.push(heldOnly);
     }
     conditions.push(...visibility);
     // Reboot flag and description from this ring's own devices' reports (the
@@ -915,55 +951,75 @@ updateRingRoutes.get(
     // asks the gates a patch job applies (ringApprovedPatches.ts).
     const loadApprovedByRing = async (patchIds: string[], ringDecisions: ReadonlyMap<string, RingDecision>) => {
       const undecided = patchIds.filter((patchId) => !ringDecisions.has(patchId));
+      const devicesByPolicy = undecided.length > 0 && ringHasDevices ? (await resolveRingDevicesByPolicy([id])).get(id) ?? new Map() : new Map();
       return undecided.length > 0 && ringHasDevices
-        ? loadRingApprovedPatchIds({
+        ? overWholeRing(async () => loadRingApprovedPatchIds({
           ring,
           patchIds: undecided,
-          devicesByPolicy: (await resolveRingDevicesByPolicy([id])).get(id) ?? new Map(),
+          devicesByPolicy,
           deviceScope: callerDeviceScope,
-        })
+        }))
         : new Set<string>();
     };
+
+    const statusOf = (patchId: string, decision: RingDecision | undefined, approvedByRing: ReadonlySet<string>) => ({
+      approvalStatus: decision?.status ?? 'pending',
+      approvalScope: decision?.scope ?? null,
+      deferUntil: decision?.deferUntil ?? null,
+      approvedByRing: approvedByRing.has(patchId),
+    });
 
     // The catalog view (list.ts `catalogViewTerms`): search, filter, sort and
     // page over the same visible rows. A request without it is answered below
     // as before.
-    const readView = async () => {
-      const values = {
-        ...identity,
-        description: selection.description,
-        severity: effectiveSeveritySql,
-        inferredOs: catalogLatestOsSql(callerDeviceScope),
-      };
-      const visibleWhere = visibility.length > 0 ? and(...visibility) : undefined;
+    const readVisible = async (forSelection: boolean) => {
+      const source = ringViewSource(ringDeviceIds, callerDeviceScope);
       const view: CatalogView = query;
       let ringDecisions: Map<string, RingDecision> | null = null;
       let approvedByRing: Set<string> | null = null;
-      if (catalogViewReadsDecisions(view)) {
-        const ids = (await db.select({ id: patches.id }).from(patches).where(visibleWhere)).map((row) => row.id);
+      if (forSelection || catalogViewReadsDecisions(view)) {
+        const ids = (await db.select({ id: patches.id }).from(patches).where(visibility.length > 0 ? and(...visibility) : undefined)).map((row) => row.id);
         // Every decision of the ring at once: the ids may be a whole catalog.
         ringDecisions = await loadDecisions(ids, await selectRingScopedApprovalRows(ring.partnerId, id));
         approvedByRing = await loadApprovedByRing(ids, ringDecisions);
       }
       const withStatus = (status: string) => [...(ringDecisions ?? [])].filter(([, decision]) => decision.status === status).map(([patchId]) => patchId);
-      const terms = catalogViewTerms(view, values, ringDecisions && {
+      const terms = catalogViewTerms(view, source.values, ringDecisions && {
         // What the ring approves by itself needs no decision: it reads as approved.
         approved: [...withStatus('approved'), ...(approvedByRing ?? [])],
         rejected: withStatus('rejected'),
         deferred: withStatus('deferred'),
       });
+      const system = auth.scope === 'system';
       const visible = await db
-        .select({ id: patches.id, source: patches.source, matches: terms.matches })
+        .select(visibleCatalogColumns(terms.matches, source.values, forSelection))
         .from(patches)
-        .where(visibleWhere)
+        .leftJoin(devicePatches, eq(devicePatches.patchId, patches.id))
+        .leftJoin(devices, eq(devices.id, devicePatches.deviceId))
+        .leftJoin(source.ringDevice, source.onRingDevice)
+        .leftJoin(source.callerDevice, sql`true`)
+        // System scope lists also the rows that no device reported.
+        .where(and(system ? undefined : source.deviceRows, heldOnly))
+        .groupBy(patches.id)
+        .having(system ? undefined : source.visible)
         .orderBy(...terms.orderBy);
-      const { pageIds, ...totals } = pageOfCatalogView(visible, terms.sources, { limit, offset });
+      return { visible: visible as VisibleCatalogRow[], sources: terms.sources, ringDecisions, approvedByRing };
+    };
+    const readView = async () => {
+      const { visible, sources, ringDecisions, approvedByRing } = await overWholeRing(() => readVisible(false));
+      const { pageIds, ...totals } = pageOfCatalogView(visible, sources, { limit, offset });
       const rows = pageIds.length === 0 ? [] : await db
-        .select({ ...selection, vendor: identity.vendor, inferredOs: values.inferredOs })
+        .select({ ...selection, vendor: identity.vendor, inferredOs: catalogLatestOsSql(callerDeviceScope) })
         .from(patches)
         .where(inArray(patches.id, pageIds));
       return { patchList: inOrderOf(pageIds, rows), ...totals, ringDecisions, approvedByRing };
     };
+
+    if (query.rows) {
+      const { visible, sources, ringDecisions, approvedByRing } = await neverAutoPrepare(() => overWholeRing(() => readVisible(true)));
+      return c.json(catalogSelectionAnswer(visible, sources, (patchId) =>
+        statusOf(patchId, ringDecisions?.get(patchId), approvedByRing ?? new Set())));
+    }
 
     const readPlain = async () => {
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -1004,8 +1060,7 @@ updateRingRoutes.get(
       return { patchList: rows, counts, total: Number(countResult[0]?.count ?? 0), ringDecisions: null, approvedByRing: null };
     };
 
-    const asksView = query.view !== undefined || Boolean(query.search) || query.filter !== undefined || query.sortBy !== undefined;
-    const listed = asksView ? await neverAutoPrepare(readView) : await readPlain();
+    const listed = query.view ? await neverAutoPrepare(readView) : await readPlain();
     const { patchList, counts, total } = listed;
 
     const patchIdsInPage = patchList.map((p) => p.id);
@@ -1020,10 +1075,7 @@ updateRingRoutes.get(
       // Derived scalar `os` — same field GET /patches returns; the web's
       // normalizePatch reads this to render the OS column (#2215).
       os: inferPatchOs(patch.osTypes, patch.source, patch.inferredOs),
-      approvalStatus: ringDecisions.get(patch.id)?.status ?? 'pending',
-      approvalScope: ringDecisions.get(patch.id)?.scope ?? null,
-      deferUntil: ringDecisions.get(patch.id)?.deferUntil ?? null,
-      approvedByRing: approvedByRing.has(patch.id),
+      ...statusOf(patch.id, ringDecisions.get(patch.id), approvedByRing),
     }));
 
     return c.json({

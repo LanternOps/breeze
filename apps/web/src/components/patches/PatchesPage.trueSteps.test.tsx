@@ -228,12 +228,13 @@ describe('Decline for ticked patches', () => {
     let patches: unknown[] = PATCHES;
     serve((id) => (id === 'p-a' ? noAnswer() : json({ id, status: 'declined' })), () => patches);
     await open();
-    patches = [row('p-a', 'Alpha Update', 'declined'), row('p-b', 'Beta Update', 'declined'), row('p-c', 'Gamma Update', 'approved')];
     tick('Alpha Update');
     tick('Beta Update');
     tick('Gamma Update');
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
-    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    const confirm = await screen.findByTestId('confirm-bulk-decline');
+    patches = [row('p-a', 'Alpha Update', 'declined'), row('p-b', 'Beta Update', 'declined'), row('p-c', 'Gamma Update', 'approved')];
+    fireEvent.click(confirm);
 
     expect(await screen.findByText('Declined: 2. Failed: 0. No answer, so not known: 1.')).toBeInTheDocument();
     expect(declines().map(([id]) => id)).toEqual(['p-a', 'p-b', 'p-c']);

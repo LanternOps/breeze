@@ -13,6 +13,7 @@ import {
   listPatchDevicesSchema,
   listPatchesSchema,
   listSourcesSchema,
+  PATCH_SELECTION_MAX_ROWS,
   patchIdParamSchema,
   type PatchFilterField,
   type PatchFilterGroup
@@ -31,6 +32,7 @@ import {
   catalogEffectivePatchSeveritySql,
   GROUPED_CATALOG_EFFECTIVE_PATCH_CATEGORY_SQL,
   GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL,
+  SHARED_PATCH_SEVERITY_SQL,
 } from '../../services/patchSeverityOverlay';
 import {
   catalogEffectiveDescriptionSql,
@@ -177,6 +179,46 @@ export function catalogLatestOsSql(deviceScope: SQL[] | null): SQL<string | null
 }
 
 /**
+ * The rows of a ring's view, for a read that joins `patches` to their device
+ * rows once and groups by `patches.id`, instead of a subquery for each value
+ * and patch. A ring's list takes its values from two sets of devices: the
+ * ring's own, and for the identity after them the caller's (`callerScope`).
+ * `inRing` and `inScope` say for a joined device row which of them it is in.
+ */
+export function ringViewSource(ringDeviceIds: readonly string[], callerScope: SQL[] | null) {
+  const inRing = sql`(ring_device.id IS NOT NULL)`;
+  const inScope = sql`COALESCE(caller_device.in_scope, false)`;
+  const latest = (reported: SQL | Column, among: SQL) => sql`(array_agg(${reported} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC)
+    FILTER (WHERE ${reported} IS NOT NULL AND ${among}))[1]`;
+  // Without a device scope these are the shared values, each the curated one
+  // where the curated catalog describes the row (patchReportedAttributes.ts).
+  const shared = catalogEffectiveIdentitySql(null);
+  const curated = (value: SQL, otherwise: SQL) => sql`CASE WHEN ${patches.curatedCatalogId} IS NOT NULL THEN ${value} ELSE ${otherwise} END`;
+  const reported = (column: SQL | Column) => sql`${latest(column, inRing)}, ${latest(column, inScope)}`;
+  const anyScope = ringDeviceIds.length > 0 || callerScope !== null;
+  return {
+    // One parameter and one test of the scope, however many values read them.
+    ringDevice: sql`unnest(${sql.param([...ringDeviceIds])}::uuid[]) AS ring_device(id)`,
+    onRingDevice: sql`ring_device.id = ${devicePatches.deviceId}`,
+    callerDevice: sql`LATERAL (SELECT ${callerScope ? and(...callerScope)! : sql`false`} AS in_scope) AS caller_device`,
+    /** The device rows that any value or the visibility needs. */
+    deviceRows: sql`(${inRing} OR ${inScope})`,
+    /** `catalogRowVisibleSql(callerScope)` over the grouped rows. */
+    visible: sql`bool_or(${inScope})`,
+    values: {
+      title: sql<string>`${curated(shared.title, sql`COALESCE(${reported(devicePatches.reportedTitle)}, ${shared.title})`)}`,
+      vendor: sql<string | null>`${anyScope ? curated(shared.vendor, sql`COALESCE(${reported(devicePatches.reportedVendor)}, NULL::text)`) : shared.vendor}`,
+      packageId: sql<string | null>`COALESCE(${reported(devicePatches.reportedPackageId)}, ${shared.packageId})`,
+      version: sql<string | null>`COALESCE(${reported(devicePatches.availableVersion)}, ${shared.version})`,
+      releaseDate: sql<string | null>`COALESCE(${reported(sql`${devicePatches.reportedReleaseDate}::text`)}, ${shared.releaseDate})`,
+      description: sql<string | null>`${latest(devicePatches.reportedDescription, inRing)}`,
+      severity: sql<string>`COALESCE(${SHARED_PATCH_SEVERITY_SQL}, ${latest(sql`${devicePatches.reportedSeverity}::text`, inRing)}, 'unknown')::patch_severity`,
+      inferredOs: sql<string | null>`(array_agg(${devices.osType} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC) FILTER (WHERE ${inScope}))[1]`,
+    },
+  };
+}
+
+/**
  * The view's conditions and order over the values a row shows.
  *
  * `matches` holds the search and every filter except a choice of sources, which
@@ -258,6 +300,39 @@ export function pageOfCatalogView(
     if (sources === null || sources.has(row.source)) matching.push(row.id);
   }
   return { pageIds: matching.slice(offset, offset + limit), counts, total: matching.length, catalogTotal: visible.length };
+}
+
+/** One visible row of the view; the last three only for `rows=selection`. */
+export type VisibleCatalogRow = { id: string; source: string; matches: boolean; title?: string; version?: string | null; externalId?: string };
+/** What the view reads of every visible row; for a selection also what tells it from another one of the same title. */
+export const visibleCatalogColumns = (
+  matches: SQL<boolean>,
+  values: Pick<CatalogValues, 'title' | 'version'>,
+  forSelection: boolean,
+): Record<string, SQL | Column> => ({
+  id: patches.id,
+  source: patches.source,
+  matches,
+  ...(forSelection ? { title: values.title, version: values.version, externalId: patches.externalId } : {}),
+});
+type SelectionStatus = { approvalStatus: string; deferUntil: string | null; approvedByRing?: boolean };
+
+/**
+ * The answer to `rows=selection`: the matching rows of `visible`, in its order,
+ * each with its decision. With more than `PATCH_SELECTION_MAX_ROWS` of them it
+ * holds the first ones and says so.
+ */
+export function catalogSelectionAnswer(
+  visible: readonly VisibleCatalogRow[],
+  sources: ReadonlySet<string> | null,
+  statusOf: (patchId: string) => SelectionStatus,
+) {
+  const matching = visible.filter((row) => row.matches && (sources === null || sources.has(row.source)));
+  return {
+    data: matching.slice(0, PATCH_SELECTION_MAX_ROWS).map(({ matches: _matches, ...row }) => ({ ...row, ...statusOf(row.id) })),
+    total: matching.length,
+    truncated: matching.length > PATCH_SELECTION_MAX_ROWS,
+  };
 }
 
 /** `rows` in the order of `ids`; an id without a row is left out. */
@@ -440,58 +515,72 @@ async function readScopedCatalogRows(pageIds: string[], deviceScope: SQL[], infe
   return inOrderOf(pageIds, rows);
 }
 
-/**
- * One page of the catalog view. Statement 1 reads every row the caller sees, in
- * list order, each with whether the view's conditions hold for it; statement 2
- * the values of the page. Which rows are visible is decided as on the paths
- * above: by the caller's device scope, or for system scope the whole catalog.
- */
-async function loadCatalogViewPage(opts: {
+type CatalogViewOptions = {
   system: boolean;
   deviceScope: SQL[] | null;
   orgId?: string;
   view: CatalogView;
   decisions: CatalogDecisions | null;
-  limit: number;
-  offset: number;
-}) {
-  const { deviceScope } = opts;
-  if (!opts.system) {
-    if (!deviceScope) return { patchList: [], counts: emptySourceCounts(), total: 0, catalogTotal: 0 };
-    const terms = catalogViewTerms(opts.view, {
-      ...groupedCatalogEffectiveValuesSql(),
-      severity: GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL,
-      inferredOs: groupedLatestOsSql(),
-    }, opts.decisions);
-    const visible = await db
-      .select({ id: patches.id, source: patches.source, matches: terms.matches })
-      .from(patches)
-      .innerJoin(devicePatches, eq(devicePatches.patchId, patches.id))
-      .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
-      .where(and(...deviceScope))
-      .groupBy(patches.id)
-      .orderBy(...terms.orderBy);
-    const { pageIds, ...totals } = pageOfCatalogView(visible, terms.sources, opts);
-    return { patchList: await readScopedCatalogRows(pageIds, deviceScope, groupedLatestOsSql()), ...totals };
-  }
+};
 
+/** The values a system-scope caller's rows show: correlated, as the whole catalog also holds rows no device reported. */
+const systemViewValues = (deviceScope: SQL[] | null) => ({
+  ...catalogEffectiveIdentitySql(deviceScope),
+  description: catalogEffectiveDescriptionSql(deviceScope),
+  severity: catalogEffectivePatchSeveritySql(deviceScope),
+  inferredOs: catalogLatestOsSql(deviceScope),
+});
+
+/**
+ * Every row the caller sees, in list order, each with whether the view's
+ * conditions hold for it. Which rows are visible is decided as on the paths
+ * above: by the caller's device scope, or for system scope the whole catalog.
+ */
+async function readVisibleCatalog(
+  opts: CatalogViewOptions,
+  forSelection: boolean,
+): Promise<{ visible: VisibleCatalogRow[]; sources: Set<string> | null }> {
+  const { deviceScope } = opts;
+  if (opts.system) {
+    const values = systemViewValues(deviceScope);
+    const terms = catalogViewTerms(opts.view, values, opts.decisions);
+    const visible = await db
+      .select(visibleCatalogColumns(terms.matches, values, forSelection))
+      .from(patches)
+      .where(opts.orgId ? reportedInOrgSql(opts.orgId) : undefined)
+      .orderBy(...terms.orderBy);
+    return { visible: visible as VisibleCatalogRow[], sources: terms.sources };
+  }
+  if (!deviceScope) return { visible: [], sources: null };
   const values = {
-    ...catalogEffectiveIdentitySql(deviceScope),
-    description: catalogEffectiveDescriptionSql(deviceScope),
-    severity: catalogEffectivePatchSeveritySql(deviceScope),
-    inferredOs: catalogLatestOsSql(deviceScope),
+    ...groupedCatalogEffectiveValuesSql(),
+    severity: GROUPED_CATALOG_EFFECTIVE_PATCH_SEVERITY_SQL,
+    inferredOs: groupedLatestOsSql(),
   };
   const terms = catalogViewTerms(opts.view, values, opts.decisions);
   const visible = await db
-    .select({ id: patches.id, source: patches.source, matches: terms.matches })
+    .select(visibleCatalogColumns(terms.matches, values, forSelection))
     .from(patches)
-    .where(opts.orgId ? reportedInOrgSql(opts.orgId) : undefined)
+    .innerJoin(devicePatches, eq(devicePatches.patchId, patches.id))
+    .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
+    .where(and(...deviceScope))
+    .groupBy(patches.id)
     .orderBy(...terms.orderBy);
-  const { pageIds, ...totals } = pageOfCatalogView(visible, terms.sources, opts);
+  return { visible: visible as VisibleCatalogRow[], sources: terms.sources };
+}
+
+/** One page of the catalog view: statement 1 finds its rows, statement 2 reads their values. */
+async function loadCatalogViewPage(opts: CatalogViewOptions & { limit: number; offset: number }) {
+  const { deviceScope } = opts;
+  const { visible, sources } = await readVisibleCatalog(opts, false);
+  const { pageIds, ...totals } = pageOfCatalogView(visible, sources, opts);
   if (pageIds.length === 0) return { patchList: [], ...totals };
+  if (!opts.system && deviceScope) {
+    return { patchList: await readScopedCatalogRows(pageIds, deviceScope, groupedLatestOsSql()), ...totals };
+  }
   const rows = await db
     .select(catalogListSelection({
-      ...values,
+      ...systemViewValues(deviceScope),
       requiresReboot: catalogEffectiveRequiresRebootSql(deviceScope),
       category: catalogEffectivePatchCategorySql(deviceScope),
     }))
@@ -622,8 +711,20 @@ listRoutes.get(
       source: query.source, severity: query.severity, osPredicate,
     };
     // Read before the rows only where the view chooses or orders them by it.
-    const decided = asksView && catalogViewReadsDecisions(view) ? await loadApprovals() : null;
+    const decided = asksView && (query.rows !== undefined || catalogViewReadsDecisions(view)) ? await loadApprovals() : null;
     const withStatus = (status: string) => [...(decided ?? [])].filter(([, listed]) => listed.status === status).map(([id]) => id);
+
+    const viewOptions: CatalogViewOptions = {
+      system: auth.scope === 'system', deviceScope, orgId: query.orgId, view,
+      decisions: decided && { approved: withStatus('approved'), rejected: withStatus('rejected'), deferred: withStatus('deferred') },
+    };
+    if (query.rows) {
+      const { visible, sources } = await neverAutoPrepare(() => readVisibleCatalog(viewOptions, true));
+      return c.json(catalogSelectionAnswer(visible, sources, (id) => ({
+        approvalStatus: decided?.get(id)?.status ?? 'pending',
+        deferUntil: decided?.get(id)?.deferUntil ?? null,
+      })));
+    }
 
     // Visibility. `patches` is a global catalog with no `org_id`, and its rows
     // exist because devices reported them, so which rows a tenant's devices
@@ -638,10 +739,7 @@ listRoutes.get(
     // MSP share SQL text, and a generic plan cannot fit both.
     const catalogPage = await neverAutoPrepare(() => {
       if (asksView) {
-        return loadCatalogViewPage({
-          system: auth.scope === 'system', deviceScope, orgId: query.orgId, view, limit, offset,
-          decisions: decided && { approved: withStatus('approved'), rejected: withStatus('rejected'), deferred: withStatus('deferred') },
-        });
+        return loadCatalogViewPage({ ...viewOptions, limit, offset });
       }
       return auth.scope === 'system'
         ? loadSystemCatalogPage({ deviceScope, orgId: query.orgId, severity: query.severity, sourcePredicate, osPredicate, sortBy: query.sortBy, orderByClause, limit, offset })

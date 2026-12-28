@@ -3,14 +3,38 @@
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import type { Patch } from './PatchList';
 import { normalizePatch } from './patchHelpers';
-import { PATCH_SEVERITIES, PATCH_SOURCES, listedStatus, matchesPatchFilter, sourceIs } from './patchListFilterQuery';
-import { withCondition } from '../shared/filter/filterGroup';
+import { PATCH_SEVERITIES, PATCH_SOURCES, listedStatus, sourceIs } from './patchListFilterQuery';
+import { isGroup, withCondition } from '../shared/filter/filterGroup';
 
 type Raw = Record<string, unknown>;
 type Entry = FilterConditionGroup['conditions'][number];
 
 const CATALOG_URL = /^((?:\/update-rings\/[^/]+)?\/patches\?view=catalog(?:&held=indefinitely)?)&limit=/;
+/** A page of the list. */
 export const isCatalogUrl = (url: string): boolean => CATALOG_URL.test(url);
+const SELECTION_URL = /^((?:\/update-rings\/[^/]+)?\/patches\?view=catalog(?:&held=indefinitely)?)&rows=selection/;
+/** The list in one answer, for a selection. */
+export const isSelectionUrl = (url: string): boolean => SELECTION_URL.test(url);
+
+/** What each field of the filter reads of a patch. */
+const valueIn: Record<string, (patch: Patch) => string> = {
+  severity: (patch) => patch.severity,
+  status: listedStatus,
+  // A row holds the name it shows ("macOS").
+  os: (patch) => patch.os.toLowerCase(),
+  source: (patch) => patch.source,
+};
+/** Whether the server would list the patch under `filter`, in the page's words. What it does on a real database: patchCatalogView.integration.test.ts. */
+function matchesPatchFilter(patch: Patch, filter: FilterConditionGroup | null): boolean {
+  if (filter === null || filter.conditions.length === 0) return true;
+  const meets = (entry: Entry): boolean => {
+    if (isGroup(entry)) return matchesPatchFilter(patch, entry);
+    const value = valueIn[entry.field]!(patch);
+    const found = (Array.isArray(entry.value) ? (entry.value as unknown[]) : [entry.value]).includes(value);
+    return entry.operator === 'equals' || entry.operator === 'in' ? found : !found;
+  };
+  return filter.operator === 'OR' ? filter.conditions.some(meets) : filter.conditions.every(meets);
+}
 
 const FIELD_OF: Record<string, string> = { approvalStatus: 'status' };
 const VALUE_OF: Record<string, string> = { rejected: 'declined' };
@@ -80,7 +104,8 @@ const json = (body: unknown): Response => new Response(JSON.stringify(body), { s
  * page of them that `url` names. Any other request goes to `answer` as it is.
  */
 export async function answerCatalog(url: string, answer: (url: string) => Promise<Response> | Response): Promise<Response> {
-  const list = CATALOG_URL.exec(url)?.[1];
+  const selection = isSelectionUrl(url);
+  const list = (selection ? SELECTION_URL : CATALOG_URL).exec(url)?.[1];
   if (!list) return answer(url);
   const response = await answer(list);
   if (!response.ok) return response;
@@ -91,15 +116,25 @@ export async function answerCatalog(url: string, answer: (url: string) => Promis
   const filter = params.get('filter');
   // The API knows neither word, and takes no value twice in a list as long as all of them.
   if (filter && /"(declined|unrated)"/.test(filter)) return new Response('{"error":"Validation failed"}', { status: 400 });
-  return json(catalogPage(body.data as Raw[], (row) => normalizePatch(row, 0), {
+  const rows = body.data as Raw[];
+  const page = catalogPage(rows, (row) => normalizePatch(row, 0), {
     search: params.get('search') ?? '',
     filter: filter ? asPageFilter(JSON.parse(filter) as FilterConditionGroup) as FilterConditionGroup : null,
     sortBy: params.get('sortBy'),
     sortDir: params.get('sortDir'),
     page: Number(params.get('page') ?? 1),
-    limit: Number(params.get('limit')),
-  }));
+    limit: selection ? Math.max(1, rows.length) : Number(params.get('limit')),
+  });
+  return json(selection ? selectionOf(page.data) : page);
 }
+
+/** The server's answer to `rows=selection`: of each row only what a selection needs. */
+export const selectionOf = (rows: readonly Raw[], truncated = false) => ({
+  data: rows.map(({ id, title, source, version, externalId, approvalStatus, approvedByRing, deferUntil }) =>
+    ({ id, title, source, version: version ?? null, externalId, approvalStatus, approvedByRing, deferUntil: deferUntil ?? null })),
+  total: rows.length,
+  truncated,
+});
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 /** The part of a mocked `fetchWithAuth` that is used here. */

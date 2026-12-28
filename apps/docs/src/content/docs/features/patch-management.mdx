@@ -711,7 +711,8 @@ The response includes the IDs of all created jobs, total device counts, and skip
 
 | Method | Path | Description |
 |--------|------|-------------|
-| **GET** | `/patches` | List patches with approval status (`?source=&severity=&os=&orgId=`) |
+| **GET** | `/patches` | List patches with approval status (`?source=&severity=&os=&orgId=`, and the [catalog view](#the-catalog-view)) |
+| **GET** | `/update-rings/:id/patches` | List the patches of a ring, with the ring's approval status (`?source=&severity=&os=&orgId=&held=indefinitely`, and the [catalog view](#the-catalog-view)) |
 | **GET** | `/patches/sources` | List available patch sources (`?os=`) |
 | **GET** | `/patches/:id` | Get full patch details |
 | **POST** | `/patches/scan` | Trigger patch scan on devices (up to 500 per request) |
@@ -758,3 +759,16 @@ Check the background queue worker status in your infrastructure. The compliance 
 
 **Third-party patches disappeared after an OS-only scan.**
 A full scan only clears out (marks `missing`) patches from the sources it **actually scanned**. If a scan ran without a particular provider — for example, a Windows device where winget was unavailable, so no third-party source was scanned — that source's previously detected patches are preserved rather than being wrongly removed. Re-run a scan that includes the missing source to refresh those patches.
+
+### The catalog view
+
+`GET /patches` and `GET /update-rings/:id/patches` take the same parameters to search, filter, sort and count the whole list. Send `view=catalog` with them. With it, a value that is not known, such as another `sortBy`, is answered with 400. Without it, the ring route ignores the other parameters of this table except `page` and `limit`.
+
+| Parameter | Description |
+|-----------|-------------|
+| `view=catalog` | Turns the view on. The answer also has `counts` (matching patches per source) and `pagination.catalogTotal` (all patches, without the search and the filter) |
+| `search` | Text in the title, package ID, external ID, vendor, CVE IDs or description, up to 200 characters |
+| `filter` | A filter group as JSON, up to 8,000 characters: `{"operator":"AND","conditions":[{"field":"approvalStatus","operator":"equals","value":"pending"}]}`. Fields: `severity`, `approvalStatus`, `os`, `source`. Operators: `equals`, `notEquals`, `in`, `notIn` |
+| `sortBy`, `sortDir` | `title`, `severity`, `source`, `os`, `releaseDate` or `approvalStatus`; `asc` or `desc` |
+| `page`, `limit` | The page of matching patches |
+| `rows=selection` | Every matching patch in one answer instead of a page, each with its ID, source, title, version, external ID and approval status. It holds up to 10,000 patches, with `truncated: true` when there are more, and takes neither `page` nor `limit` |

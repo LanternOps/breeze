@@ -194,8 +194,12 @@ describe('the search', () => {
     expect(reads()).toBe(1);
     fireEvent.keyDown(search(), { key: 'Enter' });
     await waitFor(() => expect(rows()[0]).toBe('0499'));
-    // A page of rows, in the table and in the cards; not thousands.
-    expect(drawn.dates).toBeLessThanOrEqual(2 * 25 * 6);
+    // Pages of 25 rows, in the table and in the cards; not thousands.
+    // Beside the page found, the page before it is drawn three times, dimmed: with
+    // the new search, once more as that ends the ticks and an open question (React
+    // starts such a render over), and when the read begins. Before the server
+    // searched, the rows found were there at once.
+    expect(drawn.dates).toBeLessThanOrEqual(2 * 25 * 4);
   }, 20_000);
 });
 

@@ -286,7 +286,10 @@
       "bulkInRing": "Nell'anello {{ring}}: {{message}}",
       "bulkInAllRings": "Per tutti gli anelli: {{message}}",
       "loadFailed": "Impossibile caricare le patch.",
-      "selectAllMatching": "Non è stato possibile selezionare tutte le patch corrispondenti. La selezione non è stata modificata.",
+      "selectAllMatching": "Non è stato possibile selezionare le patch corrispondenti. La selezione non è stata modificata.",
+      "tooManyToSelect": "Le patch corrispondenti sono troppe per selezionarle tutte insieme. Restringi l'elenco con una ricerca o un filtro.",
+      "checkFailed": "Non è stato possibile verificare le patch selezionate, quindi non è stato modificato nulla. Riprova.",
+      "tooManyToCheck": "L'elenco è troppo lungo per verificare le patch selezionate, quindi non è stato modificato nulla. Restringilo con una ricerca o un filtro e selezionale di nuovo.",
       "staleList": "{{message}} Viene mostrato l'elenco caricato in precedenza, che potrebbe non essere aggiornato."
     },
     "severity": {
@@ -368,6 +371,11 @@
     },
     "bulkTitles": {
       "more": "e altre {{count}}"
+    },
+    "ticksLost": {
+      "line_one": "Nel frattempo {{count}} patch è stata decisa o rimossa e non è più selezionata.",
+      "line_other": "Nel frattempo {{count}} patch sono state decise o rimosse e non sono più selezionate.",
+      "nothingLeft": "Nel frattempo tutte le patch di questa azione sono state decise o rimosse. Non è stato modificato nulla."
     },
     "bulkDecline": {
       "titleOne": "Rifiutare {{count}} patch?",

@@ -286,7 +286,10 @@
       "bulkInRing": "Dans l’anneau {{ring}} : {{message}}",
       "bulkInAllRings": "Pour tous les anneaux : {{message}}",
       "loadFailed": "Impossible de charger les correctifs.",
-      "selectAllMatching": "Impossible de sélectionner tous les correctifs correspondants. Votre sélection n'a pas été modifiée.",
+      "selectAllMatching": "Impossible de sélectionner les correctifs correspondants. Votre sélection n'a pas été modifiée.",
+      "tooManyToSelect": "Les correctifs correspondants sont trop nombreux pour être sélectionnés en une fois. Réduisez la liste avec une recherche ou un filtre.",
+      "checkFailed": "Impossible de vérifier les correctifs sélectionnés ; rien n'a donc été modifié. Réessayez.",
+      "tooManyToCheck": "La liste est trop longue pour vérifier les correctifs sélectionnés ; rien n'a donc été modifié. Réduisez-la avec une recherche ou un filtre, puis sélectionnez-les à nouveau.",
       "staleList": "{{message}} La liste précédemment chargée est affichée ; elle peut être obsolète."
     },
     "severity": {
@@ -368,6 +371,11 @@
     },
     "bulkTitles": {
       "more": "et {{count}} de plus"
+    },
+    "ticksLost": {
+      "line_one": "Entre-temps, {{count}} correctif a fait l'objet d'une décision ou a été supprimé ; il n'est plus sélectionné.",
+      "line_other": "Entre-temps, {{count}} correctifs ont fait l'objet d'une décision ou ont été supprimés ; ils ne sont plus sélectionnés.",
+      "nothingLeft": "Entre-temps, tous les correctifs concernés ont fait l'objet d'une décision ou ont été supprimés. Rien n'a été modifié."
     },
     "bulkDecline": {
       "titleOne": "Refuser {{count}} correctif ?",

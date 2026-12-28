@@ -286,7 +286,10 @@
       "bulkInRing": "Im Ring {{ring}}: {{message}}",
       "bulkInAllRings": "Für alle Ringe: {{message}}",
       "loadFailed": "Die Patches konnten nicht geladen werden.",
-      "selectAllMatching": "Es konnten nicht alle passenden Patches ausgewählt werden. Ihre Auswahl wurde nicht geändert.",
+      "selectAllMatching": "Die passenden Patches konnten nicht ausgewählt werden. Ihre Auswahl wurde nicht geändert.",
+      "tooManyToSelect": "Es gibt zu viele passende Patches, um sie auf einmal auszuwählen. Grenzen Sie die Liste mit einer Suche oder einem Filter ein.",
+      "checkFailed": "Die ausgewählten Patches konnten nicht geprüft werden, daher wurde nichts geändert. Versuchen Sie es erneut.",
+      "tooManyToCheck": "Die Liste ist zu lang, um die ausgewählten Patches zu prüfen, daher wurde nichts geändert. Grenzen Sie sie mit einer Suche oder einem Filter ein und wählen Sie die Patches erneut aus.",
       "staleList": "{{message}} Es wird die zuvor geladene Liste angezeigt, die möglicherweise veraltet ist."
     },
     "severity": {
@@ -368,6 +371,11 @@
     },
     "bulkTitles": {
       "more": "und {{count}} weitere"
+    },
+    "ticksLost": {
+      "line_one": "{{count}} Patch wurde inzwischen entschieden oder entfernt und ist nicht mehr ausgewählt.",
+      "line_other": "{{count}} Patches wurden inzwischen entschieden oder entfernt und sind nicht mehr ausgewählt.",
+      "nothingLeft": "Über alle Patches, um die es ging, wurde inzwischen entschieden, oder sie wurden entfernt. Es wurde nichts geändert."
     },
     "bulkDecline": {
       "titleOne": "{{count}} Patch ablehnen?",

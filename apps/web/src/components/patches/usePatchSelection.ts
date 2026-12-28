@@ -1,44 +1,36 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { Patch } from './PatchList';
-import { decidedPatch, type PatchDecision } from './usePatchCatalog';
+import { listedStatus } from './patchListFilterQuery';
+import type { PatchDecision, TickedPatch } from './usePatchCatalog';
 
-type Selection = ReadonlyMap<string, Patch>;
+type Selection = ReadonlyMap<string, TickedPatch>;
 const NONE: Selection = new Map();
+const byId = (patches: Iterable<TickedPatch>): Selection => new Map([...patches].map((patch) => [patch.id, patch]));
 
 /**
  * The ticked patches of the list, over all its pages. The page holds only the
- * rows of one page, so each ticked patch is kept as it was last seen: a question
- * about it still knows its title and its status. It is renewed when its row is
- * read again, and by a decision made here (`decision`) also when it is on
- * another page. One that no longer fits the filter (`belongs`) is ticked no
- * more, also when it comes back.
+ * rows of one page, so each ticked patch is kept with the status it had when it
+ * was ticked. What was decided since is not taken over here: the check before a
+ * bulk action compares with it, and says which ticks are gone (`PatchList`).
+ * Only a decision made in this page (`decision`) ends a tick at once.
  */
-export function usePatchSelection(rows: readonly Patch[], decision: PatchDecision | null, belongs: (patch: Patch) => boolean) {
+export function usePatchSelection(rows: readonly Patch[], decision: PatchDecision | null) {
   const [selected, setSelected] = useState<Selection>(NONE);
 
-  const [seen, setSeen] = useState({ rows, decision });
-  if (seen.rows !== rows || seen.decision !== decision) {
-    setSeen({ rows, decision });
-    if (selected.size > 0) {
-      const fresh = new Map(rows.map((row) => [row.id, row]));
-      const decided = seen.decision !== decision && decision !== null ? decision : null;
-      setSelected(new Map(
-        [...selected.values()]
-          .map((patch) => fresh.get(patch.id) ?? (decided ? decidedPatch(patch, decided) : patch))
-          .filter(belongs)
-          .map((patch) => [patch.id, patch]),
-      ));
+  const [seen, setSeen] = useState(decision);
+  if (seen !== decision) {
+    setSeen(decision);
+    if (decision !== null && selected.size > 0) {
+      const { ids, change } = decision;
+      setSelected(byId([...selected.values()].filter((patch) => !ids.has(patch.id) || listedStatus({ ...patch, ...change }) === listedStatus(patch))));
     }
   }
 
   const allPageSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const somePageSelected = rows.some((row) => selected.has(row.id));
 
-  const add = useCallback((patches: readonly Patch[]) => {
-    // Read before a decision, one of them may not fit the filter any more.
-    setSelected((prev) => new Map([...prev, ...patches.filter(belongs).map((patch) => [patch.id, patch] as const)]));
-  }, [belongs]);
-  const toggleSelect = useCallback((patch: Patch) => {
+  const replace = useCallback((patches: Iterable<TickedPatch>) => setSelected(byId(patches)), []);
+  const toggleSelect = useCallback((patch: TickedPatch) => {
     setSelected((prev) => {
       const next = new Map(prev);
       if (!next.delete(patch.id)) next.set(patch.id, patch);
@@ -46,10 +38,12 @@ export function usePatchSelection(rows: readonly Patch[], decision: PatchDecisio
     });
   }, []);
   const togglePage = () => {
-    if (!allPageSelected) return add(rows);
     setSelected((prev) => {
       const next = new Map(prev);
-      for (const row of rows) next.delete(row.id);
+      for (const row of rows) {
+        if (allPageSelected) next.delete(row.id);
+        else if (!next.has(row.id)) next.set(row.id, row);
+      }
       return next;
     });
   };
@@ -60,7 +54,7 @@ export function usePatchSelection(rows: readonly Patch[], decision: PatchDecisio
     selectedPatches: useMemo(() => [...selected.values()], [selected]),
     allPageSelected,
     somePageSelected,
-    add,
+    replace,
     toggleSelect,
     togglePage,
     clearSelection,

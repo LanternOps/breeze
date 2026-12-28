@@ -5,9 +5,8 @@ import { useTranslation } from 'react-i18next';
 import type { FilterConditionGroup, ListPageSize } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import type { FilterSupports, SetListFilter } from '../shared/filter/types';
-import { lastPage } from '../shared/list/ListPager';
 import { useKnownTotal } from '../shared/list/useKnownTotal';
-import { useListHashState, type ListHashState } from '../shared/list/useListHashState';
+import { encodeListFilter, useListHashState, type ListHashState } from '../shared/list/useListHashState';
 import { isCount, parsePagedAnswer, type PagedAnswer } from '../shared/list/usePagedRead';
 import { readBody, useRead, type LoadError } from '../shared/states';
 import type { Patch } from './PatchList';
@@ -18,10 +17,10 @@ import { PATCHES_TABS, PATCH_LIST_HASH_PREFIX } from './patchesHash';
 export const PATCH_PAGE_SIZES = [25, 50, 100, 200] as const satisfies readonly ListPageSize[];
 export type PatchPageSize = (typeof PATCH_PAGE_SIZES)[number];
 export const DEFAULT_PATCH_PAGE_SIZE: PatchPageSize = 25;
-/** The most rows the API gives at once: "select all matching" reads in steps of it. */
-const LARGEST_PAGE = 200;
 /** `PATCH_SEARCH_MAX_LENGTH` in the API. */
 export const PATCH_SEARCH_MAX_LENGTH = 200;
+/** `PATCH_FILTER_MAX_LENGTH` in the API: it refuses a longer one, however often it is asked. */
+const PATCH_FILTER_MAX_LENGTH = 8_000;
 
 /** The columns to sort by, in the words of both the address and the API. */
 export const PATCH_SORT_KEYS = ['title', 'severity', 'source', 'os', 'releaseDate', 'approvalStatus'] as const;
@@ -52,16 +51,23 @@ export interface PatchListView {
 export function usePatchListView(): PatchListView {
   const { t } = useTranslation('patches');
   const { state, update, setFilter } = useListHashState({ hashPrefix: PATCH_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
-  const { filter, unreadableFilter, search, sort } = state;
+  const { search, sort } = state;
   const supports = useMemo(() => patchListFilterSupports(t), [t]);
+  // One the API is too long for is as good as one that cannot be read.
+  const { filter, unreadableFilter, asked } = useMemo(() => {
+    const words = state.filter !== null && supports(state.filter).ok ? patchFilterForApi(state.filter) : null;
+    const json = words === null ? null : JSON.stringify(words);
+    return json !== null && json.length > PATCH_FILTER_MAX_LENGTH
+      ? { filter: null, unreadableFilter: encodeListFilter(state.filter), asked: null }
+      : { filter: state.filter, unreadableFilter: state.unreadableFilter, asked: json };
+  }, [state.filter, state.unreadableFilter, supports]);
   const held = unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
   const matches = useMemo(() => {
     const params = new URLSearchParams();
     if (search.trim() !== '') params.set('search', search.trim().slice(0, PATCH_SEARCH_MAX_LENGTH));
-    const asked = held ? null : patchFilterForApi(filter);
-    if (asked) params.set('filter', JSON.stringify(asked));
+    if (asked !== null) params.set('filter', asked);
     return params.toString();
-  }, [search, filter, held]);
+  }, [search, asked]);
   const resync = useCallback(() => update({}), [update]);
   return {
     filter,
@@ -86,7 +92,14 @@ export interface PatchDecision {
   change: Partial<Pick<Patch, 'approvalStatus' | 'deferUntil' | 'approvedByRing'>>;
 }
 
-export const decidedPatch = (patch: Patch, { ids, change }: PatchDecision): Patch => (ids.has(patch.id) ? { ...patch, ...change } : patch);
+const decidedPatch = (patch: Patch, { ids, change }: PatchDecision): Patch => (ids.has(patch.id) ? { ...patch, ...change } : patch);
+
+/**
+ * What a selection keeps of a patch: what the bulk buttons act on and what
+ * their questions say. The number of devices is known only of a patch that was
+ * ticked in its row.
+ */
+export type TickedPatch = Pick<Patch, 'id' | 'title' | 'source' | 'version' | 'externalId' | 'approvalStatus' | 'approvedByRing' | 'deferUntil' | 'outstandingDeviceCount'>;
 
 interface CatalogAnswer {
   scope: string;
@@ -123,8 +136,13 @@ export interface PatchCatalog {
   reload(): void;
   /** Shows a decision at once and reads the page again. */
   decide(decision: PatchDecision): void;
-  /** Every patch that matches, over all pages, with what was decided meanwhile. Throws when they cannot all be had. */
-  readAllMatching(signal: AbortSignal): Promise<Patch[]>;
+  /** Every patch that matches the search and the filter, or null when there are too many to select at once. */
+  readMatching(signal: AbortSignal): Promise<TickedPatch[] | null>;
+  /**
+   * The patches of `ids` as they are now, whatever the search and the filter;
+   * one that is gone is not among them. Null when the list is too long to tell.
+   */
+  readTicked(ids: readonly string[], signal: AbortSignal): Promise<ReadonlyMap<string, TickedPatch> | null>;
 }
 
 type Body = PagedAnswer<Record<string, unknown>> & { counts?: unknown; pagination: { total: number; catalogTotal?: unknown } };
@@ -139,6 +157,17 @@ async function readPage(url: string, signal: AbortSignal): Promise<Omit<CatalogA
     catalogTotal: isCount(catalogTotal) ? catalogTotal : total,
     counts: body.counts && typeof body.counts === 'object' ? (body.counts as Record<string, number>) : null,
   };
+}
+
+/** One read of `rows=selection`: the patches of a list all at once. Past the API's limit it holds the first of them. */
+async function readSelection(url: string, signal: AbortSignal): Promise<{ patches: TickedPatch[]; truncated: boolean }> {
+  const body = await readBody<{ data?: unknown; truncated?: unknown } | null>(await fetchWithAuth(url, { signal }));
+  if (!Array.isArray(body?.data) || typeof body.truncated !== 'boolean') throw new Error('patches: malformed selection');
+  const patches = body.data.map((row: Record<string, unknown>, index) => {
+    const { id, title, source, version, externalId, approvalStatus, approvedByRing, deferUntil } = normalizePatch(row, index);
+    return { id, title, source, version, externalId, approvalStatus, approvedByRing, deferUntil };
+  });
+  return { patches, truncated: body.truncated };
 }
 
 /**
@@ -156,12 +185,8 @@ export function usePatchCatalog({ listUrl, scope, view, active }: {
 }): PatchCatalog {
   const { matches, held, sortKey, sortDir, page, pageSize } = view;
   const order = sortKey ? `&sortBy=${sortKey}&sortDir=${sortDir}` : '';
-  const pageUrl = useCallback(
-    (limit: number, number: number) => `${listUrl}&limit=${limit}&page=${number}${order}${matches ? `&${matches}` : ''}`,
-    [listUrl, order, matches],
-  );
-
-  const url = active && !held ? pageUrl(pageSize, page) : null;
+  const narrowed = matches ? `&${matches}` : '';
+  const url = active && !held ? `${listUrl}&limit=${pageSize}&page=${page}${order}${narrowed}` : null;
   const read = useRead<CatalogAnswer>(
     url === null ? null : JSON.stringify([scope, url]),
     async (_key, signal) => ({ scope, matches, ...(await readPage(url!, signal)) }),
@@ -193,32 +218,29 @@ export function usePatchCatalog({ listUrl, scope, view, active }: {
   const total = useKnownTotal(JSON.stringify([scope, matches]), answer && !outdated ? answer.total : null);
 
   const { reload } = read;
-  // Every decision made here, for a reading of all pages that began before it.
-  const made = useRef<PatchDecision[]>([]);
   const decide = useCallback((decision: PatchDecision) => {
-    made.current.push(decision);
     const on = answerRef.current;
     setDecided((prev) => ({ on, scope: scopeRef.current, decisions: prev?.on === on ? [...prev.decisions, decision] : [decision] }));
     reload();
   }, [reload]);
 
-  const readAllMatching = useCallback(async (signal: AbortSignal) => {
-    const madeBefore = made.current.length;
-    // A catalog that changes under the reading can give a row on two pages, and
-    // leave another one out: then it is read once more, and never taken short.
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const all = new Map<string, Patch>();
-      let total = 0;
-      for (let number = 1, last = 1; number <= last; number += 1) {
-        const step = await readPage(pageUrl(LARGEST_PAGE, number), signal);
-        for (const patch of step.patches) all.set(patch.id, patch);
-        total = step.total;
-        last = step.patches.length === 0 ? number : lastPage(total, LARGEST_PAGE);
-      }
-      if (all.size >= total) return [...all.values()].map((patch) => made.current.slice(madeBefore).reduce(decidedPatch, patch));
-    }
-    throw new Error('patches: the list changed while it was read');
-  }, [pageUrl]);
+  // In the order of the page: a selection that is cut off holds the rows a reader came by first.
+  const selectionUrl = `${listUrl}&rows=selection${order}`;
+  const readMatching = useCallback(async (signal: AbortSignal) => {
+    const { patches: all, truncated } = await readSelection(`${selectionUrl}${narrowed}`, signal);
+    return truncated ? null : all;
+  }, [selectionUrl, narrowed]);
+  const readTicked = useCallback(async (ids: readonly string[], signal: AbortSignal) => {
+    const all = await readSelection(selectionUrl, signal);
+    const now = new Map(all.patches.map((patch) => [patch.id, patch]));
+    if (!all.truncated || ids.every((id) => now.has(id))) return now;
+    // What is missing from an answer that is cut off can still be there: the
+    // search and the filter it was ticked in leave fewer patches.
+    if (!narrowed) return null;
+    const matching = await readSelection(`${selectionUrl}${narrowed}`, signal);
+    for (const patch of matching.patches) now.set(patch.id, patch);
+    return !matching.truncated || ids.every((id) => now.has(id)) ? now : null;
+  }, [selectionUrl, narrowed]);
 
   return {
     scope,
@@ -234,6 +256,7 @@ export function usePatchCatalog({ listUrl, scope, view, active }: {
     decision: decided?.scope === scope ? decided.decisions.at(-1) ?? null : null,
     reload,
     decide,
-    readAllMatching,
+    readMatching,
+    readTicked,
   };
 }

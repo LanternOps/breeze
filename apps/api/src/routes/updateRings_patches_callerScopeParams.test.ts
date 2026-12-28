@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { sql, type SQL } from 'drizzle-orm';
+import { is, sql, SQL } from 'drizzle-orm';
 
 // The ring patch list with the REAL schema and the real caller device scope
 // (services/patchOutstandingDevices.ts): only the database, auth and the ring
@@ -26,7 +26,7 @@ vi.mock('./updateRingsHelpers', () => ({
 // What a ring approves by itself is judged on real Postgres (ringApprovedPatches.integration.test.ts).
 vi.mock('../services/ringApprovedPatches', () => ({ loadRingApprovedPatchIds: vi.fn(async () => new Set()) }));
 vi.mock('../db', () => ({
-  db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn(), execute: vi.fn(async () => [{ nestloop: 'on', jit: 'on' }]) },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -174,12 +174,12 @@ describe('GET /update-rings/:id/patches caller org scope parameters', () => {
     expect(packageId.sql).toContain('"devices"."org_id" = ANY(');
   });
 
-  it('answers 400 to a sort key, a search or a filter the list does not know', async () => {
+  it('with view=catalog, answers 400 to a sort key, a search or a filter the list does not know', async () => {
     setPartnerAuth(orgIds(1));
     const app = new Hono();
     app.route('/update-rings', updateRingRoutes);
-    for (const query of ['sortBy=devices', `search=${'x'.repeat(201)}`, 'filter=%7B', 'view=all']) {
-      expect((await app.request(`/update-rings/${RING_ID}/patches?${query}`)).status, query).toBe(400);
+    for (const query of ['sortBy=devices', `search=${'x'.repeat(201)}`, 'filter=%7B', 'rows=all', 'rows=selection&page=2']) {
+      expect((await app.request(`/update-rings/${RING_ID}/patches?view=catalog&${query}`)).status, query).toBe(400);
     }
     expect(db.select).not.toHaveBeenCalled();
   });
@@ -187,10 +187,11 @@ describe('GET /update-rings/:id/patches caller org scope parameters', () => {
   it('reads the catalog view inside the caller\'s organizations, and stays under the bind parameter limit', async () => {
     setPartnerAuth(orgIds(9000));
     vi.mocked(resolveRingDeviceIdsWithWarnings).mockResolvedValueOnce({ deviceIds: [RING_DEVICE_ID], warnings: [] } as any);
-    const where = vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) });
+    const read = { from: vi.fn(), leftJoin: vi.fn(), where: vi.fn(), groupBy: vi.fn(), having: vi.fn(), orderBy: vi.fn().mockResolvedValue([]) };
+    for (const step of ['from', 'leftJoin', 'where', 'groupBy', 'having'] as const) read[step].mockReturnValue(read);
     vi.mocked(db.select)
       .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: RING_ID, partnerId: PARTNER_ID }]) }) }) } as any)
-      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) } as any);
+      .mockReturnValueOnce(read as any);
     const app = new Hono();
     app.route('/update-rings', updateRingRoutes);
 
@@ -201,10 +202,12 @@ describe('GET /update-rings/:id/patches caller org scope parameters', () => {
     // The ring and one read of its rows: no statement for the count, none for the page without rows.
     expect(db.select).toHaveBeenCalledTimes(2);
     const { matches } = vi.mocked(db.select).mock.calls[1]![0] as unknown as { matches: SQL };
-    const statement = new PgDialect().sqlToQuery(sql.join([matches, where.mock.calls[0]![0] as SQL], sql`, `));
+    const parts = [matches, ...read.leftJoin.mock.calls.flat(), read.where.mock.calls[0]![0], read.having.mock.calls[0]![0], ...read.orderBy.mock.calls[0]!];
+    const statement = new PgDialect().sqlToQuery(sql.join(parts.filter((part) => is(part, SQL)), sql`, `));
     expect(statement.params).toContain('%50\\%%');
     expect(statement.params.length).toBeLessThan(PG_MAX_BIND_PARAMS);
     expect(statement.sql).toContain('"devices"."org_id" = ANY(');
-    expect(new PgDialect().sqlToQuery(where.mock.calls[0]![0] as SQL).sql).toContain('EXISTS (SELECT 1');
+    // Only what one of the caller's devices reported is listed.
+    expect(new PgDialect().sqlToQuery(read.having.mock.calls[0]![0] as SQL).sql).toContain('bool_or(');
   });
 });

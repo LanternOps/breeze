@@ -1,5 +1,5 @@
-// What the patches list's filter means: which filters the list takes, how the
-// API is asked for one, and whether a patch at hand still fits it.
+// The patches list's filter: which filters the list takes, and how the API is
+// asked for one. What it leaves is the server's to say.
 import type { FilterCondition, FilterConditionGroup, FilterOperator } from '@breeze/shared';
 import { conditionIsComplete } from '@/lib/filterConditionCompleteness';
 import { isGroup } from '../shared/filter/filterGroup';
@@ -20,26 +20,25 @@ export const PATCH_FILTER_OPERATORS: readonly FilterOperator[] = ['equals', 'not
  * The listed ring's own rules approve it. Not the same as an approval: Deploy
  * takes only patches a person approved, the ring's go with the scheduled run.
  */
-export const isApprovedByRing = (patch: Patch): boolean => patch.approvalStatus === 'pending' && patch.approvedByRing === true;
+export const isApprovedByRing = (patch: Pick<Patch, 'approvalStatus' | 'approvedByRing'>): boolean => patch.approvalStatus === 'pending' && patch.approvedByRing === true;
 /** The status a row stands for in the filter and the sort. */
-export const listedStatus = (patch: Patch): PatchApprovalStatus => (isApprovedByRing(patch) ? 'approved' : patch.approvalStatus);
+export const listedStatus = (patch: Pick<Patch, 'approvalStatus' | 'approvedByRing'>): PatchApprovalStatus => (isApprovedByRing(patch) ? 'approved' : patch.approvalStatus);
 
-/** Each field the list can be filtered by: the values it knows, and the one a patch has. */
-const FIELDS = new Map<string, { values: readonly string[]; of(patch: Patch): string }>([
-  ['severity', { values: PATCH_SEVERITIES, of: (patch) => patch.severity }],
-  ['status', { values: PATCH_STATUSES, of: listedStatus }],
-  // A row holds the name it shows ("macOS").
-  ['os', { values: PATCH_OSES, of: (patch) => patch.os.toLowerCase() }],
-  ['source', { values: PATCH_SOURCES, of: (patch) => patch.source }],
+/** Each field the list can be filtered by, with the values it knows. */
+const FIELDS = new Map<string, readonly string[]>([
+  ['severity', PATCH_SEVERITIES],
+  ['status', PATCH_STATUSES],
+  ['os', PATCH_OSES],
+  ['source', PATCH_SOURCES],
 ]);
 
 function refusal(t: Translate, condition: FilterCondition): string | null {
-  const field = FIELDS.get(condition.field);
-  if (!field) return t('patches:patchFilters.refused.field');
+  const values = FIELDS.get(condition.field);
+  if (!values) return t('patches:patchFilters.refused.field');
   if (!PATCH_FILTER_OPERATORS.includes(condition.operator)) return t('patches:patchFilters.refused.operator');
   if (!conditionIsComplete(condition)) return t('common:filterBar.noValue');
   const list = condition.operator === 'in' || condition.operator === 'notIn';
-  const known = (value: unknown) => typeof value === 'string' && field.values.includes(value);
+  const known = (value: unknown) => typeof value === 'string' && values.includes(value);
   const valid = list ? Array.isArray(condition.value) && (condition.value as unknown[]).every(known) : known(condition.value);
   return valid ? null : t('patches:patchFilters.refused.value');
 }
@@ -56,28 +55,6 @@ export const patchListFilterSupports = (t: Translate): FilterSupports => (filter
   walk(filter, []);
   return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
 };
-
-function meets(patch: Patch, entry: Entry): boolean {
-  if (isGroup(entry)) {
-    if (entry.conditions.length === 0) return true;
-    return entry.operator === 'OR' ? entry.conditions.some((c) => meets(patch, c)) : entry.conditions.every((c) => meets(patch, c));
-  }
-  const value = FIELDS.get(entry.field)?.of(patch);
-  switch (entry.operator) {
-    case 'equals': return value === entry.value;
-    case 'notEquals': return value !== entry.value;
-    case 'in': return (entry.value as string[]).includes(value!);
-    case 'notIn': return !(entry.value as string[]).includes(value!);
-    // `patchListFilterSupports` refuses the filter before it comes here.
-    default: return false;
-  }
-}
-
-/**
- * Whether the patch is among the rows of `filter`, one that `patchListFilterSupports`
- * takes. For a patch that is held on to, such as a ticked one: the rows come filtered.
- */
-export const matchesPatchFilter = (patch: Patch, filter: FilterConditionGroup | null): boolean => filter === null || meets(patch, filter);
 
 export const sourceIs = (source: string): FilterCondition => ({ field: 'source', operator: 'equals', value: source });
 
