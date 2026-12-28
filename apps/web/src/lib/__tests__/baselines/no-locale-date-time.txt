@@ -14,11 +14,9 @@ components/devices/DeviceInfoTab.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
-components/peripherals/PeripheralPoliciesList.tsx
 components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/scripts/ScriptVersionHistory.tsx
-components/sensitiveData/FindingsTab.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx
 components/settings/SsoProviderList.tsx

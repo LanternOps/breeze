@@ -332,6 +332,8 @@ Changing policy domains needs the `organizations:write` permission, through the 
 
 ## Security Events
 
+The **Events** tab shows blocked queries of the last seven days until you choose another action or period, and it can be filtered by domain, category, integration, and device. A number on the **Overview** tab opens the events it counts, and a blocked domain opens a search for that name in the events. Users with `organizations:write` can allow or block the domain of an event from its row; the change goes to a policy of the integration that reported it.
+
 DNS security events are the individual records of DNS queries processed by your DNS filter provider. Each event captures the queried domain, the action taken, the threat category (if applicable), and the source device.
 
 ### Querying Events

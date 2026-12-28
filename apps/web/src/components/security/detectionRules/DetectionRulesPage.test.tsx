@@ -92,6 +92,35 @@ describe('DetectionRulesPage', () => {
     window.location.hash = '';
   });
 
+  it('asks before a new rule set, a rule or a list of indicators is lost to another view', async () => {
+    routeFetch();
+    render(<DetectionRulesPage />);
+    await settle();
+    const kept = async (field: string, text: string) => {
+      expect(await screen.findByTestId('settings-discard-confirm')).toBeInTheDocument();
+      expect(screen.getByTestId(field)).toHaveValue(text);
+    };
+    fireEvent.click(screen.getByTestId('rule-set-new'));
+    fireEvent.change(screen.getByTestId('rule-set-create-name'), { target: { value: 'My set' } });
+    act(() => { window.location.hash = '#set-partner'; });
+    await kept('rule-set-create-name', 'My set');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+
+    fireEvent.click(await screen.findByTestId('rule-add'));
+    fireEvent.change(screen.getByTestId('rule-editor-source'), { target: { value: 'rule a {}' } });
+    fireEvent.click(screen.getByTestId('rule-editor-cancel'));
+    await kept('rule-editor-source', 'rule a {}');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('rule-editor-source')).toBeNull());
+
+    fireEvent.click(screen.getByTestId('rule-set-tab-import'));
+    fireEvent.change(await screen.findByTestId('ioc-label'), { target: { value: 'Case 7' } });
+    fireEvent.click(screen.getByTestId('rule-set-tab-test'));
+    await kept('ioc-label', 'Case 7');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(window.location.hash).toBe('#set-partner/test'));
+  });
+
   it('renders one row per rule set with owner and status badges', async () => {
     routeFetch();
     render(<DetectionRulesPage />);
