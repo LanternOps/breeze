@@ -5,6 +5,7 @@ package userhelper
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -349,7 +350,7 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 	shown := false
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error("pam: custom elevation dialog panicked", "panic", r, "shown", shown)
+			log.Error("pam: custom elevation dialog panicked", "panic", r, "shown", shown, "stack", string(debug.Stack()))
 			result, err = ipc.PamDialogResult{}, errPamWindowNotCreated
 			if shown {
 				err = fmt.Errorf("the elevation dialog panicked: %v", r)

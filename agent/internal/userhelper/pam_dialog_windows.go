@@ -102,6 +102,8 @@ func showPamMessageBox(req ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 	return pamMessageBoxResult(ret, callErr)
 }
 
+// windowsPamDesktopOps is the real pamDesktopOps. Win32 BOOL results are 32
+// bits wide, so only the low half of the returned register is compared.
 type windowsPamDesktopOps struct{}
 
 // pamFreshThreadJob is one RunOnFreshThread call. The native thread gets it
@@ -164,7 +166,7 @@ func (windowsPamDesktopOps) RunOnFreshThread(fn func()) error {
 	if ret, _, waitErr := procPamWaitForSingleObject.Call(handle, pamThreadExitWaitMs); uint32(ret) != 0 {
 		log.Warn("pam: dialog thread has not ended", "wait", uint32(ret), "error", pamWin32Error("WaitForSingleObject", waitErr).Error())
 	}
-	if ret, _, closeErr := procPamCloseHandle.Call(handle); ret == 0 {
+	if ret, _, closeErr := procPamCloseHandle.Call(handle); uint32(ret) == 0 {
 		log.Warn("pam: failed to close dialog thread handle", "error", pamWin32Error("CloseHandle", closeErr).Error())
 	}
 	if job.panicked {
@@ -200,7 +202,7 @@ func (windowsPamDesktopOps) DesktopName(handle uintptr) (string, error) {
 		uintptr(len(buffer)*2),
 		uintptr(unsafe.Pointer(&needed)),
 	)
-	if ret == 0 {
+	if uint32(ret) == 0 {
 		return "", pamWin32Error("GetUserObjectInformationW(UOI_NAME)", callErr)
 	}
 
@@ -223,7 +225,7 @@ func (windowsPamDesktopOps) DesktopName(handle uintptr) (string, error) {
 
 func (windowsPamDesktopOps) SetThreadDesktop(handle uintptr) error {
 	ret, _, callErr := procPamSetThreadDesktop.Call(handle)
-	if ret == 0 {
+	if uint32(ret) == 0 {
 		return pamWin32Error("SetThreadDesktop", callErr)
 	}
 	return nil
@@ -231,7 +233,7 @@ func (windowsPamDesktopOps) SetThreadDesktop(handle uintptr) error {
 
 func (windowsPamDesktopOps) CloseDesktop(handle uintptr) error {
 	ret, _, callErr := procPamCloseDesktop.Call(handle)
-	if ret == 0 {
+	if uint32(ret) == 0 {
 		return pamWin32Error("CloseDesktop", callErr)
 	}
 	return nil

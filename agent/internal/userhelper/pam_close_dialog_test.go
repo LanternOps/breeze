@@ -108,6 +108,9 @@ func TestPamCloseDialogClosesTheOpenDialogAndConfirms(t *testing.T) {
 	}
 	if d := got["req-1"]; d == nil || d.Type != ipc.TypePamDialogResult {
 		t.Fatalf("dialog result = %+v, want the dialog's own pam_dialog_result", d)
+	} else if d.Error == "" {
+		// The agent closed it, so the window's "dismissed" is not the user's.
+		t.Fatalf("dialog result = %+v (%s), want an error: the user did not answer", d, d.Payload)
 	}
 }
 

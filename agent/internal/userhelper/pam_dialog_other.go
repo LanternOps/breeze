@@ -10,7 +10,7 @@ import (
 )
 
 func showPamDialog(context.Context, ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
-	return ipc.PamDialogResult{Approved: false, DismissedByUser: true}, nil
+	return ipc.PamDialogResult{}, errors.New("the elevation dialog is shown only on Windows")
 }
 
 // showSystemPromptOS: the SYSTEM helper renders prompts only on Windows (it

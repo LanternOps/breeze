@@ -1420,7 +1420,13 @@ func (c *Client) handlePamDialog(env *ipc.Envelope) {
 			c.pamDialogs.finish(env.ID, open)
 			cancel()
 		}()
-		return showPamDialogFn(ctx, req)
+		result, err := showPamDialogFn(ctx, req)
+		if err == nil && ctx.Err() != nil {
+			// The agent closed the dialog, so what the window reports is not
+			// the user's answer.
+			return ipc.PamDialogResult{}, fmt.Errorf("the agent closed the elevation dialog: %w", ctx.Err())
+		}
+		return result, err
 	}()
 	if showErr != nil {
 		// Not shown, or broken while open: answer with an error so the agent
