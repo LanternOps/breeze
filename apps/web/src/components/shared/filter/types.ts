@@ -112,6 +112,8 @@ export interface FilterBarProps {
     scope: string;
     /** False: the list waits after the last key itself (`ObjectList` does), so the bar hands on each key at once. */
     wait?: boolean;
+    /** The most characters the server searches by. */
+    maxLength?: number;
   } | false;
   /** The Groups control, for a list that takes device conditions. Absent: no Groups. */
   groups?: FilterBarGroups;

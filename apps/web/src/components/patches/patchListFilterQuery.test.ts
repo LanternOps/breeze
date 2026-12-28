@@ -1,54 +1,40 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import type { Patch } from './PatchList';
-import { normalizePatch } from './patchHelpers';
 import { patchListFilterFields } from './patchListFilterCatalog';
 import {
   PATCH_FILTER_OPERATORS,
-  countSources,
-  matchesPatchFilter,
+  patchFilterForApi,
   patchListFilterSupports,
-  patchSearch,
 } from './patchListFilterQuery';
 
-const patch = (id: string, over: Record<string, unknown> = {}): Patch =>
-  normalizePatch({ id, title: id, severity: 'critical', source: 'microsoft', os: 'windows', approvalStatus: 'pending', ...over }, 0);
 const is = (field: string, value: unknown, operator = 'equals') => ({ field, operator, value }) as FilterCondition;
 const and = (...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator: 'AND', conditions });
 const or = (...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator: 'OR', conditions });
 
-const ROWS = [
-  patch('win', { packageId: 'KB5034441', cveIds: ['CVE-2026-1111', 'CVE-2026-2222'] }),
-  patch('mac', { severity: 'low', source: 'apple', os: 'macos', approvalStatus: 'approved', description: 'Safari fixes' }),
-  patch('deb', { severity: undefined, source: 'linux', os: 'linux', approvedByRing: true, externalId: 'apt:openssl:3.0.2' }),
-  patch('app', { severity: 'moderate', source: 'third_party', os: 'unknown', approvalStatus: 'declined', packageId: 'Mozilla.Firefox' }),
-  patch('own', { severity: 'important', source: 'custom', approvalStatus: 'deferred', externalId: 'KB5099999' }),
-];
-const left = (filter: FilterConditionGroup) => ROWS.filter((row) => matchesPatchFilter(row, filter)).map((row) => row.id);
 const supports = patchListFilterSupports((key) => key);
 
-describe('what each condition leaves', () => {
-  it.each<[string, FilterCondition, string[]]>([
-    ['severity is critical', is('severity', 'critical'), ['win']],
-    ['severity is unrated', is('severity', 'unrated'), ['deb']],
-    ['severity is not critical', is('severity', 'critical', 'notEquals'), ['mac', 'deb', 'app', 'own']],
-    ['status is pending: not what the ring approves by itself', is('status', 'pending'), ['win']],
-    ['status is approved, by a person or by the ring', is('status', 'approved'), ['mac', 'deb']],
-    ['status is any of declined, deferred', is('status', ['declined', 'deferred'], 'in'), ['app', 'own']],
-    ['os is macOS, which a row holds by its name', is('os', 'macos'), ['mac']],
-    ['os is unknown', is('os', 'unknown'), ['app']],
-    ['os is none of windows, linux', is('os', ['windows', 'linux'], 'notIn'), ['mac', 'app']],
-    ['source is third-party', is('source', 'third_party'), ['app']],
-    ['source is custom', is('source', 'custom'), ['own']],
-  ])('%s', (_name, condition, ids) => {
+describe('how the API is asked for each condition', () => {
+  // What each of them leaves is tested on a real database: patchCatalogView.integration.test.ts.
+  it.each<[string, FilterCondition, FilterCondition]>([
+    ['severity is critical', is('severity', 'critical'), is('severity', 'critical')],
+    ['severity is unrated', is('severity', 'unrated'), is('severity', 'unknown')],
+    ['severity is not critical', is('severity', 'critical', 'notEquals'), is('severity', 'critical', 'notEquals')],
+    ['status is pending', is('status', 'pending'), is('approvalStatus', 'pending')],
+    ['status is approved', is('status', 'approved'), is('approvalStatus', 'approved')],
+    ['status is any of declined, deferred', is('status', ['declined', 'deferred'], 'in'), is('approvalStatus', ['rejected', 'deferred'], 'in')],
+    ['os is macOS', is('os', 'macos'), is('os', 'macos')],
+    ['os is unknown', is('os', 'unknown'), is('os', 'unknown')],
+    ['os is none of windows, linux', is('os', ['windows', 'linux'], 'notIn'), is('os', ['windows', 'linux'], 'notIn')],
+    ['source is third-party', is('source', 'third_party'), is('source', 'third_party')],
+    ['source is custom', is('source', 'custom'), is('source', 'custom')],
+  ])('%s', (_name, condition, asked) => {
     expect(supports(and(condition))).toEqual({ ok: true });
-    expect(left(and(condition))).toEqual(ids);
+    expect(patchFilterForApi(and(condition))).toEqual(and(asked));
   });
 
-  it('joins conditions as the group says, also one inside another', () => {
-    expect(left(and(is('severity', 'critical'), is('source', 'apple')))).toEqual([]);
-    expect(left(or(is('severity', 'critical'), is('source', 'apple')))).toEqual(['win', 'mac']);
-    expect(left(and(is('os', 'windows'), or(is('severity', 'critical'), is('status', 'deferred'))))).toEqual(['win', 'own']);
+  it('groups stay as they are, also one inside another', () => {
+    const nested = and(is('os', 'windows'), or(is('severity', 'critical'), is('status', 'deferred')));
+    expect(patchFilterForApi(nested)).toEqual(and(is('os', 'windows'), or(is('severity', 'critical'), is('approvalStatus', 'deferred'))));
   });
 });
 
@@ -85,46 +71,28 @@ describe('what the list takes', () => {
   });
 });
 
-describe('the search', () => {
-  const found = (text: string) => patchSearch(ROWS)(text).map((row) => row.id);
-
-  it.each([
-    ['the title', 'MAC', ['mac']],
-    ['the package id', 'firefox', ['app']],
-    ['a KB number that is the package id', 'kb5034441', ['win']],
-    ['a KB number that is the external id', '5099999', ['own']],
-    ['the external id of a Linux package', 'openssl', ['deb']],
-    ['a CVE, also one the row does not draw', 'cve-2026-2222', ['win']],
-    ['the description, as links with a search did before', 'safari', ['mac']],
-    ['text with spaces around it', '  mac ', ['mac']],
-    ['nothing that is there', 'zzz', []],
-  ])('looks in %s', (_name, text, ids) => {
-    expect(found(text)).toEqual(ids);
+describe('the filter in the words of the API', () => {
+  it('names the approval status, and what is declined or unrated, as the API does', () => {
+    expect(patchFilterForApi(and(is('status', 'declined'), is('severity', ['unrated', 'low'], 'in'), is('os', 'unknown', 'notEquals')))).toEqual(
+      and(is('approvalStatus', 'rejected'), is('severity', ['unknown', 'low'], 'in'), is('os', 'unknown', 'notEquals')));
   });
 
-  it('gives every patch for no text', () => {
-    expect(patchSearch(ROWS)('  ')).toBe(ROWS);
+  it('leaves out a group without conditions, which leaves every patch', () => {
+    const critical = is('severity', 'critical');
+    expect(patchFilterForApi(null)).toBeNull();
+    expect(patchFilterForApi(and())).toBeNull();
+    expect(patchFilterForApi(and(critical, and(or())))).toEqual(and(critical));
+    // "Any of" with one that leaves everything leaves everything.
+    expect(patchFilterForApi(or(critical, and()))).toBeNull();
+    expect(patchFilterForApi(and(critical, or(critical, and())))).toEqual(and(critical));
   });
 
-  it('reads the fields of a patch once, however often it is searched', () => {
-    const title = vi.fn(() => 'Big update');
-    const rows = [Object.defineProperty(patch('x'), 'title', { get: title })];
-    const search = patchSearch(rows);
-    search('b'); search('bi'); search('big');
-    expect(title).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('the numbers on the source chips', () => {
-  const holdsOne = () => true;
-  const SOURCES = ['microsoft', 'apple', 'linux'];
-
-  it('count the rows a press would leave, beside the rest of the filter', () => {
-    expect(countSources(ROWS, null, SOURCES, holdsOne)).toEqual({ microsoft: 1, apple: 1, linux: 1 });
-    expect(countSources(ROWS, and(is('severity', 'critical')), SOURCES, holdsOne)).toEqual({ microsoft: 1, apple: 0, linux: 0 });
+  it('names a value once', () => {
+    expect(patchFilterForApi(and(is('os', ['linux', 'linux', 'macos'], 'in')))).toEqual(and(is('os', ['linux', 'macos'], 'in')));
   });
 
-  it('are the same for each source while one is chosen: a press replaces it', () => {
-    expect(countSources(ROWS, and(is('source', 'apple')), SOURCES, holdsOne)).toEqual({ microsoft: 1, apple: 1, linux: 1 });
+  it('sends nothing the API does not know', () => {
+    const noted = { ...is('source', 'apple'), id: 'row-1' } as FilterCondition;
+    expect(patchFilterForApi(and(noted))).toEqual(and(is('source', 'apple')));
   });
 });
