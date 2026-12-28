@@ -92,7 +92,7 @@ Event flows react to platform events whatever caused them. An alert resolved by 
 
 ## The flow page
 
-The **Overview** tab shows each schedule in words with its time zone, for example "daily 02:00 (UTC)" or "Weekly on Tuesday at 09:00 (UTC)". A schedule that has no short wording is shown as its cron expression. A step that runs one library script links to that script. A step that sends a notice names its channel, and **Open delivery settings** opens the page where channels are set up. With **All organizations** selected in the header, that page lists only your partner-wide channels: select an organization to see its own channels. If you can't open a script or a channel, you see its ID as plain text.
+The **Overview** tab shows each schedule in words with its time zone, for example "daily 02:00 (UTC)" or "Every Monday and Wednesday at 09:00 and 17:00 (UTC)". A schedule on day 29, 30 or 31 says that months without that day are left out. A schedule that has no short wording is shown as its cron expression. A step that runs one library script links to that script. A step that sends a notice links to its channel, which opens on the delivery page. With **All organizations** selected in the header, that page lists only your partner-wide channels: select an organization to open one of its own channels. If you can't open a script or a channel, you see its ID as plain text.
 
 The **Runs** tab lists the runs of the flow, newest first, with the number of all runs that match the filter. **Load more** adds the next 50.
 
@@ -331,6 +331,16 @@ A for-each normally processes items one at a time. Set `forEach.concurrency` abo
 - Effective parallelism is the smaller of `concurrency` and `FLOW_FOREACH_MAX_PARALLEL`.
 - Outputs stay in item order.
 - With `onFailure: stop`, Breeze stops launching new items after a failure.
+
+## The page of a run
+
+Open a run from the **Runs** tab to see its steps in order. **Show details** on a step shows its input and output, with links to the script and the devices it worked with. The opened steps are part of the address, so a link you share shows them open.
+
+- A run that waits for an approval links to that request.
+- **Cancel run** asks first. It says which steps are already over, which one is under way, and which will not start. What the steps have done is not undone.
+- **Start again** on a failed, cancelled or expired run starts a new run of the flow as it is now, through the same question as **Run now**. You enter the inputs again. The old run stays as it is.
+
+Cancelling and starting again need the `automations:write` permission.
 
 ## Run statuses
 

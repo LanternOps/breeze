@@ -323,7 +323,7 @@
       "notStarted": "Ne commenceront pas",
       "none": "Aucune",
       "mayFinish": "Ce que cette étape fait en ce moment peut encore se terminer.",
-      "requestWithdrawn": "Sa demande d’approbation est retirée.",
+      "requestWithdrawn": "Si sa demande d’approbation est encore ouverte, elle est retirée. Une action déjà approuvée peut encore se terminer.",
       "keep": "Garder l’exécution"
     },
     "again": {
@@ -386,10 +386,9 @@
         "script": "Script exécuté :",
         "devices": {
           "all": "Appareils :",
-          "succeeded": "Réussi sur :",
-          "failed": "Échoué sur :",
-          "skipped": "Ignorés, hors ligne :",
-          "sent": "Envoyé, sans résultat :"
+          "sent": "Envoyé à :",
+          "failed": "Envoi impossible à :",
+          "skipped": "Ignorés, hors ligne :"
         },
         "more": "et {{number}} de plus, voir les données ci-dessous"
       },

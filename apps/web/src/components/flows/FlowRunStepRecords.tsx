@@ -10,21 +10,25 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The raw data below the links holds the rest of a longer list. */
 const MAX_LINKS = 20;
 
-type DeviceGroup = 'all' | 'succeeded' | 'failed' | 'skipped' | 'sent';
+type DeviceGroup = 'all' | 'sent' | 'failed' | 'skipped';
 
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 const ids = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter(isId))] : []);
 const fields = (value: unknown): Record<string, unknown> =>
   (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
 
-/** The devices by what the step says happened on each; without that, the ones it was given. */
-function deviceGroups(input: Record<string, unknown>, output: Record<string, unknown>): Array<[DeviceGroup, string[]]> {
-  const succeeded = ids(output.succeededDeviceIds);
-  const failed = ids(output.failedDeviceIds);
+/**
+ * The devices of a step. One that sent a script says for each whether it was sent, not how the script
+ * ended: `succeededDeviceIds` also holds a device that is offline and has not run it yet, and
+ * `failedDeviceIds` holds the skipped ones too. A step that finds devices fills the same fields.
+ */
+function deviceGroups(tool: string, input: Record<string, unknown>, output: Record<string, unknown>): Array<[DeviceGroup, string[]]> {
+  const sent = ids(output.succeededDeviceIds);
   const skipped = ids(output.skippedOfflineDeviceIds);
-  const settled = new Set([...succeeded, ...failed, ...skipped]);
-  const sent = ids(output.dispatchedDeviceIds).filter((id) => !settled.has(id));
-  const byOutcome: Array<[DeviceGroup, string[]]> = [['succeeded', succeeded], ['failed', failed], ['skipped', skipped], ['sent', sent]];
+  const failed = ids(output.failedDeviceIds).filter((id) => !skipped.includes(id));
+  const byOutcome: Array<[DeviceGroup, string[]]> = tool === 'run_script_on_targets'
+    ? [['sent', sent], ['failed', failed], ['skipped', skipped]]
+    : tool === 'resolve_targets' ? [['all', sent]] : [];
   const known = byOutcome.filter(([, list]) => list.length > 0);
   if (known.length > 0) return known;
   const given = [...new Set([...(isId(input.deviceId) ? [input.deviceId] : []), ...ids(input.deviceIds)])];
@@ -45,11 +49,11 @@ function Line({ label, testId, children }: { label: string; testId: string; chil
 }
 
 /** The script and the devices that a step worked with, as links; its raw input and output hold only ids. */
-export function FlowRunStepRecords({ rowId, orgId, input, output }: { rowId: string; orgId: string; input: unknown; output: unknown }) {
+export function FlowRunStepRecords({ rowId, tool, orgId, input, output }: { rowId: string; tool: string; orgId: string; input: unknown; output: unknown }) {
   const { t } = useTranslation('flows');
   const given = fields(input);
   const scriptId = isId(given.scriptId) ? given.scriptId : null;
-  const groups = deviceGroups(given, fields(output));
+  const groups = deviceGroups(tool, given, fields(output));
   const scripts = useFlowLookup('scripts', scriptId !== null, warnUnlessDenied, orgId);
   const deviceName = useDeviceNames(groups.flatMap(([, list]) => list.slice(0, MAX_LINKS)), orgId);
   if (scriptId === null && groups.length === 0) return null;

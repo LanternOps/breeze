@@ -318,12 +318,12 @@
     "cancel": {
       "title": "Bu {{flow}} çalıştırması iptal edilsin mi?",
       "message": "{{org}} için olan çalıştırma durur ve sürdürülemez. Adımların yaptıkları geri alınmaz.",
-      "done": "Tamamlananlar",
+      "done": "Sona erenler",
       "underWay": "Sürmekte olan",
       "notStarted": "Başlamayacaklar",
       "none": "Yok",
       "mayFinish": "Bu adımın şu anda yaptığı iş yine de tamamlanabilir.",
-      "requestWithdrawn": "Bu adımın onay isteği geri çekilir.",
+      "requestWithdrawn": "Onay isteği hâlâ açıksa geri çekilir. Önceden onaylanmış bir işlem yine de tamamlanabilir.",
       "keep": "Çalıştırmayı sürdür"
     },
     "again": {
@@ -386,10 +386,9 @@
         "script": "Betik:",
         "devices": {
           "all": "Cihazlar:",
-          "succeeded": "Başarılı olanlar:",
-          "failed": "Başarısız olanlar:",
-          "skipped": "Atlananlar, çevrimdışı:",
-          "sent": "Gönderildi, sonuç yok:"
+          "sent": "Gönderilenler:",
+          "failed": "Gönderilemeyenler:",
+          "skipped": "Atlananlar, çevrimdışı:"
         },
         "more": "ve {{number}} tane daha, aşağıdaki verilere bakın"
       },

@@ -51,6 +51,7 @@
       "onMonthDay": "Her ayın {{day}}. günü, saat {{times}}",
       "onMonthDays": "Her ayın şu günleri: {{days}}, saat {{times}}",
       "exceptShortMonths": "{{schedule}} (o günün olmadığı aylar hariç)",
+      "skippingMissingDays": "{{schedule}} (bir ayda bulunmayan günler atlanır)",
       "timezone": "Saat dilimi: {{timezone}}",
       "quickPresets": "Hızlı ön ayarlar:",
       "presets": {

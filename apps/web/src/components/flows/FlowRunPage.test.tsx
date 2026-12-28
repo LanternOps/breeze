@@ -177,7 +177,7 @@ describe('FlowRunPage', () => {
     expect(question.textContent).toContain('Nightly offline report');
     expect(question.textContent).toContain('Acme Corp');
     const steps = (part: string) => within(within(question).getByTestId(`flow-run-cancel-${part}`)).queryAllByRole('listitem').map((li) => li.textContent);
-    expect(steps('done')).toEqual(['list']);
+    expect(steps('done')).toEqual(['list Completed']);
     expect(steps('under-way')).toEqual(['each']);
     expect(steps('not-started')).toEqual(['final']);
     expect(question.textContent).toContain('may still finish');
@@ -206,8 +206,42 @@ describe('FlowRunPage', () => {
     await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
     const question = await screen.findByTestId('flow-run-cancel-question');
     expect(within(question).getByTestId('flow-run-cancel-done').textContent).toMatch(/list.*each/);
-    expect(within(question).getByTestId('flow-run-cancel-under-way').textContent).toContain('approval request is withdrawn');
-    expect(question.textContent).not.toContain('may still finish');
+    expect(within(question).getByTestId('flow-run-cancel-under-way').textContent).toContain('If its approval request is still open, it is withdrawn');
+    expect(within(question).getByTestId('flow-run-cancel-under-way').textContent).toContain('approved already may still finish');
+    expect(question.textContent).not.toContain('What this step is doing now');
+  });
+
+  it('says how each step that is over ended: a failed or skipped step does not read as done', async () => {
+    api.getFlowRun.mockResolvedValue(runDetail({
+      status: 'running', currentStepId: 'final',
+      steps: [
+        step({ id: 'a', stepId: 'list', status: 'skipped' }),
+        step({ id: 'b1', stepId: 'each', itemIndex: 0, status: 'failed' }),
+        step({ id: 'b2', stepId: 'each', itemIndex: 0, attempt: 2 }),
+        step({ id: 'b3', stepId: 'each', itemIndex: 1, status: 'failed' }),
+      ],
+    }));
+    render(<FlowRunPage runId="run-1" />);
+    await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
+    const done = await screen.findByTestId('flow-run-cancel-done');
+    expect(within(done).getByText('Already over')).toBeTruthy();
+    expect(within(done).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['list Skipped', 'each Failed']);
+  });
+
+  it('a wait that has not ended is under way, and a step that had no items is not one that will not start', async () => {
+    const { definition } = runDetail();
+    api.getFlowRun.mockResolvedValue(runDetail({
+      status: 'waiting', wakeAt: '2026-10-20T03:00:00.000Z', currentStepId: 'final',
+      definition: { ...definition, steps: [definition.steps[1], { ...definition.steps[0], id: 'pause', tool: 'wait' }, definition.steps[2]] },
+      // The server writes the row of a wait as completed when the wait begins.
+      steps: [step({ id: 'w', stepId: 'pause', tool: 'wait' })],
+    }));
+    render(<FlowRunPage runId="run-1" />);
+    await userEvent.setup().click(await screen.findByTestId('flow-run-cancel'));
+    const part = async (name: string) => within(await screen.findByTestId(`flow-run-cancel-${name}`)).getAllByRole('listitem').map((li) => li.textContent);
+    expect(await part('done')).toEqual(['each']);
+    expect(await part('under-way')).toEqual(['pause']);
+    expect(await part('not-started')).toEqual(['final']);
   });
 
   it('a No to the question cancels nothing', async () => {

@@ -323,7 +323,7 @@
       "notStarted": "No comenzarán",
       "none": "Ninguno",
       "mayFinish": "Es posible que lo que este paso hace ahora aún termine.",
-      "requestWithdrawn": "Su solicitud de aprobación se retira.",
+      "requestWithdrawn": "Si su solicitud de aprobación sigue abierta, se retira. Una acción ya aprobada aún puede terminar.",
       "keep": "Mantener la ejecución"
     },
     "again": {
@@ -386,10 +386,9 @@
         "script": "Script ejecutado:",
         "devices": {
           "all": "Dispositivos:",
-          "succeeded": "Funcionó en:",
-          "failed": "Falló en:",
-          "skipped": "Omitidos, sin conexión:",
-          "sent": "Enviado, sin resultado:"
+          "sent": "Enviado a:",
+          "failed": "No se pudo enviar a:",
+          "skipped": "Omitidos, sin conexión:"
         },
         "more": "y {{number}} más; consulte los datos de abajo"
       },

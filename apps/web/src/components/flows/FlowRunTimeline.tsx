@@ -207,7 +207,7 @@ export function FlowRunTimeline({
             {t('runDetail.step.httpStatus', { status: httpStatus })}
           </p>
         )}
-        <FlowRunStepRecords rowId={row.id} orgId={orgId} input={step.renderedInput} output={step.output} />
+        <FlowRunStepRecords rowId={row.id} tool={row.tool} orgId={orgId} input={step.renderedInput} output={step.output} />
         <div>
           <div className="text-xs font-medium">{t('runDetail.step.input')}</div>
           <pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">{json(step.renderedInput)}</pre>

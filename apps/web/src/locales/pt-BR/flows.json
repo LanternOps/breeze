@@ -317,13 +317,13 @@
     "openRequestOfItem": "Abrir a solicitação de {{step}}, elemento {{index}}",
     "cancel": {
       "title": "Cancelar esta execução de {{flow}}?",
-      "message": "A execução para {{org}} para e não pode ser retomada. O que as etapas fizeram não é desfeito.",
-      "done": "Já concluídas",
+      "message": "A execução de {{org}} será interrompida e não poderá ser retomada. O que as etapas fizeram não é desfeito.",
+      "done": "Já encerradas",
       "underWay": "Em andamento",
       "notStarted": "Não vão começar",
       "none": "Nenhuma",
       "mayFinish": "O que esta etapa está fazendo agora ainda pode terminar.",
-      "requestWithdrawn": "A solicitação de aprovação dela é retirada.",
+      "requestWithdrawn": "Se a solicitação de aprovação ainda estiver aberta, ela é retirada. Uma ação já aprovada ainda pode terminar.",
       "keep": "Manter a execução"
     },
     "again": {
@@ -386,10 +386,9 @@
         "script": "Script executado:",
         "devices": {
           "all": "Dispositivos:",
-          "succeeded": "Funcionou em:",
-          "failed": "Falhou em:",
-          "skipped": "Ignorados, offline:",
-          "sent": "Enviado, sem resultado:"
+          "sent": "Enviado para:",
+          "failed": "Não foi possível enviar para:",
+          "skipped": "Ignorados, offline:"
         },
         "more": "e mais {{number}}, veja os dados abaixo"
       },

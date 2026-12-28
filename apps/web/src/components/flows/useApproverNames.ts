@@ -1,6 +1,7 @@
+import { useRef } from 'react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
-import { readBody, useRead } from '../shared/states';
+import { loadErrorFromThrown, readBody, useRead } from '../shared/states';
 
 /** `self` for the viewer; `undefined` while a name loads; `null` when there is none to be had. */
 export type ApproverName = { self: true } | { self: false; name: string | null | undefined };
@@ -14,15 +15,27 @@ export function useApproverNames(userIds: ReadonlyArray<string | null>): (userId
   const ownId = useAuthStore((state) => state.user?.id);
   const others = [...new Set(userIds)].filter((id): id is string => !!id && id !== ownId).sort();
   const asked = can('users', 'read') && others.length > 0 ? others.join(',') : null;
+  /** What was read stays when another approver appears: only that one is asked for. `null`: refused, gone or nameless. */
+  const known = useRef(new Map<string, string | null>());
   const read = useRead(asked, async (key, signal) => {
-    const found = await Promise.allSettled(key.split(',').map(async (id) => {
-      const user = await readBody<{ name?: string | null; email?: string | null } | null>(
-        await fetchWithAuth(`/users/${encodeURIComponent(id)}`, { signal }),
-      );
-      return [id, user?.name?.trim() || user?.email?.trim() || null] as const;
+    await Promise.all(key.split(',').filter((id) => !known.current.has(id)).map(async (id) => {
+      try {
+        const user = await readBody<{ name?: string | null; email?: string | null } | null>(
+          await fetchWithAuth(`/users/${encodeURIComponent(id)}`, { signal }),
+        );
+        known.current.set(id, user?.name?.trim() || user?.email?.trim() || null);
+      } catch (err) {
+        if (signal.aborted) return;
+        const kind = loadErrorFromThrown(err)?.kind;
+        if (kind === 'forbidden' || kind === 'notFound') known.current.set(id, null);
+        else console.warn('[useApproverNames] an approver could not be named:', err);
+      }
     }));
-    return new Map(found.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])));
+    return true;
   });
-  const pending = asked !== null && read.data === null && read.error === null;
-  return (userId) => (userId === ownId ? { self: true } : { self: false, name: pending ? undefined : read.data?.get(userId) ?? null });
+  const pending = asked !== null && read.data === null;
+  return (userId) => {
+    if (userId === ownId) return { self: true };
+    return { self: false, name: known.current.get(userId) ?? (pending && !known.current.has(userId) ? undefined : null) };
+  };
 }

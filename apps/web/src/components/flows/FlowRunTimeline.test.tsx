@@ -238,6 +238,21 @@ describe('FlowRunTimeline', () => {
       await waitFor(() => expect(screen.getByTestId('flow-run-step-approver-row-list').textContent).toBe('Approved by another user (name not available)'));
     });
 
+    it('stays on screen while another approver is read, and a server fault is logged', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchWithAuth.mockImplementation(async (url: string) => (url === '/users/u-7' ? json({ name: 'Dana Approver' }) : json({}, 500)));
+      const { rerender } = approved('u-7');
+      await waitFor(() => expect(screen.getByTestId('flow-run-step-approver-row-list').textContent).toBe('Approved by Dana Approver'));
+      rerender(
+        <FlowRunTimeline runId="r1" orgId="org-1" definition={definition}
+          steps={[row({ status: 'completed', approvedByUserId: 'u-7' }), row({ id: 'row-2', attempt: 2, status: 'completed', approvedByUserId: 'u-8' })]} />,
+      );
+      expect(screen.getByTestId('flow-run-step-approver-row-list').textContent).toBe('Approved by Dana Approver');
+      await waitFor(() => expect(screen.getByTestId('flow-run-step-approver-row-2').textContent).toContain('another user'));
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    });
+
     it('is not asked for by a viewer who may not read users', () => {
       perms.users = false;
       approved('u-7');
@@ -273,9 +288,9 @@ describe('FlowRunTimeline', () => {
       url.startsWith('/scripts') ? json({ data: [{ id: SCRIPT, name: 'Clear temp files' }] })
         : url.startsWith('/devices/options') ? json({ data: [1, 2, 3].map((n) => ({ id: dev(n), hostname: `PC-${n}` })) })
           : json({ data: [] }));
-    const open = async (renderedInput: unknown, output: unknown) => {
+    const open = async (renderedInput: unknown, output: unknown, tool = 'run_script_on_targets') => {
       api.getFlowRunStep.mockResolvedValue({ ...(row() as object), renderedInput, output });
-      render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed' })]} />);
+      render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed', tool })]} />);
       await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
       return screen.findByTestId('flow-run-step-body-row-list');
     };
@@ -291,17 +306,25 @@ describe('FlowRunTimeline', () => {
       for (const [url, init] of fetchWithAuth.mock.calls) expect([url, init?.orgIdOverride]).toEqual([url, 'org-1']);
     });
 
-    it('are listed by what happened on each device', async () => {
+    // The server's sets: `dispatched` is every attempt, `succeeded` is sent (also to a device that is offline and
+    // has not run it yet), `failed` could not be sent and holds the skipped ones too.
+    it('are listed by where the script was sent, which does not say that it worked', async () => {
       names();
       const shown = await open(
         { scriptId: SCRIPT, deviceIds: [dev(1), dev(2), dev(3), dev(4)] },
-        { dispatchedDeviceIds: [dev(1), dev(2), dev(4)], succeededDeviceIds: [dev(1)], failedDeviceIds: [dev(2)], skippedOfflineDeviceIds: [dev(3)] },
+        { dispatchedDeviceIds: [dev(1), dev(2), dev(3), dev(4)], succeededDeviceIds: [dev(1), dev(4)], failedDeviceIds: [dev(2), dev(3)], skippedOfflineDeviceIds: [dev(3)] },
       );
-      await waitFor(() => expect(within(shown).getByTestId('flow-run-step-devices-succeeded').textContent).toBe('Worked on:PC-1'));
-      expect(within(shown).getByTestId('flow-run-step-devices-failed').textContent).toBe('Failed on:PC-2');
+      await waitFor(() => expect(within(shown).getByTestId('flow-run-step-devices-sent').textContent).toMatch(/^Sent to:PC-1/));
+      expect(within(shown).getByTestId('flow-run-step-devices-failed').textContent).toBe('Could not be sent to:PC-2');
       expect(within(shown).getByTestId('flow-run-step-devices-skipped').textContent).toBe('Skipped, offline:PC-3');
-      expect(within(shown).getByTestId('flow-run-step-devices-sent').textContent).toContain('Sent, no result:');
       expect(within(shown).queryByTestId('flow-run-step-devices-all')).toBeNull();
+    });
+
+    it('of a step that only finds devices are not said to have got anything', async () => {
+      names();
+      const shown = await open({ target: { type: 'all' } }, { dispatchedDeviceIds: [dev(1)], succeededDeviceIds: [dev(1)], failedDeviceIds: [], skippedOfflineDeviceIds: [] }, 'resolve_targets');
+      await waitFor(() => expect(within(shown).getByTestId('flow-run-step-devices-all').textContent).toBe('Devices:PC-1'));
+      expect(within(shown).queryByTestId('flow-run-step-devices-sent')).toBeNull();
     });
 
     it('a long list says how many more there are', async () => {

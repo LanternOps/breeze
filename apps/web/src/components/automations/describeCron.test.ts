@@ -70,7 +70,7 @@ describe('describeCron', () => {
     ['0 2 1,15 * *', 'On days 1 and 15 of every month at 02:00'],
     ['0 2 31 * *', 'On day 31 of every month at 02:00, except in months without that day'],
     ['0 2 29 * ?', 'On day 29 of every month at 02:00, except in months without that day'],
-    ['0 2 1,30 * *', 'On days 1 and 30 of every month at 02:00, except in months without that day'],
+    ['0 2 1,30 * *', 'On days 1 and 30 of every month at 02:00, skipping days that a month does not have'],
   ])('%s: %s', (cron, words) => {
     expect(describeCron(cron, t)).toBe(words);
     expect(parseFiveFieldCron(cron)).not.toBeNull();

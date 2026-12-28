@@ -318,12 +318,12 @@
     "cancel": {
       "title": "Cancel this run of {{flow}}?",
       "message": "The run for {{org}} stops and cannot be continued. What its steps have done is not undone.",
-      "done": "Done already",
+      "done": "Already over",
       "underWay": "Under way",
       "notStarted": "Will not start",
       "none": "None",
       "mayFinish": "What this step is doing now may still finish.",
-      "requestWithdrawn": "Its approval request is withdrawn.",
+      "requestWithdrawn": "If its approval request is still open, it is withdrawn. An action that was approved already may still finish.",
       "keep": "Keep the run"
     },
     "again": {
@@ -386,10 +386,9 @@
         "script": "Script:",
         "devices": {
           "all": "Devices:",
-          "succeeded": "Worked on:",
-          "failed": "Failed on:",
-          "skipped": "Skipped, offline:",
-          "sent": "Sent, no result:"
+          "sent": "Sent to:",
+          "failed": "Could not be sent to:",
+          "skipped": "Skipped, offline:"
         },
         "more": "and {{number}} more, see the data below"
       },

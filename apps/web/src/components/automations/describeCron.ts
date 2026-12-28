@@ -52,8 +52,11 @@ function describeTimesAndDays(cron: string, t: TFunction<'scripts'>): string | n
   const schedule = days.length === 1
     ? t('scripts:automationForm.cron.onMonthDay', { day: days[0], times })
     : t('scripts:automationForm.cron.onMonthDays', { days: listed(days.map(String)), times });
-  // Not every month has a day 29, 30 or 31, and the schedule has no run in the others.
-  return days.some((day) => day > 28) ? t('scripts:automationForm.cron.exceptShortMonths', { schedule }) : schedule;
+  // Not every month has a day 29, 30 or 31.
+  if (!days.some((day) => day > 28)) return schedule;
+  return days.length === 1
+    ? t('scripts:automationForm.cron.exceptShortMonths', { schedule })
+    : t('scripts:automationForm.cron.skippingMissingDays', { schedule });
 }
 
 /**

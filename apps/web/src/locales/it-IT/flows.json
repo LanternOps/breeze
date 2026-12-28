@@ -318,12 +318,12 @@
     "cancel": {
       "title": "Annullare questa esecuzione di {{flow}}?",
       "message": "L’esecuzione per {{org}} si ferma e non può essere ripresa. Ciò che i suoi passaggi hanno fatto non viene annullato.",
-      "done": "Già completati",
+      "done": "Già terminati",
       "underWay": "In corso",
       "notStarted": "Non inizieranno",
       "none": "Nessuno",
       "mayFinish": "Ciò che questo passaggio sta facendo può ancora terminare.",
-      "requestWithdrawn": "La sua richiesta di approvazione viene ritirata.",
+      "requestWithdrawn": "Se la sua richiesta di approvazione è ancora aperta, viene ritirata. Un’azione già approvata può ancora terminare.",
       "keep": "Mantieni l’esecuzione"
     },
     "again": {
@@ -386,10 +386,9 @@
         "script": "Script eseguito:",
         "devices": {
           "all": "Dispositivi:",
-          "succeeded": "Riuscito su:",
-          "failed": "Non riuscito su:",
-          "skipped": "Saltati, offline:",
-          "sent": "Inviato, senza risultato:"
+          "sent": "Inviato a:",
+          "failed": "Impossibile inviare a:",
+          "skipped": "Saltati, offline:"
         },
         "more": "e altri {{number}}, vedi i dati qui sotto"
       },

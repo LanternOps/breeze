@@ -318,12 +318,12 @@
     "cancel": {
       "title": "Diese Ausführung von {{flow}} abbrechen?",
       "message": "Die Ausführung für {{org}} wird beendet und kann nicht fortgesetzt werden. Was ihre Schritte getan haben, wird nicht rückgängig gemacht.",
-      "done": "Bereits erledigt",
+      "done": "Bereits beendet",
       "underWay": "Gerade in Arbeit",
       "notStarted": "Startet nicht mehr",
       "none": "Keine",
       "mayFinish": "Was dieser Schritt gerade tut, kann noch zu Ende laufen.",
-      "requestWithdrawn": "Die Freigabeanfrage dafür wird zurückgezogen.",
+      "requestWithdrawn": "Ist die Freigabeanfrage noch offen, wird sie zurückgezogen. Eine bereits freigegebene Aktion kann noch zu Ende laufen.",
       "keep": "Ausführung behalten"
     },
     "again": {
@@ -386,10 +386,9 @@
         "script": "Skript:",
         "devices": {
           "all": "Geräte:",
-          "succeeded": "Erfolgreich auf:",
-          "failed": "Fehlgeschlagen auf:",
-          "skipped": "Übersprungen, offline:",
-          "sent": "Gesendet, kein Ergebnis:"
+          "sent": "Gesendet an:",
+          "failed": "Konnte nicht gesendet werden an:",
+          "skipped": "Übersprungen, offline:"
         },
         "more": "und {{number}} weitere, siehe die Daten unten"
       },

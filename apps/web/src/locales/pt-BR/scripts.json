@@ -51,6 +51,7 @@
       "onMonthDay": "No dia {{day}} de cada mês às {{times}}",
       "onMonthDays": "Nos dias {{days}} de cada mês às {{times}}",
       "exceptShortMonths": "{{schedule}}, exceto nos meses sem esse dia",
+      "skippingMissingDays": "{{schedule}}; os dias que um mês não tem são ignorados",
       "timezone": "Fuso horário: {{timezone}}",
       "quickPresets": "Predefinições rápidas:",
       "presets": {
