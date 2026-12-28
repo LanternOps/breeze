@@ -21,9 +21,10 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
@@ -37,7 +38,7 @@ const undated = { id: 'patch-1', title: 'Undated update', source: 'microsoft', s
 
 let heldAnswer: () => Response;
 const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
-const ringPatchCalls = () => urls().filter((u) => u.startsWith('/update-rings/') && u.includes('/patches?'));
+const ringPatchCalls = () => listsRead(fetchMock).filter((u) => u.startsWith('/update-rings/'));
 const heldCalls = () => urls().filter((u) => u === '/update-rings/held-indefinitely');
 const heldLink = () => screen.findByTestId(`ring-held-indefinitely-${RING}`);
 
@@ -51,7 +52,7 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
       if (url === '/update-rings') return json({ data: [ring(RING, 'Broad'), ring(OTHER, 'Pilot')] });
       if (url === '/update-rings/held-indefinitely') return heldAnswer();
       if (url.endsWith('/held-indefinitely/preview')) return json({ data: { patchCount: 6, deviceCount: 5 } });
-      if (url.includes('/patches?')) return json({ data: [undated], pagination: { page: 1, limit: 200, total: 1 } });
+      if (url.includes('/patches?')) return json({ data: [undated] });
       return json({ data: [] });
     });
   });
@@ -62,10 +63,10 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
 
     expect(await screen.findByTestId('patches-held-notice')).toBeInTheDocument();
     expect(window.location.hash).toBe(`#patches&held=${RING}`);
-    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200&held=indefinitely`));
+    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?view=catalog&held=indefinitely`));
 
     fireEvent.click(within(screen.getByTestId('patches-held-chip')).getByRole('button'));
-    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200`));
+    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?view=catalog`));
     expect(screen.queryByTestId('patches-held-notice')).not.toBeInTheDocument();
     // The ring stays chosen, and stays in the address.
     expect(window.location.hash).toBe(`#patches&ring=${RING}`);
@@ -84,7 +85,7 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     first.unmount();
     fetchMock.mockClear();
     render(<PatchesPage />);
-    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${OTHER}/patches?limit=200`));
+    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${OTHER}/patches?view=catalog`));
     expect(await screen.findByTestId('patches-filter-bar-search')).toHaveValue('edge, beta');
     expect(screen.getByLabelText('Update Ring:')).toHaveValue(OTHER);
   });
@@ -126,9 +127,9 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
 
     const answer = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) =>
-      String(input).endsWith('/patches?limit=200') ? json({}, false) : answer(input, init));
+      String(input).endsWith('/patches?view=catalog') ? json({}, false) : answer(input, init));
     fireEvent.click(within(screen.getByTestId('patches-held-chip')).getByRole('button'));
-    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200`));
+    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?view=catalog`));
     await waitFor(() => expect(screen.queryByText('Undated update')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: /try again|retry/i })).toBeInTheDocument();
   });
@@ -142,7 +143,7 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     fireEvent.click(screen.getByTestId('patch-tab-rings'));
     await waitFor(() => expect(heldCalls()).toHaveLength(2));
     fireEvent.click(screen.getByTestId('patch-tab-patches'));
-    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200`));
+    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?view=catalog`));
     expect(screen.queryByTestId('patches-held-notice')).not.toBeInTheDocument();
   });
 
