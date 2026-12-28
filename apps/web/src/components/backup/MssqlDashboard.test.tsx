@@ -47,6 +47,7 @@ const mockInstances = [
 describe('MssqlDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.location.hash = '';
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/mssql/instances') {
@@ -62,6 +63,21 @@ describe('MssqlDashboard', () => {
       }
       return makeJsonResponse({});
     });
+  });
+
+  it('takes its search and the open instance from the address, and keeps them there (SF7)', async () => {
+    window.location.hash = '#mssql&q=2022&instance=instance-1';
+    render(<MssqlDashboard />);
+    expect(await screen.findByText('AppDb')).toBeInTheDocument();
+    const search = screen.getByLabelText('Search instances');
+    expect(search).toHaveValue('2022');
+    const toggle = screen.getByRole('button', { name: 'Show the databases of MSSQLSERVER' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(screen.queryByText('AppDb')).toBeNull();
+    fireEvent.change(search, { target: { value: 'nothing' } });
+    expect(window.location.hash).toBe('#mssql&q=nothing');
+    expect(screen.queryByText('MSSQLSERVER')).toBeNull();
   });
 
   it('renders loading state', () => {
@@ -196,7 +212,7 @@ describe('MssqlDashboard', () => {
     render(<MssqlDashboard />);
 
     await screen.findByText('MSSQLSERVER');
-    fireEvent.click(screen.getByRole('button', { name: /Expand/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the databases of MSSQLSERVER' }));
     fireEvent.click(screen.getByRole('button', { name: /Backup Now/i }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -525,7 +541,7 @@ describe('MssqlDashboard', () => {
       chainsAnswer = answer;
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       await waitFor(() => expect(screen.queryByText(/No backup chain yet/)).toBeNull());
-      expect(await screen.findByText(/Failed to/)).toBeTruthy();
+      expect(await screen.findByText(/Could not load/)).toBeTruthy();
     });
 
     it('shows the chains also when no instance is known', async () => {
@@ -575,7 +591,7 @@ describe('MssqlDashboard', () => {
     });
     const press = async (row = 0) => {
       await screen.findAllByText('MSSQLSERVER');
-      fireEvent.click(screen.getAllByRole('button', { name: 'Expand' })[row]!);
+      fireEvent.click(screen.getAllByRole('button', { name: /^Show the databases of/ })[row]!);
       const button = screen.getByRole('button', { name: /Backup Now/ });
       fireEvent.click(button);
       fireEvent.click(button);

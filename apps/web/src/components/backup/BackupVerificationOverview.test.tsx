@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationOverview from './BackupVerificationOverview';
@@ -112,6 +112,27 @@ describe('BackupVerificationOverview', () => {
     expect(screen.getByText('Devices scoring below the 70-point readiness threshold.')).toBeTruthy();
     expect(screen.queryByText('High Device')).toBeNull();
     expect(screen.getByText('Failed checks that no later passed check of the same backup, or of a newer backup of the same data, has replaced.')).toBeTruthy();
+  });
+
+  it('leads from a tile to the list with exactly its rows, and from no other tile (F44)', async () => {
+    render(<BackupVerificationOverview />);
+    fireEvent.click(within(await screen.findByTestId('verification-low-readiness')).getByRole('button', { name: '1: show the list below' }));
+    const list = screen.getByTestId('low-readiness-devices');
+    expect(list).toHaveFocus();
+    expect(within(list).getAllByRole('row')).toHaveLength(1 + 1);
+    expect(within(screen.getByTestId('verification-high-readiness')).queryByRole('button')).toBeNull();
+  });
+
+  it('keeps a tile as text when the list shows only a part of its rows (F44)', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (!String(input).includes('currentFailures')) return base(input, init);
+      const answer = await (await base(input, init)).json();
+      return makeJsonResponse({ ...answer, total: 60 });
+    });
+    render(<BackupVerificationOverview />);
+    expect(within(await screen.findByTestId('verification-recent-failures')).queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent('60');
   });
 
   it('shows why a verification failed (#7213)', async () => {

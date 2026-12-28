@@ -22,6 +22,8 @@ import HashLink from '../shared/HashLink';
 import MaturityBadge from '../shared/MaturityBadge';
 import { MissingValue } from '../shared/states/MissingValue';
 import { useTranslation } from 'react-i18next';
+import { useHashParam } from '@/lib/useHashParam';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { asList } from '@/lib/asList';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
@@ -94,10 +96,10 @@ const deviceName = (device: DeviceSummary) => device.displayName ?? device.hostn
 
 type InstanceStatus = 'online' | 'offline' | 'unknown';
 
-const instanceStatusConfig: Record<InstanceStatus, { label: string; className: string }> = {
-  online: { label: 'Online', className: 'text-success-ink bg-success/10' },
-  offline: { label: 'Offline', className: 'text-destructive-ink bg-destructive/10' },
-  unknown: { label: 'Unknown', className: 'text-muted-foreground bg-muted' },
+const instanceStatusConfig: Record<InstanceStatus, { labelKey: string; className: string }> = {
+  online: { labelKey: 'mssqlDashboard.statusOnline', className: 'text-success-ink bg-success/10' },
+  offline: { labelKey: 'mssqlDashboard.statusOffline', className: 'text-destructive-ink bg-destructive/10' },
+  unknown: { labelKey: 'mssqlDashboard.statusUnknown', className: 'text-muted-foreground bg-muted' },
 };
 
 function normalizeInstanceStatus(status?: string): InstanceStatus {
@@ -119,6 +121,7 @@ interface MssqlDashboardProps {
 
 export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps) {
   const { t } = useTranslation('backup');
+  const stableT = useStableT(t);
   const [instances, setInstances] = useState<MssqlInstance[]>([]);
   /** Null until the server answered with a list: that is unknown, not "no chain". */
   const [chains, setChains] = useState<MssqlChainsRead | null>(null);
@@ -128,12 +131,12 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
   const [discoveryNotice, setDiscoveryNotice] = useState<Notice>();
   /** How the last Backup Now of each database ended. A read of the lists or a discovery does not take it away. */
   const [backupNotices, setBackupNotices] = useState<Record<string, Notice>>({});
-  const [expandedInstanceId, setExpandedInstanceId] = useState<string | null>(null);
+  const [expandedInstanceId, setExpandedInstanceId] = useHashParam('instance');
   const [discoveringDeviceId, setDiscoveringDeviceId] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState<ReadonlySet<string>>(new Set());
   const backupsInFlight = useRef(new Set<string>());
   const [discoveryDeviceId, setDiscoveryDeviceId] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useHashParam('q');
   const discoveryInFlight = useRef(false);
   const latestRead = useRef<{ id: number; done: Promise<boolean> }>({ id: 0, done: Promise.resolve(true) });
 
@@ -178,23 +181,23 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
       }
 
       const failures: string[] = [];
-      if (!instRes.ok) failures.push(`SQL instances (${instRes.status})`);
-      if (!chainRead) failures.push(`backup chains (${chainRes.status})`);
-      if (!deviceRes.ok) failures.push(`discovery targets (${deviceRes.status})`);
+      if (!instRes.ok) failures.push(`${stableT('mssqlDashboard.partInstances')} (${instRes.status})`);
+      if (!chainRead) failures.push(`${stableT('mssqlDashboard.partChains')} (${chainRes.status})`);
+      if (!deviceRes.ok) failures.push(`${stableT('mssqlDashboard.partTargets')} (${deviceRes.status})`);
       if (failures.length > 0) {
-        setError(`Failed to load: ${failures.join(', ')}`);
+        setError(stableT('mssqlDashboard.loadFailed', { parts: failures.join(', ') }));
       }
       return instRes.ok;
     } catch (err) {
       if (replaced()) return undefined;
       console.error('[MssqlDashboard] fetchData:', err);
       setChains(keepReadChains);
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(stableT('mssqlDashboard.loadFailed', { parts: stableT('mssqlDashboard.partInstances') }));
       return false;
     } finally {
       if (!replaced()) setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, stableT]);
 
   /** True when the instances were read. A read that a newer one replaced ends as that one does. */
   const fetchData = useCallback((): Promise<boolean> => {
@@ -277,14 +280,14 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
   };
 
   const emptyStateTitle = discoveryTargets.length === 0
-    ? 'No SQL discovery targets available'
-    : 'No SQL Server instances found';
+    ? t('mssqlDashboard.noTargetsTitle')
+    : t('mssqlDashboard.noInstancesTitle');
 
   const emptyStateDescription = discoveryTargets.length === 0
-    ? 'Assign an SQL Server backup policy to a Windows device before running discovery.'
+    ? t('mssqlDashboard.noTargetsHint')
     : singleEligibleDiscoveryTarget
-      ? `Run discovery on ${singleEligibleDiscoveryTarget.displayName ?? singleEligibleDiscoveryTarget.hostname ?? 'the protected device'} to detect SQL Server instances.`
-      : 'Choose a protected Windows device and run discovery to detect SQL Server instances.';
+      ? t('mssqlDashboard.noInstancesHintDevice', { device: deviceName(singleEligibleDiscoveryTarget) })
+      : t('mssqlDashboard.noInstancesHint');
 
   const nameOfDevice = (instance: MssqlInstance): string =>
     instance.deviceName || t('bareMetalRecovery.subject.unnamedDevice', { id: instance.deviceId.slice(0, 8) });
@@ -342,7 +345,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
   };
 
   const toggleExpand = (id: string) => {
-    setExpandedInstanceId((prev) => (prev === id ? null : id));
+    setExpandedInstanceId(expandedInstanceId === id ? '' : id);
   };
 
   const discoveryResult = discoveryNotice && (
@@ -444,7 +447,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
                 <option value="">{t('mssqlDashboard.selectAProtectedWindowsDevice')}</option>
                 {discoveryTargets.map((device) => (
                   <option key={device.id} value={device.id}>
-                    {`${device.displayName ?? device.hostname ?? device.id}${device.eligible ? '' : ' — offline'}`}
+                    {device.eligible ? deviceName(device) : t('mssqlDashboard.offlineOption', { name: deviceName(device) })}
                   </option>
                 ))}
               </select>
@@ -596,7 +599,7 @@ type InstanceRowProps = {
   instance: MssqlInstance;
   /** The name of its device. */
   device: string;
-  statusConfig: { label: string; className: string };
+  statusConfig: { labelKey: string; className: string };
   isExpanded: boolean;
   onToggle: () => void;
   onDiscover: () => void;
@@ -629,7 +632,8 @@ function InstanceRow({
             type="button"
             onClick={onToggle}
             className="text-muted-foreground hover:text-foreground"
-            aria-label={isExpanded ? 'Collapse' : 'Expand'}
+            aria-expanded={isExpanded}
+            aria-label={t('mssqlDashboard.showDatabases', { name: instance.instanceName })}
           >
             {isExpanded ? (
               <ChevronDown className="h-4 w-4" />
@@ -657,7 +661,7 @@ function InstanceRow({
               cfg.className
             )}
           >
-            {cfg.label}
+            {t(/* i18n-dynamic */ cfg.labelKey)}
           </span>
         </td>
         <td className="px-4 py-3 text-muted-foreground">{instance.databases.length}</td>

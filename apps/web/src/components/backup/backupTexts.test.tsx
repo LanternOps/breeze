@@ -60,6 +60,20 @@ describe('/backup in German', () => {
     ]);
   });
 
+  it('says the states of SQL Server and what could not be loaded', async () => {
+    const { unmount } = render(<MssqlDashboard orgId="o1" />);
+    expect(await screen.findByRole('button', { name: 'Datenbanken von MSSQLSERVER anzeigen' })).toBeTruthy();
+    unmount();
+    const serve = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string) => (String(url).includes('/mssql/instances') ? new Response('{}', { status: 500 }) : serve(url)));
+    const failed = render(<MssqlDashboard orgId="o1" />);
+    expect(await screen.findByText('Nicht geladen: SQL-Server-Instanzen (500)')).toBeTruthy();
+    failed.unmount();
+    fetchWithAuth.mockImplementation(async () => answer([]));
+    render(<MssqlDashboard orgId="o1" />);
+    expect(await screen.findByText('Keine Geräte für die SQL-Erkennung verfügbar')).toBeTruthy();
+  });
+
   it('names the SLA form, its button and what is missing', async () => {
     render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
     expect(screen.getByRole('dialog', { name: 'SLA-Konfiguration hinzufügen' })).toBeTruthy();

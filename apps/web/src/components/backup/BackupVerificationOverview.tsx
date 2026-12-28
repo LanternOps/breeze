@@ -1,8 +1,9 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, ShieldCheck } from 'lucide-react';
 import { BACKUP_HIGH_READINESS_THRESHOLD, BACKUP_LOW_READINESS_THRESHOLD } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { friendlyFetchError } from '../../lib/utils';
@@ -77,6 +78,28 @@ function formatTime(iso?: string | null): string {
   return formatUserDateTime(iso, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+/** A tile's number leads to the list below, but only when that list shows exactly the rows it counts. */
+function CountToList({ count, rows, list, children }: {
+  count: number; rows: number; list: RefObject<HTMLDivElement | null>; children: ReactNode;
+}) {
+  const { t } = useTranslation('backup');
+  if (count === 0 || count !== rows) return <>{children}</>;
+  return (
+    <button
+      type="button"
+      aria-label={t('backupVerificationOverview.showList', { count })}
+      onClick={() => {
+        if (!list.current) return;
+        list.current.focus({ preventScroll: true });
+        scrollWithinNearest(list.current, { block: 'start', behavior: 'smooth' });
+      }}
+      className="underline decoration-border underline-offset-4 hover:decoration-current"
+    >
+      {children}
+    </button>
+  );
+}
+
 export default function BackupVerificationOverview() {
   const { t } = useTranslation('backup');
   const [health, setHealth] = useState<FleetHealth | null>(null);
@@ -88,6 +111,8 @@ export default function BackupVerificationOverview() {
   const [listReadFailed, setListReadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const failureList = useRef<HTMLDivElement>(null);
+  const lowList = useRef<HTMLDivElement>(null);
 
   const fetchData = useCallback(async () => {
     try {
@@ -218,7 +243,9 @@ export default function BackupVerificationOverview() {
             <AlertTriangle className="h-4 w-4" />
             {t('backupVerificationOverview.lowReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-warning-ink">{countOrUnknown(lowReadiness)}</span>
+            <span className="text-2xl font-semibold text-warning-ink" data-testid="verification-low-readiness">
+              <CountToList count={lowReadiness} rows={lowDevices.length} list={lowList}>{countOrUnknown(lowReadiness)}</CountToList>
+            </span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -226,13 +253,15 @@ export default function BackupVerificationOverview() {
             <Clock className="h-4 w-4" />
             {t('backupVerificationOverview.recentFailures')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-destructive" data-testid="verification-recent-failures">{countOrUnknown(failureTotal)}</span>
+            <span className="text-2xl font-semibold text-destructive" data-testid="verification-recent-failures">
+              <CountToList count={failureTotal} rows={failures.length} list={failureList}>{countOrUnknown(failureTotal)}</CountToList>
+            </span>
           </div>
         </div>
       </div>
 
       {/* Recent failures table */}
-      <div className="rounded-lg border bg-card p-5 shadow-xs">
+      <div ref={failureList} tabIndex={-1} className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-foreground">{t('backupVerificationOverview.recentFailures')}</h3>
         <p className="text-sm text-muted-foreground">{t('backupVerificationOverview.failedVerificationChecksAcrossAllDevices')}</p>
         {failures.length === 0 ? verificationState === 'unknown' ? null : (
@@ -287,7 +316,7 @@ export default function BackupVerificationOverview() {
       </div>
 
       {/* Low readiness devices table */}
-      <div data-testid="low-readiness-devices" className="rounded-lg border bg-card p-5 shadow-xs">
+      <div ref={lowList} tabIndex={-1} data-testid="low-readiness-devices" className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-foreground">{t('backupVerificationOverview.lowReadinessDevices')}</h3>
         <p className="text-sm text-muted-foreground">{t('backupVerificationOverview.lowReadinessDevicesDescription', { threshold: BACKUP_LOW_READINESS_THRESHOLD })}</p>
         {lowDevices.length === 0 ? readFailed ? null : (
