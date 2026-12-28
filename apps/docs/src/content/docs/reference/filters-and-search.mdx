@@ -165,11 +165,12 @@ Search queries are matched using SQL `ILIKE` against the following fields:
 | **Devices** | `hostname`, `displayName`, `lastUser` |
 | **Scripts** | `name`, `description` |
 | **Alerts** | `title`, `message` |
+| **Flows** | `name` (only with `include=flows`) |
 | **Sites** | `name` |
 | **Organizations** | `name` (partner users only) |
 | **Tickets** | `subject`, the ticket number (with or without a leading `#`), the older 10-character code, and the whole source number of an imported ticket |
 
-Results are returned in a flat array, each item tagged with its `type` (`devices`, `sites`, `scripts`, `alerts`, `organizations`, or `tickets`) and the organization it belongs to (`orgId`, `orgName`). A partner-wide script has `orgId: null`. An organization result is its own label and has neither field. Organization, site and ticket results also carry `href`, the page to open.
+Results are returned in a flat array, each item tagged with its `type` (`devices`, `sites`, `scripts`, `alerts`, `organizations`, `tickets`, or `flows`) and the organization it belongs to (`orgId`, `orgName`). A partner-wide script or flow has `orgId: null`. An organization result is its own label and has neither field. Organization, site, ticket and flow results also carry `href`, the page to open.
 
 A category is returned only when you have its read permission. Ticket results need `tickets:read` and cover the open and closed tickets you can see in the ticket list. Deleted tickets and tickets merged into another are left out. The title is the ticket number and subject, and the description is its status name, or the status code (such as `on_hold`) when there is no name you can read.
 
@@ -182,6 +183,8 @@ Add `deviceFields=identifiers` to find devices by serial number and address as w
 | MAC address | The whole address or a part, with colons, dashes, dots or spaces between the digits, or with none. Type at least four digits with colons, otherwise six |
 
 A device found this way carries `match`, which says what matched, for example `{ "field": "serialNumber", "value": "C02XK1ABJG5H" }`. The other fields are `ipAddress` and `macAddress`. A whole identifier is listed with the exact names, a part of one after all matches by name. Without the parameter, or with `deviceFields=name`, only the fields in the table above are searched.
+
+Add `include=flows` to find flows by name too. You get the flows you can see on the **Flows** page, which needs `automations:read`. The description is the status (`draft`, `enabled`, `paused` or `disabled`). Without the parameter, or when Flows is switched off on the server, no flows are returned.
 
 By default the search covers every organization you can access. Two optional parameters change that:
 
@@ -221,7 +224,7 @@ curl "https://breeze.yourdomain.com/api/v1/search?q=workstation&limit=20" \
 ```
 
 <Aside type="tip">
-  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations and tickets each get the same share on top of `limit`.
+  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations, tickets and flows each get the same share on top of `limit`.
 </Aside>
 
 ### Command Palette and Keyboard Shortcuts
@@ -235,6 +238,10 @@ Server results come from every customer you can access, even when one is selecte
 From v0.134.0, selecting an organization or a site opens its page. Under each organization and site the palette also offers the tabs of that page that you can see, such as **Devices**, so you can go straight to one.
 
 Ticket results appear when **Tickets** is in your navigation. Type a ticket number or a word of its subject; selecting a result opens the ticket.
+
+Type a serial number, an IP address or a MAC address to find its device; the line under the name says which one matched, such as **Serial number: C02XK1ABJG5H**. The beginning of a serial number is enough, from four characters. A part of an address works too: an IP address from its second dot (`10.1.2`), a MAC address from four digits with colons or six without. Finding a part of an address takes longer, so results by name appear first and the devices are added at the end of the list, under **Devices by address or serial number**.
+
+Flow results appear when **Automations** in your navigation opens Flows. Type a word of the flow's name; selecting a result opens the flow.
 
 Recent devices also appear in the left menu under **Recent**, below your pinned pages; selecting the **Recent** heading hides or shows the list, and the choice is remembered. Recents are stored per user in the browser, never on the server.
 

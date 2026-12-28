@@ -4,6 +4,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { inArray, type SQL } from 'drizzle-orm';
 
 vi.mock('../db', () => ({ db: { select: vi.fn() } }));
+vi.mock('../services/flows/service', () => ({ listFlows: vi.fn() }));
 
 const state = vi.hoisted(() => ({ auth: {} as Record<string, unknown> }));
 vi.mock('../middleware/auth', () => ({

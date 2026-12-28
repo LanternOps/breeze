@@ -89,6 +89,9 @@ vi.mock('../db/schema', () => ({
   }
 }));
 
+// The flow list has its own schema imports; searchFlows.test.ts covers it.
+vi.mock('../services/flows/service', () => ({ listFlows: vi.fn() }));
+
 const authState = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
 }));
