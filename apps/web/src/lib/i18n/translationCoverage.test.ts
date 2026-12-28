@@ -433,7 +433,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +3 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 77,
+    // +1 fr-FR: dRDashboard.plansTab, "Plans" is spelled as in English.
+    'backup.json': 78,
     // +7: contract-template format strings + French cognates ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Description",
     // "Versions", "Documents" ×2) that are legitimately identical to English
@@ -661,7 +662,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +3 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 78,
+    // +1 fr-CA: dRDashboard.plansTab, "Plans" is spelled as in English.
+    'backup.json': 79,
     // Contract-template format strings, French cognates, and locale-invariant
     // quote composer fields are intentionally identical to English.
     // +2: liveTotals "Total" is the identical French cognate (already accepted
@@ -884,7 +886,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +2 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 81,
+    // +1 de-DE: dRDashboard.initiatedBySystem, "System" is spelled as in English.
+    'backup.json': 82,
     // +6: contract-template format strings + German cognates ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Name", "Status")
     // that are legitimately identical to English in de-DE.

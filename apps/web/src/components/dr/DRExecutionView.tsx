@@ -14,9 +14,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { formatDateTime } from '@/lib/dateTimeFormat';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { usePermissions } from '@/lib/permissions';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
 import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, StateRegion, type LoadError } from '../shared/states';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
@@ -25,6 +27,8 @@ import { navigateTo } from '@/lib/navigation';
 import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { executionProgress, isActiveExecution, type ExecutionGroup, type ProgressStatus } from './drExecutionProgress';
+import { DrStatusChip, drTypeLabel, formatDrDate, formatDrDuration } from './drLabels';
+import { useInitiators } from './useInitiators';
 import '../../lib/i18n';
 
 type Device = { id: string; hostname?: string | null; displayName?: string | null };
@@ -102,23 +106,8 @@ function readDeviceRecovery(record: Record<string, unknown> | undefined): Device
 function recoveryStatusClass(status: RecoveryStatus | null): string {
   if (status === 'checked_in' || status === 'completed') return 'text-success bg-success/10';
   if (status === 'failed' || status === 'refused') return 'text-destructive bg-destructive/10';
-  if (status === 'created' || status === 'media_booted') return 'text-amber-700 bg-amber-100 dark:bg-amber-900/30 dark:text-amber-300';
+  if (status === 'created' || status === 'media_booted') return 'text-warning-strong bg-warning/10';
   return 'text-primary bg-primary/10';
-}
-
-function formatDate(value: string | null): string {
-  return formatDateTime(value, { fallback: '-' });
-}
-
-function formatDuration(startedAt: string | null, completedAt: string | null): string {
-  if (!startedAt) return '-';
-  const start = new Date(startedAt).getTime();
-  const end = completedAt ? new Date(completedAt).getTime() : Date.now();
-  const totalMinutes = Math.max(0, Math.round((end - start) / 60000));
-  if (totalMinutes < 60) return `${totalMinutes}m`;
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return `${hours}h ${minutes}m`;
 }
 
 const STATUS_META: Record<ProgressStatus, { icon: typeof Clock3; className: string; labelKey: string }> = {
@@ -132,7 +121,7 @@ const STATUS_META: Record<ProgressStatus, { icon: typeof Clock3; className: stri
 };
 
 function deviceName(device: Device | undefined, id: string): string {
-  return device?.displayName ?? device?.hostname ?? id;
+  return deviceDisplayLabel(device?.displayName, device?.hostname, id);
 }
 
 export default function DRExecutionView({
@@ -142,6 +131,7 @@ export default function DRExecutionView({
   onUpdated,
 }: DRExecutionViewProps) {
   const { t } = useTranslation('backup');
+  const { can } = usePermissions();
   const [loaded, setLoaded] = useState<ExecutionRecord | null>(null);
   // Only ever the execution that was asked for: one read earlier is not shown
   // in its place while the next one is still being read.
@@ -150,7 +140,9 @@ export default function DRExecutionView({
   const [failedRead, setFailedRead] = useState<{ executionId: string; error: LoadError } | null>(null);
   const readError = failedRead && failedRead.executionId === executionId ? failedRead.error : null;
   const [aborting, setAborting] = useState(false);
-  const [confirmAbort, setConfirmAbort] = useState(false);
+  // The run the operator was asked about, as it was then.
+  const [confirmAbort, setConfirmAbort] = useState<ExecutionRecord | null>(null);
+  const [abortRefusal, setAbortRefusal] = useState<string>();
   // The recovery the operator was asked about, with the device it belongs to.
   const [confirmCancel, setConfirmCancel] = useState<{ recoveryId: string; deviceId: string } | null>(null);
   // A refused action, with the execution it was asked for.
@@ -215,6 +207,7 @@ export default function DRExecutionView({
     setFailedRead(null);
     setActionError(undefined);
     setConfirmCancel(null);
+    setConfirmAbort(null);
     void fetchExecution();
   }, [executionId, fetchExecution, open]);
 
@@ -238,10 +231,10 @@ export default function DRExecutionView({
       .map((entry) => ({
         groupId: typeof entry.groupId === 'string' ? entry.groupId : '',
         deviceId: typeof entry.deviceId === 'string' ? entry.deviceId : undefined,
-        error: typeof entry.error === 'string' ? entry.error : 'Dispatch failed',
+        error: typeof entry.error === 'string' ? entry.error : t('dRExecutionView.dispatchFailed'),
       } satisfies GroupFailure))
       .filter((entry) => entry.groupId && entry.error);
-  }, [execution]);
+  }, [execution, t]);
 
   const haltReason =
     execution?.results && typeof execution.results === 'object' && !Array.isArray(execution.results)
@@ -250,7 +243,19 @@ export default function DRExecutionView({
         : null
       : null;
 
-  const canAbort = execution && !['completed', 'failed', 'aborted'].includes(execution.status);
+  const initiator = useInitiators([execution?.initiatedBy ?? null]);
+  const canAbort = can('devices', 'execute') && execution && !['completed', 'failed', 'aborted'].includes(execution.status);
+  const mayCancelRecovery = can('backup', 'write');
+  const mayReissueCode = mayCancelRecovery && can('devices', 'execute');
+
+  const planName = (run: ExecutionRecord) => run.plan?.name ?? t('dRExecutionView.unknownPlan');
+  /** What a question about a run is about: rehearsal or failover, the plan, and how many devices. */
+  const runFacts = (run: ExecutionRecord, deviceCount?: number) => {
+    const facts = { type: drTypeLabel(t, run.executionType), plan: planName(run) };
+    if (deviceCount === undefined && run.groupsRecorded === false) return t('dRExecutionView.runFactsUncounted', facts);
+    const count = deviceCount ?? new Set((run.groups ?? []).flatMap((group) => group.devices)).size;
+    return t('dRDashboard.runFacts', { ...facts, count });
+  };
 
   useEffect(() => {
     if (open) return;
@@ -348,36 +353,38 @@ export default function DRExecutionView({
     }
   }, []);
 
-  const handleAbort = useCallback(async () => {
-    if (!executionId) return;
+  const handleAbort = async (run: ExecutionRecord) => {
+    setAborting(true);
+    setAbortRefusal(undefined);
     try {
-      setAborting(true);
-      setError(undefined);
-      const response = await fetchWithAuth(`/dr/executions/${executionId}/abort`, { method: 'POST' });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null);
-        throw new Error(payload?.error ?? 'Failed to abort execution');
-      }
-      setConfirmAbort(false);
+      await runAction({
+        request: () => fetchWithAuth(`/dr/executions/${run.id}/abort`, { method: 'POST' }),
+        errorFallback: t('dRExecutionView.abortFailed'),
+        successMessage: t('dRExecutionView.abortDone', { type: drTypeLabel(t, run.executionType), plan: planName(run) }),
+        onUnauthorized,
+      });
+      setConfirmAbort(null);
       await fetchExecution();
       onUpdated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to abort execution');
+      handleActionError(err, t('dRExecutionView.abortFailed'));
+      if (err instanceof ActionError && err.status === 401) return;
+      setAbortRefusal(err instanceof ActionError ? err.message : t('dRExecutionView.abortFailed'));
     } finally {
       setAborting(false);
     }
-  }, [executionId, fetchExecution, onUpdated, setError]);
+  };
 
   return (
     <>
       <Dialog open={open} onClose={onClose} title={t('dRExecutionView.executionDetails')} maxWidth="5xl" className="overflow-hidden">
-        <div className="flex items-center justify-between border-b px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b px-6 py-4">
           <div>
             <h2 className="text-lg font-semibold text-foreground">{t('dRExecutionView.executionTracker')}</h2>
             <p className="text-sm text-muted-foreground">
               {t('dRExecutionView.liveGroupProgressAndDeviceLevelRestoreState')} </p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-md p-1 hover:bg-muted">
+          <button type="button" onClick={onClose} aria-label={t('common:actions.close')} className="rounded-md p-1 hover:bg-muted">
             <X className="h-4 w-4 text-muted-foreground" />
           </button>
         </div>
@@ -413,32 +420,32 @@ export default function DRExecutionView({
               <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-lg border bg-muted/20 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('dRExecutionView.plan')}</p>
-                  <p className="mt-2 text-sm font-semibold text-foreground">{execution.plan?.name ?? 'Recovery execution'}</p>
+                  <p className="mt-2 text-sm font-semibold text-foreground">{planName(execution)}</p>
                 </div>
                 <div className="rounded-lg border bg-muted/20 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('dRExecutionView.type')}</p>
-                  <p className="mt-2 text-sm font-semibold capitalize text-foreground">{execution.executionType}</p>
+                  <p className="mt-2 text-sm font-semibold text-foreground">{drTypeLabel(t, execution.executionType)}</p>
                 </div>
                 <div className="rounded-lg border bg-muted/20 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('dRExecutionView.status')}</p>
-                  <p className="mt-2 text-sm font-semibold capitalize text-foreground">{execution.status}</p>
+                  <p className="mt-2"><DrStatusChip status={execution.status} testId="dr-execution-status" /></p>
                 </div>
                 <div className="rounded-lg border bg-muted/20 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('dRExecutionView.duration')}</p>
                   <p className="mt-2 text-sm font-semibold text-foreground">
-                    {formatDuration(execution.startedAt, execution.completedAt)}
+                    {formatDrDuration(execution.startedAt, execution.completedAt)}
                   </p>
                 </div>
               </section>
 
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
                 <div className="space-y-1 text-sm">
-                  <p className="text-muted-foreground">{t('dRExecutionView.started')} <span className="text-foreground">{formatDate(execution.startedAt)}</span></p>
-                  <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground">{formatDate(execution.completedAt)}</span></p>
+                  <p className="text-muted-foreground">{t('dRExecutionView.started')} <span className="text-foreground">{formatDrDate(execution.startedAt)}</span></p>
+                  <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground">{formatDrDate(execution.completedAt)}</span></p>
                   <p className="text-muted-foreground">
                     {t('dRExecutionView.initiatedBy')}{' '}
                     <span className="text-foreground">
-                      {execution.initiatedBy ? execution.initiatedBy.slice(0, 8) : 'System'}
+                      {initiator(execution.initiatedBy)}
                     </span>
                   </p>
                 </div>
@@ -452,7 +459,10 @@ export default function DRExecutionView({
                   {canAbort && (
                     <button
                       type="button"
-                      onClick={() => setConfirmAbort(true)}
+                      onClick={() => {
+                        setAbortRefusal(undefined);
+                        setConfirmAbort(execution);
+                      }}
                       className="inline-flex items-center gap-2 rounded-md bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground hover:bg-destructive/90"
                     >
                       <Square className="h-4 w-4" />
@@ -535,16 +545,19 @@ export default function DRExecutionView({
                             const DeviceIcon = deviceMeta.icon;
                             const recovery = readDeviceRecovery(device.result);
                             const recoveryStatus = recovery?.recoveryStatus ?? null;
-                            const canReissue = !!recovery && !!recoveryStatus && RECOVERY_REISSUABLE.has(recoveryStatus);
-                            const canCancel = !!recovery && (!recoveryStatus || !RECOVERY_TERMINAL.has(recoveryStatus));
+                            const canReissue = mayReissueCode && !!recovery && !!recoveryStatus && RECOVERY_REISSUABLE.has(recoveryStatus);
+                            const canCancel = mayCancelRecovery && !!recovery && (!recoveryStatus || !RECOVERY_TERMINAL.has(recoveryStatus));
                             const revealedCode = recovery ? revealedCodes[recovery.recoveryId] : undefined;
                             const busy = recovery ? recoveryBusy[recovery.recoveryId] : undefined;
                             return (
                               <div key={device.id} className="space-y-2 rounded-md border bg-muted/20 px-3 py-2">
                                 <div className="flex items-center justify-between">
                                   <div className="min-w-0">
-                                    <p className="text-sm font-medium text-foreground">{deviceName(devices[device.id], device.id)}</p>
-                                    <p className="text-xs text-muted-foreground">{device.id.slice(0, 8)}</p>
+                                    <p className="text-sm font-medium text-foreground">
+                                      {devices[device.id]
+                                        ? <EntityLink kind="device" id={device.id} name={deviceName(devices[device.id], device.id)} />
+                                        : device.id}
+                                    </p>
                                     {device.error ? (
                                       <p className="mt-1 text-xs text-destructive">{device.error}</p>
                                     ) : null}
@@ -643,14 +656,28 @@ export default function DRExecutionView({
       </Dialog>
 
       <ConfirmDialog
-        open={confirmAbort}
-        onClose={() => setConfirmAbort(false)}
-        onConfirm={handleAbort}
+        open={open && !!confirmAbort}
+        onClose={() => {
+          if (!aborting) setConfirmAbort(null);
+        }}
+        onConfirm={() => {
+          if (confirmAbort) void handleAbort(confirmAbort);
+        }}
         title={t('dRExecutionView.abortDisasterRecoveryExecution')}
-        message="This marks the current execution as aborted. Running device actions may need manual cleanup."
-        confirmLabel="Abort execution"
+        message={confirmAbort ? runFacts(confirmAbort) : ''}
+        confirmLabel={t('dRExecutionView.abortExecution')}
+        cancelLabel={t('dRExecutionView.keepRunning')}
         isLoading={aborting}
-      />
+        confirmTestId="dr-abort-confirm"
+        dialogTestId="dr-abort-dialog"
+      >
+        <p className="text-sm text-foreground">{t('dRExecutionView.abortEffect')}</p>
+        {abortRefusal && (
+          <p role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {abortRefusal}
+          </p>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={open && !!confirmCancel}
@@ -668,7 +695,9 @@ export default function DRExecutionView({
         cancelLabel={t('dRExecutionView.keepRecovery')}
         confirmTestId="dr-cancel-recovery-confirm"
         dialogTestId="dr-cancel-recovery-dialog"
-      />
+      >
+        {execution && <p className="text-sm text-foreground">{runFacts(execution, 1)}</p>}
+      </ConfirmDialog>
     </>
   );
 }

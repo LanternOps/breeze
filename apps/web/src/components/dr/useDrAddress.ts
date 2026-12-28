@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { readChoice, readId, readText } from '@/lib/useHashParams';
+import { useHashState } from '@/lib/useHashState';
+import { EXECUTION_STATUSES, PLAN_STATUSES } from './drLabels';
+
+export type DrTab = 'plans' | 'executions';
+const TABS: readonly DrTab[] = ['plans', 'executions'];
+const SEARCH_MAX = 200;
+
+/** `#executions/<id>&plan=<id>&status=<status>`, or `#q=<text>&status=<status>` on the plans. */
+export type DrAddress = {
+  tab: DrTab;
+  /** The execution that is open. */
+  execution: string | null;
+  search: string;
+  status: string;
+  planId: string;
+};
+
+function parseAddress(hash: string): DrAddress {
+  const { tab, selection, params } = parseHashGrammar(hash, TABS);
+  const onExecutions = tab === 'executions';
+  return {
+    tab: onExecutions ? 'executions' : 'plans',
+    // It goes into a request path, so only what can be an id.
+    execution: onExecutions && selection && /^[\w-]+$/.test(selection) ? selection : null,
+    search: onExecutions ? '' : readText(params, 'q', SEARCH_MAX) ?? '',
+    status: readChoice<string>(params, 'status', onExecutions ? EXECUTION_STATUSES : PLAN_STATUSES) ?? '',
+    planId: onExecutions ? readId(params, 'plan') ?? '' : '',
+  };
+}
+
+const filterOf = (hash: string): string => {
+  const at = hash.indexOf('&');
+  return at === -1 ? '' : hash.slice(at);
+};
+
+/**
+ * The tab, the open execution and the filters of the page, all in the address.
+ * Null until the address was read, so that a list is asked for once, with the
+ * filters it was opened with. Tab and execution are steps for Back; a filter is not.
+ */
+export function useDrAddress() {
+  const [address, setAddress] = useHashState<DrAddress | null>(null, parseAddress);
+
+  // An answer that comes after the page was left must not write the next page's address.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const step = useCallback((hash: string) => {
+    if (!mounted.current) return;
+    window.location.hash = hash;
+    setAddress(parseAddress(hash));
+  }, [setAddress]);
+
+  const openTab = useCallback((tab: DrTab) => step(tab === 'plans' ? '' : tab), [step]);
+  const openPlanExecutions = useCallback((planId: string) => step(`executions&plan=${planId}`), [step]);
+  /** Keeps the filters of the list behind it; `fresh` drops them, for a run that they may leave out. */
+  const openExecution = useCallback((id: string | null, options: { fresh?: boolean } = {}) =>
+    step(`executions${id ? `/${id}` : ''}${options.fresh ? '' : filterOf(window.location.hash)}`), [step]);
+
+  const setFilter = useCallback((patch: { q?: string; status?: string; plan?: string }) => {
+    const owned = Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, value ? [value] : null]));
+    const { pathname, search, hash } = window.location;
+    replaceUrl(`${pathname}${search}${writeHashKeys(hash, owned, TABS)}`);
+    setAddress(parseAddress(window.location.hash.replace(/^#/, '')));
+  }, [setAddress]);
+
+  return { address, openTab, openPlanExecutions, openExecution, setFilter };
+}
+
+/** Leaves only the tab: an execution, a plan or a search is of the organization that was left. */
+export function forgetOrganizationInAddress(): void {
+  const { pathname, search, hash } = window.location;
+  const { tab } = parseHashGrammar(hash, TABS);
+  replaceUrl(`${pathname}${search}${tab === 'executions' ? '#executions' : ''}`);
+}

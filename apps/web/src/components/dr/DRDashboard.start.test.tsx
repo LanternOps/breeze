@@ -9,7 +9,13 @@ vi.mock('@/hooks/useOrgScope', () => {
   const scope = () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null });
   return { useOrgScope: scope, getOrgScope: scope };
 });
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: [{ resource: '*', action: '*' }] } }),
+}));
+// The phone cards repeat the rows of the table; DRDashboard.lists.test.tsx covers them.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('./DRPlanEditor', () => ({ default: () => null }));
 vi.mock('./DRExecutionView', () => ({
   default: ({ executionId }: { executionId: string | null }) => (executionId ? <div>Viewing {executionId}</div> : null),
@@ -71,6 +77,7 @@ async function openLaunch() {
   await screen.findByText('Head office p-1');
   await waitFor(() => expect(row('Head office p-1').getByTestId('dr-plan-group-count')).toHaveTextContent('1'));
   fireEvent.click(row('Head office p-1').getByRole('button', { name: 'Execute' }));
+  await screen.findByRole('dialog', { name: 'Execute recovery plan' });
 }
 
 const chooseFailover = () => {
@@ -114,10 +121,10 @@ describe('starting a recovery plan (#14917 F9)', () => {
   it('asks for the name again the next time', async () => {
     await openLaunch();
     chooseFailover();
-    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Head office p-1' } });
+    fireEvent.change(await screen.findByRole('textbox', { name: /to confirm$/ }), { target: { value: 'Head office p-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByRole('textbox')).toHaveValue('');
+    expect(await screen.findByRole('textbox', { name: /to confirm$/ })).toHaveValue('');
     expect(started()).toEqual([]);
   });
 });
@@ -158,7 +165,7 @@ describe('the confirmed plan is the plan that runs (#14917)', () => {
   it('says when the plan changed after it was shown, and shows it again before the next try', async () => {
     await openLaunch();
     chooseFailover();
-    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Head office p-1' } });
+    fireEvent.change(await screen.findByRole('textbox', { name: /to confirm$/ }), { target: { value: 'Head office p-1' } });
     answerExecute = () => json({ error: 'dr_plan_changed' }, 409);
     fireEvent.click(screen.getByRole('button', { name: 'Start failover' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/plan was changed after it was shown/);
@@ -166,7 +173,7 @@ describe('the confirmed plan is the plan that runs (#14917)', () => {
     answerPlan = () => planNow();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(within(await screen.findByTestId('dr-start-confirm')).getByText(/covers 3 devices/)).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: /to confirm$/ })).toHaveValue('');
   });
 
   it('cannot be started, or asked for twice, while the plan is being read', async () => {
@@ -187,7 +194,7 @@ describe('a refused start (#14917 F18)', () => {
     await openLaunch();
     if (type === 'failover') {
       chooseFailover();
-      fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Head office p-1' } });
+      fireEvent.change(await screen.findByRole('textbox', { name: /to confirm$/ }), { target: { value: 'Head office p-1' } });
       fireEvent.click(screen.getByRole('button', { name: 'Start failover' }));
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Start execution' }));
@@ -199,6 +206,7 @@ describe('a refused start (#14917 F18)', () => {
     // It belongs to this attempt, not to the next one.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(row('Head office p-1').getByRole('button', { name: 'Execute' }));
+    await screen.findByRole('dialog', { name: 'Execute recovery plan' });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -219,9 +227,11 @@ describe('an archived plan (#14917 F10)', () => {
     render(<DRDashboard />);
     await screen.findByText('Head office p-2');
     const archived = row('Head office p-2');
-    expect(archived.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    fireEvent.click(archived.getByRole('button', { name: 'Execute' }));
+    expect(archived.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
     expect(archived.getByText('Archived plans cannot be executed.')).toBeInTheDocument();
-    expect(row('Head office p-1').getByRole('button', { name: 'Execute' })).toBeEnabled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(row('Head office p-1').getByRole('button', { name: 'Execute' })).not.toHaveAttribute('aria-disabled');
     expect(row('Head office p-1').queryByText('Archived plans cannot be executed.')).toBeNull();
   });
 });

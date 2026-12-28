@@ -1,12 +1,15 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Loader2, PlayCircle, ShieldAlert, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { asList } from '@/lib/asList';
 import { ActionError, runAction } from '@/lib/runAction';
+import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { drTypeLabel } from './drLabels';
+import type { DRPlanSize } from './useDrDashboardData';
 import '../../lib/i18n';
 
 /**
@@ -44,7 +47,7 @@ type ConfirmedPlan = {
   name: string;
   updatedAt: string;
   groups: Array<{ id: string; name: string; devices: number }>;
-  devices: number;
+  deviceIds: string[];
 };
 
 /** The plan as it is now, or the key of the sentence that says why it cannot be confirmed. */
@@ -61,17 +64,29 @@ async function readPlanToConfirm(planId: string): Promise<ConfirmedPlan | string
       name,
       updatedAt,
       groups: groups.map((group) => ({ id: group.id, name: group.name, devices: devicesOf(group).size })),
-      devices: new Set(groups.flatMap((group) => [...devicesOf(group)])).size,
+      deviceIds: [...new Set(groups.flatMap((group) => [...devicesOf(group)] as string[]))],
     };
   } catch {
     return 'dRDashboard.planToConfirmUnread';
   }
 }
 
+/** How many of the devices are offline at this moment, or that it is not known. */
+function OfflineDevices({ deviceIds }: { deviceIds: string[] }) {
+  const { t } = useTranslation('backup');
+  const wanted = useMemo(() => new Set(deviceIds), [deviceIds]);
+  const { options, state } = useDeviceOptions({ includeIds: deviceIds, enabled: deviceIds.length > 0 });
+  if (deviceIds.length === 0 || state === 'loading' || state === 'stale') return null;
+  // A device that was not answered may be offline as well: a number would then be too low.
+  if (state !== 'ready') return <p className="text-foreground">{t('dRDashboard.offlineUnread')}</p>;
+  const offline = options.filter((device) => wanted.has(device.id) && device.status === 'offline').length;
+  return offline > 0 ? <p className="text-foreground">{t('dRDashboard.devicesOffline', { count: offline })}</p> : null;
+}
+
 type DRExecuteDialogProps = {
   plan: { id: string; name: string };
-  /** Names of the groups a rehearsal cannot run. Undefined when not known: the server then decides. */
-  rehearsalBlockers?: string[];
+  /** What its groups come to. Undefined when not known: the server then decides. */
+  size?: DRPlanSize;
   onClose: () => void;
   onStarted: (executionId: string | null) => void;
 };
@@ -82,7 +97,7 @@ type DRExecuteDialogProps = {
  * failover or failback reads the plan again, shows it, and is confirmed by
  * typing its name. The server refuses it if the plan has changed since.
  */
-export function DRExecuteDialog({ plan, rehearsalBlockers = [], onClose, onStarted }: DRExecuteDialogProps) {
+export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDialogProps) {
   const { t } = useTranslation('backup');
   const inputId = useId();
   const [executionType, setExecutionType] = useState<ExecutionType>('rehearsal');
@@ -92,6 +107,7 @@ export function DRExecuteDialog({ plan, rehearsalBlockers = [], onClose, onStart
   const [starting, setStarting] = useState(false);
   const [refusal, setRefusal] = useState<string>();
   const needsConfirm = executionType !== 'rehearsal';
+  const rehearsalBlockers = size?.rehearsalBlockers ?? [];
   const rehearsalBlocked = !needsConfirm && rehearsalBlockers.length > 0;
   const rehearsalBlockedText = (groups: string[]) =>
     [
@@ -124,6 +140,7 @@ export function DRExecuteDialog({ plan, rehearsalBlockers = [], onClose, onStart
             body: JSON.stringify({ executionType, ...(toConfirm && { updatedAt: toConfirm.updatedAt }) }),
           }),
         errorFallback: t('dRDashboard.executeErrorFallback'),
+        successMessage: t('dRDashboard.executionStarted', { type: drTypeLabel(t, executionType), plan: toConfirm?.name ?? plan.name }),
         friendly: (code, _message, body) => {
           if (code === 'rehearsal_not_supported') {
             return rehearsalBlockedText(asList<string>((body as { groups?: unknown }).groups ?? []));
@@ -188,6 +205,15 @@ export function DRExecuteDialog({ plan, rehearsalBlockers = [], onClose, onStart
           ))}
         </div>
 
+        {!needsConfirm && !rehearsalBlocked && size && (
+          <div className="mt-4 space-y-1 text-sm">
+            <p className="font-medium text-foreground">
+              {t('dRDashboard.runFacts', { type: drTypeLabel(t, executionType), plan: plan.name, count: size.devices })}
+            </p>
+            <p className="text-muted-foreground">{t('dRDashboard.rehearsalEffect')}</p>
+          </div>
+        )}
+
         {rehearsalBlocked && (
           <p
             role="note"
@@ -235,7 +261,7 @@ export function DRExecuteDialog({ plan, rehearsalBlockers = [], onClose, onStart
           }}
           onConfirm={() => void start()}
           title={executionType === 'failback' ? t('dRDashboard.confirmFailbackTitle') : t('dRDashboard.confirmFailoverTitle')}
-          message={t('dRDashboard.confirmStart', { name: toConfirm.name, count: toConfirm.devices })}
+          message={t('dRDashboard.confirmStart', { name: toConfirm.name, count: toConfirm.deviceIds.length })}
           confirmLabel={executionType === 'failback' ? t('dRDashboard.startFailback') : t('dRDashboard.startFailover')}
           confirmDisabled={typedName.trim() !== toConfirm.name.trim()}
           isLoading={starting}
@@ -250,6 +276,7 @@ export function DRExecuteDialog({ plan, rehearsalBlockers = [], onClose, onStart
                 ))}
               </ol>
             )}
+            <OfflineDevices deviceIds={toConfirm.deviceIds} />
             <p className="text-foreground">{t('dRDashboard.confirmStartEffect')}</p>
             <div className="space-y-1.5">
               <label htmlFor={inputId} className="block font-medium text-foreground">

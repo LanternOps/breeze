@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { drGroupsWithoutRehearsal } from '@breeze/shared';
+import { drGroupsWithoutRehearsal, normalizeDrStepType } from '@breeze/shared';
 import { asList } from '@/lib/asList';
 import { fetchWithAuth } from '../../stores/auth';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
@@ -30,8 +30,13 @@ export type DRExecution = {
   createdAt: string;
 };
 
-/** `rehearsalBlockers`: the names of the groups a rehearsal cannot run. */
-export type DRPlanSize = { groups: number; rehearsalBlockers: string[] };
+/**
+ * What the groups of a plan come to. `rehearsalBlockers`: the names of the groups
+ * a rehearsal cannot run. `rebuilds`: a group rebuilds devices bare-metal, which
+ * takes a permission of its own to start.
+ */
+export type DRPlanSize = { groups: number; devices: number; rehearsalBlockers: string[]; rebuilds: boolean };
+export type DRExecutionFilter = { planId: string; status: string };
 
 /** `data` is null until a read succeeded; `error` tells about the last read. */
 type ReadState<T> = { data: T | null; error: LoadError | null; readAt: string | null };
@@ -47,8 +52,13 @@ async function readPlanSize(planId: string): Promise<DRPlanSize> {
   const payload = await readJson(`/dr/plans/${planId}`);
   const groups = (payload?.data ?? payload)?.groups;
   if (!Array.isArray(groups)) throw new Error('plan without groups');
-  const blocking = drGroupsWithoutRehearsal(groups as Array<{ name: string; restoreConfig?: unknown }>);
-  return { groups: groups.length, rehearsalBlockers: blocking.map((group) => group.name) };
+  const rows = groups as Array<{ name: string; devices?: unknown; restoreConfig?: { commandType?: unknown } | null }>;
+  return {
+    groups: rows.length,
+    devices: new Set(rows.flatMap((group) => (Array.isArray(group.devices) ? group.devices : []))).size,
+    rehearsalBlockers: drGroupsWithoutRehearsal(rows).map((group) => group.name),
+    rebuilds: rows.some((group) => normalizeDrStepType(group.restoreConfig?.commandType) === 'BARE_METAL_REBUILD'),
+  };
 }
 
 function readExecutionList(payload: any): ExecutionList<DRExecution> {
@@ -56,13 +66,16 @@ function readExecutionList(payload: any): ExecutionList<DRExecution> {
   return { rows: asList(payload) as DRExecution[], hasMore: nextCursor !== null, nextCursor };
 }
 
-/** The reads of the Disaster Recovery page. None of them throws: each keeps its last data and says when it failed. */
-export function useDrDashboardData() {
+/**
+ * The reads of the Disaster Recovery page. None of them throws: each keeps its
+ * last data and says when it failed. `filter` is of the executions, which the
+ * server filters; nothing is read until it is known (null).
+ */
+export function useDrDashboardData(filter: DRExecutionFilter | null) {
   const [plans, setPlans] = useState<ReadState<DRPlan[]>>(UNREAD);
   /** Null for a plan whose groups could not be read, absent while they are read. */
   const [planSizes, setPlanSizes] = useState<Record<string, DRPlanSize | null>>({});
   const [executions, setExecutions] = useState<ReadState<ExecutionList<DRExecution>>>(UNREAD);
-  const [loading, setLoading] = useState(true);
   const [more, setMore] = useState<'idle' | 'loading' | 'failed' | 'nothing'>('idle');
 
   // Reads overlap (polling, Refresh, a save): an older answer never replaces a newer one.
@@ -70,6 +83,14 @@ export function useDrDashboardData() {
   const executionReads = useRef({ started: 0, applied: 0 });
   const heldRows = useRef(0);
   heldRows.current = executions.data?.rows.length ?? 0;
+
+  const query = filter && [
+    filter.planId && `&planId=${encodeURIComponent(filter.planId)}`,
+    filter.status && `&status=${encodeURIComponent(filter.status)}`,
+  ].join('');
+  // An answer to a filter that was left since says nothing about the present list.
+  const wantedQuery = useRef(query);
+  wantedQuery.current = query;
 
   const fetchPlans = useCallback(async () => {
     const read = ++planReads.current.started;
@@ -98,11 +119,12 @@ export function useDrDashboardData() {
   }, []);
 
   const fetchExecutions = useCallback(async () => {
+    if (query === null) return;
     const read = ++executionReads.current.started;
-    const supersedes = () => read > executionReads.current.applied;
+    const supersedes = () => wantedQuery.current === query && read > executionReads.current.applied;
     try {
       const limit = refreshLimit(heldRows.current);
-      const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}`));
+      const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}${query}`));
       if (!supersedes()) return;
       executionReads.current.applied = read;
       setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh, limit), error: null, readAt: new Date().toISOString() }));
@@ -112,18 +134,24 @@ export function useDrDashboardData() {
       const error = loadErrorFromThrown(err);
       setExecutions((held) => ({ ...held, error }));
     }
-  }, []);
+  }, [query]);
 
-  // `loading` covers the first read only. A later refresh keeps the page, and
-  // with it an open plan editor and what was typed into it.
   const refreshAll = useCallback(async () => {
     await Promise.all([fetchPlans(), fetchExecutions()]);
-    setLoading(false);
   }, [fetchExecutions, fetchPlans]);
 
+  const ready = filter !== null;
   useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
+    if (ready) void fetchPlans();
+  }, [fetchPlans, ready]);
+
+  // Other rows are asked for: the old ones do not stand in for them meanwhile.
+  useEffect(() => {
+    heldRows.current = 0;
+    setExecutions(UNREAD);
+    setMore('idle');
+    void fetchExecutions();
+  }, [fetchExecutions]);
 
   const cursor = executions.data?.nextCursor ?? null;
   const loadMoreExecutions = useCallback(async () => {
@@ -131,15 +159,16 @@ export function useDrDashboardData() {
     setMore('loading');
     try {
       const older = readExecutionList(await readJson(
-        `/dr/executions?limit=${EXECUTION_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`
+        `/dr/executions?limit=${EXECUTION_PAGE_SIZE}${query}&cursor=${encodeURIComponent(cursor)}`
       ));
+      if (wantedQuery.current !== query) return;
       setExecutions((held) => (held.data ? { ...held, data: appendExecutions(held.data, cursor, older) } : held));
       // The server searches a bounded stretch at a time, which may hold nothing to show.
       setMore(older.hasMore && older.rows.length === 0 ? 'nothing' : 'idle');
     } catch {
-      setMore('failed');
+      if (wantedQuery.current === query) setMore('failed');
     }
-  }, [cursor]);
+  }, [cursor, query]);
 
   // Goes on after a failed read too: the run is still under way.
   const hasRunningExecution = (executions.data?.rows ?? []).some((execution) => isActiveExecution(execution.status));
@@ -149,5 +178,5 @@ export function useDrDashboardData() {
     return () => window.clearInterval(timer);
   }, [fetchExecutions, hasRunningExecution]);
 
-  return { plans, planSizes, executions, more, loading, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions };
+  return { plans, planSizes, executions, more, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions };
 }

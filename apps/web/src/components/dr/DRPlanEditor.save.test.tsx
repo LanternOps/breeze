@@ -10,7 +10,12 @@ vi.mock('@/hooks/useOrgScope', () => ({
   getOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null }),
 }));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: [{ resource: '*', action: '*' }] } }),
+}));
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const json = (payload: unknown, status = 200): Response =>
@@ -146,7 +151,8 @@ describe('saving changes to a recovery plan (#14917 F1, F2)', () => {
       },
     });
     render(<DRDashboard />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Plan A/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     fireEvent.change(await screen.findByLabelText('Plan name'), { target: { value: 'Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: /add group/i }));
     await fillGroup(1, 'Tier 2');

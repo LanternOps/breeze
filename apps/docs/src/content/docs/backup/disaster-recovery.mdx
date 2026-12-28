@@ -28,7 +28,7 @@ Disaster Recovery (DR) plans let you define how to bring your systems back onlin
    - **Description** — operator notes explaining the plan's scope and assumptions
    - **RPO target** — maximum acceptable data loss in minutes
    - **RTO target** — maximum acceptable recovery time in minutes
-4. Click **Save**.
+4. Add the [recovery groups](#adding-recovery-groups) and click **Save plan**.
 </Steps>
 
 A new plan is saved together with its recovery groups: if one group is refused, nothing is saved and the form stays open with what you entered. To remove a description, a target, a dependency or a duration, empty the field and save.
@@ -40,8 +40,8 @@ A new plan is saved together with its recovery groups: if one group is refused, 
 Recovery groups define which devices to recover and in what order. Groups execute sequentially — group 1 completes before group 2 starts.
 
 <Steps>
-1. Open your DR plan.
-2. Click **Add Recovery Group**.
+1. Open the menu in the plan's row and choose **Edit**. For a new plan, stay in its form.
+2. Click **Add group**.
 3. Configure the group:
    - **Name** — e.g., "Domain Controllers", "Database Servers", "Application Tier"
    - **Devices** — select which devices belong to this group
@@ -126,14 +126,18 @@ To rehearse the rest of the plan, move those groups to a plan of their own. Test
 ## Running a DR Plan
 
 <Steps>
-1. Open the plan and click **Execute**.
+1. On the **Plans** tab, click **Execute** in the plan's row.
 2. Select the execution type: **Rehearsal**, **Failover**, or **Failback**.
-3. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its groups and number of devices. Check them, then type the plan's name to confirm.
+3. The dialog names the plan, its number of devices and the type. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its groups and number of devices. It also says how many of the devices are offline. Check them, then type the plan's name to confirm.
 4. Recovery groups execute in sequence order. Track progress in the execution detail view.
-5. To stop a running execution, click **Abort**. Restores and bare-metal rebuilds that a device has not received yet are cancelled. One that a device has already started goes on.
+5. To stop a running execution, open it and click **Abort execution**, then confirm. Restores and bare-metal rebuilds that a device has not received yet are cancelled. One that a device has already started goes on.
 </Steps>
 
-An archived plan cannot be executed.
+Starting and aborting need the permission to execute on devices. A plan with a bare-metal rebuild group also needs the backup write permission. The console does not offer what your role does not allow.
+
+### Archiving a plan
+
+To put a plan away, open the menu in its row and choose **Archive**. An archived plan cannot be executed. Its past executions stay. To use it again, choose **Edit** and set its status back to **Draft** or **Active**.
 
 What you confirm is what runs. If anyone changes the plan or one of its groups after it was shown to you, the start is refused (`409`, `dr_plan_changed`) and nothing runs. Click **Continue** to see the plan as it is now.
 
@@ -175,10 +179,12 @@ Merging an organization while one of its DR executions is pending or running sto
 ### Viewing Execution History
 
 Past executions are listed on the **Executions** tab, newest first. When there are more than 100, click **Load more** to read the older ones. The list and the execution view show:
-- Execution type (rehearsal/failover/failback)
+- Execution type (rehearsal/failover/failback) and who started it
 - Start and end times
 - Status (running, completed, failed, aborted)
 - Per-group results
+
+Filter the list by plan or by status, or choose **Show executions** in a plan's menu to open the executions of that plan. The **Plans** tab has a search by name and description, and a status filter. The tab, the filters and the open execution are part of the page address, so you can bookmark or share them.
 
 When an execution ends early, a group that was under way reads **Stopped** and a group that never began reads **Not run**. Work already sent to a device may go on after the execution has stopped.
 

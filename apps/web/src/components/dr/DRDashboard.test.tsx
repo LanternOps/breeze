@@ -12,8 +12,11 @@ vi.mock('@/hooks/useOrgScope', () => ({
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
+// The phone cards repeat the rows of the table; DRDashboard.lists.test.tsx covers them.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('./DRPlanEditor', () => ({
   default: ({ open }: { open: boolean }) => (open ? <div>DR Plan Editor</div> : null),
 }));
@@ -58,36 +61,33 @@ describe('DRDashboard', () => {
     expect(screen.getAllByTestId('maturity-badge-dr_plans').map((el) => el.dataset.variant)).toEqual(['badge']);
     expect(screen.getByRole('button', { name: 'Create Plan' })).toBeTruthy();
     expect(
-      await screen.findByText(
-        'No recovery plans yet. Create a plan to define staged restore order and objectives.'
-      )
+      await screen.findByText('No recovery plans yet.')
     ).toBeTruthy();
+    expect(screen.getByText('Create a plan to define staged restore order and objectives.')).toBeTruthy();
   });
 
   it('renders two tabs and switches to the executions view', async () => {
     render(<DRDashboard />);
 
     await screen.findByText(/No recovery plans yet/i);
-    expect(screen.getByRole('button', { name: 'Plans' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Executions' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Plans' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Executions' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Executions' }));
 
     await screen.findByText('No DR executions have been launched yet.');
   });
 
   it('wraps the plans and executions tables in a horizontally scrollable container so mobile content stays inside the card (#7155)', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(
+      String(input) === '/dr/plans'
+        ? { data: [{ id: 'plan-1', name: 'Primary', status: 'active', updatedAt: '2026-03-29T00:00:00.000Z' }] }
+        : { data: [{ id: 'exec-1', planId: 'plan-1', executionType: 'rehearsal', status: 'completed', createdAt: '2026-03-29T00:00:00.000Z' }] },
+    ));
     render(<DRDashboard />);
-
-    const plansTable = await screen.findByText(/No recovery plans yet/i);
-    const plansWrapper = plansTable.closest('table')!.parentElement!;
-    expect(plansWrapper.className).toContain('overflow-x-auto');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
-
-    const executionsMessage = await screen.findByText('No DR executions have been launched yet.');
-    const executionsWrapper = executionsMessage.closest('table')!.parentElement!;
-    expect(executionsWrapper.className).toContain('overflow-x-auto');
+    expect((await screen.findByRole('table', { name: 'Plans' })).parentElement!.className).toContain('overflow-x-auto');
+    fireEvent.click(screen.getByRole('tab', { name: 'Executions' }));
+    expect((await screen.findByRole('table', { name: 'Executions' })).parentElement!.className).toContain('overflow-x-auto');
   });
 
   it('renders plan rows when data exists', async () => {
@@ -311,7 +311,7 @@ describe('DRDashboard rehearsal of a plan', () => {
       expect(screen.queryByTestId('dr-rehearsal-blocked')).toBeNull();
     }
     fireEvent.click(startButton);
-    fireEvent.change(await screen.findByRole('textbox'), { target: { value: planRow.name } });
+    fireEvent.change(await screen.findByRole('textbox', { name: /to confirm$/ }), { target: { value: planRow.name } });
     fireEvent.click(screen.getByRole('button', { name: 'Start failback' }));
     await waitFor(() => expect(executeCalls()).toHaveLength(1));
     expect(JSON.parse(String(executeCalls()[0]![1]!.body))).toEqual({ executionType: 'failback', updatedAt: planRow.updatedAt });

@@ -1,92 +1,50 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClipboardList, Loader2, Plus, RefreshCw, TimerReset } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { usePermissions } from '@/lib/permissions';
 import { usePageHistory } from '@/lib/usePageHistory';
-import {
-  ClipboardList,
-  Eye,
-  FilePenLine,
-  Loader2,
-  PlayCircle,
-  Plus,
-  RefreshCw,
-  TimerReset,
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { formatDateTime } from '@/lib/dateTimeFormat';
-import { useHashState } from '@/lib/useHashState';
-import { PageHeader } from '../shared/PageHeader';
-import { ErrorState, MissingValue, StateRegion } from '../shared/states';
-import { DRExecuteDialog } from './DRExecuteDialog';
-import DRExecutionView from './DRExecutionView';
-import DRPlanEditor from './DRPlanEditor';
+import { EmptyState } from '../shared/EmptyState';
+import { FilterSelect } from '../shared/FilterSelect';
 import MaturityBadge from '../shared/MaturityBadge';
 import { MATURITY_BANNER_CLASS, MATURITY_BANNER_TEXT_CLASS } from '../shared/maturityBadgeStyles';
-import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
+import { overflowPanelId, OverflowTabs, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { ErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
+import { DRArchivePlanDialog } from './DRArchivePlanDialog';
+import { DRExecuteDialog } from './DRExecuteDialog';
+import DRExecutionView from './DRExecutionView';
+import { DRExecutionsTable } from './DRExecutionsTable';
+import DRPlanEditor from './DRPlanEditor';
+import { DRPlansTable } from './DRPlansTable';
+import { drStatusLabel, EXECUTION_STATUSES, formatDrDate, PLAN_STATUSES } from './drLabels';
+import { forgetOrganizationInAddress, useDrAddress, type DrTab } from './useDrAddress';
 import { useDrDashboardData, type DRPlan } from './useDrDashboardData';
 import '../../lib/i18n';
 
-type DRTab = 'plans' | 'executions';
-
-// #6496: `formatDateTime` with no style options falls back to the runtime's
-// default `toLocaleString`, which on en-US renders the short numeric date
-// (9/20/2026, 8:15:17 PM) — not the app's own long format used everywhere
-// else (Sep 20, 2026, 02:08 PM).
-function formatDate(value: string | null): string {
-  return formatDateTime(value, {
-    fallback: '-',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatDuration(startedAt: string | null, completedAt: string | null): string {
-  if (!startedAt) return '-';
-  const start = new Date(startedAt).getTime();
-  const end = completedAt ? new Date(completedAt).getTime() : Date.now();
-  const totalMinutes = Math.max(0, Math.round((end - start) / 60000));
-  if (totalMinutes < 60) return `${totalMinutes}m`;
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return `${hours}h ${minutes}m`;
-}
-
-function statusBadge(status: string) {
-  const normalized = status.toLowerCase();
-  if (normalized === 'active' || normalized === 'completed') {
-    return <span className="rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">{status}</span>;
-  }
-  if (normalized === 'running' || normalized === 'pending') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
-        {normalized === 'running' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-        {status}
-      </span>
-    );
-  }
-  if (normalized === 'failed' || normalized === 'archived' || normalized === 'aborted') {
-    return <span className="rounded-full bg-destructive/10 px-2.5 py-1 text-xs font-medium text-destructive">{status}</span>;
-  }
-  return <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">{status}</span>;
-}
+const TAB_PREFIX = 'dr-tab-';
 
 function DRDashboardInner() {
   usePageHistory();
   const { t } = useTranslation('backup');
-  // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
-  const [activeTab, setActiveTab] = useHashState<DRTab>('plans', (h) => (h === 'executions' ? 'executions' : undefined));
+  const { can } = usePermissions();
+  const canWrite = can('devices', 'write');
+  const { address, openTab, openPlanExecutions, openExecution, setFilter } = useDrAddress();
+  const activeTab: DrTab = address?.tab ?? 'plans';
+  const { search = '', status = '', planId = '' } = address ?? {};
+  // On the plans tab the status is one of a plan; the executions stay unfiltered then.
   const {
-    plans: planRead, planSizes, executions: executionRead, more, loading,
+    plans: planRead, planSizes, executions: executionRead, more,
     fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,
-  } = useDrDashboardData();
+  } = useDrDashboardData(address && (activeTab === 'executions' ? { planId, status } : { planId: '', status: '' }));
   const plans = planRead.data;
   const executions = executionRead.data;
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
-  const [executionViewId, setExecutionViewId] = useState<string | null>(null);
   const [executionPlan, setExecutionPlan] = useState<DRPlan | null>(null);
+  const [archivingPlan, setArchivingPlan] = useState<DRPlan | null>(null);
 
   // Stable: a new callback on every render would restart the timer of the open view.
   const refreshBehindView = useCallback(() => {
@@ -94,36 +52,31 @@ function DRDashboardInner() {
     void fetchPlans();
   }, [fetchExecutions, fetchPlans]);
 
-  const planNames = useMemo(
-    () =>
-      (plans ?? []).reduce<Record<string, string>>((accumulator, plan) => {
-        accumulator[plan.id] = plan.name;
-        return accumulator;
-      }, {}),
-    [plans]
+  const planNames = useMemo(() => Object.fromEntries((plans ?? []).map((plan) => [plan.id, plan.name])), [plans]);
+  const shownPlans = useMemo(() => {
+    const wanted = search.trim().toLowerCase();
+    return (plans ?? []).filter((plan) =>
+      (!status || plan.status === status)
+      && (!wanted || plan.name.toLowerCase().includes(wanted) || !!plan.description?.toLowerCase().includes(wanted)));
+  }, [plans, search, status]);
+
+  const editPlan = (id: string | null) => {
+    setEditingPlanId(id);
+    setPlanEditorOpen(true);
+  };
+
+  const statusFilter = (statuses: readonly string[]) => (
+    <FilterSelect label={t('dRDashboard.status')} value={status} onChange={(event) => setFilter({ status: event.target.value })}>
+      <option value="">{t('dRDashboard.allStatuses')}</option>
+      {statuses.map((entry) => <option key={entry} value={entry}>{drStatusLabel(t, entry)}</option>)}
+    </FilterSelect>
   );
-
-  const tabs: Array<{ id: DRTab; label: string; icon: typeof ClipboardList }> = [
-    { id: 'plans', label: 'Plans', icon: ClipboardList },
-    { id: 'executions', label: 'Executions', icon: TimerReset },
-  ];
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('dRDashboard.loadingDisasterRecovery')}</p>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
       {/* Text-only notice: the heading badge below is this screen's one Beta marker. */}
       <div data-testid="dr-early-access-notice" className={MATURITY_BANNER_CLASS}>
-        <p className={MATURITY_BANNER_TEXT_CLASS}>{"Disaster Recovery orchestration is in early access. DR plans, recovery groups, and rehearsal executions are functional but should be thoroughly tested in a non-production environment before relying on them for actual disaster recovery."}</p>
+        <p className={MATURITY_BANNER_TEXT_CLASS}>{t('dRDashboard.earlyAccess')}</p>
       </div>
       <PageHeader
         title={t('dRDashboard.disasterRecovery')}
@@ -136,225 +89,152 @@ function DRDashboardInner() {
               onClick={() => void refreshAll()}
               className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
               {t('dRDashboard.refresh')}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingPlanId(null);
-                setPlanEditorOpen(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              <Plus className="h-4 w-4" />
-              {t('dRDashboard.createPlan')}
-            </button>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => editPlan(null)}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t('dRDashboard.createPlan')}
+              </button>
+            )}
           </>
         }
       />
 
-      <div className="flex gap-1 border-b">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => {
-              setActiveTab(tab.id);
-              window.location.hash = tab.id === 'plans' ? '' : tab.id;
-            }}
-            className={cn(
-              'inline-flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              activeTab === tab.id
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <tab.icon className="h-4 w-4" />
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        testIdPrefix={TAB_PREFIX}
+        ariaLabel={t('dRDashboard.disasterRecovery')}
+        alwaysScroll
+        activeTab={activeTab}
+        onTabChange={(id) => openTab(id as DrTab)}
+        tabs={[
+          { id: 'plans', label: t('dRDashboard.plansTab'), icon: <ClipboardList className="h-4 w-4" aria-hidden="true" /> },
+          { id: 'executions', label: t('dRDashboard.executionsTab'), icon: <TimerReset className="h-4 w-4" aria-hidden="true" /> },
+        ]}
+      />
 
-      <StateRegion label={activeTab === 'plans' ? 'Plans' : 'Executions'} className="space-y-6">
-        {activeTab === 'plans' && planRead.error && (
-          <ErrorState
-            testId={plans ? 'dr-plans-stale' : 'dr-plans-load-failed'}
-            title={plans ? t('dRDashboard.plansStale', { time: formatDate(planRead.readAt) }) : t('dRDashboard.plansLoadFailed')}
-            message={planRead.error.message}
-            onRetry={planRead.error.retryable ? () => void fetchPlans() : undefined}
-          />
-        )}
-
-        {activeTab === 'plans' && plans?.some((plan) => planSizes[plan.id] === null) && (
-          <ErrorState
-            testId="dr-plan-groups-failed"
-            title={t('dRDashboard.someGroupsUnread')}
-            onRetry={() => void fetchPlans()}
-          />
-        )}
-
-        {activeTab === 'plans' && plans && (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/50">
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.name')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.status')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.rpoRto')}</th>
-                  <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.groups')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.updated')}</th>
-                  <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plans.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
-                      {t('dRDashboard.noRecoveryPlansYetCreateAPlanTo')} </td>
-                  </tr>
-                ) : (
-                  plans.map((plan) => (
-                    <tr key={plan.id} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-foreground">{plan.name}</div>
-                        {plan.description && <div className="max-w-[320px] truncate text-xs text-muted-foreground">{plan.description}</div>}
-                      </td>
-                      <td className="px-4 py-3">{statusBadge(plan.status)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {plan.rpoTargetMinutes ?? '—'}{t('dRDashboard.m')} {plan.rtoTargetMinutes ?? '—'}{t('dRDashboard.m2')} </td>
-                      <td className="px-4 py-3 text-right font-medium text-foreground" data-testid="dr-plan-group-count">
-                        {planSizes[plan.id]?.groups
-                          ?? (planSizes[plan.id] === null && <MissingValue reason="notReported" hint={t('dRDashboard.groupsUnread')} />)}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{formatDate(plan.updatedAt)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingPlanId(plan.id);
-                              setPlanEditorOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
-                          >
-                            <FilePenLine className="h-3.5 w-3.5" />
-                            {t('dRDashboard.edit')} </button>
-                          <button
-                            type="button"
-                            onClick={() => setExecutionPlan(plan)}
-                            disabled={plan.status === 'archived'}
-                            aria-describedby={plan.status === 'archived' ? `dr-archived-${plan.id}` : undefined}
-                            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <PlayCircle className="h-3.5 w-3.5" />
-                            {t('dRDashboard.execute')} </button>
-                        </div>
-                        {plan.status === 'archived' && (
-                          <p id={`dr-archived-${plan.id}`} className="mt-1 text-right text-xs text-muted-foreground">
-                            {t('dRDashboard.archivedCannotExecute')}
-                          </p>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {activeTab === 'executions' && executionRead.error && (
-          <ErrorState
-            testId={executions ? 'dr-executions-stale' : 'dr-executions-load-failed'}
-            title={
-              executions
-                ? t('dRDashboard.executionsStale', { time: formatDate(executionRead.readAt) })
-                : t('dRDashboard.executionsLoadFailed')
-            }
-            message={executionRead.error.message}
-            onRetry={executionRead.error.retryable ? () => void fetchExecutions() : undefined}
-          />
-        )}
-
-        {activeTab === 'executions' && executions && (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/50">
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.type')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.status')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.duration')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.initiatedBy')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.started')}</th>
-                  <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {executions.rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
-                      {executions.hasMore ? t('dRDashboard.executionsSearchedInPart') : t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')}
-                    </td>
-                  </tr>
-                ) : (
-                  executions.rows.map((execution) => (
-                    <tr key={execution.id} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="px-4 py-3">
-                        <div className="font-medium capitalize text-foreground">{execution.executionType}</div>
-                        <div className="text-xs text-muted-foreground">{planNames[execution.planId] ?? execution.planId.slice(0, 8)}</div>
-                      </td>
-                      <td className="px-4 py-3">{statusBadge(execution.status)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{formatDuration(execution.startedAt, execution.completedAt)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {execution.initiatedBy ? execution.initiatedBy.slice(0, 8) : 'System'}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{formatDate(execution.startedAt)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => setExecutionViewId(execution.id)}
-                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            {t('dRDashboard.view')} </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {activeTab === 'executions' && executions?.hasMore && (
-          <div className="space-y-3 text-sm text-muted-foreground">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p>{executions.rows.length > 0 && t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
-              <button
-                type="button"
-                onClick={() => void loadMoreExecutions()}
-                disabled={more === 'loading'}
-                className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
-              >
-                {more === 'loading' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                {t('dRDashboard.loadMore')}
-              </button>
-            </div>
-            {more === 'nothing' && <p role="status">{t('dRDashboard.nothingInThisPart')}</p>}
-            {more === 'failed' && (
+      <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}>
+        {activeTab === 'plans' ? (
+          <StateRegion label={t('dRDashboard.plansTab')} className="space-y-6">
+            {planRead.error && (
               <ErrorState
-                size="sm"
-                testId="dr-executions-more-failed"
-                title={t('dRDashboard.moreExecutionsFailed')}
-                onRetry={() => void loadMoreExecutions()}
+                testId={plans ? 'dr-plans-stale' : 'dr-plans-load-failed'}
+                title={plans ? t('dRDashboard.plansStale', { time: formatDrDate(planRead.readAt) }) : t('dRDashboard.plansLoadFailed')}
+                message={planRead.error.message}
+                onRetry={planRead.error.retryable ? () => void fetchPlans() : undefined}
               />
             )}
-          </div>
+            {plans?.some((plan) => planSizes[plan.id] === null) && (
+              <ErrorState testId="dr-plan-groups-failed" title={t('dRDashboard.someGroupsUnread')} onRetry={() => void fetchPlans()} />
+            )}
+            {!plans && !planRead.error && <LoadingState layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />}
+            {plans?.length === 0 && (
+              <EmptyState title={t('dRDashboard.noPlansTitle')} description={canWrite ? t('dRDashboard.noPlansHint') : undefined} />
+            )}
+            {!!plans?.length && (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
+                  {statusFilter(PLAN_STATUSES)}
+                </div>
+                {shownPlans.length === 0 ? (
+                  <NoMatchState object={t('dRDashboard.plansObject')} onClearFilters={() => setFilter({ q: '', status: '' })} />
+                ) : (
+                  <DRPlansTable
+                    plans={shownPlans}
+                    sizes={planSizes}
+                    onExecute={(plan) => {
+                      setExecutionPlan(plan);
+                      // The question states the devices of the plan as they are now.
+                      void fetchPlans();
+                    }}
+                    onEdit={(plan) => editPlan(plan.id)}
+                    onArchive={setArchivingPlan}
+                    onShowExecutions={(plan) => openPlanExecutions(plan.id)}
+                  />
+                )}
+              </>
+            )}
+          </StateRegion>
+        ) : (
+          <StateRegion label={t('dRDashboard.executionsTab')} className="space-y-6">
+            {executionRead.error && (
+              <ErrorState
+                testId={executions ? 'dr-executions-stale' : 'dr-executions-load-failed'}
+                title={
+                  executions
+                    ? t('dRDashboard.executionsStale', { time: formatDrDate(executionRead.readAt) })
+                    : t('dRDashboard.executionsLoadFailed')
+                }
+                message={executionRead.error.message}
+                onRetry={executionRead.error.retryable ? () => void fetchExecutions() : undefined}
+              />
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <FilterSelect
+                label={t('dRExecutionView.plan')}
+                value={planId}
+                onChange={(event) => setFilter({ plan: event.target.value })}
+                className="max-w-full sm:max-w-80"
+              >
+                <option value="">{t('dRDashboard.allPlans')}</option>
+                {/* The address may name a plan that is not in the list, or not read yet. */}
+                {planId && !planNames[planId] && <option value={planId}>{planId.slice(0, 8)}</option>}
+                {(plans ?? []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+              </FilterSelect>
+              {statusFilter(EXECUTION_STATUSES)}
+            </div>
+            {!executions && !executionRead.error && (
+              <LoadingState layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />
+            )}
+            {executions?.rows.length === 0 && (executions.hasMore ? (
+              <EmptyState title={t('dRDashboard.executionsSearchedInPart')} />
+            ) : planId || status ? (
+              <NoMatchState object={t('dRDashboard.executionsObject')} onClearFilters={() => setFilter({ plan: '', status: '' })} />
+            ) : (
+              <EmptyState title={t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} />
+            ))}
+            {!!executions?.rows.length && (
+              <DRExecutionsTable
+                executions={executions.rows}
+                hasMore={executions.hasMore}
+                planNames={planNames}
+                onView={(execution) => openExecution(execution.id)}
+              />
+            )}
+            {executions?.hasMore && (
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p>{executions.rows.length > 0 && t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
+                  <button
+                    type="button"
+                    onClick={() => void loadMoreExecutions()}
+                    disabled={more === 'loading'}
+                    className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    {more === 'loading' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                    {t('dRDashboard.loadMore')}
+                  </button>
+                </div>
+                {more === 'nothing' && <p role="status">{t('dRDashboard.nothingInThisPart')}</p>}
+                {more === 'failed' && (
+                  <ErrorState
+                    size="sm"
+                    testId="dr-executions-more-failed"
+                    title={t('dRDashboard.moreExecutionsFailed')}
+                    onRetry={() => void loadMoreExecutions()}
+                  />
+                )}
+              </div>
+            )}
+          </StateRegion>
         )}
-      </StateRegion>
+      </div>
 
       <DRPlanEditor
         open={planEditorOpen}
@@ -373,29 +253,53 @@ function DRDashboardInner() {
       />
 
       <DRExecutionView
-        open={!!executionViewId}
-        executionId={executionViewId}
-        onClose={() => setExecutionViewId(null)}
+        open={!!address?.execution}
+        executionId={address?.execution ?? null}
+        onClose={() => openExecution(null)}
         onUpdated={refreshBehindView}
       />
+
+      {archivingPlan && (
+        <DRArchivePlanDialog
+          key={archivingPlan.id}
+          plan={archivingPlan}
+          devices={planSizes[archivingPlan.id]?.devices}
+          onClose={() => setArchivingPlan(null)}
+          onArchived={() => {
+            setArchivingPlan(null);
+            void fetchPlans();
+          }}
+        />
+      )}
 
       {executionPlan && (
         <DRExecuteDialog
           key={executionPlan.id}
           plan={executionPlan}
-          rehearsalBlockers={planSizes[executionPlan.id]?.rehearsalBlockers}
+          size={planSizes[executionPlan.id] ?? undefined}
           onClose={() => setExecutionPlan(null)}
           onStarted={(executionId) => {
             setExecutionPlan(null);
-            setActiveTab('executions');
-            window.location.hash = 'executions';
+            // Without the filters, which may leave the new run out of the list.
+            openExecution(executionId, { fresh: true });
             void fetchExecutions();
-            if (executionId) setExecutionViewId(executionId);
           }}
         />
       )}
     </div>
   );
+}
+
+/** One page per organization: rows, filters, open windows and late answers go with the one that was left. */
+function DRDashboardOfOrganization() {
+  const { orgId } = useOrgScope();
+  const [shown, setShown] = useState(orgId);
+  useEffect(() => {
+    if (shown === orgId) return;
+    forgetOrganizationInAddress();
+    setShown(orgId);
+  }, [orgId, shown]);
+  return shown === orgId ? <DRDashboardInner /> : null; // unmounts in between
 }
 
 // The dr APIs are per-organization (they 400 on an org-less request), so the
@@ -404,7 +308,7 @@ function DRDashboardInner() {
 export default function DRDashboard() {
   return (
     <OrgRequiredGate>
-      <DRDashboardInner />
+      <DRDashboardOfOrganization />
     </OrgRequiredGate>
   );
 }
