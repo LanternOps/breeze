@@ -36,7 +36,7 @@ Size is changed lines with tests; 800 is the ceiling. Release N is the first wit
 | **A1** | the filter engine, rules and groups know facts | API | **high** | A0 | 750 | N |
 | **A2** | which facts are offered; permission per family; limits | API | **high** | A0 | 700 | N |
 | **A3** | security fields for every list; the deciding measurement | API | **high** | A1 | 750 | N |
-| **A4** | OneDrive fields for every list, and announcing | API | **high** | A1 | 600 | N |
+| **A4** | OneDrive fields for every list, and announcing | API | **high** | A1 | 700 | N |
 | **A5** | security reports and escrowed keys announce changed facts | API | **high** | A0 | 450 | N |
 | **W0** | the words, in eight locales | web | normal | – | 600 | N |
 | **W1** | the shared list: column groups, columns for one visit | web | normal | – | 450 | N |
@@ -72,24 +72,24 @@ file. If a wave finds a fault in a file of another wave, that is a small PR of i
 | Wave | Owns |
 |---|---|
 | A0 | shared: new `deviceFacts/{types,security,onedrive,time,baseline,cis,index}.ts`, `index.ts`, `constants/deviceListColumns.ts`, `constants/deviceListSecurityStatus.ts`. API: new `services/deviceFacts/{types,index,changes,open,security,onedrive,time,baseline,cis}.ts` and `services/deviceFacts/ready/{index,security,onedrive,time,baseline,cis}.ts` |
-| A1 | API: new `services/filterSqlBase.ts`; `services/filterFieldCatalog.ts`, `filterEngine.ts`, `requestRule.ts`, `deviceGroupRuleValues.ts`, `deviceListQuery/filter.ts` |
+| A1 | API: new `services/filterSqlBase.ts`; `services/filterFieldCatalog.ts`, `filterEngine.ts`, `requestRule.ts`, `deviceGroupRuleValues.ts`, `deviceListQuery/filter.ts`, `deviceListQuery/projections/patch.ts` (one re-export) |
 | A2 | shared: `validators/deviceList.ts`, new `constants/deviceListLimits.ts`, `constants/index.ts`. API: new `routes/devices/queryFields.ts`, new `services/deviceListQuery/factPermissions.ts`; `routes/devices/index.ts`, `services/deviceListQuery/{scope,run,counts,export,targets}.ts`, `services/mcpCoverage.ts` |
-| A3 | API: `services/deviceFacts/security.ts`, `ready/security.ts`, `services/deviceListQuery/projections/{securityStatus,securityStatusValues}.ts` |
-| A4 | API: `services/deviceFacts/onedrive.ts`, `ready/onedrive.ts`, `projections/onedrive.ts`, the OneDrive block of `routes/agents/heartbeat.ts` |
-| A5 | API: new `services/deviceFacts/securityChanges.ts`, `routes/agents/helpers.ts`, `services/recoveryKeyEscrow.ts` |
+| A3 | API: `services/deviceFacts/security.ts` (and the shared `deviceFacts/security.ts`, only if the measurement says no), `ready/security.ts`, `services/deviceListQuery/projections/{securityStatus,securityStatusValues}.ts` |
+| A4 | API: `services/deviceFacts/onedrive.ts`, `ready/onedrive.ts`, `projections/onedrive.ts`, the OneDrive block of `routes/agents/heartbeat.ts`, `routes/agents/heartbeatTestHarness.ts` and the `heartbeat.*.test.ts` files that mock `deviceGroupJobs`, `services/deviceInstallBoundary/handlers/installState.ts` |
+| A5 | API: new `services/deviceFacts/securityChanges.ts`, `routes/agents/helpers.ts`, `services/recoveryKeyEscrow.ts`, and the integration test `agentHotPathQueryBudget` |
 | W0 | web: new `locales/*/factsSecurity.json`, `locales/*/factsOnedrive.json`, `lib/i18n/translationCoverage.test.ts` |
 | W1 | web: `components/shared/list/{types.ts,ColumnChooser.tsx,ObjectList.tsx}`, new `components/shared/list/visitColumns.ts` |
 | W2 | web: `components/devices/{DeviceFilterToolbar.tsx,DeviceGroupMenu.tsx,DeviceGroupFormDialog.tsx,listStateNotSaved.ts}`, `components/devices/list/DeviceListView.tsx`, `locales/*/devices.json` |
 | W3 | web: new `components/devices/facts/**`; `components/devices/{pageFilterFields.ts,DevicesPage.tsx}`, `components/devices/list/{DeviceListView.tsx,deviceListExport.ts}`, `locales/*/devices.json` |
 | W4 | web: `components/devices/facts/security.tsx`, `components/security/{securityDeviceList.tsx,antivirusDeviceList.tsx,AntivirusPage.tsx,FirewallPage.tsx}`, and the three tests that several pages share: `components/security/deviceBulkActions.pages.test.tsx`, `components/devices/list/deviceListExport.pages.test.ts`, `components/devices/pageFilterFieldLabels.test.tsx` |
-| W5 | web: `components/security/{EncryptionPage.tsx,PasswordPolicyPage.tsx}` |
+| W5 | web: `components/security/{EncryptionPage.tsx,PasswordPolicyPage.tsx}`, and after W4 its two tests under `components/devices/` |
 | W6 | web: `components/devices/facts/onedrive.tsx`, `components/onedrive/**` |
-| W7 | web: `components/filters/useDeviceFilterFields.ts`, `lib/executionRefusedFields.ts` |
+| W7 | web: `components/filters/useDeviceFilterFields.ts`, `components/devices/{DeviceGroupsPage.tsx,DeviceGroupFormDialog.tsx}` (the call of that hook only), `lib/executionRefusedFields.ts` |
 | D1 | `apps/docs/src/content/docs/features/{security,onedrive-helper,devices}.mdx`, `docs/agents/ui-coherence.md`, `apps/api/src/data/docsIndex.json`, `docs/release-notes/next-release-draft.md` |
 | A6 | API: `services/deviceFacts/open.ts`; `apps/docs/src/content/docs/features/device-groups.mdx`, `docsIndex.json`, `next-release-draft.md` |
 
 W2, then W3 own `DeviceListView.tsx` and `devices.json`; W3, then W4 or W6 own a file under `facts/`; A0, then A3 or A4
-own a family's API files. Each pair is in one chain, never side by side.
+own a family's API files; W2, then W7 own the group form; W4, then W5 the two shared tests. Each pair is in one chain, never side by side.
 
 ## What exists
 
@@ -144,6 +144,7 @@ export interface DeviceFactField {
   values?: readonly string[];           // enum only
   sortKey?: string;                     // absent: not sortable
   alwaysKnown?: boolean;                // has a value without a report
+  newOperators?: readonly FilterOperator[]; // servers before this release refuse them
 }
 
 export interface DeviceFactFamilyDefinition {
@@ -168,7 +169,7 @@ export interface DeviceFactsAnswer {
 ### The fields
 
 Operator sets: **B** `equals notEquals`; **U** `isNull isNotNull` ("is unknown", "is known"); **E** `equals notEquals in
-notIn`; **N** `equals notEquals greaterThan greaterThanOrEquals lessThan lessThanOrEquals`. **New** operators are bold. Each
+notIn`; **N** `equals notEquals greaterThan greaterThanOrEquals lessThan lessThanOrEquals`. **New** operators are bold, and stand in `newOperators`. Each
 field but `reported`, `kfmProtected` and `kfmFolders` has a sort key, equal to its own key.
 
 | Security (`securityStatus.`) | Type | Operators | Unknown when |
@@ -190,7 +191,9 @@ field but `reported`, `kfmProtected` and `kfmFolders` has a sort key, equal to i
 | `kfmFolders`, `kfmRedirected`, `mountedCount`, `entitledCount`, `driftCount` | number | N, **U** | null |
 | `lastReportedAt` | datetime | `withinLast notWithinLast before after isNull isNotNull`; in a group only the first two | never |
 
-U on a device without a report matches neither operator. `securityStatus.status`, `riskLevel` and the sort keys
+U on a device without a report matches neither operator. "Is not" on a yes/no, enum or text fact also finds a device that
+reported without the value, as today. **Numbers are the exception:** "is not 3" leaves out Unknown, as today; changing that
+would change old links. A3 and A4 pin both with a test. `securityStatus.status`, `riskLevel` and the sort keys
 `lastScanAt` and `definitionsUpdatedAt` stay with the projection and are no facts. The exception is
 `onedrive.lastReportedAt isNull`, which keeps its meaning "no state reported".
 
@@ -227,6 +230,8 @@ export interface DeviceFactFamilyApi {
 }
 // services/deviceFacts/index.ts
 export function deviceFactCompiler(key: string): (DeviceFactCompiler & { family: DeviceFactFamily }) | undefined;
+// Always the same object per family, built on first use: the tile counts and the list remove a read named twice by
+// identity, and a projection's own `filterReads` holds this object too.
 export function deviceFactRead(family: DeviceFactFamily): SQL | undefined;
 // services/deviceFacts/ready/index.ts — no database import, so the catalog may read it
 export function readyDeviceFactField(key: string): DeviceFactField | undefined;
@@ -260,7 +265,7 @@ and stays within `limits` from the answer.
 |---|---|
 | W0, W1, W2 | no difference: they send nothing new |
 | W3 | 404, a failed read or a family that is not named: the family's columns and filters are not offered. Saved column choices are kept. A link that filters by such a fact holds the list, with the filter shown and the existing message; it is not dropped |
-| W4, W5, W6 | the page still shows its own columns, filters, tiles and quick filters, because it always names its projection and uses keys that old servers know. "Is unknown" on number fields and "Open in Devices" are offered only when the answer names the family. If an old server refuses a filter, the list says so and keeps it |
+| W4, W5, W6 | the page still shows its own columns, filters, tiles and quick filters, because it always names its projection and uses keys that old servers know. A field's `newOperators` ("is unknown" on numbers and on "All folders protected") and "Open in Devices" are offered only when the answer names the family. If an old server refuses a filter, the list says so and keeps it |
 | W7 | group use is offered only when the answer says `group: true`, which no release before N+1 does |
 
 An old web page against a new API sees no change: every key it uses stays. **Rollback:** from N+1 to N a saved rule with a
@@ -315,6 +320,7 @@ API files yet, so no answer changes.
 | shared `constants/deviceListColumns.test.ts` | `class all takes a fact's sort key only when asked` | the new third argument; without it the answer is as before |
 | API `services/deviceFacts/index.test.ts` | `a family is ready exactly when every one of its fields has a compiler` | no half-open family |
 | API `services/deviceFacts/changes.test.ts` | `names only the changed facts`; `an unchanged report names none`; `a first report names every fact it brings` | the diff |
+| API `services/deviceFacts/index.test.ts` | `the read of a family is one object` | what the tile counts rely on |
 
 **Steps.**
 
@@ -350,8 +356,10 @@ field and two fields that share a read, because A1 merges before any real family
 | | `two conditions share one read, inside OR and nested groups too`; `a plain condition stays outside the read` | one read per device, index still usable |
 | | `every fact is refused for execution targets` | all keys of the ready families are in the denylist |
 | `services/requestRule.test.ts` | `refuses a fact in a new rule while groups are closed`; `refuses a list-only family always`; `keeps an unchanged stored rule`; `takes only a fact's group operators` | the one gate for rules |
+| | `refuses a value the fact cannot take`: `"yes"` for a yes/no, an unknown word for an enum, 1.5 for a count, an odd date | a rule that is stored can always be evaluated |
 | | `a list condition on a fact passes` | `checkRequestCondition` is not closed |
 | `services/deviceGroupRuleValues.test.ts` | `every fact and operator reads as words` | the assistant's rule text comes from the shared definition |
+| `services/deviceListQuery/counts.test.ts` (new) | `two tiles that test facts of one read join it once`, without the projection | the read is one object |
 | `services/deviceListQuery/filter.test.ts` | `a fact without its projection compiles to the same condition as with it` | one meaning |
 | Integration `deviceFactGroupSql.integration.test.ts` (new) | `each user of buildGroupSQL reads the same devices` | the six users in "What exists", with an AND, an OR and a nested rule |
 | | the caller table of "Rigor", for preview, group save and evaluation | scope is unchanged |
@@ -359,10 +367,11 @@ field and two fields that share a read, because A1 merges before any real family
 **Steps.**
 
 1. **Break the import circle first.** `projections/securityStatusValues.ts` imports `jsTrimSql` from the engine, and the engine
-   will import the facts. Move `FilterValueError` and `jsTrimSql` to `services/filterSqlBase.ts`; the engine re-exports both,
-   so no other file changes.
+   will import the facts. Move `FilterValueError` and `jsTrimSql` to `services/filterSqlBase.ts`; the engine re-exports both.
+   `countValue` in `projections/patch.ts` moves there too, because the security facts use it; `patch.ts` re-exports it.
 2. **Catalog.** `getFieldDefinition` looks in `FILTER_FIELDS`, then `readyDeviceFactField`. `getAllFilterableFields` and
-   `getFieldsByCategory` return both. The literal `FILTER_FIELDS` stays as it is: the web's parity test parses it as text.
+   `getFieldsByCategory` return both. The
+   definition is mapped once: `category: 'computed'`, copied `operators`, and `enumValues` from `values`. The literal `FILTER_FIELDS` stays as it is: the web's parity test parses it as text.
 3. **Engine.** `buildConditionSQL` asks `deviceFactCompiler` before its own column lookup. `buildGroupSQL` keeps its result for a
    rule without a shared read. With one, it wraps as `compileDeviceListFilter` does: `(SELECT <condition> FROM (SELECT 1)
    filter_row <reads>)`, with plain AND conditions left outside. Put that wrapping in one function that both use.
@@ -371,14 +380,20 @@ field and two fields that share a read, because A1 merges before any real family
    parity test reads only the quoted names of that block, so it stays green.
 5. **Rules.** `checkRequestRule` refuses a fact when `DEVICE_FACTS_GROUP_USE` is false or its family has `groupUse: false`, at any
    depth, with "Groups cannot use '<label>' yet. Remove it to save this filter." The branch for an unchanged stored rule stays
-   first. Every rule writer goes through this function: group save and preview, alert rules, deployments, software
-   deployments, automations and the assistant's tools. **Confirm** each with one test per writer.
+   first. These callers go through this function or its
+   inline-target form: group save, saved filters and their preview (`routes/filters.ts`), inline targets of deployments,
+   software deployments and automations, the assistant's `manage_groups`, and the alert list's `deviceFilter` parameter. The
+   alert list is no device list and refuses facts with the others until A6. One test per caller.
+   **Values:** for a new rule, `validateFilter` also runs the fact's compiler and turns its `FilterValueError` into the
+   refusal's text, so no rule is stored that throws at each evaluation. A stored rule skips this.
 6. **Assistant's words.** `ruleFieldKind` and the "no value" note fall back to the shared definition: type `string` reads as
-   `text`, the others by their name; every fact but an always-known one has the "no value" note.
+   `text`, the others by their name; every fact but an always-known one has a note of
+   its own: "a device that sent no report does not match", also for "is unknown". The existing "no value" note would be wrong
+   for "is not". Count facts join `INTEGER_FIELDS`.
 7. **List.** `compileDeviceListFilterParts` takes facts from the registry when the request's projections do not have the key.
 
 **Commands.** `npx vitest run src/services/filterEngine src/services/filterFieldCatalog src/services/requestRule
-src/services/deviceGroupRule src/services/deviceListQuery`; integration `deviceFactGroupSql`, `groupMembership.parity`,
+src/services/deviceGroupRule src/services/deviceListQuery src/routes/filters`; integration `deviceFactGroupSql`, `groupMembership.parity`,
 `deviceGroupSavePath`, `partnerDeviceGroupEvaluation`, `dynamicGroupMembershipMaterialization`; `pnpm pre-pr`.
 **Browser.** Nothing to see. **Release note.** None.
 
@@ -456,10 +471,11 @@ src/__tests__/mcp-coverage`; shared `src/validators/deviceList`; integration `de
    method, password policy, and both account counts. The PR says "answered" or "over the limit" per row of that table, in
    three runs, and no times.
 
-**If the measurement says no.** The wave ships the plain facts and the JSON facts that were answered, leaves the others as
-page fields, and reports. A stored value then gets a wave of its own, with a migration: a column on `security_status`, named to
-sort after the newest committed migration, idempotent, no inner `BEGIN`; its class in `CORE_TENANT_EXPORT_POLICY`; written at
-ingest; and one last pass in the next release (§4.6).
+**If the measurement says no.** A fact that was over the limit leaves the shared definition in this wave and stays a page field of
+the `securityStatus` projection, as it is today; the family is then ready with the facts that remain. The PR and the handoff
+name it, and W4 and W5 keep its column and filter on their pages. A stored value then gets a wave of its own, with a
+migration: a column on `security_status`, named to sort after the newest committed migration, idempotent, no inner `BEGIN`; its
+class in `CORE_TENANT_EXPORT_POLICY`; written at ingest; and one last pass in the next release (§4.6).
 
 **Commands.** `npx vitest run src/services/deviceFacts src/services/deviceListQuery`; integration `deviceListSecurity`,
 `deviceListExport`, `deviceListTargets`, `deviceListQuery.rls`; `pnpm pre-pr`.
@@ -480,6 +496,7 @@ encryption and password policy facts without naming a projection."
 | `services/deviceFacts/onedrive.test.ts` (new) | `takes exactly the operators of the shared definition`; `counts and folder protection take is unknown` | code and contract agree |
 | `projections/onedrive.test.ts` | `the projection uses the fact's own compile function`; `exports Not reported and Unknown` | one meaning |
 | `routes/agents/heartbeat.test.ts` | `an unchanged OneDrive state announces nothing`; `a changed one announces only that fact`; `a first state announces every fact`; `a failed write announces nothing and the heartbeat still answers` | announcing |
+| `services/deviceInstallBoundary/deviceInstallBoundary.test.ts` | `a reinstall that removes the state announces every OneDrive fact`; `without a state it announces none` | the third writer |
 | Integration `deviceListOneDriveFacts.integration.test.ts` (new) | the same four groups of cases as A3's fact suite, over the ten fields | meaning, class All, scope |
 | Integration `deviceListOneDriveQueryWork.integration.test.ts` | `a group's rule reads each state once` | the plan's work |
 
@@ -487,16 +504,17 @@ encryption and password policy facts without naming a projection."
 
 1. Move compile functions and read to `services/deviceFacts/onedrive.ts`, as in A3. `kfmProtected` and the five counts take U.
 2. Heartbeat: inside the existing `withDbTransaction`, lock the device's state row (`SELECT … FOR UPDATE`), read the facts, write,
-   read again. After the transaction succeeded, announce the changed keys with `requestDeviceGroupReevaluation`, the function
-   this file already uses. The lock makes two reports of one device follow each other. **Confirm** that the announcement is
-   sent only after the state is committed; if not, use the after-commit function.
+   read again. After it succeeded, announce the changed keys with `requestDeviceGroupReevaluationAfterCommit`: this inner
+   transaction is a savepoint of the request's own, so its end is not yet the commit. The lock makes two reports of one
+   device follow each other. The test harness and the heartbeat tests that mock `deviceGroupJobs` get this function.
+   `installState.ts` deletes the state when a device is reinstalled: announce every OneDrive fact there, also after commit.
 3. `lastReportedAt` changes with every report. Announce it only with a first report: a group's rule on it is always "within the
    last" or "not within the last", which the time sweep reads.
 4. `exportEmpty` as in A3. Turn on `ready/onedrive.ts`.
 5. Measure as in A3, step 5: each field alone, and all counts together. OneDrive uses plain columns.
 
 **Commands.** `npx vitest run src/services/deviceFacts src/services/deviceListQuery/projections/onedrive
-src/routes/agents/heartbeat`; integration `deviceListOneDrive`, `deviceListQuery.rls`; `pnpm pre-pr`.
+src/routes/agents/heartbeat src/services/deviceInstallBoundary`; integration `deviceListOneDrive`, `agentHotPathQueryBudget`, `deviceListQuery.rls`; `pnpm pre-pr`.
 **Browser.** Nothing until W6. **Release note.** "The device list API can filter by OneDrive facts without naming a projection."
 
 ## A5 — Security reports announce changed facts
@@ -526,12 +544,17 @@ unchanged report costs nothing. **API, high. After:** A0.
 2. `upsertSecurityStatusForDevice` runs its upsert through it. It is the only writer of the table, so both callers (the report
    route and the command result) are covered.
 3. `escrowRecoveryKeys` compares "has an active key" before and after, and announces `securityStatus.recoveryKeyEscrowed`.
-4. Without a changed fact nothing is queued. The log names fields only, never a value.
+4. `agentHotPathQueryBudget.integration.test.ts` pins the statements of `PUT /agents/:id/security/status` exactly. The lock and the
+   two reads raise it: set the new number with its reason in the comment, as the entries beside it do. Read the lock and
+   the first values in one statement if that is simple.
+5. A first report has no row to lock. Two first reports at once may both announce; the end state is the same.
+6. Without a changed fact nothing is queued. The log names fields only, never a value.
 
 If A5 merges before A1 and A3, no group can use these keys yet and no group overlaps them: harmless.
 
 **Commands.** `npx vitest run src/routes/agents/helpers src/routes/agents/security src/services/recoveryKeyEscrow
-src/services/deviceFacts`; integration `securityFactReevaluation`, `deviceGroupReevaluationMerge`; `pnpm pre-pr`.
+src/services/deviceFacts`; integration `securityFactReevaluation`, `deviceGroupReevaluationMerge`,
+`agentHotPathQueryBudget`; `pnpm pre-pr`.
 **Browser.** Nothing to see. **Release note.** None.
 
 ## W0 — The words
@@ -571,7 +594,7 @@ without changing what a person saved. **Web, normal. After:** nothing. **Against
 | File | Test | Proves |
 |---|---|---|
 | `ColumnChooser.test.tsx` | `lists grouped columns under their heading, after the ungrouped ones`; `a search shows only groups with a match`; `without groups the panel is as before`; `Tab, Escape and focus after a tick work across groups` | layout and keyboard |
-| `visitColumns.test.ts` (new) | `adds the visit's columns after the saved ones`; `unticking one hides it for this visit only`; `ticking another column saves that one alone`; `an unknown id is ignored` | the overlay |
+| `visitColumns.test.ts` (new) | `adds the visit's columns after the saved ones`; `unticking one hides it for this visit only`; `it has no move buttons`; `ticking another column saves that one alone`; `an unknown id is ignored` | the overlay |
 | `ObjectList.test.tsx` | `columns of the visit are drawn, asked for and exported, and nothing is saved`; `Reset clears the visit's choice too` | the whole list |
 
 **Steps.**
@@ -579,7 +602,8 @@ without changing what a person saved. **Web, normal. After:** nothing. **Against
 1. `ListColumn.chooserGroup` and `ColumnChooserItem.group`. "Shown" stays one group in the person's order; only the hidden rest
    is grouped, each group with its heading and `role="group"`. An unavailable column keeps its reason.
 2. `visitColumns.ts`: a pure function and a small hook that lay the visit's ids over `useListPreferences`. A tick on a visit
-   column changes the overlay; any other tick goes to the preferences.
+   column changes the overlay; any other tick goes to the preferences. A visit column cannot be moved: it has no move buttons,
+   and stands after the saved ones.
 3. `ObjectList` takes `visitColumns` and passes the effective visible set to the table, the chooser and `state.columns`.
 
 **Commands.** `npx vitest run src/components/shared/list`; `pnpm pre-pr`.
@@ -600,7 +624,8 @@ phone width too. **Release note.** None.
 |---|---|
 | `the rule is the page's filter and the person's` | `combinePresetFilter`, page first |
 | `the dialog shows both parts` | nothing hidden is saved |
-| `saving is off when the page's filter cannot be a rule, and names it` | a page field in the preset, or a list fixed to a group by scope |
+| `saving is off when the page's filter cannot be a rule, and names it` | `/onedrive` ("has reported"), a fleet finding's members (`fleetFinding.member`), a software title's devices, and a list fixed to a group by scope |
+| `saving is off while the address names a group (group=)` | the list is narrower than its filter |
 | `saving is off while a search is typed`, `… while the class is Network or Manual`, each naming what to remove | no wider group |
 | `class All and Agent do not block`: a group holds agent devices only | no needless block |
 | `sort, columns and page size are still listed as not saved` | unchanged |
@@ -612,10 +637,13 @@ phone width too. **Release note.** None.
    reasons for `ruleBlockedReason`, first match wins: page fields in the person's filter; the page's own filter cannot be a
    rule ("This page's own filter '<name>' cannot be saved in a group."); search ("Remove the search text to save this filter as
    a group."); class; the list is still loading.
-2. `DeviceListView` builds `pageRule` from `preset`: `filter: null` when it names a page field, or when `scopeGroupIds` limits the
-   list outside its filter. A removable preset counts like any other while it is on.
+2. `DeviceListView` builds `pageRule` from `preset`: `filter` only when **every** field in it, at any depth, is in the device
+   catalog or is `custom.*`; else null. Do not ask `usesPageFields`: it knows only the fields a page offers, and several pages
+   lock a field they do not offer. It is null too when `scopeGroupIds` or the address's `group=` limits the list outside its
+   filter. A removable preset counts like any other while it is on.
 3. "Save as group" is offered on a page with only its own filter. "New group" keeps starting empty when there is no rule.
-4. Remove the preset, search and class entries from `listStateNotSaved.ts`; they now block or are saved.
+4. Remove the search and class entries from `listStateNotSaved.ts`, and the page filter's name from `openGroupDialog` in the
+   toolbar; they now block or are saved.
 5. The three new sentences in `devices.json`, in eight locales.
 
 **Commands.** `npx vitest run src/components/devices/DeviceFilterToolbar src/components/devices/DeviceGroup
@@ -644,6 +672,9 @@ contract" (A2); tests mock it. **Against an old API:** see "Upgrade".
 | `facts/useDeviceFacts.test.ts` | `404, 500, a network error and an odd body all mean no facts`; `one request per signed-in user and page load, shared by lists` | the answer |
 | `facts/factRequest.test.ts` | `no projection until a fact is shown, sorted by or filtered by`; `never more projections than the limit, with a reason on the column`; `the page's own include is never duplicated or dropped`; `fields left out of the answer are not offered` | the request |
 | `list/DeviceListView.facts.test.tsx` | `show=<family> switches the default columns on and saves nothing`; `a link with a fact the server does not know holds the list and keeps the filter`; `a saved column of an unknown family is kept`; `the list waits for the answer only when the address or the saved columns name a fact`; `class All: fact sorts follow limits.classAllSort` | the list |
+| | `a page that passes the same column or field itself wins, and nothing is listed twice` | W5's pages between W4 and W5 |
+| | `"Open in Devices" is hidden while the page's filter names a fact the server did not offer` | W6 on an old server |
+| | `newOperators are offered only when the server names the family` | an old server refuses them |
 | | `a list of static rows, quarantined devices and review lists offer no facts` | only full device lists |
 | `list/deviceListExport.test.ts` | `columns above the limit are left out and named` | the existing notice |
 
@@ -659,10 +690,12 @@ contract" (A2); tests mock it. **Against an old API:** see "Upgrade".
    label from the family's locale file. `sortDisabledReason` stays for class All until `classAllSort` is true. Rows, "all
    matching" and export use the same built query.
 4. `pageFilterFields.ts`: an entry can say `inRules: true`. `usesPageFields` skips those, so in N+1 a fact is saved in a group and
-   counted by the preview, and in N it is not.
+   counted by the preview, and in N it is not. W2's test of the page's own filter takes such a fact as a rule field too.
 5. `ownFacts` (add it to the `Pick` of `HostedDeviceListProps`): the page's own family is offered without an answer, its projection
    is always included, and the page's columns are the family's. "Open in Devices" also shows for such a page when the
-   server names the family; its link carries the filters, `class=agent` and `show=<family>`.
+   server names the family; its link carries the filters, `class=agent` and `show=<family>`. On any page the link is hidden while
+   the page's own filter names a fact the server did not offer. `newOperators` are left out of the fields until the server
+   names the family. If a page passes a column or field that the family has as well, the page's one is used.
 6. `cells.tsx`: `Pill`, `NotReported`, `Unknown`, `CountValue`, moved from `security/securityDeviceList.tsx` in W4. Until then
    both exist.
 7. `show=` is read with `parseHashGrammar` under the list's hash prefix and stays in the address, so a copied link works.
@@ -719,11 +752,13 @@ order and sort survive`; `the drawer opens from the same action and recovery key
 account count of 0, Unknown and Not reported look different`; `"is unknown" on an account count is offered only when the server
 names the family`; `Open in Devices carries filters and show=security`.
 
-**Steps.** Replace `encryptionColumns`, the password policy columns and both field lists by `ownFacts`. Keep list ids, default
+**Steps.** Replace `encryptionColumns`, the password policy columns and both field lists by `ownFacts`. `deviceListExport.pages.test.ts` and
+`pageFilterFieldLabels.test.tsx` import what goes: point them at the family, with the same expectations. Keep list ids, default
 columns, quick filters, tiles and page actions. Remove what `securityDeviceList.tsx` only exported for these two pages in a
 follow-up, not here: W4 owns that file.
 
-**Commands.** `npx vitest run src/components/security`; `pnpm pre-pr`.
+**Commands.** `npx vitest run src/components/security src/components/devices/list/deviceListExport
+src/components/devices/pageFilterFieldLabels`; `pnpm pre-pr`.
 **Browser.** On each page: an old link, each tile, the drawer, a bulk action on two ticked devices, "Open in Devices" with the same
 number, reload, Back. **Release note.** "The Encryption and Password policy pages say Unknown and Not reported apart."
 
@@ -760,14 +795,17 @@ list."
 nothing changes. **Web, normal. After:** W3. **Builds against** `group` in the answer (A2, turned on by A6).
 **Against an old API:** no fact is offered.
 
-**Must not touch.** `FilterBuilder.tsx`, `DeviceGroupFormDialog.tsx`, `facts/**`, `filterFields.ts`. The pickers for scripts and
+**Must not touch.** `FilterBuilder.tsx`, `facts/**`, `filterFields.ts`. The pickers for scripts and
 deployments keep the plain catalog: these facts cannot decide where something runs.
 
 **Tests first.** `filters/useDeviceFilterFields.test.ts`: `offers a family only when the server says group`; `offers only the group
-operators`; `a stored rule keeps its field's name while groups are closed`. `lib/executionRefusedFields.test.ts`: `every fact is
+operators`; `a stored rule keeps its field's name while groups are closed, and a new
+group is not offered that field`. `lib/executionRefusedFields.test.ts`: `every fact is
 refused for execution`; the parity test compares the quoted names plus `DEVICE_FACT_KEYS` on both sides.
 
-**Steps.** `useDeviceFilterFields` adds the facts of families with `group: true`, with labels from the family's locale file.
+**Steps.** `useDeviceFilterFields` adds the facts of families with `group: true`, with labels from the family's locale file. It takes
+`alsoName`, a rule: the facts that this rule already holds are added too, whatever the server says, so a stored rule keeps its
+names. The groups page passes the rules of its cards, the form the rule it edits; a new group's form passes none.
 `EXECUTION_REFUSED_FIELDS` adds `DEVICE_FACT_KEYS`, so a picker disables such a group and says why; a reviewed group still works.
 
 **Commands.** `npx vitest run src/components/filters src/lib/executionRefusedFields src/components/devices/DeviceGroup`; `pnpm
