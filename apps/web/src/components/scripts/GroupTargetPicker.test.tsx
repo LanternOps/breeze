@@ -232,6 +232,51 @@ describe('GroupTargetPicker', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url === '/device-groups/g-static/devices')).toHaveLength(1);
   });
 
+  it('counts no more offline devices than the run takes', async () => {
+    const onSummary = vi.fn();
+    installFetch({ preview: { count: 0, previewDigest: null } });
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-dyn'));
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({
+      status: 'ready', uniqueDevices: 0, compatibleDevices: 0, offlineCompatible: 0,
+    }));
+  });
+
+  it('reads both again with one press when the number and a member list failed', async () => {
+    const onSummary = vi.fn();
+    installFetch();
+    const base = fetchMock.getMockImplementation()!;
+    let fail = true;
+    fetchMock.mockImplementation(async (url, init) =>
+      fail && url !== '/device-groups' ? respond({ error: 'boom' }, 500) : base(url, init));
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-static'));
+    const retry = await screen.findByTestId('group-summary-retry');
+    fail = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', uniqueDevices: 2 }));
+  });
+
+  it('reads a failed group again when it was not ticked during the retry', async () => {
+    const onSummary = vi.fn();
+    installFetch();
+    const base = fetchMock.getMockImplementation()!;
+    let fail = true;
+    fetchMock.mockImplementation(async (url, init) =>
+      fail && /^\/device-groups\/.+\/devices$/.test(url) ? respond({ error: 'boom' }, 500) : base(url, init));
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-static'));
+    fireEvent.click(screen.getByTestId('group-checkbox-g-dyn'));
+    await screen.findByTestId('group-summary-error');
+    fireEvent.click(screen.getByTestId('group-checkbox-g-dyn'));
+    const retry = await screen.findByTestId('group-summary-retry');
+    fail = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(lastSummary(onSummary).status).toBe('ready'));
+    fireEvent.click(screen.getByTestId('group-checkbox-g-dyn'));
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', uniqueDevices: 4 }));
+  });
+
   it('says how many devices are at sites without access', async () => {
     installFetch({ preview: { outsideSites: 3 } });
     render(<Harness />);

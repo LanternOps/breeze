@@ -159,13 +159,13 @@ export default function GroupTargetPicker({
 
   const retryCount = useCallback(() => {
     if (previewStatus === 'error') retryPreview();
-    if (!selectedIds.some((id) => members[id] === 'error')) return;
-    for (const id of selectedIds) {
-      if (members[id] === 'error') requested.current.delete(id);
-    }
+    // Every failed list, also of a group no longer ticked: it is read when ticked again.
+    const failed = Object.keys(members).filter((id) => members[id] === 'error');
+    if (failed.length === 0) return;
+    for (const id of failed) requested.current.delete(id);
     setMembers((prev) => Object.fromEntries(Object.entries(prev).filter(([, v]) => v !== 'error')));
     setMembersReloadKey((k) => k + 1);
-  }, [members, previewStatus, retryPreview, selectedIds]);
+  }, [members, previewStatus, retryPreview]);
 
   const groupNames = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
   const chosenGroups = useMemo(
