@@ -523,10 +523,16 @@ describe('a schedule whose entry alone was lost', () => {
 });
 
 describe('a schedule that never worked', () => {
-  // `cronFromEnv` lets an operator set these. The first is no date at all; the
-  // second is well-formed, but the months have 30 days, so BullMQ finds no run.
-  const NO_SUCH_DATE = { pattern: '0 0 30 2 *' };
-  const NEVER_RUNS = { pattern: '0 0 31 4,6 *' };
+  // No year has this date, so BullMQ rejects it. `cronFromEnv` replaces an
+  // operator schedule like this one before it gets here.
+  const NO_SUCH_DATE = { pattern: '0 0 31 4,6 *' };
+  // It ends months before its first run, so BullMQ takes it and finds no run.
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const firstRun = new Date(Date.now() + 180 * DAY_MS);
+  const NEVER_RUNS = {
+    pattern: `0 0 ${firstRun.getUTCDate()} ${firstRun.getUTCMonth() + 1} *`,
+    endDate: new Date(Date.now() + DAY_MS),
+  };
 
   it('fails its worker as before when BullMQ rejects it, and neither readiness nor the process', async () => {
     const endProcess = vi.fn();
