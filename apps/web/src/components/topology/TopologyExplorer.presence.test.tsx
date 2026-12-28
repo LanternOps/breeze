@@ -56,7 +56,7 @@ it('reaches a visitor through the keyboard-equivalent list, with its text altern
   expect(row.closest('tr')).toHaveTextContent('Visiting device, assigned to Main Office');
   await userEvent.click(row);
   const inspector = await screen.findByTestId('topology-inspector');
-  expect(within(inspector).getByRole('heading', { name: 'LAPTOP-LOV-01' })).toHaveFocus();
+  await waitFor(() => expect(within(inspector).getByRole('heading', { name: 'LAPTOP-LOV-01' })).toHaveFocus());
   expect(within(inspector).getByText("Assigned to Main Office. Reports Lakeside's network 10.1.5.0/24 via 10.1.5.1. The gateway matches Lakeside's devices.")).toBeVisible();
   expect(within(inspector).queryByTestId('topology-diagnose')).toBeNull();
   expect(within(inspector).queryByTestId('topology-pin')).toBeNull();

@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from 'react';
 import { SearchX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '../../../lib/samePageHashClick';
 import { STATE_BUTTON } from './stateButton';
 
 export interface NotFoundStateProps {
@@ -25,7 +26,7 @@ export function NotFoundState({ object, homeHref, homeLabel, detail, testId = 'n
       <div className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
         {detail ?? <p>{t('stateParts.notFound.description')}</p>}
       </div>
-      <a href={homeHref} className={`${STATE_BUTTON} mt-4`} data-testid={`${testId}-home`}>
+      <a href={homeHref} onClick={(event) => claimSamePageHashClick(event)} className={`${STATE_BUTTON} mt-4`} data-testid={`${testId}-home`}>
         {homeLabel ?? t('stateParts.notFound.home')}
       </a>
     </div>

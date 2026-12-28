@@ -114,5 +114,11 @@
   "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Diese Person besitzt aktive Service Principals. Deaktivieren Sie sie, bevor Sie diese Person verschieben.",
   "USER_MOVE_NOT_ACTIVE": "Nur ein aktives Konto kann verschoben werden.",
   "USER_MOVE_NO_SIGN_IN": "Diese Person hat kein Passwort und die Organisation keinen aktiven SSO-Anbieter, daher könnte sie sich nach dem Verschieben nicht anmelden.",
-  "USER_MOVE_OUTRANKED": "Sie können niemanden verschieben, dessen Rolle über Ihrer liegt."
+  "USER_MOVE_OUTRANKED": "Sie können niemanden verschieben, dessen Rolle über Ihrer liegt.",
+  "ALREADY_EMAILED": "Diese Rechnung wurde bereits per E-Mail gesendet. Verwenden Sie „Erneut senden“, um sie noch einmal zu senden.",
+  "EMAIL_IN_PROGRESS": "Breeze sendet diese Rechnung gerade per E-Mail. Es wurde nichts erneut gesendet. Sehen Sie in einer Minute noch einmal nach.",
+  "EMAIL_REFUSED": "Der Mailserver hat die E-Mail abgelehnt. Es wurde nichts gesendet.",
+  "EMAIL_REFUSED_RETRYING": "Der Mailserver hat die E-Mail abgelehnt. Es wurde nichts gesendet. Breeze versucht weiter, sie an den Rechnungskontakt zu senden.",
+  "EMAIL_UNCONFIRMED": "Der Mailserver hat die E-Mail nicht bestätigt. Der Kunde hat sie möglicherweise erhalten. Prüfen Sie das, bevor Sie sie erneut senden.",
+  "EMAIL_NOT_RECORDED": "Die E-Mail wurde gesendet, aber Breeze konnte das nicht festhalten. Senden Sie sie nicht erneut."
 }

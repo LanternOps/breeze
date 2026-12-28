@@ -16,6 +16,7 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { EmptyState } from '../shared/EmptyState';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { ObjectList, parseListHash, type ListColumn, type ListSource } from '../shared/list';
 import type { ListLoadError, ListQueryState } from '../shared/list/types';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -24,8 +25,10 @@ import { ScopeBadge } from '../shared/ScopeBadge';
 import { BuiltInBadge } from './BuiltInBadge';
 import { Switch } from '../pam/ui';
 import AlertsTabStrip from '../alerts/AlertsTabStrip';
+import { TabIntro } from '../shared/TabIntro';
 import RecommendedMonitors from './RecommendedMonitors';
 import MonitorFilterBar from './MonitorFilterBar';
+import MonitorPoliciesDialog from './MonitorPoliciesDialog';
 import { useMonitorListActions, type MonitorRow } from './monitorListActions';
 import { hashAcrossOrgSwitch, hashForView, matchesMonitor, monitorFilterSupports, viewFromHash, type MonitorsView } from './monitorFilterQuery';
 import { useMonitorQuery } from './useMonitorQuery';
@@ -191,14 +194,13 @@ export default function MonitorsListPage() {
       written(row.id);
       // The row goes with the next read: say which one, and why.
       const state = parseListHash(window.location.hash);
-      if (matches(row, state) && !matches({ ...row, enabled: !row.enabled }, state)) {
-        showToast({
-          type: 'success',
-          message: row.enabled
-            ? t('monitoring:monitorFilters.leftDisabled', { name: row.name })
-            : t('monitoring:monitorFilters.leftEnabled', { name: row.name }),
-        });
-      }
+      const leaves = matches(row, state) && !matches({ ...row, enabled: !row.enabled }, state);
+      showToast({
+        type: 'success',
+        message: leaves
+          ? row.enabled ? t('monitoring:monitorFilters.leftDisabled', { name: row.name }) : t('monitoring:monitorFilters.leftEnabled', { name: row.name })
+          : row.enabled ? t('monitoring:list.switchedOff', { name: row.name }) : t('monitoring:list.switchedOn', { name: row.name }),
+      });
       void fetchMonitors();
     } catch (err) {
       end(row.id);
@@ -207,12 +209,20 @@ export default function MonitorsListPage() {
   };
 
   const renderName = (row: MonitorRow) => (
+    <a href={`/alerts/monitors/${encodeURIComponent(row.id)}`} className={ENTITY_LINK_CLASS}>{row.name}</a>
+  );
+
+  const [policiesOf, setPoliciesOf] = useState<MonitorRow | null>(null);
+  const renderDeployedTo = (row: MonitorRow) => (row.attachmentCount ?? 0) === 0 ? deployedToLabel(row) : (
     <button
       type="button"
-      onClick={() => void navigateTo(`/alerts/monitors/${row.id}`)}
-      className="text-left text-primary hover:underline"
+      onClick={() => setPoliciesOf(row)}
+      aria-haspopup="dialog"
+      aria-label={`${deployedToLabel(row)}: ${row.name}`}
+      data-testid={`monitors-list-policies-${row.id}`}
+      className={`${ENTITY_LINK_CLASS} text-left`}
     >
-      {row.name}
+      {deployedToLabel(row)}
     </button>
   );
 
@@ -260,7 +270,7 @@ export default function MonitorsListPage() {
       {
         id: 'deployedTo',
         label: t('monitoring:list.columns.deployedTo'),
-        cell: deployedToLabel,
+        cell: renderDeployedTo,
         sortKey: 'deployedTo',
         exportValue: (row) => row.attachmentCount ?? 0,
       },
@@ -268,7 +278,7 @@ export default function MonitorsListPage() {
         id: 'owner',
         label: t('monitoring:list.columns.owner'),
         cell: (row) => (
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex max-w-40 flex-wrap items-center gap-1.5 xl:max-w-72">
             <ScopeBadge
               orgId={row.orgId}
               partnerId={row.partnerId}
@@ -290,26 +300,22 @@ export default function MonitorsListPage() {
     [rows, loading, awaitsNames, error, refresh, supports, matches],
   );
 
+  const newMonitor = (testId: string) => (
+    <a
+      href="/alerts/monitors/new"
+      data-testid={testId}
+      className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+    >
+      <Plus className="h-4 w-4" />
+      {t('monitoring:list.new')}
+    </a>
+  );
   const panel = { role: 'tabpanel', id: overflowPanelId(view, VIEW_TAB), 'aria-labelledby': overflowTabId(view, VIEW_TAB) };
 
   return (
     <div ref={pageRef} className="space-y-6" data-testid="monitors-list-page">
       <AlertsTabStrip currentPath="/alerts/monitors" />
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('monitoring:list.title')}</h1>
-          <p className="text-muted-foreground">{t('monitoring:list.description')}</p>
-        </div>
-        {canWrite && <button
-          type="button"
-          data-testid="monitors-list-new"
-          onClick={() => void navigateTo('/alerts/monitors/new')}
-          className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('monitoring:list.new')}
-        </button>}
-      </div>
+      <TabIntro actions={canWrite && newMonitor('monitors-list-new')}>{t('monitoring:list.description')}</TabIntro>
 
       <div id="lifecycle">
         <LifecycleDefaultsCard />
@@ -345,6 +351,7 @@ export default function MonitorsListPage() {
           <ObjectList<MonitorRow, never>
             listId="monitors"
             label={t('monitoring:list.title')}
+            object={t('common:stateParts.objects.monitors')}
             columns={columns}
             defaultColumns={DEFAULT_COLUMNS}
             source={source}
@@ -370,15 +377,7 @@ export default function MonitorsListPage() {
                   description={t('monitoring:list.emptyDescription')}
                   testId="monitors-list-empty"
                   action={canWrite && (
-                    <button
-                      type="button"
-                      data-testid="monitors-list-empty-new"
-                      onClick={() => void navigateTo('/alerts/monitors/new')}
-                      className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-                    >
-                      <Plus className="h-4 w-4" />
-                      {t('monitoring:list.new')}
-                    </button>
+                    newMonitor('monitors-list-empty-new')
                   )}
                 />
               ),
@@ -393,6 +392,7 @@ export default function MonitorsListPage() {
 
       <ConversionLedger orgId={currentOrgId ?? undefined} revision={ledgerRevision} onChanged={() => void fetchMonitors()} />
 
+      {policiesOf && <MonitorPoliciesDialog monitor={policiesOf} onClose={() => setPoliciesOf(null)} />}
       {element}
     </div>
   );

@@ -17,6 +17,8 @@ interface InheritedFieldProps {
   inheritedSource: string;
   disabled?: boolean;
   type?: 'text' | 'number';
+  /** The keyboard a phone offers, for a number kept in a text field. */
+  inputMode?: 'decimal' | 'numeric';
   min?: number;
   max?: number;
   step?: string;
@@ -51,6 +53,7 @@ export default function InheritedField({
   inheritedSource,
   disabled,
   type = 'text',
+  inputMode,
   min,
   max,
   step,
@@ -75,6 +78,7 @@ export default function InheritedField({
       <input
         id={id}
         type={type}
+        inputMode={inputMode}
         min={min}
         max={max}
         step={step}

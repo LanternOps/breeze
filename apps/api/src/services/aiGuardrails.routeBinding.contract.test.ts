@@ -676,6 +676,7 @@ const BINDINGS: readonly Binding[] = [
 
   // §2.5 — report generation is an EXPORT, not a report read.
   { tool: 'generate_report', action: 'generate', routeFile: 'reports/generate.ts', method: 'post', path: '/generate' },
+  { tool: 'generate_report', action: 'data', routeFile: 'reports/data.ts', method: 'get', path: '/data/device-inventory' },
 
   // §2.5 — the vault cluster: reads are organizations:read, configure WRITES.
   { tool: 'query_vaults', routeFile: 'backup/vault.ts', method: 'get', path: '/' },
@@ -831,6 +832,15 @@ const BINDINGS: readonly Binding[] = [
     },
   },
   { tool: 'manage_billing_catalog', action: 'archive_item', routeFile: 'catalog/catalog.ts', method: 'post', path: '/:id/archive' },
+  { tool: 'manage_dns_policy', action: 'add_block', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_dns_policy', action: 'remove_block', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_dns_policy', action: 'add_allow', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_dns_policy', action: 'remove_allow', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_invoices', action: 'create_pay_link', routeFile: 'invoices/stripe.ts', method: 'post', path: '/:id/pay-link' },
+  { tool: 'detect_log_correlations', routeFile: 'logs.ts', method: 'post', path: '/correlation/detect' },
+  { tool: 'ioc_hunt', action: 'preview_sweep', routeFile: 'security/sweeps.ts', method: 'post', path: '/sweeps/preview' },
+  { tool: 'disk_cleanup', action: 'preview', routeFile: 'devices/filesystem.ts', method: 'post', path: '/:id/filesystem/cleanup-preview' },
+  { tool: 'send_deployment_invites', routeFile: 'enrollmentKeys.ts', method: 'post', path: '/:id/installer-link' },
   { tool: 'test_webhook', routeFile: 'webhooks.ts', method: 'post', path: '/:id/test' },
   // Full-control W04 (#6758) — every write action of the security / incident /
   // device-operation tools is bound to the route it mirrors (spec #6096/#6110:
@@ -1352,10 +1362,19 @@ const MFA_GATE_REVIEWED_EXCEPTIONS: ReadonlyArray<{ key: string; reason: string 
   { key: 'manage_support_sessions.list', reason: ROUTER_MFA_READ_OWNER_DECISION },
   { key: 'manage_support_sessions.get', reason: ROUTER_MFA_READ_OWNER_DECISION },
   { key: 'list_remote_sessions', reason: LIVE_READ_OWNER_DECISION },
+  // Stored data, not a live read.
+  {
+    key: 'disk_cleanup.preview',
+    reason: 'Reads the stored scan and records a preview run; sends nothing to the device. Gating it would remove the preview from MCP.',
+  },
   // Writes left to the owner.
   {
     key: 'create_incident',
     reason: 'OWNER DECISION: step 1 of the documented breeze-incident-kickoff MCP prompt (mcpGuidance.ts), which has no MFA-capable alternative over MCP; enrolling it would also drop the tool from tools/list.',
+  },
+  {
+    key: 'detect_log_correlations',
+    reason: 'OWNER DECISION: read-only log search whose route requires MFA; gating it would remove it from MCP. Reviewed 2026-12-27: stays available over MCP.',
   },
   {
     key: 'manage_notification_channels.test',

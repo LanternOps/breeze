@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ChangeSiteModal, { type ChangeSiteSubject } from './ChangeSiteModal';
@@ -117,6 +118,20 @@ describe('ChangeSiteModal', () => {
         body: JSON.stringify({ siteId: 'site-b', expectedSiteId: 'site-a' }),
       })
     );
+  });
+
+  it('stays open on Escape while its request is under way', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeJsonResponse({ data: [SITE_A, SITE_B] }))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<ChangeSiteModal device={device} isOpen onClose={onClose} onSaved={vi.fn()} />);
+    await user.selectOptions(await screen.findByLabelText(/new site/i), 'site-b');
+    await user.click(screen.getByRole('button', { name: /move device/i }));
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('surfaces API error to the user and does not close', async () => {

@@ -226,6 +226,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  // Save on a document as it is stored sends nothing, and says so.
+  const [nothingToSave, setNothingToSave] = useState(false);
   // Why Save refused the target's filter (#14360); cleared on the next edit.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   // Save was held because the triggers list marks a trigger or the quiet period invalid; cleared on the next edit.
@@ -249,6 +251,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     window.location.hash = id;
     setTab(id);
   };
+
+  // True only of the document that Save was pressed on, not after an edit, also one taken back, or a reload.
+  useEffect(() => setNothingToSave(false), [editor?.text, loadedState.flow]);
 
   // Load (and Reload, after a conflict or a disable): replaces the document with the stored one.
   useEffect(() => {
@@ -370,12 +375,13 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     : [];
 
   /** Save the document as it is (form-compiled or typed). Returns the saved flow, or null on failure. */
-  const persist = async (): Promise<{ flow: FlowDetailDto; created: boolean } | null> => {
+  const persist = async (): Promise<{ flow: FlowDetailDto; created: boolean; unchanged?: true } | null> => {
     if (!parsed.ok) return null;
     if (isNew && createdIdRef.current !== null) return null;
     const document = parsed.value as Record<string, unknown>;
     const sentText = editor.text;
-    if (!isNew && flow && !dirty) return { flow, created: false };
+    setNothingToSave(false);
+    if (!isNew && flow && !dirty) return { flow, created: false, unchanged: true };
     setSaving(true);
     setSaveError(null);
     setSavedNotice(false);
@@ -423,6 +429,11 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     }
     setBusy(false);
     if (!result) return;
+    if (result.unchanged) {
+      setSavedNotice(false);
+      setNothingToSave(true);
+      return;
+    }
     setSavedNotice(true);
     setSavedThisSession(true);
   };
@@ -447,13 +458,15 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       if (err instanceof ActionError && err.status === 401) return;
       // The save itself succeeded (and was toasted); only opening the dialog failed.
       console.error('[FlowEditorPage] could not reload the flow to open the enable dialog', err);
-      showToast({ type: 'error', message: t('flowEditor.enableOpenFailed') });
+      showToast({ type: 'error', message: result.unchanged ? t('flowEditor.enableNotOpened') : t('flowEditor.enableOpenFailed') });
       if (result.created) {
         setLeaveTo(`/flows/${result.flow.id}/edit`);
         return; // leaving: stay busy
       }
-      setSavedNotice(true);
-      setSavedThisSession(true);
+      if (!result.unchanged) {
+        setSavedNotice(true);
+        setSavedThisSession(true);
+      }
     }
     setBusy(false);
   };
@@ -747,6 +760,10 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         </div>
       )}
 
+      {/* Always here, so that a screen reader reads the text when it appears. */}
+      <div role="status" className={nothingToSave ? 'text-sm text-muted-foreground' : 'sr-only'} data-testid="flow-editor-unchanged-region">
+        {nothingToSave && <p data-testid="flow-editor-unchanged">{t('flowEditor.nothingChanged')}</p>}
+      </div>
       {savedNotice && !showWebhookNext && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{flow?.status === 'draft' ? t('toast.draftSaved') : t('toast.saved')}</p>
       )}

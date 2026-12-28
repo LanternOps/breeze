@@ -236,9 +236,11 @@ describe('POST /devices/query: the work of a patch sort and a patch filter', () 
       'patch.lastScannedAt', 'patch.lastInstalledAt', 'patch.lastActivity']) {
       const { page } = await listPlans(f, { sort: { key, dir: 'desc' } });
       // The page's `installable` (#14586) reads its devices' pending rows once more, and its `compliant` one row
-      // of each device: that it was scanned.
+      // of each device: that it was scanned. The pass over a device's install attempts reads its pending rows too,
+      // for a device that has an attempt (#15466). How many of those are on the page differs from run to run: all
+      // devices tie on these keys, and ties fall to the random device id.
       misses.push(...over(`${key} patch rows`, rowsRead(page, 'device_patches'),
-        (DEVICES + 3) * ROWS_PER_DEVICE + PAGE_ROWS + PAGE_PENDING + PAGE_SIZE));
+        (DEVICES + 3) * ROWS_PER_DEVICE + PAGE_ROWS + 2 * PAGE_PENDING + PAGE_SIZE));
       misses.push(...over(`${key} aggregates`, aggregateRuns(page), DEVICES / 2));
       // Whether a device was scanned is read for the page's devices, not for every matching one.
       expect(scanEvidenceRuns(page), key).toBe(PAGE_SIZE);

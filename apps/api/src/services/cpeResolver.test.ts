@@ -385,6 +385,60 @@ describe('resolve - Layer B (token) + guardrails', () => {
     expect(r.confidence).toBe('none');
   });
 
+  describe('GUARDRAIL: the installed name must have at least half of the product name (#14493)', () => {
+    const msrcProduct = (name: string): CatalogProduct => ({
+      id: name,
+      normalizedName: name,
+      normalizedVendor: 'microsoft',
+      cpe: null,
+    });
+    const msrc = buildCatalogIndex(
+      ['Xbox Gaming Services', 'Windows Notepad', 'Minecraft Bedrock Dedicated Server'].map(msrcProduct),
+    );
+
+    it.each(['Xbox Service', 'Minecraft Launcher'])('withholds %s, which shares one word', (name) => {
+      expect(resolve(name, 'Microsoft Corporation', msrc, curated)).toMatchObject({
+        productId: null,
+        confidence: 'none',
+      });
+    });
+
+    it.each([
+      ['Gaming Services', 'Xbox Gaming Services'],
+      ['Notepad', 'Windows Notepad'],
+    ])('still matches %s to %s', (name, product) => {
+      expect(resolve(name, 'Microsoft Corporation', msrc, curated)).toMatchObject({
+        productId: product,
+        confidence: 'fuzzy',
+      });
+    });
+
+    it('does not count vendor words as shared', () => {
+      const index = buildCatalogIndex([msrcProduct('Microsoft Remote Help Viewer')]);
+      expect(resolve('Microsoft Help', 'Microsoft', index, curated).productId).toBeNull();
+    });
+
+    it('does not let a weaker candidate win when the best one is rejected', () => {
+      const index = buildCatalogIndex([
+        msrcProduct('Alpha Beta One Two Three Four Five'),
+        msrcProduct('Alpha'),
+      ]);
+      expect(resolve('Alpha Beta', 'Microsoft', index, curated).productId).toBeNull();
+    });
+
+    it('still matches VLC, a short name with one of three words', () => {
+      const index = buildCatalogIndex([
+        {
+          id: 'p-vlc',
+          normalizedName: 'vlc media player',
+          normalizedVendor: 'videolan',
+          cpe: 'cpe:2.3:a:videolan:vlc_media_player',
+        },
+      ]);
+      expect(resolve('VLC', 'VideoLAN', index, curated).productId).toBe('p-vlc');
+    });
+  });
+
   it('GUARDRAIL: malformed winning CPE withholds', () => {
     const malformed = buildCatalogIndex([
       {

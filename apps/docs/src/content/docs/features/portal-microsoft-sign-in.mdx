@@ -15,7 +15,7 @@ Sign in with Microsoft lets people in a customer organization reach the [Custome
 
 ### Prove the customer's Microsoft tenant
 
-Microsoft sign-in works for an organization only after its Microsoft tenant is **proven**. In **Settings → Organizations → [organization] → Customer Portal → Sign-in & registration**, the Microsoft row shows a tenant panel with two ways to prove it.
+Microsoft sign-in works for an organization only after its Microsoft tenant is **proven**. In **Organizations → [organization] → Settings → Customer Portal → Sign-in & registration**, the Microsoft row shows a tenant panel with two ways to prove it.
 
 **Use Microsoft 365 connection.** Available when the organization has a Microsoft 365 connection created by an administrator signing in (the identity-first connection) and that sign-in verified the tenant. One click records the tenant as proven.
 
@@ -85,7 +85,7 @@ If the tenant proof is lost, password sign-in comes back automatically. Password
 
 An organization loses its proof when its tenant link is removed, when its AI for Office tenant mapping is removed or changed to another tenant, or when another organization proves the same tenant. Microsoft sign-in then turns off for that organization's portal and its users sign in with a password, so nobody is locked out.
 
-If Microsoft sign-in was on for the organization, Breeze records this in the audit log (`organization.portal_sign_in.password_fallback`, with the cause) and shows a notice on the **Sign-in & registration** card and on **Organization › Domains**. The notice stays until the tenant is proven again or an admin dismisses it. **Re-run the tenant proof** takes you to the proof controls.
+If Microsoft sign-in was on for the organization, Breeze records this in the audit log (`organization.portal_sign_in.password_fallback`, with the cause) and shows a notice on the **Sign-in & registration** card and on **Organizations › [organization] › Settings › Domains**. The notice stays until the tenant is proven again or an admin dismisses it. **Re-run the tenant proof** takes you to the proof controls.
 
 ### Give browser access to add-in users
 

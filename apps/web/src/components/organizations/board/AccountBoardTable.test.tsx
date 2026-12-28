@@ -270,3 +270,13 @@ describe('AccountBoardTable', () => {
     expect(table.className).not.toMatch(/\bmin-w-\[1040px\]/);
   });
 });
+
+it('a long name leaves room for the open tickets and the menu at 1024 px', () => {
+  renderTable();
+  const name = desktop().getByTestId(`org-board-name-${A_ID}`);
+  // jsdom has no layout: the name's width is limited, and grows again where the window has room.
+  expect(name).toHaveClass('truncate', 'max-w-36', 'xl:max-w-xs');
+  expect(name).toHaveAttribute('title', 'Alpha Ltd');
+  expect(cards().getByTestId(`org-board-card-name-${A_ID}`)).toHaveClass('max-w-xs');
+  expect(cards().getByTestId(`org-board-card-name-${A_ID}`)).not.toHaveClass('max-w-36');
+});

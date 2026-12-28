@@ -140,10 +140,17 @@ export function useListHashState(opts?: ListHashOptions): {
   const legacyRef = useRef(opts?.legacyKeys);
   legacyRef.current = opts?.legacyKeys;
 
+  // Back shows the address of the page it goes to while this list is still on
+  // screen. The list writes to its own page's address only: `status` there is
+  // that page's key, not an old one of ours.
+  const ownPath = useRef(typeof window === 'undefined' ? '' : window.location.pathname);
+  const latestState = useRef(state);
+  latestState.current = state;
+
   // A link with old keys is rewritten in place each time the hash is adopted
   // (on load, Back, an organization switch), so a copied link has one form.
   useIsomorphicLayoutEffect(() => {
-    if (typeof window === 'undefined' || !legacyRef.current) return;
+    if (typeof window === 'undefined' || !legacyRef.current || window.location.pathname !== ownPath.current) return;
     const hash = window.location.hash;
     const next = translateLegacyFilterKeys(hash, { hashPrefix: prefix, knownTabs: tabs, legacyKeys: legacyRef.current });
     if (next !== hash) replaceUrl(window.location.pathname + window.location.search + next);
@@ -154,7 +161,8 @@ export function useListHashState(opts?: ListHashOptions): {
       if (typeof window === 'undefined') return;
       const o: ListHashOptions = { hashPrefix: prefix, knownTabs: tabs, legacyKeys: legacyRef.current };
       // The URL is the source of truth, so rapid successive updates never go stale.
-      const current = parseListHash(window.location.hash, o);
+      const onOwnPage = window.location.pathname === ownPath.current;
+      const current = onOwnPage ? parseListHash(window.location.hash, o) : latestState.current;
       const next: ListHashState = { ...current, ...patch };
       let written = next.filter;
       if ('filter' in patch) {
@@ -176,9 +184,11 @@ export function useListHashState(opts?: ListHashOptions): {
         !same(current.groupIds, next.groupIds);
       if (resets) next.page = 1;
 
-      const newHash = writeListHash(window.location.hash, { ...next, filter: written }, o);
-      if (newHash !== window.location.hash) {
-        replaceUrl(window.location.pathname + window.location.search + newHash);
+      if (onOwnPage) {
+        const newHash = writeListHash(window.location.hash, { ...next, filter: written }, o);
+        if (newHash !== window.location.hash) {
+          replaceUrl(window.location.pathname + window.location.search + newHash);
+        }
       }
       setState(next);
     },

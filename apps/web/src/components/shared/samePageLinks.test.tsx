@@ -12,6 +12,7 @@ import KeyboardShortcutsHelp from '@/components/layout/KeyboardShortcutsHelp';
 import { useUiStore } from '@/stores/uiStore';
 import { ActionMenu } from './ActionMenu';
 import RecordJumpOffs, { type JumpOff } from './RecordJumpOffs';
+import { NotFoundState } from './states';
 import { RecordHeader } from './record/RecordHeader';
 
 // Links that lead to a hash of the page they stand on. Astro's router moves the
@@ -32,6 +33,11 @@ describe('links to a hash of the same page reach the page', () => {
     render(<RecordJumpOffs entries={[devices]} couldNotLoadLabel="Could not load" />);
     await expectSamePageClick(screen.getByTestId('record-jump-off-devices'));
     await expectSamePageClick(screen.getByTestId('record-jump-off-devices-network'));
+  });
+
+  it('the way back from a record that is not there', async () => {
+    render(<NotFoundState object="ring" homeHref="/patches#rings" />);
+    await expectSamePageClick(screen.getByTestId('not-found-state-home'));
   });
 
   it('a tile whose own handler takes over keeps its say', () => {

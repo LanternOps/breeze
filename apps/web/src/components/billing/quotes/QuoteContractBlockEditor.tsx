@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { type QuoteBlock, type ContractBlockContent, type ContractVariable } from './quoteTypes';
 import { SrSaved } from './quoteEditorShared';
+import { AgreementTemplateName } from './AgreementTemplateName';
 
 /** Read-only list of a template's AUTO variables (#9867). Shows the value the
  *  client will read (GET /quotes/:id `contractAutoValues`) next to each label,
@@ -127,7 +128,9 @@ export function ContractBlockEditor({
     return (
       <div className="space-y-2 text-sm" data-testid={`quote-block-contract-content-${block.id}`}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{c.label?.trim() || templateName}</span>
+          <span className="font-medium">
+            <AgreementTemplateName name={c.label?.trim() || templateName} templateId={authoring?.templateId} />
+          </span>
           <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
             {t('quotes.editor.contract.pinnedVersion', { version: versionNumber })}
           </span>
@@ -141,7 +144,9 @@ export function ContractBlockEditor({
   return (
     <div className="space-y-3 text-sm" data-testid={`quote-block-contract-editor-${block.id}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{c.label?.trim() || templateName}</span>
+        <span className="font-medium">
+          <AgreementTemplateName name={c.label?.trim() || templateName} templateId={authoring.templateId} />
+        </span>
         <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground" data-testid={`quote-block-contract-version-${block.id}`}>
           {t('quotes.editor.contract.pinnedVersion', { version: versionNumber })}
         </span>

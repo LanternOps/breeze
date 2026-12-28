@@ -144,4 +144,25 @@ describe('Pax8CatalogDrawer', () => {
     fireEvent.click(screen.getByText('Retry'));
     expect(partnerCurrency.retry).toHaveBeenCalled();
   });
+
+  it('imports as taxable unless the box is cleared, and says which default does not count', async () => {
+    const { rerender } = render(<Pax8CatalogDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    await openAndSearch();
+    const box = screen.getByRole('checkbox', { name: 'Taxable' });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(/“Auto-tax hardware items” does not apply/);
+    fireEvent.click(screen.getByTestId('pax8-product-add-p1'));
+    await waitFor(() => expect(pax8Import).toHaveBeenCalledTimes(1));
+    expect(pax8Import.mock.calls[0]![0].item.taxable).toBe(true);
+
+    fireEvent.click(box);
+    await waitFor(() => expect(screen.getByTestId('pax8-product-add-p1')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('pax8-product-add-p1'));
+    await waitFor(() => expect(pax8Import).toHaveBeenCalledTimes(2));
+    expect(pax8Import.mock.calls[1]![0].item.taxable).toBe(false);
+
+    rerender(<Pax8CatalogDrawer open={false} onClose={vi.fn()} onImported={vi.fn()} />);
+    rerender(<Pax8CatalogDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    expect(screen.getByRole('checkbox', { name: 'Taxable' })).toBeChecked();
+  });
 });

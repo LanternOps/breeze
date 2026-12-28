@@ -65,6 +65,11 @@ const PARTNER_ONLY = [
   { tab: 'timeTracking', panel: 'ticketing-tab-panel-timeTracking', card: 'stub-time-tracking-card' },
 ] as const;
 
+// jsdom has no layout: without a width the tab strip puts all tabs but one under More.
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+});
+
 describe('TicketingSettingsTabs vs. late-arriving JWT scope (#4013)', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en');

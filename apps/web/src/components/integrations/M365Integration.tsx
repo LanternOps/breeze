@@ -10,6 +10,8 @@ import {
   Building2,
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
+import { ActionError, handleActionError, runAction } from "../../lib/runAction";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useOrgStore } from "../../stores/orgStore";
 import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -96,6 +98,8 @@ function M365ConnectionCard({
   const [showSecret, setShowSecret] = useState(false);
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
   const isConnected = !!connection?.connected;
 
@@ -209,23 +213,14 @@ function M365ConnectionCard({
   };
 
   const handleDisconnect = async () => {
-    // Same confirmation pattern as the consent steps' Disconnect.
-    if (!window.confirm(t("m365Integration.disconnectConfirm"))) return;
+    setConfirmingDisconnect(false);
     setSaveState({ status: "saving" });
     try {
-      const res = await fetchWithAuth("/m365/connection", { method: "DELETE" });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        const err = (json as Record<string, unknown>).error;
-        setSaveState({
-          status: "error",
-          message:
-            typeof err === "string"
-              ? err
-              : t("m365Integration.failedToDisconnect"),
-        });
-        return;
-      }
+      await runAction({
+        request: () => fetchWithAuth("/m365/connection", { method: "DELETE" }),
+        errorFallback: t("m365Integration.failedToDisconnect"),
+        successMessage: t("m365Integration.disconnectedToast"),
+      });
       setSaveState({ status: "idle" });
       setConnection({ connected: false });
       setTenantId("");
@@ -234,11 +229,9 @@ function M365ConnectionCard({
     } catch (err) {
       setSaveState({
         status: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : t("m365Integration.networkError"),
+        message: err instanceof ActionError ? err.message : t("m365Integration.networkError"),
       });
+      handleActionError(err, t("m365Integration.failedToDisconnect"));
     }
   };
 
@@ -574,7 +567,7 @@ function M365ConnectionCard({
           {isConnected && (
             <button
               type="button"
-              onClick={handleDisconnect}
+              onClick={() => setConfirmingDisconnect(true)}
               disabled={saveState.status === "saving"}
               className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
@@ -628,6 +621,21 @@ function M365ConnectionCard({
       )}
       </>
       )}
+      <ConfirmDialog
+        open={confirmingDisconnect}
+        onClose={() => setConfirmingDisconnect(false)}
+        onConfirm={() => void handleDisconnect()}
+        title={t("m365Integration.disconnectTitle")}
+        message={
+          <>
+            {orgName && <strong className="block break-words text-foreground">{orgName}</strong>}
+            {t("m365Integration.disconnectConfirm")}
+          </>
+        }
+        confirmLabel={t("m365Integration.disconnect")}
+        confirmTestId="m365-legacy-disconnect-confirm"
+        dialogTestId="m365-legacy-disconnect-dialog"
+      />
     </div>
   );
 }

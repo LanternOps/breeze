@@ -118,16 +118,17 @@ describe('PlanAndFeaturesPage', () => {
     expect(screen.getByText('Max new things: 1,200')).toBeInTheDocument();
   });
 
-  it('a null limit value (no cap) renders the placeholder, not an empty value', () => {
+  it('says "No limit" for no cap, and keeps the dash for a limit nothing is known about', () => {
     mockResult({
       snapshot: {
         plan: 'pro',
-        entitlements: [ent({ key: 'verified_library', limits: { maxVerifiedPackages: null } })],
+        entitlements: [ent({ key: 'verified_library', limits: { maxVerifiedPackages: null } }), ent({ key: 'wisp', limits: null })],
       },
     });
     render(<PlanAndFeaturesPage />);
 
-    expect(within(screen.getByTestId('entitlement-row-verified_library')).getByText('Verified packages: —')).toBeInTheDocument();
+    expect(within(screen.getByTestId('entitlement-row-verified_library')).getByText('Verified packages: No limit')).toBeInTheDocument();
+    expect(within(screen.getByTestId('entitlement-row-wisp')).getByText('—')).toBeInTheDocument();
   });
 
   it('locked row shows Locked and the why line', () => {

@@ -1,6 +1,9 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import ExecutionHistory, { type ScriptExecution } from './ExecutionHistory';
+
+// Search, period and sorting live in the address.
+beforeEach(() => { window.location.hash = ''; });
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 

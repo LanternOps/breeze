@@ -396,7 +396,9 @@
         "bulkFailed": "Bulk {{verb}} failed. Retry.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} skipped{{failedText}}",
         "failedSuffix": ", {{failed}} failed",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "cancelled",
+        "deletedVerb": "deleted"
       },
       "cancelConfirm": {
         "title": "Cancel contracts",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Contract"
       },
-      "viewContract": "View contract",
       "notLinked": "Not linked",
       "rowSubtitle": "Accepted with quote {{quoteNumber}} by {{signer}} on {{date}}",
       "rowSubtitleNoQuote": "Signed by {{signer}} on {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Declined / voided / expired"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "The certified copy couldn’t be produced for this agreement — the original file was downloaded instead."
+      "certifiedUnavailable": "The certified copy couldn’t be produced for this agreement — the original file was downloaded instead.",
+      "linked": "Linked to a contract"
     },
     "templateEditor": {
       "usage": "Used on {{quotes}} quotes · {{signed}} signed agreements",
@@ -1521,6 +1523,7 @@
         "noEmailService": "Proposal marked Sent, but no email was delivered — email is not configured on this server.",
         "pdfRenderFailed": "Proposal marked Sent, but the PDF could not be generated, so no email was delivered. Check the attached contract files, then resend.",
         "sendFailed": "Proposal marked Sent, but the email could not be delivered. Check the address, then resend.",
+        "sendUnconfirmed": "Proposal marked Sent, but Breeze could not confirm that the email went out. Ask the customer if it arrived, or resend.",
         "shareLinkHint": "Use \"{{action}}\" on this proposal to copy the link and send it yourself."
       },
       "sendError": "Could not send the proposal.",
@@ -1666,7 +1669,10 @@
             "success": "Order recorded",
             "title": "Mark items ordered",
             "tracking": "Tracking number",
-            "vendor": "Vendor"
+            "vendor": "Vendor",
+            "qtyWrong": "Enter a quantity above 0 for {{items}}.",
+            "leftOut_one": "{{count}} selected line was left out because it is already on order.",
+            "leftOut_other": "{{count}} selected lines were left out because they are already on order."
           },
           "markOrdered": "Mark ordered",
           "receive": "Mark received",
@@ -1679,6 +1685,11 @@
             "ordered": "Ordered",
             "partiallyReceived": "Partly received",
             "received": "Received"
+          },
+          "cancelConfirm": {
+            "title": "Cancel this order line?",
+            "message": "The order of {{qty}} × {{item}} will be marked as cancelled. The line can then be ordered again.",
+            "keep": "Keep line"
           }
         },
         "itemCount_one": "{{count}} item",
@@ -1821,7 +1832,8 @@
       "syncedMinutesAgo": "synced {{count}}m ago",
       "syncedUnknown": "sync time unknown",
       "toBeDiscontinued": "To be discontinued",
-      "warehouses": "Warehouses: {{list}}"
+      "warehouses": "Warehouses: {{list}}",
+      "limitReached": "Showing the first {{shown}} products. Narrow the search to find others."
     },
     "document": {
       "deviceSet": {
@@ -1842,7 +1854,8 @@
         "loadError": "Could not load the customer view of this proposal.",
         "retry": "Try again",
         "signatureInert": "Your customer signs here"
-      }
+      },
+      "downloadError": "Could not download the quote PDF."
     },
     "page": {
       "accessDenied": "You don't have permission to view quotes.",
@@ -1854,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} skipped{{failedText}}",
         "send": "Send",
         "sentVerb": "sent",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} failed"
       },
       "bulkDelete": {
         "message_one": "Delete the selected quote? Only DRAFT quotes are deleted; this cannot be undone.",
@@ -2425,7 +2439,35 @@
       "pushed": "Invoice pushed to {{provider}}.",
       "pushFailed": "Failed to push the invoice to {{provider}}.",
       "voidedHint": "This invoice is voided — there is nothing to push to {{provider}}.",
-      "remoteDeletedHint": "This invoice was deleted in {{provider}}. Pushing again would create a duplicate — resolve it in {{provider}} first."
+      "remoteDeletedHint": "This invoice was deleted in {{provider}}. Pushing again would create a duplicate — resolve it in {{provider}} first.",
+      "question": {
+        "title": "Is this invoice in {{provider}} already?",
+        "differs": "{{provider}} has an invoice {{number}} for this customer, but its amount or its currency is not the same.",
+        "several": "{{provider}} has more than one invoice {{number}} for this customer.",
+        "takenByCustomer": "Invoice {{number}} in {{provider}} belongs to another customer. This invoice may be there under another number.",
+        "takenByInvoice": "Invoice {{number}} in {{provider}} is another invoice. This invoice may be there under another number.",
+        "otherNumber": "{{provider}} has no invoice {{number}}, but it has one for this customer with the same date and amount.",
+        "absent": "Breeze could not find this invoice in {{provider}}. An earlier push was never confirmed, so it may still be there.",
+        "nothingSent": "Nothing was sent.",
+        "inBreeze": "This invoice in Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "Same customer.",
+        "roleOtherCurrency": "Same customer, another currency.",
+        "roleOtherCustomer": "Belongs to another customer.",
+        "roleOtherInvoice": "Belongs to another invoice in Breeze.",
+        "link": "Link this invoice",
+        "linkHint": "Linking changes nothing in {{provider}}. From then on, changes and payments of this invoice go to the linked one.",
+        "create": "Create a new one",
+        "createHint": "Create a new one only if you looked in {{provider}} and this invoice is not there.",
+        "noCreateHint": "Breeze does not create a second invoice {{number}} for this customer. If the invoice in {{provider}} is a different one, change its number there, then look again.",
+        "later": "Decide later",
+        "decide": "Compare and decide",
+        "linked": "Invoice linked in {{provider}}.",
+        "stale": "This was decided already, or the invoice in {{provider}} changed. Nothing was sent. If it is not synced yet, look again.",
+        "ownOtherCustomer": "{{provider}} has this invoice, but it belongs to another customer there.",
+        "fixCustomerHint": "Correct the customer in {{provider}}, or link this organization to that customer in Breeze. Then look again.",
+        "lookAgain": "Look again"
+      }
     }
   },
   "invoiceDocument": {
@@ -2458,7 +2500,8 @@
     "stale": {
       "done": "Your change went through, but this invoice could not be read again. What you see here may be old.",
       "unknown": "This invoice could not be read again. What you see here may be old."
-    }
+    },
+    "fromContract": "From contract {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "You don't have permission to view invoices.",
@@ -2477,7 +2520,8 @@
       "providerQueued": "{{enqueued}} queued for {{provider}}",
       "providerQueuedPartial": "{{enqueued}} queued for {{provider}}, {{skipped}} skipped",
       "providerQueuedFailed": "{{enqueued}} queued for {{provider}}, {{skipped}} skipped, {{failed}} failed to queue",
-      "providerFailed": "Failed to queue the {{provider}} push. Retry."
+      "providerFailed": "Failed to queue the {{provider}} push. Retry.",
+      "failedSuffix": ", {{failed}} failed"
     },
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
@@ -2594,7 +2638,7 @@
       "label": "Billing currency",
       "partnerDefault": "Not inherited: each organization keeps its own billing currency. The partner default ({{currency}}) only applies to organizations created from now on.",
       "loading": "Checking what a change to {{currency}} would affect…",
-      "error": "The currency change summary could not be loaded.",
+      "error": "The effect of this change could not be read. Try again, or change the currency without seeing it.",
       "panelTitle": "Change the billing currency to {{currency}}?",
       "none": "Nothing in this organization is stamped in another currency.",
       "groupTitle": "Stamped in {{currency}}",
@@ -2628,6 +2672,7 @@
       "changeSuccess": "Organization billing currency updated"
     },
     "loadError": "Billing settings failed to load.",
+    "paymentsError": "Payment reminders and automatic payment could not be loaded, or you do not have access to them. The other settings on this page can still be saved.",
     "loading": "Loading billing settings…",
     "saveButton": "Save billing settings",
     "saveError": "Failed to save organization billing settings.",
@@ -2799,6 +2844,9 @@
     "loadError": "Could not load billing profiles. Try again.",
     "saveError": "Could not save billing profile.",
     "saved": "Billing profile saved.",
+    "archived": "“{{name}}” is archived.",
+    "defaultSet": "“{{name}}” is now the default for {{currency}}.",
+    "restored": "“{{name}}” is restored.",
     "empty": "Add a billing profile to configure labour rates.",
     "profile": "Billing profile",
     "allOtherWork": "All other work",
@@ -2807,7 +2855,11 @@
     "clone": "Clone billing profile",
     "setDefault": "Set as default",
     "archive": "Archive",
-    "usageUnavailable": "Organization usage is unavailable.",
+    "defaultNoArchive": "This is the default for {{currency}}. Set another {{currency}} profile as default before you archive it.",
+    "usedBy_one": "{{count}} organization uses it:",
+    "usedBy_other": "{{count}} organizations use it:",
+    "usageFailed": "The organizations that use it could not be read.",
+    "usageDefault": "It also applies to every {{currency}} organization that has no profile of its own.",
     "readOnlyNotice": "You have view-only access to billing rates. Ask an administrator to change them.",
     "readOnlyNoPartnerWideNotice": "Billing rates apply to all organizations, so changing them requires full partner org access. You have view-only access.",
     "edit": "Edit billing profile",
@@ -2872,7 +2924,13 @@
     "archiveUsedBy_other": "{{count}} organizations use it and move to the default rates:",
     "archiveUnnamed": "{{count}} organizations not named here, for example suspended ones",
     "archiveUnnamed_one": "{{count}} organization not named here, for example a suspended one",
-    "archiveUnnamed_other": "{{count}} organizations not named here, for example suspended ones"
+    "archiveUnnamed_other": "{{count}} organizations not named here, for example suspended ones",
+    "archivedTitle": "Archived billing profiles",
+    "restore": "Restore",
+    "restoreTitle": "Restore billing profile?",
+    "restoreConfirm": "“{{name}}” can be chosen again.",
+    "restoreUsedBy_one": "{{count}} organization still has it and gets its rates again:",
+    "restoreUsedBy_other": "{{count}} organizations still have it and get its rates again:"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirm automatic payment",
@@ -2931,18 +2989,18 @@
     "turnOff": "Turn off",
     "cancel": "Cancel",
     "processingWarning": "Future automatic payments will stop. A bank payment already processing cannot be recalled.",
-    "unasked_one": "{{count}} client not yet asked",
-    "unasked_other": "{{count}} clients not yet asked",
+    "unasked_one": "{{count}} organization not yet asked",
+    "unasked_other": "{{count}} organizations not yet asked",
     "sendNow": "Send now",
     "dismiss": "Dismiss",
     "select": "Select",
-    "client": "Client",
+    "client": "Organization",
     "statusLabel": "Status",
     "method": "Payment method",
     "selectClient": "Select {{name}}",
-    "empty": "No clients found.",
-    "requestedCount_one": "Request sent to {{count}} client.",
-    "requestedCount_other": "Requests sent to {{count}} clients.",
+    "empty": "No organizations found.",
+    "requestedCount_one": "Request sent to {{count}} organization.",
+    "requestedCount_other": "Requests sent to {{count}} organizations.",
     "chargeDate": "Charge on or around {{date}}",
     "excludeInvoice": "Exclude this invoice from automatic payments",
     "excludeRefusedProcessing": "This invoice's payment is already processing and can't be stopped. You can exclude the invoice once the payment completes or fails.",
@@ -3029,15 +3087,15 @@
     },
     "fees": {
       "title": "Processing fees",
-      "cardBps": "Credit-card fee (basis points, 0–300)",
+      "cardBps": "Credit-card fee (%, 0–3)",
       "ach": "Bank payment fee (USD, 0.00–25.00)",
       "inactive": "Card fees are inactive until your partner administrator affirms both statements below.",
       "notified": "I notified my acquirer (Stripe) and the card networks at least 30 days ago",
       "cost": "This fee does not exceed my cost of card acceptance",
       "rules": "Credit cards only. No card fee in CA, CT, ME or MA; Colorado is capped at 2%. Fees apply only to eligible US automatic payments in USD. One-time pay links have no fee.",
       "legal": "Breeze is not legal advice. You are responsible for surcharge eligibility, notices and tax treatment.",
-      "lowerAuthorization": "Clients with lower authorized terms: {{count}}. Their existing authorization remains in effect until they accept updated terms.",
-      "authorizedCard": "Authorized: {{accepted}} basis points; configured: {{configured}}",
+      "lowerAuthorization": "Organizations with lower authorized terms: {{count}}. Their existing authorization remains in effect until they accept updated terms.",
+      "authorizedCard": "Authorized: {{accepted}}; configured: {{configured}}",
       "authorizedAch": "Authorized: USD {{accepted}}; configured: USD {{configured}}",
       "authorizedCap": "Authorized limit: {{accepted}}; configured: {{configured}}",
       "noCap": "no limit",
@@ -3046,15 +3104,15 @@
       "requested": "Updated authorization requested. Existing authorization remains in effect.",
       "attestationOnFile": "Attestation on file: {{name}} affirmed both statements on {{date}}.",
       "attestationOnFileUnknown": "Attestation on file: both statements were affirmed on {{date}}.",
-      "reattestHelp": "To re-attest, tick both statements and save. That records a new attestation under your name with the current date, replacing the one on file. It does not change any client's authorized fee.",
-      "authorizedCardNone": "No authorization on file; configured: {{configured}} basis points",
+      "reattestHelp": "To re-attest, tick both statements and save. That records a new attestation under your name with the current date, replacing the one on file. It does not change any organization's authorized fee.",
+      "authorizedCardNone": "No authorization on file; configured: {{configured}}",
       "authorizedAchNone": "No authorization on file; configured: USD {{configured}}",
-      "lowerAuthorizationOrg": "This client has not authorized the configured terms. Any existing authorization stays in effect until they accept updated terms.",
-      "blankPartner": "Blank uses the Breeze default (no fee). To exempt one client, set its fee to 0 on that client's Billing page.",
-      "blankOrg": "Blank uses the partner default. Enter 0 to exempt this client.",
+      "lowerAuthorizationOrg": "This organization has not authorized the configured terms. Any existing authorization stays in effect until it accepts updated terms.",
+      "blankPartner": "Blank uses the Breeze default (no fee). To exempt one organization, set its fee to 0 on that organization's Billing page.",
+      "blankOrg": "Blank uses the partner default. Enter 0 to exempt this organization.",
       "inactiveOrg": "Card fees are inactive until a partner administrator affirms both fee statements on the Payments tab of the partner Billing settings.",
-      "missingAuthorization": "No authorization on file: {{count}}. Automatic payments can't charge these clients until they authorize their saved payment method.",
-      "missingAuthorizationOrg": "This client has no authorization on file for its saved payment method. Automatic payments can't charge it until the client authorizes.",
+      "missingAuthorization": "No authorization on file: {{count}}. Automatic payments can't charge these organizations until they authorize their saved payment method.",
+      "missingAuthorizationOrg": "This organization has no authorization on file for its saved payment method. Automatic payments can't charge it until it authorizes.",
       "requestMissingAuthorization": "Request authorization"
     },
     "enrollmentTitle": "Automatic payment enrollment",
@@ -3066,7 +3124,7 @@
     },
     "needsAttention": {
       "method_unusable": "The saved payment method can't be charged.",
-      "stripe_account_changed": "The connected Stripe account changed after this client enrolled.",
+      "stripe_account_changed": "The connected Stripe account changed after this organization enrolled.",
       "key_missing_permissions": "The Stripe key is missing permissions that automatic payments need.",
       "verification_failed": "Bank account verification failed."
     },
@@ -3115,21 +3173,22 @@
     },
     "notEnabled": {
       "title": "Automatic payments aren't enabled for your account",
-      "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your clients."
+      "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your organizations."
     },
     "invalidOffsetDays": "Enter a whole number of days from 0 to 60, or leave blank to inherit.",
     "invalidCapAmount": "Enter an amount above zero, with at most two decimals.",
     "invalidCapCurrency": "Enter a three-letter currency code.",
-    "invalidCardFee": "Enter whole basis points from 0 to 300, or leave blank to inherit.",
+    "invalidCardFee": "Enter a percentage from 0 to 3 with at most two decimals, or leave blank to inherit.",
     "invalidAchFee": "Enter an amount from 0.00 to 25.00 with two decimals, or leave blank to inherit.",
     "invalidAttestation": "Tick both statements, or neither.",
     "listUnread": "The list could not be read.",
     "listStale": "The list could not be read again. The statuses below may be old.",
     "sendNowConfirm": {
       "title": "Send the requests now?",
-      "message_one": "{{count}} client gets an email that asks for automatic payment:",
-      "message_other": "{{count}} clients get an email that asks for automatic payment:"
-    }
+      "message_one": "{{count}} organization gets an email that asks for automatic payment:",
+      "message_other": "{{count}} organizations get an email that asks for automatic payment:"
+    },
+    "selectFirst": "Select at least one organization."
   },
   "reminders": {
     "title": "Payment reminders",
@@ -3153,8 +3212,8 @@
     },
     "save": "Save payment settings",
     "saving": "Saving…",
-    "saved": "Reminder settings saved",
-    "saveFailed": "Could not save reminder settings",
+    "saved": "Payment settings saved",
+    "saveFailed": "Could not save payment settings",
     "loadFailed": "Could not load reminder settings",
     "retry": "Retry",
     "loading": "Loading payment settings…"

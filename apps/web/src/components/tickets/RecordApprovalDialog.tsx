@@ -100,7 +100,7 @@ export default function RecordApprovalDialog({ open, request, onClose, onRecorde
   const inputClass = 'w-full rounded-md border bg-background px-2 py-1.5 text-sm';
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('ticketApproval.record.title')} maxWidth="md" className="p-6">
+    <Dialog open={open} onClose={busy ? () => {} : onClose} title={t('ticketApproval.record.title')} maxWidth="md" className="p-6">
       <div data-testid="record-approval-dialog" className="space-y-3">
         <h2 className="text-base font-semibold">{t('ticketApproval.record.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('ticketApproval.record.intro')}</p>

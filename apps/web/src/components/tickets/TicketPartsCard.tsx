@@ -46,9 +46,12 @@ interface Props {
    *  409 TICKET_MERGED, so the list stays visible and nothing that writes is
    *  offered. The host shows the reason. */
   readOnly?: boolean;
+  /** False without tickets:write: the list alone, with nothing to add or change. */
+  canWrite?: boolean;
 }
 
-export default function TicketPartsCard({ ticketId, currencyCode, readOnly = false, embedded = false, onCountChange }: Props) {
+export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merged = false, canWrite = true, embedded = false, onCountChange }: Props) {
+  const readOnly = merged || !canWrite;
   const { t } = useTranslation('tickets');
   const runAction = useTicketAction();
   const messageText = useTicketMessageText();
@@ -409,7 +412,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
         </ul>
       )}
 
-      <div className="mt-2">
+      {canWrite && <div className="mt-2">
         <button
           type="button"
           onClick={openAdd}
@@ -419,7 +422,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
         >
           {t('ticketPartsCard.addPart')}
         </button>
-      </div>
+      </div>}
 
       {showForm && (
         <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">

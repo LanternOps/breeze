@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { formatDate } from '@/lib/dateTimeFormat';
 import HashLink from '../shared/HashLink';
 import { EmptyState, NoMatchState } from '../shared/states';
 import { encodePatchListHash } from './patchesHash';
@@ -72,7 +72,6 @@ export type UpdateRingItem = {
   holdFailingVersions?: boolean;
   /** Put the previous version back when an update removes the app (#14129). Absent: on. */
   restorePreviousOnMissing?: boolean;
-  compliancePercent?: number;
   deviceCount?: number;
   /** Patches the ring holds with no end date (#13079). Absent: not read, or the read failed. */
   heldIndefinitely?: RingHeldCount;
@@ -89,35 +88,6 @@ type UpdateRingListProps = {
   manageDisabledReason?: string;
   pageSize?: number;
 };
-
-function formatDate(dateString: string | undefined, t: TFunction<'patches'>): string {
-  if (!dateString) return t('updateRingList.emptyValue');
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  return date.toLocaleDateString();
-}
-
-function ComplianceBadge({ percent, t }: { percent?: number; t: TFunction<'patches'> }) {
-  if (percent === undefined) return <span className="text-muted-foreground">{t('updateRingList.emptyValue')}</span>;
-
-  const color =
-    percent >= 90
-      ? 'bg-success/15 text-success-ink border-success/30'
-      : percent >= 70
-        ? 'bg-warning/15 text-warning-ink border-warning/30'
-        : 'bg-destructive/15 text-destructive-ink border-destructive/30';
-
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
-        color
-      )}
-    >
-      {percent}%
-    </span>
-  );
-}
 
 // Summarizes the ring's auto-approval gate: OS severities and third-party apps
 // are independent switches, so a ring can auto-approve one, both, or neither.
@@ -212,6 +182,9 @@ function HeldIndefinitelyCell({ ring, t }: { ring: UpdateRingItem; t: TFunction<
   );
 }
 
+/** The row actions stay in view while the table scrolls sideways. */
+const STICKY_END = 'sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+
 export default function UpdateRingList({
   rings,
   onEdit,
@@ -271,7 +244,7 @@ export default function UpdateRingList({
       {rings.length === 0 ? (
         <div className="mt-6"><EmptyState title={t('updateRingList.empty')} variant="plain" testId="update-rings-empty" /></div>
       ) : filteredRings.length === 0 ? (
-        <div className="mt-6"><NoMatchState onClearFilters={() => setQuery('')} variant="plain" testId="update-rings-no-match" /></div>
+        <div className="mt-6"><NoMatchState object={t('common:stateParts.objects.updateRings')} onClearFilters={() => setQuery('')} variant="plain" testId="update-rings-no-match" /></div>
       ) : (
       <div className="mt-6 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
@@ -284,9 +257,8 @@ export default function UpdateRingList({
               <th className="px-4 py-3">{t('updateRingList.table.autoApprove')}</th>
               <th className="px-4 py-3" title={t('updateRingList.heldIndefinitelyHint')}>{t('updateRingList.table.heldIndefinitely')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.devices')}</th>
-              <th className="px-4 py-3">{t('updateRingList.table.compliance')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.updated')}</th>
-              <th className="px-4 py-3 text-right">{t('updateRingList.table.actions')}</th>
+              <th className={`px-4 py-3 text-right ${STICKY_END} bg-muted`}>{t('updateRingList.table.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -332,13 +304,10 @@ export default function UpdateRingList({
                   <td className="px-4 py-3 text-muted-foreground">
                     {ring.deviceCount ?? t('updateRingList.emptyValue')}
                   </td>
-                  <td className="px-4 py-3">
-                    <ComplianceBadge percent={ring.compliancePercent} t={t} />
-                  </td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {formatDate(ring.updatedAt, t)}
+                    {ring.updatedAt ? formatDate(ring.updatedAt) : t('updateRingList.emptyValue')}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={`px-4 py-3 ${STICKY_END} bg-card`}>
                     <div className="flex items-center justify-end gap-2">
                       {onEdit && (
                         <button

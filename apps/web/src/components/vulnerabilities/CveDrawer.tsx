@@ -13,6 +13,7 @@ import { CreateVulnTicketModal } from './CreateVulnTicketModal';
 import { usePermissions } from '../../lib/permissions';
 import { handleActionError } from '../../lib/runAction';
 import { formatPercent } from '@/lib/i18n/format';
+import { formatDate } from '@/lib/dateTimeFormat';
 import {
   bulkAcceptVulnRisk,
   bulkMitigateVulns,
@@ -81,16 +82,21 @@ export function CveDrawer({
   const canMitigate = can('devices', 'write');
   const canCreateTicket = can('tickets', 'write');
 
+  // Only the last read's answer is shown.
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++reads.current;
     if (readFor.current !== cveId) setFailure(null);
     try {
       const p = await fetchCveDevices(cveId);
+      if (mine !== reads.current) return;
       setPayload(p);
       readFor.current = cveId;
       setFailure(null);
       // Pre-select only OPEN findings — they're the actionable ones; accepted/mitigated/patched rows start unchecked.
       setSelected(new Set(p.findings.filter((f) => f.status === 'open').map((f) => f.deviceVulnerabilityId)));
     } catch (err) {
+      if (mine !== reads.current) return;
       const next = loadErrorFromThrown(err);
       // Null: the session ended and the auth redirect takes over.
       if (!next) return;
@@ -122,12 +128,12 @@ export function CveDrawer({
   const selectedDeviceCount = new Set(selectedFindings.map((f) => f.deviceId)).size;
 
   // All/none toggle for the pre-checked findings list — deselecting a large
-  // pre-selection one checkbox at a time is unreasonable.
-  const allSelected = payload !== null && payload.findings.length > 0 && payload.findings.every((f) => selected.has(f.deviceVulnerabilityId));
-  const toggleAll = () => {
-    if (!payload) return;
-    setSelected(allSelected ? new Set() : new Set(payload.findings.map((f) => f.deviceVulnerabilityId)));
-  };
+  // pre-selection one checkbox at a time is unreasonable. It covers the open
+  // findings only: the actions are sent for every ticked one, and an accepted
+  // or patched finding is ticked only by a deliberate click on its own row.
+  const openIds = (payload?.findings ?? []).filter((f) => f.status === 'open').map((f) => f.deviceVulnerabilityId);
+  const allSelected = openIds.length > 0 && openIds.every((id) => selected.has(id));
+  const toggleAll = () => setSelected(new Set(allSelected ? [] : openIds));
 
   const runBulk = useCallback(
     async (kind: 'remediate' | 'accept' | 'mitigate' | 'ticket', action: () => Promise<unknown>, fallback: string) => {
@@ -208,9 +214,9 @@ export function CveDrawer({
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.knownExploited')}</dt>
                 <dd>{payload.cve.knownExploited ? <KevBadge /> : t('common:labels.no')}</dd>
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.published')}</dt>
-                <dd>{payload.cve.publishedAt ? new Date(payload.cve.publishedAt).toLocaleDateString() : '—'}</dd>
+                <dd>{payload.cve.publishedAt ? formatDate(payload.cve.publishedAt) : '—'}</dd>
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.modified')}</dt>
-                <dd>{payload.cve.modifiedAt ? new Date(payload.cve.modifiedAt).toLocaleDateString() : '—'}</dd>
+                <dd>{payload.cve.modifiedAt ? formatDate(payload.cve.modifiedAt) : '—'}</dd>
               </dl>
               {referenceUrls(payload.cve.references).length > 0 && (
                 <ul className="space-y-1 text-xs">
@@ -236,7 +242,7 @@ export function CveDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {t('cveDrawer.sections.devices', { count: payload.findings.length })}
                 </h3>
-                {payload.findings.length > 0 && (
+                {openIds.length > 0 && (
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
                     <input
                       type="checkbox"
@@ -388,7 +394,7 @@ export function CveDrawer({
           onSubmit={(bulkPayload) => {
             setModalError(null);
             if (modal === 'remediate') {
-              void runBulk('remediate', () => remediateVuln(selectedIds), t('cveDrawer.errors.scheduleRemediation'));
+              void runBulk('remediate', () => remediateVuln(selectedIds, undefined, selectedFindings.map((f) => f.deviceId)), t('cveDrawer.errors.scheduleRemediation'));
             } else if (modal === 'accept') {
               void runBulk(
                 'accept',

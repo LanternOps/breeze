@@ -18,6 +18,7 @@ import {
   recordSoftwareRemediationDecision,
 } from '../routes/metrics';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import {
   evaluateSoftwareInventoryDetailed,
   evaluateSoftwarePolicyArming,
@@ -1507,6 +1508,7 @@ export function createSoftwareComplianceWorker(): Worker<SoftwareComplianceJobDa
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 4,
       lockDuration: 300_000,
       stalledInterval: 60_000,

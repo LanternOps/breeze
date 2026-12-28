@@ -7,6 +7,7 @@ import '@/lib/i18n';
 
 // The page with its real form: what an edit sends, for a profile made through
 // the API (several communities, a schedule the form has no fields for).
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 const orgStoreState = {
@@ -261,5 +262,34 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
     expect(screen.getByLabelText(/communit/i)).toHaveFocus();
     fireEvent.click(screen.getByTestId('discovery-profile-community-keep'));
     expect(screen.getByTestId('discovery-profile-community-replace')).toHaveFocus();
+  });
+});
+
+describe('DiscoveryPage: a half-filled profile form', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    patches = [];
+    window.history.pushState({}, '', '/discovery#profiles');
+  });
+  const form = () => screen.queryByLabelText('Profile name');
+
+  it('closes at once when nothing was changed', async () => {
+    await openEditor();
+    fireEvent.keyDown(form()!, { key: 'Escape' });
+    expect(form()).toBeNull();
+  });
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(form()!, { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ])('asks before %s throws changes away', async (_way, leave) => {
+    await openEditor();
+    rename();
+    leave();
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(form()).toHaveValue('Renamed');
+    leave();
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(form()).toBeNull();
   });
 });

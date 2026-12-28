@@ -30,6 +30,7 @@ import type {
 } from './types';
 import { parseListHash, useListHashState, type ListHashOptions } from './useListHashState';
 import { useListData, type ListData } from './useListData';
+import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
 import { useListSelection } from './useListSelection';
 import { useRovingRows } from './useRovingRows';
@@ -76,6 +77,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   hashPrefix?: string;
   /** Accessible name of the table. */
   label: string;
+  /** What the list holds, in the plural and translated ('scripts'), for "No scripts match". */
+  object: string;
   columns: ListColumn<Row>[];
   defaultColumns: string[];
   source: ListSource<Row, Q>;
@@ -220,6 +223,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     listId,
     hashPrefix,
     label,
+    object,
     columns,
     defaultColumns,
     source,
@@ -541,7 +545,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   else if (data.error) view = { kind: 'error', message: data.error.message, retryable: data.error.kind !== 'invalid' };
   else if (!data.loaded) view = { kind: 'loading' };
   else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
-    view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
+    // Without a single row to filter it is not the filter that leaves none. Only a static source
+    // knows that: a server's page counts what matched.
+    const nothingAtAll = source.kind === 'static' && source.rows.length === 0;
+    view = userFiltered && !nothingAtAll ? { kind: 'noMatch' } : { kind: 'empty' };
   }
 
   // A permission denial is drawn alone (as the pages draw AccessDenied): no
@@ -609,8 +616,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     await action.run(selection.targets());
   };
 
+  const focusRoot = useRef<HTMLElement>(null);
+  useListFocus(focusRoot, label);
+
   return (
-    <section className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
+    <section ref={focusRoot} className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
       <div role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-live`}>
         {selection.announcement}
       </div>
@@ -677,6 +687,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           <ListStates
             state={view}
             columnCount={shown.length + 1}
+            object={object}
             overrides={states}
             onRetry={data.retry}
             onClearFilters={userFiltered || held ? clearFilters : undefined}

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { FeatureLink, FeatureTabProps, FeatureType } from '../featureTabs/types';
 import PatchTab from '../featureTabs/PatchTab';
 import MonitorsTab from '../featureTabs/MonitorsTab';
@@ -109,13 +109,22 @@ export default function PolicyFeatureEditor({
   // attachments for cumulative resolution; existingLink still governs saves.
   const effectiveLinks = [...featureLinks, ...stableParentLinks.filter((link) => !linkFor(link.featureType))];
   const Editor = EDITORS[featureType];
+  // A removed feature starts again as its defaults, or its parent's values: the
+  // form it had still held the values that were just removed. Only an own link
+  // that goes counts; a re-read of the page never discards what is typed.
+  const [removals, setRemovals] = useState(0);
+  const handleLinkChanged: FeatureTabProps['onLinkChanged'] = (link, type) => {
+    if (link === null && type === featureType && linkFor(type)) setRemovals((n) => n + 1);
+    onLinkChanged(link, type);
+  };
   return (
     <Editor
+      key={removals}
       policyId={policyId}
       existingLink={linkFor(featureType)}
       allLinks={effectiveLinks}
       inheritedMonitorsLink={parentLinkFor('monitors')}
-      onLinkChanged={onLinkChanged}
+      onLinkChanged={handleLinkChanged}
       linkedPolicyId={linkedPolicyId}
       parentLink={parentLinkFor(featureType)}
       siblingLinks={featureLinks}

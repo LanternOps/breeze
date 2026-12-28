@@ -994,9 +994,9 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
 
   return (
     <div className="space-y-6" data-testid="contract-editor">
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         {/* ── header form + lines ─────────────────────────────────────── */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <RelatedContractsNotice
             related={detail?.relatedContracts}
             adopt={contract && canWrite && (contract.status === 'draft' || contract.status === 'active')
@@ -1195,7 +1195,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                     </span>
                   </label>
                   {autoRenew && (
-                    <div className="mt-2 grid grid-cols-2 gap-3" data-testid="contract-renewal-fields">
+                    <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="contract-renewal-fields">
                       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                         {t('contracts.contractEditor.renewal.renewalTermMonths')}
                         <input
@@ -1254,7 +1254,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
           {/* Lines (edit mode only — a contract needs an id before lines attach) */}
           {!isCreate && (
             <div className="space-y-4">
-              <div className="rounded-lg border bg-card shadow-xs">
+              {/* The table scrolls in this box, not the page; `@container` gives the edit form the width of the box. */}
+              <div className="@container overflow-x-auto rounded-lg border bg-card shadow-xs" data-testid="contract-editor-lines-scroll">
                 <table className="w-full text-sm" data-testid="contract-editor-lines">
                   <thead>
                     <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -1263,7 +1264,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                       <th className="px-3 py-2 text-right font-medium">{t('contracts.contractEditor.lines.unitPrice')}</th>
                       <th className="px-3 py-2 text-right font-medium">{t('contracts.contractEditor.lines.qty')}</th>
                       <th className="px-3 py-2 text-center font-medium">{t('contracts.contractEditor.lines.tax')}</th>
-                      <th className="px-3 py-2" />
+                      <th className="sticky right-0 bg-card px-3 py-2" />
                     </tr>
                   </thead>
                   <tbody>
@@ -1287,7 +1288,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                           <tr key={l.id} className="border-t" data-testid={`line-row-${idx}`}>
                             {editing && d ? (
                               <td className="px-3 py-3" colSpan={6}>
-                                <div className="flex flex-col gap-3" data-testid={`line-edit-form-${idx}`}>
+                                <div className="sticky left-3 flex w-[calc(100cqw-1.5rem)] flex-col gap-3" data-testid={`line-edit-form-${idx}`}>
                                   <span className="text-xs text-muted-foreground" data-testid={`line-edit-type-locked-${idx}`}>
                                     {t(/* i18n-dynamic */ LINE_TYPE_LABELS[l.lineType])} — <span data-testid="line-edit-type-locked">{t('contracts.contractEditor.editLine.typeLocked')}</span>
                                   </span>
@@ -1641,9 +1642,10 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                                   <AllowanceCell line={l} estimate={estByLine.get(l.id)} />
                                 </td>
                                 <td className="px-3 py-2 text-center">{l.taxable ? '✓' : '—'}</td>
-                                <td className="px-3 py-2 text-right">
+                                {/* Stays in view while the other columns scroll. */}
+                                <td className="sticky right-0 bg-card px-3 py-2 text-right" data-testid={`line-actions-${idx}`}>
                                   {linesEditable && !(l.lineType === 'hour_block' && l.hourBlockRetiredAt) && (
-                                    <div className="flex justify-end gap-2">
+                                    <div className="flex flex-col justify-end gap-2 sm:flex-row">
                                       <button
                                         type="button"
                                         ref={(node) => {

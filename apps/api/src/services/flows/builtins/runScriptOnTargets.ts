@@ -18,8 +18,8 @@
  *  - succeededDeviceIds: attempted and not failed (`stop`/`notify` chain on it —
  *    the legacy active set; a maintenance-skipped device stays in it);
  *  - failedDeviceIds: dispatch failures, offline-under-skip devices (legacy
- *    records those failed) and devices refused because the run org does not
- *    hold them;
+ *    records those skipped since #15407) and devices refused because the run
+ *    org does not hold them;
  *  - skippedOfflineDeviceIds: the offline-under-skip subset.
  * Any failed device fails the step (`script_dispatch_failed`, onFailure
  * applies) and the output still carries every set, so later steps chain.

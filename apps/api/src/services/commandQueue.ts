@@ -37,6 +37,7 @@ import {
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
 import { authorizationSubjectFor, type RequesterToRecheck } from './commandAuthorizationSubject';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
+import { assertDeviceExecuteAllowedOnHeldTransaction } from './orgTrustSnapshot';
 import {
   assertNoRestartSuspendKey,
   payloadCarriesRestartSuspendKey,
@@ -58,6 +59,7 @@ import {
 } from './unassignedPool/deliveryEligibility';
 import {
   TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  TenantInactiveCommandRefusedError,
   assertDeviceTenantAcceptsCommand,
   deviceTenantAcceptsCommand,
 } from './tenantWorkEligibility';
@@ -789,6 +791,16 @@ function persistableCommandPayload(
   };
 }
 
+/** See `queueCommand`'s `preread` option. */
+export interface QueueCommandPreread {
+  /** `deviceTenantAcceptsCommand` for this device and command type. */
+  tenantAccepts: boolean;
+  /** The device's organization, for the partner trust read. */
+  orgId: string;
+  /** The acting id when it is a `users` row, else null (`resolveCommandCreatedBy`). */
+  createdBy: string | null;
+}
+
 /**
  * Queue a command for execution on a device
  */
@@ -836,6 +848,14 @@ export async function queueCommand(
      * id; ignored when the id is not a `users` row.
      */
     requester?: RequesterToRecheck;
+    /**
+     * #15416 — SERVER-ONLY. Facts `dispatchScriptToDevice` has already read.
+     * It holds a transaction with locks on the device by now, so the tenant and
+     * requester reads below must not open a second connection. The
+     * checks themselves still run here; partner trust is read on the held
+     * transaction. Never map a route or tool input onto it.
+     */
+    preread?: QueueCommandPreread;
   } = {}
 ): Promise<QueuedCommand> {
   // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
@@ -868,13 +888,20 @@ export async function queueCommand(
   // A device of a tenant that is not active receives removal and teardown
   // only. Before trust (nothing about trust is revealed for such a device) and
   // before any payload is sealed or row written.
-  await assertDeviceTenantAcceptsCommand({ deviceId, commandType: type });
-
-  await assertDeviceExecuteAllowed(deviceId, type, userId);
+  const { preread } = options;
+  if (preread) {
+    if (!preread.tenantAccepts) throw new TenantInactiveCommandRefusedError(deviceId, type);
+    await assertDeviceExecuteAllowedOnHeldTransaction({ id: deviceId, orgId: preread.orgId }, type, userId);
+  } else {
+    await assertDeviceTenantAcceptsCommand({ deviceId, commandType: type });
+    await assertDeviceExecuteAllowed(deviceId, type, userId);
+  }
 
   // Never stamp `userId` verbatim — it may be a synthetic-auth id with no
   // `users` row, which would fail the created_by FK with 23503 (#3978).
-  const safeUserId = await resolveCommandCreatedBy(deviceId, userId, options.aiOrigin);
+  const safeUserId = preread
+    ? preread.createdBy
+    : await resolveCommandCreatedBy(deviceId, userId, options.aiOrigin);
 
   // An inline storage destination is never persisted in plaintext: it is
   // sealed under an AAD bound to this command's id, so the id is reserved
@@ -2078,7 +2105,12 @@ async function claimAndPushCommand(
       // For non-interactive commands, fall through to polling: the agent
       // may still pick the command up via the heartbeat path before the
       // timeout fires, in which case the user gets a real result.
-      if (INTERACTIVE_COMMAND_TYPES.has(type)) {
+      // So after `expired`: the seconds have been spent, on an agent whose
+      // process does not answer the relay (#15336) and which is about to come
+      // back on another. Told "not reachable" now, the user would try again, and
+      // the heartbeat would then deliver this one as well, an older file write
+      // after the newer. The end of the wait closes a row that nobody took.
+      if (INTERACTIVE_COMMAND_TYPES.has(type) && lastStatus !== 'expired') {
         // Row already exists at this point — attach its id so the
         // "commandId present ⇔ row exists" contract holds on this path too.
         // A push was attempted and the claim released; the heartbeat claim

@@ -39,8 +39,8 @@
     "alerts": "Warnungen",
     "analytics": "Analysen",
     "approvals": "Aktionsfreigaben",
-    "auditBaselinesDetail": "Audit-Baseline",
-    "auditBaselines": "Audit-Baselines",
+    "auditBaselinesDetail": "Compliance-Baseline",
+    "auditBaselines": "Compliance-Baselines",
     "audit": "Audit-Protokoll",
     "auth": "Anmelden oder Konto erstellen",
     "authConnectSso": "Ihre Anmeldung verbinden",
@@ -49,7 +49,7 @@
     "jobsDetail": "Auftrag bearbeiten",
     "jobs": "Aufträge",
     "jobsNew": "Neuer Auftrag",
-    "backup": "Backup",
+    "backup": "Gerätesicherung",
     "billingInvoices": "Rechnungen",
     "billingInvoicesDetail": "Rechnung",
     "billingQuotes": "Angebote",
@@ -92,7 +92,7 @@
     "organizations": "Organisationen",
     "organizationsDetail": "Organisation",
     "pam": "Privilegierter Zugriff",
-    "partner": "Partnerportal",
+    "partner": "Partnerübersicht",
     "patches": "Patches",
     "peripherals": "Peripheriegeräte-Steuerung",
     "quick": "Schnellsupport",
@@ -242,7 +242,7 @@
   },
   "settingsIndex": {
     "heading": "Einstellungen",
-    "description": "Verwalten Sie die Einstellungen, Benutzer und Standorte Ihrer Organisation.",
+    "description": "Konten, Abrechnung, Geräte, KI und Integrationen: alle Einstellungsseiten, gruppiert und durchsuchbar.",
     "cards": {
       "ticketing": {
         "title": "Ticketing",
@@ -256,6 +256,9 @@
         "title": "Abrechnung",
         "description": "Rechnungswährung, Steuern, Nummerierung, Bedingungen und Standard-Fußzeile."
       },
+      "billingPayments": {
+        "description": "Zahlungserinnerungen, automatische Zahlung und Kartengebühren."
+      },
       "organizations": {
         "title": "Organisationen",
         "description": "Verwalten Sie Organisationen, Verträge und Kontoeinstellungen."
@@ -263,6 +266,9 @@
       "users": {
         "title": "Benutzer",
         "description": "Laden Sie Benutzer ein, verwalten Sie Rollen und steuern Sie Zugriffsberechtigungen."
+      },
+      "roles": {
+        "description": "Legen Sie fest, was jede Rolle sehen und ändern darf."
       },
       "sso": {
         "title": "Single Sign-On",
@@ -276,6 +282,9 @@
         "title": "Verbundene Apps",
         "description": "KI-Clients prüfen und widerrufen, die auf Ihren Mandanten zugreifen dürfen."
       },
+      "integrations": {
+        "description": "Verbinden Sie Microsoft 365, Buchhaltung, Sicherheit, Backup und weitere Dienste."
+      },
       "officeAddinBindings": {
         "title": "Outlook-Add-In-Bindungen",
         "description": "Verwalten Sie Techniker, die an das Outlook-Add-In gebunden sind, und widerrufen Sie den Zugriff."
@@ -288,18 +297,30 @@
         "title": "Leistungsvorlagen",
         "description": "Definieren Sie eine Servicestufe einmal und wenden Sie ihre Leistungen auf jeden Kunden an."
       },
+      "enrollmentKeys": {
+        "description": "Schlüssel, die bei der Installation des Agenten neue Geräte zu einem Standort hinzufügen."
+      },
+      "customFields": {
+        "description": "Zusätzliche Felder für Ihre Geräte, etwa eine Inventarnummer oder ein Kaufdatum."
+      },
+      "variables": {
+        "description": "Werte und Geheimnisse, die Skripte bei der Ausführung lesen."
+      },
       "ticketChecklistTemplates": {
         "title": "Ticket-Checklisten-Vorlagen",
         "description": "Wiederverwendbare Schrittlisten, die Ihre Techniker auf jedes Ticket anwenden können."
       },
       "profile": {
-        "title": "Mein Profil"
+        "title": "Mein Profil",
+        "description": "Ihr Name, Passwort, Zwei-Faktor-Anmeldung, Sprache und Genehmigungsgeräte."
       },
       "apiKeys": {
-        "title": "API-Schlüssel"
+        "title": "API-Schlüssel",
+        "description": "Erstellen und widerrufen Sie Schlüssel, mit denen Skripte und andere Systeme die Breeze-API aufrufen."
       },
       "partnerServicePrincipals": {
-        "title": "Dienstprinzipale"
+        "title": "Dienstprinzipale",
+        "description": "Konten für Software, die ohne Anmeldung einer Person in Ihren Organisationen arbeitet."
       },
       "plan": {
         "title": "Tarif & Funktionen",
@@ -308,6 +329,24 @@
       "wispMemory": {
         "title": "Wisp-Gedächtnis",
         "description": "Prüfen, bestätigen und widerrufen, was Wisp sich merkt."
+      },
+      "aiAgents": {
+        "description": "Schalten Sie KI-Agenten ein oder aus und legen Sie fest, was sie selbstständig tun dürfen."
+      },
+      "aiUsage": {
+        "description": "KI-Nachrichten, Tokens und Kosten nach Organisation."
+      },
+      "aiModels": {
+        "description": "Verbinden Sie KI-Anbieter, legen Sie Modellpreise fest und wählen Sie das Standardmodell."
+      },
+      "aiScriptAuthoring": {
+        "description": "Was KI beim Schreiben und Ausführen von Skripten tun darf."
+      },
+      "toolSources": {
+        "description": "Verbinden Sie externe Werkzeuge, die KI-Agenten und Abläufe nutzen können."
+      },
+      "knowledgeSources": {
+        "description": "Dokumente und Webseiten, die KI zum Beantworten von Fragen liest."
       },
       "flowLimits": {
         "title": "Ablauflimits",
@@ -326,7 +365,9 @@
       "label": "Einstellungen durchsuchen",
       "placeholder": "Einstellungen durchsuchen…"
     },
-    "noResults": "Keine Einstellungen entsprechen Ihrer Suche."
+    "noResults": "Keine Einstellungen entsprechen Ihrer Suche.",
+    "noResultsAi": "Keine KI-Einstellungen entsprechen Ihrer Suche.",
+    "openAll": "Alle Einstellungen öffnen"
   },
   "settingsBillingPage": {
     "heading": "Abrechnungseinstellungen",
@@ -334,7 +375,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Verbundene Apps",
-    "description": "KI-Clients, die über OAuth für den Zugriff auf Ihren Mandanten autorisiert wurden. Der Zugriff kann jederzeit widerrufen werden – das Token der App wird nach spätestens 10 Minuten abgelehnt."
+    "description": "KI-Clients, die über OAuth für den Zugriff auf die Daten Ihres Partners autorisiert wurden. Der Zugriff kann jederzeit widerrufen werden – das Token der App wird nach spätestens 10 Minuten abgelehnt."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organisationseinstellungen",
@@ -342,7 +383,6 @@
     "description": "Steuerliche Identität und Rechnungsadresse für die Rechnungen dieser Organisation."
   },
   "alertsCorrelationsPage": {
-    "heading": "Warnmeldungskorrelationen",
     "description": "Prüfen Sie gruppierte Warnmeldungsvorfälle, gemeinsame Nachweise und RCA auf Abruf."
   },
   "reportsBuilderPage": {
@@ -382,8 +422,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Diese Funktion befindet sich in der Beta-Phase. Sie funktioniert, kann sich aber noch ändern und wurde nicht in jeder Konfiguration getestet."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Zustellung"
   }
 }

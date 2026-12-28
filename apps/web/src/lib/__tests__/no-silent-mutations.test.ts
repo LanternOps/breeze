@@ -269,6 +269,8 @@ const TARGET_GLOBS = [
   'src/components/dnsSecurity/AddDnsPolicyModal.tsx',
   // #6958 PR D: provisions Breeze-pinned DNS client packages (POST /software/builtin-packages/:key).
   'src/components/software/BuiltinPackagesPanel.tsx',
+  // Add, edit and "Set as latest" of a package version.
+  'src/components/software/SoftwareVersionManager.tsx',
   'src/components/devices/DeviceSoftwareInventory.tsx',
   'src/components/devices/DeviceLinkedProfilesTab.tsx',
   'src/components/devices/DeviceWarrantyCard.tsx',

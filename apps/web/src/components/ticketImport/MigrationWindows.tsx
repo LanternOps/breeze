@@ -8,7 +8,8 @@ import { formatDateTime } from '../../lib/dateTimeFormat';
 import { PARTNER_WIDE, type MigrationWindow } from './ticketImportApi';
 import { StateRegion } from '../shared/states/StateRegion';
 import { type LoadError } from '../shared/states/loadError';
-import { ImportReadFailed, Panel, buttonDanger, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { formatNumber } from '../../lib/i18n/format';
+import { ImportReadFailed, Panel, OrgName, buttonDanger, buttonSecondary, importFriendly } from './importUi';
 
 /**
  * Migration windows on the import page (#8313 W6; spec 2026-10-19 §5.11;
@@ -33,17 +34,17 @@ export function WindowSummaryTable({ win, nameOfOrg }: { win: MigrationWindow; n
       <tbody>
         {win.counts.orgs.map((o) => (
           <tr key={o.orgId} className="border-t">
-            <td className="py-1 pr-2">{nameOfOrg(o.orgId)}</td>
-            <td className="py-1 pr-2 text-right tabular-nums">{formatCount(o.ticketsImported)}</td>
-            <td className="py-1 pr-2 text-right tabular-nums">{formatCount(o.commentsImported)}</td>
-            <td className="py-1 text-right tabular-nums">{formatCount(o.attachmentsImported)}</td>
+            <td className="py-1 pr-2"><OrgName orgId={o.orgId} nameOf={nameOfOrg} /></td>
+            <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(o.ticketsImported)}</td>
+            <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(o.commentsImported)}</td>
+            <td className="py-1 text-right tabular-nums">{formatNumber(o.attachmentsImported)}</td>
           </tr>
         ))}
         <tr className="border-t font-medium">
           <td className="py-1 pr-2">{t('windows.total')}</td>
-          <td className="py-1 pr-2 text-right tabular-nums" data-testid={`ticket-import-window-total-tickets-${win.id}`}>{formatCount(win.counts.ticketsImported)}</td>
-          <td className="py-1 pr-2 text-right tabular-nums">{formatCount(win.counts.commentsImported)}</td>
-          <td className="py-1 text-right tabular-nums">{formatCount(win.counts.attachmentsImported)}</td>
+          <td className="py-1 pr-2 text-right tabular-nums" data-testid={`ticket-import-window-total-tickets-${win.id}`}>{formatNumber(win.counts.ticketsImported)}</td>
+          <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(win.counts.commentsImported)}</td>
+          <td className="py-1 text-right tabular-nums">{formatNumber(win.counts.attachmentsImported)}</td>
         </tr>
       </tbody>
     </table>
@@ -130,9 +131,9 @@ export default function MigrationWindowList({ windows, loadError, onRetry, nameO
                       : t('windows.closedSummary', { opened: formatDateTime(w.openedAt), closed: formatDateTime(w.closedAt), reason: closedReasonLabel(t, w) })}
                     {' · '}
                     {t('windows.countsLine', {
-                      tickets: formatCount(w.counts.ticketsImported),
-                      comments: formatCount(w.counts.commentsImported),
-                      attachments: formatCount(w.counts.attachmentsImported),
+                      tickets: formatNumber(w.counts.ticketsImported),
+                      comments: formatNumber(w.counts.commentsImported),
+                      attachments: formatNumber(w.counts.attachmentsImported),
                     })}
                   </span>
                 </div>

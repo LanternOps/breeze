@@ -85,6 +85,7 @@ async function openDetails() {
   return screen.findByText('Execution Details');
 }
 
+beforeEach(() => { window.location.hash = ''; });
 beforeEach(() => useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never }));
 
 describe('ScriptExecutionsPage', () => {
@@ -351,15 +352,15 @@ describe('ScriptExecutionsPage post-run navigation (#4886 mirror)', () => {
   });
 });
 
-describe('ScriptExecutionsPage back link (#7158 a11y)', () => {
+describe('ScriptExecutionsPage back link', () => {
   beforeEach(() => {
     mockApi(() => jsonResponse({ ...listRow }));
   });
 
-  it('gives the icon-only back-to-script link an accessible name', async () => {
+  it('leads back to the script by its name', async () => {
     render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
 
-    expect(await screen.findByRole('link', { name: 'Back to Script' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Disk Cleanup' })).toHaveAttribute(
       'href',
       `/scripts/${SCRIPT_ID}`,
     );

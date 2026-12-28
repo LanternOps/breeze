@@ -111,6 +111,23 @@ function vendorAgrees(invVendor: string | null, cpeVendor: string | null): boole
   return false;
 }
 
+/**
+ * Whether the installed name has at least half of the product's distinctive words
+ * (no stopwords, no vendor words). One shared word is not enough for a longer product
+ * name: "Xbox Service" shares only "xbox" with "Xbox Gaming Services" (#14493). Half,
+ * not all, because installed names are often shorter: "Notepad" is "Windows Notepad".
+ */
+function sharesEnoughWords(
+  queryWords: Set<string>,
+  productTokens: Set<string>,
+  productVendor: string | null,
+): boolean {
+  const vendorWords = new Set(tokenize(productVendor ?? ''));
+  const distinctive = [...productTokens].filter((t) => !STOPWORDS.has(t) && !vendorWords.has(t));
+  const shared = distinctive.filter((t) => queryWords.has(t)).length;
+  return shared * 2 >= distinctive.length;
+}
+
 export function normalizeDisplayName(name: string): string {
   let s = name.toLowerCase();
   s = s.replace(PAREN_GROUP, ' ');
@@ -338,6 +355,8 @@ export function resolve(
   const m = index.meta.get(best.id);
   if (!m) return NONE;
   if (m.cpe && !isWellFormedCpe(m.cpe)) return NONE;
+  // Checked on the winner only, so a rejected candidate never lets a weaker one win.
+  if (!sharesEnoughWords(queryWords, m.productTokens, m.cpeVendor ?? m.catalogVendor)) return NONE;
   return {
     productId: best.id,
     cpe: m.cpe,

@@ -116,6 +116,17 @@ describe('aiDispatch adapter (#5022 W01)', () => {
     expect(options).not.toHaveProperty('bitlockerSuspend');
   });
 
+  // #15416: the script dispatch core's own facts; an AI lane may not supply them.
+  it('aiQueueCommand never forwards preread to queueCommand', async () => {
+    await aiQueueCommand(withOrigin, 'manage_alerts', 'dev-1', 'reboot', {}, 'user-1', {
+      // @ts-expect-error preread is not an AI lane option
+      preread: { tenantAccepts: true, orgId: 'org-1', createdBy: 'user-1' },
+    });
+    const options = vi.mocked(queueCommand).mock.calls.at(-1)?.[4] as Record<string, unknown>;
+    expect(options).toMatchObject({ aiOrigin: AGENT_ORIGIN });
+    expect(options).not.toHaveProperty('preread');
+  });
+
   // #13203: the operator's one-restart choice is a console decision; an AI
   // lane neither types nor forwards it.
   // #5137: only a tool call in the person's own chat session is captured as that

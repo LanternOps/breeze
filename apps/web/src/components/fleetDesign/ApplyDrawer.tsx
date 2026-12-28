@@ -5,11 +5,16 @@ import type {
   FleetDesignApplyPreview,
   FleetDesignApplyResult,
   FleetDesignApproval,
+  FleetDesignOutcome,
   FleetDesignRollbackResult,
 } from "@breeze/shared";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Drawer } from "../shared/Drawer";
+import { EntityLink } from "../shared/EntityLink";
 import { ActionError, runAction } from "@/lib/runAction";
 import { apply, previewApply, rollback } from "@/lib/api/fleetDesign";
+import { getDeviceRoleLabel } from "@/lib/deviceRoles";
+import { applyStoppedText, DesignProblemList } from "./designItems";
 
 /**
  * Fleet Designer W03 (#5653) — the apply drawer: preview -> confirm -> apply,
@@ -35,6 +40,9 @@ export interface ApplyDrawerProps {
    * drawer has nothing but a hardcoded guess.
    */
   functionConfidence?: Record<string, number>;
+  /** The open design and the names of its devices: what stands in the way is named from them. */
+  outcome?: FleetDesignOutcome;
+  deviceNames?: Record<string, string>;
 }
 
 function selectionCount(base: Omit<FleetDesignApproval, "displacementsAccepted">): number {
@@ -43,7 +51,7 @@ function selectionCount(base: Omit<FleetDesignApproval, "displacementsAccepted">
   );
 }
 
-export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, onApplied, functionConfidence }: ApplyDrawerProps) {
+export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, onApplied, functionConfidence, outcome, deviceNames }: ApplyDrawerProps) {
   const { t } = useTranslation("fleetDesign");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [preview, setPreview] = useState<FleetDesignApplyPreview | null>(null);
@@ -52,6 +60,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<FleetDesignApplyResult | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const [rollbackResult, setRollbackResult] = useState<FleetDesignRollbackResult | null>(null);
   // Set when either the preview or the apply request comes back 403
   // `{ error: 'scripts_write_required' }` (W04 #5654) — the caller's
@@ -173,6 +182,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
       // Already toasted.
     } finally {
       setRollingBack(false);
+      setConfirmRollback(false);
     }
   };
 
@@ -205,12 +215,12 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
             <p className="text-sm">{t("result.applied", { count: result.applied.length })}</p>
             {result.skipped.length > 0 && <p className="text-sm text-muted-foreground">{t("result.skipped", { count: result.skipped.length })}</p>}
             {result.partial && (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
-                <p>{t("result.partial", { step: result.partial.failedStep, reason: result.partial.reason })}</p>
+              <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning" data-testid="fleet-design-apply-drawer-partial">
+                <p>{t("result.partial")} {applyStoppedText(t, result.partial.failedStep)}</p>
                 {result.rollbackAvailable && !rollbackResult && (
                   <button
                     type="button"
-                    onClick={() => void handleRollback()}
+                    onClick={() => setConfirmRollback(true)}
                     disabled={rollingBack}
                     data-testid="fleet-design-apply-drawer-rollback"
                     className="mt-2 inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
@@ -226,13 +236,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
                 {rollbackResult.refused.length > 0 && (
                   <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                     <p>{t("result.rollbackRefused")}</p>
-                    <ul className="mt-1 list-disc pl-4">
-                      {rollbackResult.refused.map((r) => (
-                        <li key={r.itemRef}>
-                          {r.itemRef}: {r.reason}
-                        </li>
-                      ))}
-                    </ul>
+                    <DesignProblemList problems={rollbackResult.refused} outcome={outcome} deviceNames={deviceNames} className="mt-1 list-disc pl-4" />
                   </div>
                 )}
               </div>
@@ -326,7 +330,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
                 <ul className="mt-1 space-y-1 text-sm">
                   {preview.roleCorrections.map((rc) => (
                     <li key={rc.deviceId}>
-                      {rc.hostname}: {rc.from} → {rc.to}
+                      <EntityLink kind="device" id={rc.deviceId} name={rc.hostname} />: {getDeviceRoleLabel(rc.from)} → {getDeviceRoleLabel(rc.to)}
                     </li>
                   ))}
                 </ul>
@@ -343,13 +347,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
             {preview.blockers.length > 0 && (
               <section data-testid="fleet-design-apply-drawer-blockers">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-destructive">{t("drawer.blockers")}</h3>
-                <ul className="mt-1 space-y-1 text-sm text-destructive">
-                  {preview.blockers.map((b) => (
-                    <li key={b.itemRef}>
-                      {b.itemRef}: {b.reason}
-                    </li>
-                  ))}
-                </ul>
+                <DesignProblemList problems={preview.blockers} outcome={outcome} deviceNames={deviceNames} className="mt-1 space-y-1 text-sm text-destructive" />
               </section>
             )}
           </div>
@@ -388,6 +386,16 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
           </button>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmRollback}
+        onClose={() => setConfirmRollback(false)}
+        onConfirm={() => void handleRollback()}
+        title={t("result.rollbackConfirmTitle")}
+        message={t("result.rollbackConfirmBody")}
+        confirmLabel={t("result.rollback")}
+        confirmTestId="fleet-design-apply-drawer-rollback-confirm"
+        isLoading={rollingBack}
+      />
     </Drawer>
   );
 }

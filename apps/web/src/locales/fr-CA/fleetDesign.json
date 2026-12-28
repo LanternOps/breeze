@@ -13,6 +13,7 @@
     "empty": "Aucune conception de flotte pour cette organisation pour le moment.",
     "loadError": "Échec du chargement des conceptions de flotte.",
     "detailLoadError": "Échec du chargement de cette conception de flotte.",
+    "detailStale": "Cette conception n’a pas pu être relue; ce qui est affiché ici n’est peut-être plus à jour.",
     "loadingDesign": "Chargement de la conception…",
     "downloadPdf": "Télécharger le PDF",
     "downloadFailed": "Échec du téléchargement du PDF.",
@@ -62,7 +63,12 @@
         "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du designer. Ajoutez-en un dans Paramètres → Agents IA."
       }
     },
-    "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc."
+    "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc.",
+    "sitesLoadError": "Impossible de charger les sites.",
+    "runFailed": "L’exécution s’est terminée sans conception de flotte.",
+    "openRun": "Ouvrir l’exécution",
+    "openDesign": "Ouvrir cette conception",
+    "newestOnly": "Seules les {{count}} conceptions les plus récentes sont affichées."
   },
   "sections": {
     "found": "Ce qui a été trouvé",
@@ -77,6 +83,9 @@
   "items": {
     "none": "Rien ici.",
     "applied": "Appliqué",
+    "unnamedDevice": "Un appareil",
+    "functionGroup": "Groupe d’appareils « {{name}} »",
+    "functionPolicy": "Politique « {{name}} »",
     "findingCount": "{{title}} — {{count}} appareils",
     "functionMeta": "{{count}} appareils · {{pct}}% de confiance",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -129,11 +138,20 @@
   "result": {
     "applied": "{{count}} élément(s) appliqué(s).",
     "skipped": "{{count}} élément(s) déjà appliqué(s) ignoré(s).",
-    "partial": "Partiellement appliqué — échec à l'étape {{step}} : {{reason}}",
+    "partial": "Seule une partie de la conception a été appliquée.",
+    "stoppedAt": {
+      "groups": "L’application s’est arrêtée aux groupes d’appareils : aucun n’a été créé ni modifié, ni rien de ce qui suit.",
+      "policies": "L’application s’est arrêtée aux politiques de surveillance : aucune n’a été créée ni modifiée, ni rien de ce qui suit.",
+      "scripts": "L’application s’est arrêtée aux scripts : aucun n’a été créé, ni rien de ce qui suit.",
+      "roles": "L’application s’est arrêtée aux corrections de rôle : aucune n’a été faite.",
+      "other": "Le reste n’a pas pu être appliqué."
+    },
     "rollback": "Annuler ce qui a été appliqué",
     "rollbackDone": "{{count}} élément(s) annulé(s).",
     "rollbackRefused": "Certains éléments n'ont pas pu être annulés :",
-    "close": "Fermer"
+    "close": "Fermer",
+    "rollbackConfirmTitle": "Annuler cette conception?",
+    "rollbackConfirmBody": "Les groupes d’appareils, politiques et rôles définis par cette conception sont annulés. Ce qui a changé depuis reste tel quel, et les scripts créés restent dans la bibliothèque."
   },
   "errors": {
     "genericPreview": "Échec de l'aperçu de cette conception de flotte.",
@@ -144,6 +162,24 @@
     "no_designer_agent": "Aucun agent concepteur n'est configuré pour cette organisation.",
     "not_found": "Cette conception de flotte est introuvable.",
     "scripts_write_required": "La création de scripts nécessite la permission d'écriture Scripts. Désélectionnez les scripts proposés ou demandez à un administrateur."
+  },
+  "reasons": {
+    "notInDesign": "ne fait pas partie de cette conception",
+    "olderFormat": "est écrit dans un ancien format; créez une nouvelle conception pour l'appliquer",
+    "functionNotSelected": "la fonction à laquelle il appartient n'est pas sélectionnée",
+    "retiredGone": "n'est plus dans sa politique",
+    "partnerWide": "se trouve dans une politique pour toutes les organisations, que votre compte ne peut pas modifier",
+    "sourceRetired": "utilise un ancien type de surveillance qui ne peut plus être modifié ici",
+    "scriptNotAllowed": "votre compte ne peut pas créer de scripts pour cette organisation",
+    "scriptInvalid": "le script n'est pas valide",
+    "scriptSecret": "le script utilise une variable secrète, ce qu'une conception ne peut pas faire",
+    "deviceGone": "l'appareil n'existe plus",
+    "unknownRole": "le rôle proposé est inconnu de Breeze",
+    "roleByHand": "son rôle a été défini à la main",
+    "changedSince": "a été modifié après l'application de la conception, ou cela ne peut être exclu",
+    "groupInUse": "son groupe d'appareils contient maintenant aussi d'autres appareils",
+    "policyGone": "sa politique n'existe plus",
+    "needsScriptsWrite": "l'autorisation d'écriture Scripts est requise"
   },
   "drift": {
     "banner": "Dérive depuis le design appliqué le {{date}} : {{missing}} manquants, {{extra}} en trop, {{changed}} modifiés.",
@@ -160,6 +196,21 @@
       "item": "Élément",
       "scope": "Fonction / politique",
       "detail": "Détail"
+    },
+    "kinds": {
+      "watch": "Surveillance",
+      "rule": "Règle",
+      "assignment": "Attribution",
+      "group_member": "Membre du groupe"
+    },
+    "fields": {
+      "enabled": "Activé",
+      "severity": "Gravité",
+      "cooldownMinutes": "Temps de recharge (minutes)"
+    },
+    "values": {
+      "on": "Oui",
+      "off": "Non"
     }
   },
   "evidence": {

@@ -191,8 +191,7 @@
       },
       "newTicket": "Novo chamado",
       "loadFailed": "Falha ao carregar chamados.",
-      "forbidden": "Você não tem permissão para visualizar chamados.",
-      "truncated": "Exibindo {{shown}} de {{total}} chamados."
+      "forbidden": "Você não tem permissão para visualizar chamados."
     },
     "billing": {
       "sections": {
@@ -716,7 +715,7 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizações)",
     "partnerOption_one": "{{id}}… ({{count}} organização)",
-    "partnerScopeHint": "Exibindo as contas de um único parceiro; os totais abaixo se referem apenas a esse parceiro",
+    "partnerScopeHint": "Exibindo as organizações de um único parceiro; os totais abaixo se referem apenas a esse parceiro",
     "title": "Organizações",
     "description": "Cada cliente, o que ainda falta e o que está em aberto.",
     "loading": "Carregando organizações…",
@@ -750,8 +749,8 @@
     "sort": { "label": "Ordenar", "manual": "Ordem manual", "name": "De A a Z", "tickets": "Chamados abertos" },
     "columns": { "organization": "Organização", "setup": "Configuração", "account": "Dados da conta", "tickets": "Chamados abertos", "actions": "Ações da linha", "integrations": "Integrações" },
     "band": {
-      "label": "Prontidão das contas",
-      "all": "Contas",
+      "label": "Prontidão das organizações",
+      "all": "Organizações",
       "allSub": "{{trial}} em avaliação · {{suspended}} suspensas",
       "setupIncomplete": "Configuração incompleta",
       "accountMissing": "Dados da conta ausentes",
@@ -848,8 +847,8 @@
       "moved": "{{name}} movida para a posição {{position}} de {{total}}"
     },
     "footer": {
-      "summary": "{{accounts}} contas ativas · {{devices}} dispositivos",
-      "summaryWithTickets": "{{accounts}} contas ativas · {{devices}} dispositivos · {{tickets}} chamados abertos",
+      "summary": "{{organizations}} organizações ativas · {{devices}} dispositivos",
+      "summaryWithTickets": "{{organizations}} organizações ativas · {{devices}} dispositivos · {{tickets}} chamados abertos",
       "manualHint": "Ordem manual: arraste uma linha ou use as setas na sua alça."
     },
     "empty": {
@@ -885,8 +884,7 @@
       "fetchOrganizations": "Falha ao buscar organizações",
       "generic": "Ocorreu um erro",
       "saveOrder": "Falha ao salvar a ordem das organizações",
-      "saveOrganization": "Falha ao salvar a organização",
-      "readiness": "Não foi possível verificar a prontidão de algumas organizações."
+      "saveOrganization": "Falha ao salvar a organização"
     },
     "unchecked": {
       "title_one": "Não foi possível verificar {{count}} organização",

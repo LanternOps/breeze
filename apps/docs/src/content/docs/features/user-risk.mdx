@@ -104,9 +104,9 @@ These thresholds are part of the risk policy. Policy configuration is API-only t
 
 ### Viewing Risk Scores
 
-Navigate to the **User Risk** section in the Breeze dashboard to see a paginated list of all users ranked by their current risk score.
+Navigate to **Security → User Risk** to see the users with a score of 50 or above, ranked by their current risk score, 25 to a page. Three tiles count the users with a score of 85 to 100, 70 to 84 and 50 to 69; each opens the list of those users. Search the list by name or email. The search, the score range, the page and the open user are kept in the address.
 
-The scores list includes summary statistics:
+The API answer for the list includes summary statistics:
 
 | Metric | Description |
 |--------|-------------|
@@ -136,8 +136,11 @@ The scores list includes summary statistics:
 Click on any user to view their full risk profile, including:
 - Current score with factor breakdown
 - Score history and trend
-- Recent risk events
+- Recent risk events: the newest six, and **Show all** for the rest, up to the latest 100
+- The name leads to where the user is managed: the **Users** tab of the organization for partner staff with access to all organizations, the Users page for the organization's own staff
 - Organization membership details
+
+Label buttons need the `users:write` permission.
 
 ---
 

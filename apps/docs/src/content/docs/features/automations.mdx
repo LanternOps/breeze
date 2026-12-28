@@ -7,7 +7,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Automations let you define rules that execute automatically when something happens across your managed environment. A trigger — a scheduled time, a platform event, an inbound webhook from an external system, or an explicit manual request — causes the automation to run one or more actions against a set of target devices or platform services.
 
-Automations appear in the left nav as one **Automations** entry. It opens `/flows` when Flows is enabled, and `/jobs` otherwise.
+Automations appear in the left menu as one **Fleet → Automations** entry. It opens `/flows` when Flows is enabled, and `/jobs` otherwise.
 
 The `/flows` and `/jobs` pages show a tab strip: **Flows** (tagged Preview) and **Jobs** (with the count of Jobs not yet moved). The Flows tab appears only when Flows is enabled. Older links redirect: `/automations` goes to `/flows` (or `/jobs` when Flows is off), `/automations/new` goes to `/jobs/new`, and `/automations/<id>` goes to `/jobs/<id>`.
 
@@ -65,7 +65,7 @@ An event Job runs only when the device of the event is in the Job's [device targ
 
 <Steps>
 
-1. **Open the Jobs page.** Click **Automations** in the sidebar, then the **Jobs** tab if Flows opens first. Click **New Automation** in the top-right corner. This opens the Job form even while Flows is enabled.
+1. **Open the Jobs page.** Click **Fleet → Automations** in the left menu, then the **Jobs** tab if Flows opens first. Click **New Automation** in the top-right corner. This opens the Job form even while Flows is enabled.
 
 2. **Enter a name and description.** Give the automation a descriptive name (e.g., "Daily maintenance check") and an optional description explaining its purpose.
 
@@ -93,7 +93,7 @@ An event Job runs only when the device of the event is in the Job's [device targ
    - **Continue** -- if an action cannot be started on a device, the remaining actions still run on that device.
    - **Stop & Notify** -- if an action cannot be started on a device, the remaining actions do not run on that device, and the selected channel is told. At least one channel is required.
 
-   Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody.
+   Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody. After an offline device set to Skip, the remaining actions run on that device only with **Continue**.
 
 8. **Save.** Click **Create Automation** to save and enable the automation.
 
@@ -272,7 +272,9 @@ A slot that could not run because a check failed (for example, no target device'
 | `continue` | If an action cannot be started on a device, the remaining actions still run on that device |
 | `notify` | Same as `stop`, and a failure notification is sent for that device when the action fails |
 
-Only an action that cannot be started or sent counts as failed; that includes a script or command set to `whenOffline: skip` on an offline device. An action that is skipped for a device (a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+Only an action that cannot be started or sent counts as failed. An action that is skipped for a device (an offline device when the script or command is set to `whenOffline: skip`, a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+
+An action that `whenOffline: skip` leaves out on an offline device is recorded as skipped. It does not count as a failure of the device, and no failure notification is sent for it. The device itself counts as skipped when all its actions were skipped. With `stop` or `notify`, its later actions are recorded as skipped too, with the message `Skipped: the device was offline at an earlier action`; with `continue` they still run. After a maintenance window skip the later actions go on under every policy.
 
 In an automation of a configuration policy, `notify` (**Stop and notify**) writes to the channels of that automation's own Send Notification steps. Without such a step, nobody is notified.
 
@@ -362,7 +364,7 @@ A policy-managed automation item can run from several triggers:
 - **Every trigger runs.** Each schedule trigger runs at its own times and the event trigger runs for its event, on the devices the policy applies to. An event and a schedule reach the same devices: the same group membership (admitted devices for a reviewed group), maintenance windows and winning policy apply to both.
 - **Quiet period.** A device runs the item at most once per `quietPeriodMinutes`, whichever trigger started it. The period counts from the scheduled time of a schedule, however late the run is processed, and from the moment Breeze handles an event: an hourly schedule with a 60-minute quiet period runs every hour. A device that comes online at 06:10 runs from its `device.online` trigger, and the 06:15 schedule leaves it out. A device whose agent reconnects many times runs at most once per quiet period. The devices of a run that is still executing are left out as well, until the whole run has finished (at most 6 hours after it started executing); a run that was recorded but never started executing does not hold its devices once the quiet period ends. A schedule slot whose every device is covered records a `skipped` run with `skipReason: "all_devices_covered"`. Minutes are elapsed time: a daily schedule with 1440 minutes is left out on the day the clocks go forward, so choose a period a little shorter than the schedule's interval. `0` turns the quiet period off: every trigger runs.
 - **Automations made before this release.** They had no quiet period in effect. An existing automation with one trigger or none, and the default of 60, was set to `0`, so it runs as often as before; the form shows the 0. It keeps 0 when you add a second trigger, so set a quiet period then if a device should not run from both. New automations start with 60.
-- **Event rate limit.** An item with a quiet period starts at most 60 event-started device runs per minute. Further events in that minute are dropped. If the item also has a schedule, its next slot covers those devices; without one, they do not run for that event. An item with a quiet period of `0` has no such limit: every event runs. Covered and dropped events are counted per trigger and day, not recorded as runs, so a fleet of reconnects does not flood run history.
+- **Event rate limit.** An item with a quiet period starts at most 60 event-started device runs per minute in each organization, also when the policy is partner-wide. Further events of that organization in that minute are dropped. If the item also has a schedule, its next slot covers those devices; without one, they do not run for that event. An item with a quiet period of `0` has no such limit: every event runs. Covered and dropped events are counted per trigger and day, not recorded as runs, so a fleet of reconnects does not flood run history.
 
 ### Viewing policy-managed automations
 
@@ -484,13 +486,13 @@ Executes a script from the Breeze script library on each target device.
 | `scriptId` | Yes | UUID of the script in the library |
 | `parameters` | No | Key-value pairs passed to the script at runtime |
 | `runAs` | No | Execution context: `system` or `user`. Without it the script runs as saved. Naming one needs [`scripts:write`](/features/scripts/#who-can-choose-the-run-as-context). A stored `elevated` is kept |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed, and unless `onFailure` is `continue` the later actions are skipped on that device too. |
 
 In the automation editor this appears as the **Run as** selector, with a **Script default** option that leaves the choice to the script itself. There is no target-session picker here, unlike a run started from a single device: an automation fans out across many machines, so naming one signed-in session would mean nothing.
 
 ### send_notification
 
-Sends a message to a configured notification channel. The channel must be configured in **Settings → Notifications**.
+Sends a message to a configured notification channel. The channel must be configured in **Alerts → Delivery → Channels**.
 
 ```json
 {
@@ -545,7 +547,7 @@ Runs a raw shell command on each target device.
 |-------|----------|-------------|
 | `command` | Yes | The shell command to execute |
 | `shell` | No | Shell to use: `bash`, `powershell`, or `cmd`. Defaults based on device OS |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed, and unless `onFailure` is `continue` the later actions are skipped on that device too. |
 
 ### deploy_software
 
@@ -557,7 +559,7 @@ The only field you configure is which catalog item to deploy:
 |-------|----------|-------------|
 | `catalogItemId` | Yes | UUID of the software catalog item to deploy |
 
-Deployment uses the same built-in or uploaded package that the **Software → Deployment** catalog provides. To use this action with Huntress or SentinelOne, the relevant EDR integration must first be configured (see [EDR Integrations](/features/edr-integrations/)).
+Deployment uses the same built-in or uploaded package that the **Fleet → Software** catalog provides. To use this action with Huntress or SentinelOne, the relevant EDR integration must first be configured (see [EDR Integrations](/features/edr-integrations/)).
 
 The install runs as the person who created the automation. Saving an automation that has a `deploy_software` action, including renaming it or changing its targets, and turning one on need the `devices:execute` permission and MFA, as starting a software deployment directly does. This holds in the web app, the API, the AI assistant and the MCP `manage_automations` tool. Turning one off (a save whose only change is `enabled: false`, or the tool's `disable`) and deleting one need only the automation write permission, because they stop installs and start none; turning it off together with any other change counts as an edit. A save that removes the action needs neither permission. When the install reaches a device, Breeze checks again that the creator still holds `devices:execute` for that device, its organization and its site. If not, the install is cancelled, the run's deployment result says why, and the cancel is recorded in the audit log.
 
@@ -711,7 +713,7 @@ The `eventType` field is case-sensitive — `alert.triggered` and `Alert.Trigger
 Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UUID, and that the automation is enabled. A `401` does not say why the delivery was refused: the API log line `[automation-webhook] delivery refused before verification` gives the reason (for example `not_found`, `disabled`, `stale_timestamp` or `bad_signature`). Check that the sender signs `<timestamp>.<raw-body>` with the automation's secret and that its clock is within five minutes of the server's.
 
 **Run status is `partial`.**
-Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices — review logs per `actionIndex` separately.
+Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices, as they are on a device that `whenOffline: skip` left out — review logs per `actionIndex` separately.
 
 **Script/command action failing.**
-The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action if you want an offline device to produce an immediate failure entry in the run logs instead.
+The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action to leave an offline device out instead: the action is recorded as skipped on that device, with a warning in the run logs, and the device does not count as failed. With `onFailure` set to `stop` or `notify`, its later actions are recorded as skipped as well; with `continue` they still run.

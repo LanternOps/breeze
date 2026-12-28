@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { AiAgentImpactDto } from '@breeze/shared';
@@ -26,7 +26,7 @@ vi.mock('recharts', () => ({
     return <div>{children}</div>;
   },
   Bar: ({ dataKey }: { dataKey?: string }) => <div data-testid={`ai-impact-chart-series-${dataKey}`} />,
-  XAxis: () => null,
+  XAxis: ({ tickFormatter }: { tickFormatter?: (day: string) => string }) => <span data-testid="ai-impact-chart-day">{tickFormatter?.('2026-08-31')}</span>,
   YAxis: () => null,
   Tooltip: () => null,
   CartesianGrid: () => null,
@@ -85,6 +85,7 @@ vi.mock('./ImpactWeightsDrawer', () => ({
     ) : null,
 }));
 
+import { formatDate } from '@/lib/dateTimeFormat';
 import ImpactPage from './ImpactPage';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -642,7 +643,12 @@ describe('ImpactPage', () => {
     render(<ImpactPage />);
 
     await waitFor(() => expect(screen.getByTestId('ai-impact-by-org')).toBeInTheDocument());
-    expect(screen.getByTestId('ai-impact-by-org-row-org-1')).toHaveTextContent('Acme Corp');
+    expect(within(screen.getByTestId('ai-impact-by-org-row-org-1')).getByRole('link', { name: 'Acme Corp' }))
+      .toHaveAttribute('href', '/organizations/org-1');
+    // A long name is cut, not the last columns; the whole of it is the title.
+    const nameCell = within(screen.getByTestId('ai-impact-by-org-row-org-1')).getByText('Acme Corp').closest('td');
+    expect(nameCell).toHaveClass('max-w-64');
+    expect(nameCell).toHaveAttribute('title', 'Acme Corp');
     expect(screen.getByTestId('ai-impact-by-org-truncated')).toBeInTheDocument();
   });
 
@@ -651,7 +657,8 @@ describe('ImpactPage', () => {
     const view = render(<ImpactPage />);
 
     await waitFor(() => expect(screen.getByTestId('ai-impact-freshness')).toBeInTheDocument());
-    expect(screen.getByTestId('ai-impact-freshness')).toHaveTextContent('2026-08-31');
+    expect(screen.getByTestId('ai-impact-freshness')).toHaveTextContent(formatDate('2026-08-31', { timeZone: 'UTC' }));
+    expect(screen.getByTestId('ai-impact-freshness')).not.toHaveTextContent('2026-08-31');
     expect(screen.getByTestId('ai-impact-freshness')).toHaveTextContent('UTC');
     expect(screen.getByTestId('ai-impact-freshness')).not.toHaveTextContent('Not built yet');
     view.unmount();
@@ -1018,35 +1025,38 @@ describe('ImpactPage', () => {
     expect(fetchMock.mock.calls.length).toBe(beforeClose);
   });
 
-  it('closes the mobile overflow menu after choosing "Edit weights", instead of leaving it open over the page', async () => {
+  it('its menu is the shared one: arrow keys move, Escape closes, and a choice closes it', async () => {
     mockImpact(dto({ canEditWeights: true }));
     render(<ImpactPage />);
-    await waitFor(() => expect(screen.getByTestId('ai-impact-overflow-menu')).toBeInTheDocument());
+    const trigger = await screen.findByRole('button', { name: 'More actions' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    fireEvent.click(trigger);
+    const exportItem = screen.getByRole('menuitem', { name: 'Export PDF' });
+    const weightsItem = screen.getByRole('menuitem', { name: 'Edit weights' });
+    fireEvent.keyDown(exportItem, { key: 'ArrowDown' });
+    expect(weightsItem).toHaveFocus();
+    fireEvent.keyDown(weightsItem, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
-    const details = screen.getByTestId('ai-impact-overflow-menu').closest('details') as HTMLDetailsElement;
-    details.open = true;
-    expect(details.open).toBe(true);
-
+    fireEvent.click(trigger);
     fireEvent.click(screen.getByTestId('ai-impact-edit-weights-overflow'));
-
-    expect(details.open).toBe(false);
-    // The selection itself still went through — closing is additive, not a
-    // substitute for the action.
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.getByTestId('ai-impact-weights-drawer-stub')).toBeInTheDocument();
   });
 
-  it('closes the mobile overflow menu after choosing "Export PDF" too', async () => {
+  it('exports the PDF from the menu too', async () => {
     mockImpact(dto());
     render(<ImpactPage />);
-    await waitFor(() => expect(screen.getByTestId('ai-impact-overflow-menu')).toBeInTheDocument());
-
-    const details = screen.getByTestId('ai-impact-overflow-menu').closest('details') as HTMLDetailsElement;
-    details.open = true;
-
+    fireEvent.click(await screen.findByTestId('ai-impact-overflow-menu'));
     fireEvent.click(screen.getByTestId('ai-impact-export-pdf-overflow'));
-
-    expect(details.open).toBe(false);
     await waitFor(() => expect(exportReportCalls.length).toBe(1));
+  });
+
+  it('writes the days of the chart as dates of the person, not as codes', async () => {
+    mockImpact(dto());
+    render(<ImpactPage />);
+    expect(await screen.findByTestId('ai-impact-chart-day'))
+      .toHaveTextContent(formatDate('2026-08-31', { timeZone: 'UTC', month: 'short', day: 'numeric' }));
   });
 
   it('exports the PDF with reportType ai_agent_impact, UTC timezone, and uniform metric/value rows', async () => {
@@ -1127,5 +1137,15 @@ describe('ImpactPage — promotion-eligible tile', () => {
 
     await screen.findByTestId('ai-impact-tile-llm-cents');
     expect(screen.queryByTestId('ai-impact-tile-promote-eligible')).toBeNull();
+  });
+
+  it('keeps the parts with a read of their own when the main report fails', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'boom' }, false, 500));
+    render(<ImpactPage />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-impact-error')).toBeInTheDocument());
+    for (const id of ['ai-impact-measured-band-stub', 'ai-impact-helpdesk-stub', 'ai-impact-wisp-trust-stub']) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
   });
 });

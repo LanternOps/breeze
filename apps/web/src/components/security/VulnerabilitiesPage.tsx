@@ -1,12 +1,13 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useHashState } from "@/lib/useHashState";
-import { encodeThreatsHash, parseThreatsHash, type ThreatsHashState } from "./threatsHash";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
+import ThreatFilterBar from "./ThreatFilterBar";
+import { THREATS_PAGE_LINK, threatsHashAcrossOrgSwitch } from "./threatsHash";
+import { useThreatFilter } from "./useThreatFilter";
 import { threatHref } from "./scansHash";
 import {
   AlertTriangle,
-  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -17,10 +18,10 @@ import {
 } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDate } from "@/lib/dateTimeFormat";
-import { FilterSelect } from "../shared/FilterSelect";
 import AccessDenied from "../shared/AccessDenied";
 import { EmptyState } from "../shared/EmptyState";
 import ReadFailed from "../shared/ReadFailed";
+import { UnreadableFilterState } from "../shared/filter/UnreadableFilterState";
 import { LoadErrorState, LoadingState, MissingValue, NoMatchState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
@@ -31,7 +32,7 @@ import {
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
-import { replaceUrl } from '../../lib/replaceUrl';
+import { writeHashKeys } from '../../lib/hashParams';
 import { DeviceCell } from '../shared/list';
 import { useListSelection } from '../shared/list/useListSelection';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
@@ -78,44 +79,43 @@ const statusBadge: Record<string, string> = {
   removed: "bg-success/15 text-success-ink border-success/30",
   restored: "bg-muted text-muted-foreground border-border",
 };
+const PAGE_SIZE = 50;
+type Summary = { total: number; active: number; quarantined: number; critical: number };
+const NO_THREATS: Threat[] = [];
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const threatId = (threat: Threat) => threat.id;
 export default function VulnerabilitiesPage() {
   const { t } = useTranslation("security");
-  const [threats, setThreats] = useState<Threat[]>([]);
+  const [readThreats, setThreats] = useState<Threat[]>(NO_THREATS);
   const [pagination, setPagination] = useState<Pagination>({
     page: 1,
     limit: 50,
     total: 0,
     totalPages: 1,
   });
-  const [summary, setSummary] = useState({
-    total: 0,
-    active: 0,
-    quarantined: 0,
-    critical: 0,
-  });
+  // Null when the answer counts none: the list of one device has no summary.
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
   // Separate from `error`: a refetch clears the load error, not the action error.
   const [actionError, setActionError] = useState<string>();
-  // Every filter is in the address (`#status=active&severity=critical`), for the
-  // dashboard's links and for Back from a threat. Adopted post-mount to avoid an
-  // SSR hydration mismatch (#2421).
-  const [search, setSearch] = useHashState<string>("", (h) => parseThreatsHash(h).search);
-  const [debouncedSearch, setDebouncedSearch] = useHashState<string>("", (h) => parseThreatsHash(h).search);
-  const [severity, setSeverity] = useHashState<string>("", (h) => parseThreatsHash(h).severity);
-  const [status, setStatus] = useHashState<string>("", (h) => parseThreatsHash(h).status);
-  const [category, setCategory] = useHashState<string>("", (h) => parseThreatsHash(h).category);
-  const filters: ThreatsHashState = { status, severity, category, search: debouncedSearch };
-  const writeFilters = (change: Partial<ThreatsHashState>) => {
-    replaceUrl(encodeThreatsHash({ ...filters, ...change }) || window.location.pathname + window.location.search);
-  };
+  // Every filter is in the address, for the dashboard's links and for Back from a threat.
+  const { state: filterState, supports, path, deviceName, rememberDevices } = useThreatFilter(THREATS_PAGE_LINK, PAGE_SIZE);
+  const { held } = filterState;
+  useEffect(
+    () => keepHashAcrossOrgSwitch(() => writeHashKeys("", threatsHashAcrossOrgSwitch(window.location.hash, THREATS_PAGE_LINK), [])),
+    [],
+  );
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   // Which list is asked for, and which one is on screen.
-  const listKey = JSON.stringify([currentOrgId, debouncedSearch, severity, status, category]);
+  const listKey = JSON.stringify([currentOrgId, path]);
   const [shownListKey, setShownListKey] = useState<string | null>(null);
   const shownRef = useRef({ listKey: "", page: 1 });
-  const listIsCurrent = shownListKey === listKey && search === debouncedSearch;
+  const refused = error?.kind === "forbidden";
+  // The rows of another filter, or of a refused list, are not shown, counted or acted on.
+  const listIsCurrent = !held && !refused && shownListKey === listKey;
+  const threats = listIsCurrent ? readThreats : NO_THREATS;
+  useEffect(() => rememberDevices(threats), [threats, rememberDevices]);
   // Another filter, search or organization clears the selection together with
   // the rows it was made on; ticks on other pages of the same list stay.
   const presentIds = useMemo(
@@ -134,12 +134,14 @@ export default function VulnerabilitiesPage() {
   const selection = useListSelection<Threat>({
     getRowId: threatId,
     isSelectable,
-    resetKey: shownListKey ?? "",
+    resetKey: `${listKey}|${refused}`,
     presentIds,
   });
   const ticked = selection.tickedRows();
   const { untickRows } = selection;
   const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
+  // A question about rows that are no longer the list's goes with them.
+  useIsomorphicLayoutEffect(() => setQuestion(null), [listKey, refused]);
   const [sending, setSending] = useState(false);
   const inFlight = useThreatRequests();
   // A request from anywhere on the page blocks a second one for the same threat.
@@ -151,18 +153,17 @@ export default function VulnerabilitiesPage() {
   const abortRef = useRef<AbortController | null>(null);
   const requestedPageRef = useRef(1);
   const failedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (search === debouncedSearch) return;
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      writeFilters({ search });
-    }, 300);
-    return () => clearTimeout(timer);
-  });
   const fetchData = useCallback(
     async (page = 1) => {
-      setLoading(true);
       abortRef.current?.abort();
+      if (path === null) {
+        // Nothing to ask for: the filter is held, or not complete yet.
+        failedRef.current = null;
+        setError(null);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
       const controller = new AbortController();
       abortRef.current = controller;
       requestedPageRef.current = page;
@@ -170,12 +171,7 @@ export default function VulnerabilitiesPage() {
       const asked = `${listKey}|${page}`;
       if (failedRef.current !== asked) setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: "50" });
-        if (debouncedSearch) params.set("search", debouncedSearch);
-        if (severity) params.set("severity", severity);
-        if (status) params.set("status", status);
-        if (category) params.set("category", category);
-        const res = await fetchWithAuth(`/security/threats?${params}`, {
+        const res = await fetchWithAuth(`${path}&page=${page}`, {
           signal: controller.signal,
         });
         const json = await readBody<any>(res);
@@ -205,7 +201,7 @@ export default function VulnerabilitiesPage() {
           ),
         );
         if (json.pagination) setPagination(json.pagination);
-        if (json.summary) setSummary(json.summary);
+        setSummary(json.summary ?? null);
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error("[VulnerabilitiesPage] fetch error:", err);
@@ -214,10 +210,19 @@ export default function VulnerabilitiesPage() {
         if (failure === null) return;
         setError(failure);
         failedRef.current = asked;
+        if (failure.kind === "forbidden") {
+          // Nothing that was read before may come back while another list, or this one, is read.
+          shownRef.current = { listKey: "", page: 1 };
+          setShownListKey(null);
+          setThreats(NO_THREATS);
+          setLoading(false);
+          return;
+        }
         // The pager still leads back from a page that could not be read.
         if (shownRef.current.listKey === listKey) setPagination((known) => ({ ...known, page }));
         // Rows may stay after a failed refresh, but only of this list and page.
-        if (shownRef.current.listKey !== listKey || shownRef.current.page !== page) setThreats([]);
+        if (shownRef.current.listKey !== listKey || shownRef.current.page !== page) setThreats(NO_THREATS);
+        if (shownRef.current.listKey !== listKey) setShownListKey(null);
       }
       setLoading(false);
     },
@@ -314,28 +319,20 @@ export default function VulnerabilitiesPage() {
   const pageState = selection.pageState(threats);
   const allSelected = pageState === "all";
   const someSelected = pageState === "some";
-  const { active, quarantined, critical } = summary;
   // Numbers of another filter, or of no answer at all, are not this list's: an
   // em dash then, never a zero. A list that is empty keeps its real 0s (#2485).
-  const hasData = shownListKey === listKey || (shownListKey !== null && !error);
-  const filtered = Boolean(search || severity || status || category);
-  const clearFilters = () => {
-    setSearch("");
-    setDebouncedSearch("");
-    setSeverity("");
-    setStatus("");
-    setCategory("");
-    writeFilters({ status: "", severity: "", category: "", search: "" });
-  };
+  const filtered = filterState.filter !== null || filterState.search.trim() !== "";
   const retry = () => {
     if (threats.length === 0) setError(null);
     return fetchData(requestedPageRef.current);
   };
-  const stat = (value: number) => (hasData ? formatNumber(value) : "—");
+  const stat = (value: number | undefined) => (listIsCurrent && value !== undefined ? formatNumber(value) : "—");
+  const variant = (value: number | undefined, tone: "danger" | "warning" | "success") =>
+    listIsCurrent && value !== undefined ? tone : "default";
   // Cell pieces shared by the desktop table and the mobile cards.
   const renderName = (threat: Threat) => (
     <a
-      href={threatHref(threat.id, filters)}
+      href={threatHref(threat.id, window.location.hash)}
       onClick={(event) => claimSamePageHashClick(event)}
       className="font-medium text-primary hover:underline"
       data-testid={`security-threat-link-${threat.id}`}
@@ -377,23 +374,6 @@ export default function VulnerabilitiesPage() {
       )}
     </>
   );
-  // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the summary tiles: falling through would paint the zeroed `summary`
-  // default and tell someone who may not see the data that 0 threats are
-  // active. Fabricated zeros are worse than an error. (#2472)
-  if (error?.kind === "forbidden") {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityVulnerabilitiesPage.vulnerabilities")}
-          subtitle={t(
-            "securityVulnerabilitiesPage.detectedThreatsAcrossAllDevices",
-          )}
-        />
-        <AccessDenied testId="security-vulnerabilities-denied" />
-      </div>
-    );
-  }
   return (
     <div className="space-y-6">
       <SecurityPageHeader
@@ -402,9 +382,11 @@ export default function VulnerabilitiesPage() {
           "securityVulnerabilitiesPage.detectedThreatsAcrossAllDevices",
         )}
         loading={loading}
-        onRefresh={() => fetchData(pagination.page)}
+        onRefresh={held || refused ? undefined : () => fetchData(listIsCurrent ? pagination.page : 1)}
       />
 
+      {/* Not after a refusal: numbers there would tell someone who may not see the data that there is none (#2472). */}
+      {!refused && (
       <div className="grid gap-4 sm:grid-cols-4">
         <SecurityStatCard
           icon={AlertTriangle}
@@ -414,22 +396,23 @@ export default function VulnerabilitiesPage() {
         <SecurityStatCard
           icon={Shield}
           label={t("securityVulnerabilitiesPage.critical")}
-          value={stat(critical)}
-          variant={hasData ? "danger" : "default"}
+          value={stat(summary?.critical)}
+          variant={variant(summary?.critical, "danger")}
         />
         <SecurityStatCard
           icon={ShieldAlert}
           label={t("securityVulnerabilitiesPage.active")}
-          value={stat(active)}
-          variant={hasData ? "warning" : "default"}
+          value={stat(summary?.active)}
+          variant={variant(summary?.active, "warning")}
         />
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityVulnerabilitiesPage.quarantined")}
-          value={stat(quarantined)}
-          variant={hasData ? "success" : "default"}
+          value={stat(summary?.quarantined)}
+          variant={variant(summary?.quarantined, "success")}
         />
       </div>
+      )}
 
       {actionError && (
         <div
@@ -441,92 +424,8 @@ export default function VulnerabilitiesPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative w-full lg:w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            placeholder={t("securityVulnerabilitiesPage.searchThreats")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <FilterSelect
-            label={t("securityVulnerabilitiesPage.severityFilterLabel")}
-            value={severity}
-            onChange={(e) => {
-              const value = e.target.value;
-              setSeverity(value);
-              writeFilters({ severity: value });
-            }}
-            className="h-10"
-          >
-            <option value="">
-              {t("securityVulnerabilitiesPage.allSeverities")}
-            </option>
-            <option value="critical">
-              {t("securityVulnerabilitiesPage.critical")}
-            </option>
-            <option value="high">
-              {t("securityVulnerabilitiesPage.high")}
-            </option>
-            <option value="medium">
-              {t("securityVulnerabilitiesPage.medium")}
-            </option>
-            <option value="low">{t("securityVulnerabilitiesPage.low")}</option>
-          </FilterSelect>
-          <FilterSelect
-            label={t("securityVulnerabilitiesPage.statusFilterLabel")}
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              writeFilters({ status: e.target.value });
-            }}
-            className="h-10"
-          >
-            <option value="">
-              {t("securityVulnerabilitiesPage.allStatuses")}
-            </option>
-            <option value="active">
-              {t("securityVulnerabilitiesPage.active")}
-            </option>
-            <option value="quarantined">
-              {t("securityVulnerabilitiesPage.quarantined")}
-            </option>
-            <option value="removed">
-              {t("securityVulnerabilitiesPage.removed")}
-            </option>
-            <option value="restored">{threatStatusLabel("restored", t)}</option>
-          </FilterSelect>
-          <FilterSelect
-            label={t("securityVulnerabilitiesPage.categoryFilterLabel")}
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              writeFilters({ category: e.target.value });
-            }}
-            className="h-10"
-          >
-            <option value="">
-              {t("securityVulnerabilitiesPage.allCategories")}
-            </option>
-            <option value="trojan">
-              {t("securityVulnerabilitiesPage.trojan")}
-            </option>
-            <option value="ransomware">
-              {t("securityVulnerabilitiesPage.ransomware")}
-            </option>
-            <option value="malware">
-              {t("securityVulnerabilitiesPage.malware")}
-            </option>
-            <option value="spyware">
-              {t("securityVulnerabilitiesPage.spyware")}
-            </option>
-            <option value="pup">{t("securityVulnerabilitiesPage.pup")}</option>
-          </FilterSelect>
-        </div>
+      <div className="flex">
+        <ThreatFilterBar state={filterState} supports={supports} deviceName={deviceName} />
       </div>
 
       <p className="sr-only" aria-live="polite">
@@ -571,7 +470,11 @@ export default function VulnerabilitiesPage() {
       )}
 
       <StateRegion label={t("securityVulnerabilitiesPage.vulnerabilities")} className="space-y-6">
-      {error && threats.length === 0 ? (
+      {held ? (
+        <UnreadableFilterState onClear={filterState.clearFilters} testId="security-vulnerabilities-held" />
+      ) : refused ? (
+        <AccessDenied testId="security-vulnerabilities-denied" />
+      ) : error && threats.length === 0 ? (
         <LoadErrorState
           error={error}
           onRetry={retry}
@@ -579,11 +482,11 @@ export default function VulnerabilitiesPage() {
           size="sm"
           testId="security-vulnerabilities-error"
         />
-      ) : threats.length === 0 && (loading || shownListKey === null) ? (
+      ) : threats.length === 0 && (loading || !listIsCurrent) ? (
         <LoadingState layout="rows" columns={7} testId="security-vulnerabilities-loading" />
       ) : threats.length === 0 ? (
         filtered ? (
-          <NoMatchState size="sm" onClearFilters={clearFilters} testId="security-vulnerabilities-no-match" />
+          <NoMatchState object={t('common:stateParts.objects.threats')} size="sm" onClearFilters={filterState.clearFilters} testId="security-vulnerabilities-no-match" />
         ) : (
           <EmptyState size="sm" title={t("securityVulnerabilitiesPage.noThreatsFound")} testId="security-vulnerabilities-none" />
         )
@@ -729,7 +632,7 @@ export default function VulnerabilitiesPage() {
       )}
       </StateRegion>
 
-      {(threats.length > 0 || (error && shownListKey === listKey)) && (
+      {(threats.length > 0 || (error && listIsCurrent)) && (
         <ThreatsPager
           page={pagination.page}
           totalPages={pagination.totalPages}

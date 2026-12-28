@@ -14,6 +14,8 @@ import { PRIORITY_OPTIONS, STATUS_OPTIONS, assignableUsers, translatedPriorityLa
 
 const SELECT = 'h-8 min-w-0 rounded-md border bg-background px-2 py-1 text-xs font-medium leading-tight';
 
+const VALUE = 'inline-flex h-8 items-center rounded-md border px-2 text-xs font-medium';
+
 /** The subject heading's id: the queue host moves keyboard focus here when it
  *  opens a ticket or steps to another (the board row that had it is hidden). */
 export const TICKET_FOCUS_SUBJECT_ID = 'ticket-focus-subject';
@@ -80,6 +82,8 @@ interface HeaderOptions {
   merged: boolean;
   canEdit: boolean;
   canManage: boolean;
+  /** Moving to another organization also takes organizations:write. */
+  canMove: boolean;
   /** One organization is selected, and it is not the ticket's. */
   otherOrgSelected: boolean;
   editingSubject: boolean;
@@ -101,7 +105,7 @@ interface HeaderOptions {
  * lives in More.
  */
 export function ticketHeader(ticket: TicketDetail, {
-  t, assignees, merged, canEdit, canManage, otherOrgSelected, editingSubject, setEditingSubject,
+  t, assignees, merged, canEdit, canManage, canMove, otherOrgSelected, editingSubject, setEditingSubject,
   onSubjectSave, onAssign, onOpenMove, onOpenMerge, onOpenDelete, banners, aside,
 }: HeaderOptions): RecordHeaderSpec<TicketDetail> {
   const closed = ticket.status === 'resolved' || ticket.status === 'closed';
@@ -111,10 +115,10 @@ export function ticketHeader(ticket: TicketDetail, {
     ({ id, label, testId, surfaces: ['record'], appliesTo: () => true as const, run: async () => run() });
   const actions: RecordAction<TicketDetail>[] = [
     // Without the picker (which has "Unassigned"), this is the way to unassign.
-    ...(assignees === null && ticket.assignedTo && !merged
+    ...(assignees === null && ticket.assignedTo && canEdit
       ? [action('unassign', t('ticketWorkbench.unassignPerson', { assignee: assigneeName(ticket, assignees, t) }), 'ticket-workbench-unassign', () => onAssign(null))]
       : []),
-    ...(!merged ? [action('move', t('ticketWorkbench.move.open'), 'ticket-workbench-move-org', onOpenMove)] : []),
+    ...(canMove ? [action('move', t('ticketWorkbench.move.open'), 'ticket-workbench-move-org', onOpenMove)] : []),
     ...(canEdit ? [action('merge', t('ticketWorkbench.merge.open'), 'ticket-merge-open', onOpenMerge)] : []),
     ...(canManage && !merged
       ? [{ ...action('delete', t('common:actions.delete'), 'ticket-delete-button', onOpenDelete), confirm: 'destructive' as const, confirmation: 'own' as const }]
@@ -186,6 +190,8 @@ interface ControlsProps {
   config: TicketConfig | null;
   assignees: UserOption[] | null;
   merged: boolean;
+  /** Without tickets:write the values are text: no menu to pick from. */
+  canWrite: boolean;
   /** Value the status select shows (the open resolve/pending form's target, else the ticket's). */
   statusValue: string;
   statusColor: string | null;
@@ -196,7 +202,7 @@ interface ControlsProps {
 }
 
 /** Status, SLA, priority and assignee. Each select shows the ticket's own value: one the server refused never stands here. */
-export function TicketTriageControls({ ticket, config, assignees, merged, statusValue, statusColor, onStatusChange, onCustomStatusChange, onPriorityChange, onAssign }: ControlsProps) {
+export function TicketTriageControls({ ticket, config, assignees, merged, canWrite, statusValue, statusColor, onStatusChange, onCustomStatusChange, onPriorityChange, onAssign }: ControlsProps) {
   const { t } = useTranslation('tickets');
   // Offer only moves the server accepts (TICKET_STATUS_TRANSITIONS, else 409):
   // the current core status (same-core custom statuses short-circuit the
@@ -215,7 +221,12 @@ export function TicketTriageControls({ ticket, config, assignees, merged, status
         {statusColor && (
           <span aria-hidden="true" className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: statusColor }} />
         )}
-        {config ? (
+        {!canWrite ? (
+          <span className={cn(VALUE, statusConfig[ticket.status].color)} data-testid="ticket-workbench-status-value">
+            <span className="sr-only">{t('common:labels.status')}: </span>
+            {ticket.statusName ?? t(/* i18n-dynamic */ `ticketWorkbench.status.${ticket.status}`)}
+          </span>
+        ) : config ? (
           // Config path: optgroup per core state with the active custom
           // statuses (option value = row id).
           <select
@@ -250,7 +261,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, status
         {/* The worst live SLA, at every width (no SLA: nothing). */}
         <span className="inline-flex empty:hidden" data-testid="ticket-workbench-sla"><SlaChip ticket={ticket} /></span>
       </span>
-      <select
+      {canWrite ? <select
         value={ticket.priority}
         onChange={(e) => onPriorityChange(e.target.value as TicketPriority)}
         className={cn(SELECT, 'max-sm:[field-sizing:content]', priorityConfig[ticket.priority].color)}
@@ -259,8 +270,13 @@ export function TicketTriageControls({ ticket, config, assignees, merged, status
         aria-label={t('ticketWorkbench.priorityLabel')}
       >
         {PRIORITY_OPTIONS.map((p) => <option key={p} value={p}>{translatedPriorityLabel(config, p, t)}</option>)}
-      </select>
-      {assignees !== null ? (
+      </select> : (
+        <span className={cn(VALUE, priorityConfig[ticket.priority].color)} data-testid="ticket-workbench-priority-value">
+          <span className="sr-only">{t('ticketWorkbench.priorityLabel')}: </span>
+          {translatedPriorityLabel(config, ticket.priority, t)}
+        </span>
+      )}
+      {canWrite && assignees !== null ? (
         // Below 640px the assignee is an initials avatar on the Status row:
         // the same select lies invisible over it (tap opens the native
         // picker); from sm up it is the plain select.
