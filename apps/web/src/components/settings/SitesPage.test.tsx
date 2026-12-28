@@ -192,13 +192,22 @@ describe('SitesPage (#9794)', () => {
     expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
 
-  it('hides Add site, Edit and Delete without sites:write', async () => {
+  it.each([
+    ['hides Add site and the menu with Edit and Delete without sites:write', false],
+    ['offers Add site, Edit and Delete with sites:write', true],
+  ])('%s', async (_name, canWrite) => {
+    if (canWrite) granted.add('sites:write');
     serveSites([SITE_A]);
     render(<SitesPage />);
     await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
 
-    expect(screen.queryByTestId('sites-add-button')).toBeNull();
-    expect(screen.queryByTestId(`sites-list-action-delete-${SITE_A.id}`)).toBeNull();
+    expect(screen.queryAllByTestId('sites-add-button')).toHaveLength(canWrite ? 1 : 0);
+    // Edit and Delete are drawn only while the menu is open, so its button is what tells.
+    const menus = screen.queryAllByTestId(`sites-list-menu-${SITE_A.id}`);
+    expect(menus.length > 0).toBe(canWrite);
+    if (!canWrite) return;
+    fireEvent.click(menus[0]!);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit', 'Delete']);
   });
 
   it('fleet add requires an org pick before it writes, then writes to the picked org', async () => {
