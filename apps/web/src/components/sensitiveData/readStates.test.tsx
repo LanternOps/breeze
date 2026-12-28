@@ -20,7 +20,7 @@ beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
 const finding = { id: 'f1', deviceId: 'd1', deviceName: 'host-1', filePath: '/home/a.txt', dataType: 'credential', patternId: 'p', risk: 'high', confidence: 0.9, status: 'open', lastSeenAt: null, createdAt: null };
 const page = (rows: unknown[]) => () => answer({ data: rows, pagination: { page: 1, limit: 25, total: rows.length, totalPages: 1 } });
-const scan = (status: string) => ({ id: 'scan-0001', orgId: 'o', deviceId: 'd1', deviceName: 'host-1', policyId: null, status, startedAt: null, completedAt: null, createdAt: null });
+const scan = (status: string) => ({ id: 'scan-0001', orgId: 'o', deviceId: 'd1', deviceName: 'host-1', policyId: null, status, startedAt: null, completedAt: null, createdAt: null, summary: { agentSummary: { filesScanned: 10, filesSkipped: 0 } } as object });
 const scans = (...rows: unknown[]) => () => answer({ data: rows });
 const policy = { id: 'p1', name: 'Cards', orgId: 'o', detectionClasses: ['pci'], isActive: true, schedule: null, scope: {} };
 
@@ -78,6 +78,18 @@ describe('Findings: why there are none', () => {
     serve(fetchWithAuth, { '/sensitive-data/report': page([]), '/sensitive-data/scans': scans(scan('completed')) });
     render(<FindingsTab />);
     expect(await screen.findByTestId('sensitive-findings-clean')).toHaveTextContent('No sensitive data found');
+  });
+
+  it.each([
+    ['read nothing', { agentSummary: { filesScanned: 0, filesSkipped: 3 } }],
+    ['skipped files', { agentSummary: { filesScanned: 10, filesSkipped: 3 } }],
+    ['stopped early', { agentSummary: { filesScanned: 10, filesSkipped: 0, timedOut: true } }],
+    ['did not say how much it read', {}],
+  ])('is not clean when a finished scan %s', async (_name, summary) => {
+    serve(fetchWithAuth, { '/sensitive-data/report': page([]), '/sensitive-data/scans': scans(scan('completed'), { ...scan('completed'), id: 'scan-0002', summary }) });
+    render(<FindingsTab />);
+    expect(await screen.findByTestId('sensitive-findings-partly')).toHaveTextContent('Nothing found in the files that were read');
+    expect(screen.queryByTestId('sensitive-findings-clean')).toBeNull();
   });
 
   it('no match, with Clear', async () => {

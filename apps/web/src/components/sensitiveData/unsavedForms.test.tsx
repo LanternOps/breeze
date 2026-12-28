@@ -16,8 +16,10 @@ vi.mock('../../hooks/useDeviceOptions', () => ({
 }));
 
 import SensitiveDataPage from './SensitiveDataPage';
+import { useAuthStore } from '../../stores/auth';
 
 beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
   fetchWithAuth.mockReset().mockImplementation(async () => new Response(JSON.stringify({ data: [] })));
 });
 afterEach(() => { window.location.hash = ''; });

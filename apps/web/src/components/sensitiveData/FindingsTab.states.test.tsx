@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -40,6 +40,7 @@ const page = (rows: unknown[]) => ({
 
 describe('FindingsTab access state + stale rows (#9697)', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });
@@ -97,6 +98,7 @@ describe('FindingsTab quick actions (#9683)', () => {
   const OPEN = page([makeFinding('f1', '/home/u/quick.txt')]);
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });

@@ -217,3 +217,84 @@ describe('Sensitive data page', () => {
     expect(screen.queryByRole('link', { name: 'Configuration Policies' })).toBeNull();
   });
 });
+
+describe('A scan of another organization', () => {
+  it('shows nothing of it, asks for no findings, and says which organization to choose', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-2', allOrgs: false, organizations: [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Birch' }] } as never);
+    openAt(`#scans&scan=${SCAN}`);
+    const drawer = await screen.findByTestId('sensitive-scan');
+    expect(await within(drawer).findByText(/belongs to Northwind\. Choose that organization/)).toBeInTheDocument();
+    expect(within(drawer).queryByText('WS-1')).toBeNull();
+    expect(within(drawer).queryByText(/nothing new/)).toBeNull();
+    expect(reportReads()).toEqual([]);
+  });
+
+  it('does not make up a name for an organization it cannot name', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-2', allOrgs: false, organizations: [{ id: 'org-2', name: 'Birch' }] } as never);
+    openAt(`#scans&scan=${SCAN}`);
+    expect(await screen.findByText(/belongs to another organization/)).toBeInTheDocument();
+  });
+});
+
+describe('How much a scan read', () => {
+  const open = (agentSummary: object | undefined) => {
+    routes['/sensitive-data/report'] = report([], 0);
+    routes[`/sensitive-data/scans/${SCAN}`] = () => answer({ data: { ...scan, summary: { commandStatus: 'completed', findings: { total: 0 }, agentSummary } } });
+    openAt(`#scans&scan=${SCAN}`);
+  };
+  const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+
+  it('is no all-clear when it read nothing, and gives both numbers', async () => {
+    open({ filesScanned: 0, filesSkipped: 1234 });
+    expect(await screen.findByText('This scan read no files, so it says nothing about the data on the device.')).toBeInTheDocument();
+    expect(fact('Files read')).toHaveTextContent('0');
+    expect(fact('Files skipped')).toHaveTextContent('1,234');
+    expect(screen.queryByText('This scan found no sensitive data.')).toBeNull();
+  });
+
+  it('is no all-clear when it skipped something', async () => {
+    open({ filesScanned: 10, filesSkipped: 2 });
+    expect(await screen.findByText(/found nothing in what it looked at/)).toBeInTheDocument();
+    expect(screen.queryByText('This scan found no sensitive data.')).toBeNull();
+  });
+
+  it('is no all-clear when the device did not say how much it read', async () => {
+    open(undefined);
+    expect(await screen.findByText(/found nothing in what it looked at/)).toBeInTheDocument();
+    expect(fact('Files read')).not.toHaveTextContent('0');
+  });
+
+  it('is an all-clear when it read files and skipped none', async () => {
+    open({ filesScanned: 10, filesSkipped: 0 });
+    expect(await screen.findByText('This scan found no sensitive data.')).toBeInTheDocument();
+  });
+});
+
+describe('Someone who may only read', () => {
+  const signIn = (permissions: object[] | undefined) => useAuthStore.setState({ user: { id: 'u1', permissions } } as never);
+
+  it('gets the findings without the actions that the server refuses, and the reason', async () => {
+    signIn([{ resource: 'devices', action: 'read' }]);
+    openAt('#findings');
+    await screen.findByText('/home/cards.csv');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'FP' })).toBeNull();
+    expect(screen.getByText(/do not have permission to run actions on devices/)).toBeInTheDocument();
+  });
+
+  it('gets the scans without New Scan, and the reason', async () => {
+    signIn([{ resource: 'devices', action: 'read' }]);
+    openAt('#scans');
+    await screen.findByRole('link', { name: 'Open scan 3f0c2b7e' });
+    expect(screen.queryByRole('button', { name: 'New Scan' })).toBeNull();
+    expect(screen.getByText(/do not have permission to run actions on devices/)).toBeInTheDocument();
+  });
+
+  it('is not told so before the permissions are known', async () => {
+    signIn(undefined);
+    openAt('#scans');
+    await screen.findByRole('link', { name: 'Open scan 3f0c2b7e' });
+    expect(screen.queryByText(/do not have permission/)).toBeNull();
+  });
+});

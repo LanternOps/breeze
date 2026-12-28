@@ -22,7 +22,7 @@ import { readChoice, readId, useHashParams } from '@/lib/useHashParams';
 import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
 import FindingsEmpty from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
-import { SENSITIVE_TABS, shortScanId } from './sensitiveDataView';
+import { SENSITIVE_TABS, shortScanId, useMayRunActions } from './sensitiveDataView';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatPercent } from '@/lib/i18n/format';
@@ -65,6 +65,7 @@ export default function FindingsTab() {
 
   const showOrg = useShowRowOrganization();
   const connect = useDeviceConnect();
+  const { mayRun, refused } = useMayRunActions();
 
   // The filters are in the address: `#findings&risk=critical&scan=<id>`. The search is not
   // one of them: it looks only through the page on screen.
@@ -227,7 +228,7 @@ export default function FindingsTab() {
             className="h-9 w-72 max-w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
-        {selectedIds.size > 0 && (
+        {mayRun && selectedIds.size > 0 && (
           <button
             type="button"
             onClick={() => setShowRemediation(true)}
@@ -240,6 +241,8 @@ export default function FindingsTab() {
           </button>
         )}
       </div>
+
+      {refused && <p className="text-sm text-muted-foreground">{t('sensitiveDataFindingsTab.mayNotRun')}</p>}
 
       {scanId && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -275,14 +278,16 @@ export default function FindingsTab() {
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">
-                <input
-                  type="checkbox"
-                  checked={visibleFindings.length > 0 && selectedIds.size === visibleFindings.length}
-                  onChange={toggleAll}
-                  className="rounded border-border"
-                />
-              </th>
+              {mayRun && (
+                <th className="px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={visibleFindings.length > 0 && selectedIds.size === visibleFindings.length}
+                    onChange={toggleAll}
+                    className="rounded border-border"
+                  />
+                </th>
+              )}
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.filePath', { defaultValue: 'File Path' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.type', { defaultValue: 'Type' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.pattern', { defaultValue: 'Pattern' })}</th>
@@ -292,13 +297,13 @@ export default function FindingsTab() {
               {showOrg && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.device', { defaultValue: 'Device' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.lastSeen')}</th>
-              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('sensitiveDataFindingsTab.table.actions', { defaultValue: 'Actions' })}</th>
+              {mayRun && <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('sensitiveDataFindingsTab.table.actions', { defaultValue: 'Actions' })}</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
             {visibleFindings.length === 0 && (
               <tr>
-                <td colSpan={showOrg ? 11 : 10} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={8 + (showOrg ? 1 : 0) + (mayRun ? 2 : 0)} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {t('sensitiveDataFindingsTab.empty.noSearchMatches', {
                         defaultValue: 'No findings on this page match your search.',
                   })}
@@ -307,14 +312,16 @@ export default function FindingsTab() {
             )}
             {visibleFindings.map((f) => (
                 <tr key={f.id} className="text-sm hover:bg-muted/20">
-                  <td className="px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(f.id)}
-                      onChange={() => toggleSelect(f.id)}
-                      className="rounded border-border"
-                    />
-                  </td>
+                  {mayRun && (
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(f.id)}
+                        onChange={() => toggleSelect(f.id)}
+                        className="rounded border-border"
+                      />
+                    </td>
+                  )}
                   <td className="max-w-[200px] truncate px-4 py-3 font-mono text-xs" title={f.filePath}>
                     {f.filePath}
                   </td>
@@ -347,7 +354,7 @@ export default function FindingsTab() {
                   <td className="px-4 py-3 text-xs text-muted-foreground">
                     {f.lastSeenAt ? formatDate(f.lastSeenAt) : <MissingValue reason="unknown" />}
                   </td>
-                  <td className="sticky right-0 bg-card px-4 py-3">
+                  {mayRun && <td className="sticky right-0 bg-card px-4 py-3">
                     <div className="flex justify-end gap-1">
                       {f.status === 'open' && (
                         <>
@@ -374,7 +381,7 @@ export default function FindingsTab() {
                         </>
                       )}
                     </div>
-                  </td>
+                  </td>}
                 </tr>
               ))}
           </tbody>

@@ -30,8 +30,9 @@ export const NO_TARGETS: PolicyTargets = { type: 'organization', site: [], group
 
 export function storedTargets(policy: Pick<PeripheralPolicy, 'targetType' | 'targetIds'>): PolicyTargets {
   const type = TARGET_TYPES.find((one) => one === policy.targetType) ?? 'organization';
-  const of = (kind: PickedType) => (policy.targetIds?.[ID_KEYS[kind]] ?? []).map((id) => ({ id, name: null }));
-  return { type, site: of('site'), group: of('group'), device: of('device') };
+  // Ids of another kind can be stored as well. They count for nothing today, and must not come into force unseen.
+  return type === 'organization' ? NO_TARGETS
+    : { ...NO_TARGETS, type, [type]: (policy.targetIds?.[ID_KEYS[type]] ?? []).map((id) => ({ id, name: null })) };
 }
 
 /** What the server is sent: the chosen kind, and the ids of that kind alone. */
