@@ -8,8 +8,8 @@ import (
 	"io/fs"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,7 +48,11 @@ func TestManifestSegmentRatio(t *testing.T) {
 	}
 	tree := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_TREE")
 	if tree == "" {
-		tree = runtime.GOROOT()
+		out, err := exec.CommandContext(t.Context(), "go", "env", "GOROOT").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree = strings.TrimSpace(string(out))
 	}
 	var names []string
 	err := filepath.WalkDir(tree, func(name string, e fs.DirEntry, err error) error {

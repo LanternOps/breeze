@@ -96,9 +96,9 @@ func TestAutoSliceDecline(t *testing.T) {
 			if mode == "projected cap" {
 				// Only the entries of a comparing part also name their root, so a
 				// limit between both estimates refuses the part alone.
-				files, err := m.collectBackupFiles()
-				if err != nil {
-					t.Fatal(err)
+				files, walkErr := m.collectBackupFiles()
+				if walkErr != nil {
+					t.Fatal(walkErr)
 				}
 				var ordinary, part int64
 				for _, f := range files {

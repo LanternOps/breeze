@@ -531,7 +531,7 @@ func TestManifestRootSerialization(t *testing.T) {
 	var parts []string
 	for i, n := range []int{10, 10, 3} {
 		for k, b := range store {
-			if name := strings.TrimPrefix(k, fmt.Sprintf("snapshots/s1/manifest-parts/%06d-", i)); name != k {
+			if name, ok := strings.CutPrefix(k, fmt.Sprintf("snapshots/s1/manifest-parts/%06d-", i)); ok {
 				if b[3] != 0 || string(b[4:8]) != "\x00\x00\x00\x00" || name != digestBytes(b).SHA256+".bin" {
 					t.Fatalf("part %d: header %x under %s", i, b[:10], k)
 				}
