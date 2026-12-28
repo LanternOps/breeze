@@ -47,6 +47,10 @@ task confirms first. Nothing was run.
   through `runAction`. A PR that adds a tab or list says so in the form of section 6 of that file.
 - **Order of locks** (§7): library source, publication, deployment, device, result rows, commands, request. #15447 changes
   cancel, retry and the reaper to its part of that order (its waves 1b). Wave 3 starts after those are merged.
+- **Trigger functions** that write tenant rows are `SECURITY DEFINER` with `search_path = pg_catalog, public`, and that is
+  not enough: row security is forced, so without system scope the write can match no rows, without an error. Each one saves
+  `breeze.scope`, sets it to `system`, and puts it back before it returns, as `breeze_patch_broken_installs_device_moved()`
+  does (`2027-02-22-100300-patch-install-outcomes.sql:227-245`). `EXECUTE` is revoked from `PUBLIC`.
 - **Audit.** Every event of the table in §8 is written by the task that causes it. People: `user`. The person at the
   device: `agent`, with the account key and display name in the details,
   as `routes/agents/elevationRequests.ts:412-428`. Breeze itself: `system`.
@@ -111,6 +115,8 @@ organization" row has a partner and no organization).
 | `self_service_requests` | `id`, `org_id`, `origin_device_id`, `origin_device_name`, `origin_agent_id`, `origin_ownership_epoch`, `owner_key`, `owner_kind`, `owner_display_name`, `client_nonce`, `item_id`, `item_revision`, `source_revision`, snapshot (`display_name`, `maker`, `version_label`, `platform`), `note`, `status`, `decided_by`, `decided_at`, `decline_reason`, `deployment_id`, `outcome`, `outcome_reason`, `outcome_audited_at`, `expires_at`, `reminded_at`, `closed_at`, `person_seen_at`, timestamps |
 
 - `item_id` and `deployment_id` on requests are `ON DELETE SET NULL`: a request outlives both.
+- Index on `self_service_requests.deployment_id`: the trigger of task 3.3 looks it up for every software deployment result
+  that ends, also those that have nothing to do with this feature.
 - Partial unique index `(origin_device_id, item_id) WHERE closed_at IS NULL`. Unique `(origin_agent_id,
   origin_ownership_epoch, owner_key, client_nonce)`.
 - Policies: items as `2027-01-22-232800-portal-access-policies-requests.sql:8-45` (dual axis, plus a separate
@@ -214,11 +220,12 @@ all.
 
 - `AFTER UPDATE` on `software_catalog` when `deleted_at` becomes set, on `software_install_methods` when `enabled` becomes
   false, `BEFORE DELETE` on both source tables: set `enabled = false` on the items that use them, in the same transaction.
-  `SECURITY DEFINER`, `search_path = public`.
+  System scope as in the global constraints.
 - The items' FKs to sources are `ON DELETE SET NULL`. The CHECK of task 1.2 allows a disabled item without a source.
 
 - [ ] Tests, red first: `archiving a library item turns its publications off`, `disabling an install method turns its
-  publications off`, `deleting a version leaves its publication off, not broken`.
+  publications off`, `deleting a version leaves its publication off, not broken`, and `an edit in an
+  organization's context turns its publications off` (not only in system context).
 - [ ] Implement. Run the test and `tenantCascadePartner.integration.test.ts` (partner erasure deletes sources).
 - [ ] Commit `feat(api): a library edit turns its publications off (#15484)`.
 
@@ -348,21 +355,26 @@ console.
 **Files.** Migration `2027-03-xx-xxxxxx-self-service-request-outcome.sql`. Test: `selfServiceOutcome.integration.test.ts`.
 
 Many writers end a deployment result (`services/softwareDeploymentResult.ts`, `jobs/staleCommandReaper.ts:228,1469`,
-`services/commandCancelPropagation.ts:509`, `services/softwareDeploymentLifecycle.ts`, dispatch failures in
+`services/commandCancelPropagation.ts:509`, `services/softwareDeploymentLifecycle.ts`,
+`jobs/softwareDeploymentScheduler.ts:218`, dispatch failures in
 `services/softwareDeployment.ts`). So the database does it:
 
-- A **constraint trigger**, `AFTER INSERT OR UPDATE ON deployment_results DEFERRABLE INITIALLY DEFERRED`, runs at the
-  end of
-  the transaction. If the row is terminal, it closes the open request with that `deployment_id` (outcome, reason,
-  `closed_at`). `SECURITY DEFINER`, `search_path = public`. Precedent:
-  `2026-09-25-a-automation-resource-bindings.sql:190`.
+- A **constraint trigger**, `AFTER INSERT OR UPDATE ON deployment_results DEFERRABLE INITIALLY DEFERRED`, runs at the end of
+  the transaction. Precedent for a deferred one: `2027-01-06-130000-flow-runs.sql:201`.
+- It **reads the result again by id**. A deferred trigger gets the row as it was at its statement, not as it is at commit.
+  If the current row is terminal, it closes the open request with that `deployment_id` (outcome, reason, `closed_at`). If the
+  row is gone, it does nothing, and the sweep of task 3.6 closes the request.
+- System scope as in the global constraints.
 - It must be deferred. An ordinary trigger would lock the request before the path has locked its commands, against §7.
 - It writes no audit row. The job of task 3.6 writes "installed" and "did not install", once, by `outcome_audited_at`.
 
-- [ ] Tests, red first, one per writer: the agent's answer, the reaper's timeout, a cancel at claim, a dispatch
-  failure in the
-  transaction that creates the deployment. Also `the request is locked after the commands` (`helpers/lockWaiters.ts`) and
-  `the outcome is still on the request after its device is deleted`.
+- [ ] Tests, red first, one per writer: the agent's answer, the reaper's timeout, a cancel at claim, the scheduler that fails
+  all pending results, a dispatch failure in the transaction that creates the deployment. Also:
+  - `a result that ends in an organization's context closes the request` (not only in system context);
+  - `the scope of the transaction is the same after the trigger`;
+  - `a result that changes twice in one transaction closes the request with the last state`;
+  - `the request is locked after the commands` (`helpers/lockWaiters.ts`);
+  - `the outcome is still on the request after its device is deleted`.
 - [ ] Commit `feat(api): a request closes with its install (#15484)`.
 
 ### Task 3.4 — Cancel, retry, and the check at delivery
