@@ -4,8 +4,8 @@ import { memoryBlockSubjectText, type MemoryBlockDto } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-/** Keys that name a record or a clause for the program: `device:<uuid>:reboot:<hash>`, `concern:<kind>:<id>`, `instruction:<hash>`. */
-const INTERNAL_KEY = new RegExp(`^(device|concern|instruction):|${UUID}`, 'i');
+/** Keys that name a record or a clause for the program: `device:<uuid>:reboot:<hash>`, `concern:<kind>:<id>`, `instruction:<hash>`, `nudge_feedback:<kind>:<severity>`. */
+const INTERNAL_KEY = new RegExp(`^(device|concern|instruction|nudge_feedback):|${UUID}`, 'i');
 const DEVICE_KEY = new RegExp(`^(?:concern:)?device:(${UUID})(?::|$)`, 'i');
 const WORK_KEY = /^work:\d{4}-\d{2}-\d{2}:(.+)$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
@@ -13,7 +13,7 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 /** Ids for the program. The device is a link beside the subject. */
 const INTERNAL_FIELDS: ReadonlySet<string> = new Set(['instructionId', 'deviceId', 'sourceMessageId', 'captureId', 'concernId']);
 const FIELDS: ReadonlySet<string> = new Set([
-  'text', 'said', 'summary', 'outcome', 'severity', 'resolvedBy', 'condition', 'until', 'effect', 'verb', 'targetLabels', 'evidence',
+  'text', 'said', 'summary', 'outcome', 'severity', 'resolvedBy', 'condition', 'until', 'effect', 'verb', 'targetLabels', 'evidence', 'useful', 'note',
 ]);
 const EFFECTS: ReadonlySet<unknown> = new Set(['deny', 'prefer', 'require']);
 const VERBS: ReadonlySet<unknown> = new Set(['reboot', 'shutdown', 'run_script', 'patch_install', 'any_change']);

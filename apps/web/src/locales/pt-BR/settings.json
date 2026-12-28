@@ -9397,6 +9397,7 @@
     "pickedUnavailable": "Não disponível",
     "technician": "Técnico:",
     "pickPrompt": "Escolha uma opção acima para ver a memória.",
+    "ownerOnly": "Somente a própria pessoa pode confirmar ou retirar suas memórias.",
     "showContent": "Mostrar conteúdo",
     "hideContent": "Ocultar conteúdo",
     "noDetails": "Não há mais nada a mostrar.",
@@ -9413,7 +9414,9 @@
       "effect": "Regra",
       "verb": "Ação",
       "targetLabels": "Dispositivos",
-      "evidence": "Registros relacionados"
+      "evidence": "Registros relacionados",
+      "useful": "Útil",
+      "note": "Nota"
     },
     "effectValue": {
       "deny": "Não deve acontecer",

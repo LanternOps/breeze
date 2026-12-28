@@ -24,6 +24,7 @@ import { asList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
 import { useHashParam } from '@/lib/useHashParam';
 import { writeHashKeys } from '@/lib/hashParams';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { usePermissions } from '@/lib/permissions';
 import { useWispServerState } from '@/lib/wispVisibility';
 
@@ -60,6 +61,7 @@ export default function WispMemoryPage() {
   // `error` (no usable answer) falls through to the normal read, which reports its own failure.
   const wispState = useWispServerState();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const viewerId = useAuthStore((s) => s.user?.id);
   const organizations = useOrgStore((s) => s.organizations);
   // UX only; the API re-checks. Undecodable token ⇒ treat as partner (server decides).
   const jwt = useJwtClaims();
@@ -86,6 +88,12 @@ export default function WispMemoryPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [retracting, setRetracting] = useState<MemoryBlockDto | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  // The tab stays when the header moves to another organization; `org` and `user` belong to the one before.
+  useEffect(() => keepHashAcrossOrgSwitch(() => {
+    const open = parseHashTab(window.location.hash.replace(/^#/, ''));
+    return open ? `tab=${open}` : null;
+  }), []);
 
   const setTab = (next: TabId) => {
     setTabState(next);
@@ -178,8 +186,12 @@ export default function WispMemoryPage() {
     useAiStore.getState().open();
   };
 
-  // Memory for everyone is changed only by someone who manages every organization (the API refuses the rest).
-  const mayChange = (block: MemoryBlockDto) => block.ownerKind !== 'partner' || canManagePartnerWide;
+  // The API refuses the rest: memory for everyone is changed only by someone who manages
+  // every organization, and a person's own memory only by that person.
+  const mayChange = (block: MemoryBlockDto) => {
+    if (block.ownerKind === 'partner') return canManagePartnerWide;
+    return block.ownerKind !== 'user' || block.ownerUserId === viewerId;
+  };
 
   const memoryDevice = (block: MemoryBlockDto) => {
     const deviceId = memoryDeviceId(block);
@@ -259,6 +271,7 @@ export default function WispMemoryPage() {
           ))}
         </select>
       )}
+      {activeTab === 'users' && <p className="text-sm text-muted-foreground">{t('wispMemory.ownerOnly')}</p>}
       {activeTab === 'users' && usersError && (
         <ReadFailed
           message={t('wispMemory.usersLoadFailed')}

@@ -9397,6 +9397,7 @@
     "pickedUnavailable": "Kullanılamıyor",
     "technician": "Teknisyen:",
     "pickPrompt": "Belleği görmek için yukarıdan seçim yapın.",
+    "ownerOnly": "Bellekleri yalnızca kişinin kendisi onaylayabilir veya geri çekebilir.",
     "showContent": "İçeriği göster",
     "hideContent": "İçeriği gizle",
     "noDetails": "Gösterilecek başka bir şey yok.",
@@ -9413,7 +9414,9 @@
       "effect": "Kural",
       "verb": "İşlem",
       "targetLabels": "Cihazlar",
-      "evidence": "İlgili kayıtlar"
+      "evidence": "İlgili kayıtlar",
+      "useful": "Yararlı",
+      "note": "Not"
     },
     "effectValue": {
       "deny": "Yapılmamalı",

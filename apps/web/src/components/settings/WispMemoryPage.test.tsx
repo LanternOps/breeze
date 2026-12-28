@@ -22,7 +22,7 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: mocks.fetchWithAuth,
   useAuthStore: (selector: (s: unknown) => unknown) =>
-    selector({ user: { canManagePartnerWide: mocks.canManagePartnerWide, permissions: [{ resource: '*', action: '*' }] } }),
+    selector({ user: { id: 'u1', canManagePartnerWide: mocks.canManagePartnerWide, permissions: [{ resource: '*', action: '*' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizations: mocks.organizations, currentOrgId: mocks.currentOrgId }),
@@ -47,6 +47,8 @@ vi.mock('react-i18next', () => ({
 }));
 
 import WispMemoryPage from './WispMemoryPage';
+import { orgSwitchKeptHash } from '../../lib/orgSwitch';
+import { ActionError } from '../../lib/runAction';
 
 const BLOCK_ID = '55555555-5555-4555-8555-555555555555';
 const SESSION_ID = '66666666-6666-4666-8666-666666666666';
@@ -197,6 +199,85 @@ describe('WispMemoryPage', () => {
     await screen.findByText('reply-style');
     expect(screen.queryByTestId(`wisp-memory-confirm-${BLOCK_ID}`)).toBeNull();
     expect(screen.queryByTestId(`wisp-memory-retract-${BLOCK_ID}`)).toBeNull();
+  });
+
+  it("offers no action on a colleague's own memory, and says why", async () => {
+    mocks.fetchWithAuth.mockImplementation(async (url: string) => response(url === '/users'
+      ? { data: [{ id: 'u1', name: 'Sam' }, { id: 'u2', name: 'Robin' }] }
+      : { blocks: [block({ ownerUserId: url.endsWith('/u2') ? 'u2' : 'u1' })] }));
+    window.location.hash = '#tab=users&user=u2';
+    render(<WispMemoryPage />);
+    await screen.findByText('reply-style');
+    expect(screen.queryByTestId(`wisp-memory-confirm-${BLOCK_ID}`)).toBeNull();
+    expect(screen.queryByTestId(`wisp-memory-retract-${BLOCK_ID}`)).toBeNull();
+    expect(screen.getByText('wispMemory.ownerOnly')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('wisp-memory-user-picker'), { target: { value: 'u1' } });
+    expect(await screen.findByTestId(`wisp-memory-retract-${BLOCK_ID}`)).toBeTruthy();
+    fireEvent.click(screen.getByTestId('wisp-memory-tab-mine'));
+    expect(screen.queryByText('wispMemory.ownerOnly')).toBeNull();
+  });
+
+  it('names feedback by what it was about, never by its internal key', async () => {
+    mocks.fetchWithAuth.mockImplementation(async () => response({ blocks: [
+      block({ subjectKey: 'nudge_feedback:device:high', content: { useful: false, concernId: 'c-9', summary: 'Disk of PC-01 is almost full', note: 'Known' } }),
+      block({ id: 'b2', subjectKey: 'nudge_feedback:org:low', content: { useful: true, concernId: 'c-8', summary: null, note: null } }),
+    ] }));
+    render(<WispMemoryPage />);
+    expect((await screen.findByTestId(`wisp-memory-subject-${BLOCK_ID}`)).textContent).toBe('Disk of PC-01 is almost full');
+    expect(screen.getByTestId('wisp-memory-subject-b2').textContent).toBe('wispMemory.type.preference');
+    fireEvent.click(screen.getByTestId(`wisp-memory-toggle-${BLOCK_ID}`));
+    expect(screen.getByTestId(`wisp-memory-content-${BLOCK_ID}`).textContent).toContain('wispMemory.field.usefulcommon:labels.no');
+    fireEvent.click(screen.getByTestId(`wisp-memory-retract-${BLOCK_ID}`));
+    expect((await screen.findByTestId('wisp-memory-retract-dialog')).textContent).toContain('Disk of PC-01 is almost full');
+    expect(document.body.textContent).not.toContain('nudge_feedback');
+  });
+
+  it('keeps the tab, but neither the organization nor the person, when the header moves to another organization', () => {
+    window.location.hash = '#tab=org&org=org-1&user=u2';
+    const { unmount } = render(<WispMemoryPage />);
+    expect(orgSwitchKeptHash()).toBe('tab=org');
+    window.location.hash = '#org=org-1';
+    expect(orgSwitchKeptHash()).toBeNull();
+    window.location.hash = '#tab=org';
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it.each([404, 409])('closes the question and reads the list again when the memory changed meanwhile (%i)', async (status) => {
+    let rows = [block()];
+    mocks.fetchWithAuth.mockImplementation(async () => response({ blocks: rows }));
+    mocks.runAction.mockImplementation(async () => { rows = []; throw new ActionError('gone', status); });
+    render(<WispMemoryPage />);
+    fireEvent.click(await screen.findByTestId(`wisp-memory-retract-${BLOCK_ID}`));
+    fireEvent.click(await screen.findByTestId('wisp-memory-retract-confirm'));
+    await waitFor(() => expect(screen.queryByTestId(`wisp-memory-row-${BLOCK_ID}`)).toBeNull());
+    expect(screen.queryByTestId('wisp-memory-retract-dialog')).toBeNull();
+  });
+
+  it('keeps the question open when the retraction failed for another reason', async () => {
+    mocks.runAction.mockRejectedValue(new ActionError('boom', 500));
+    render(<WispMemoryPage />);
+    fireEvent.click(await screen.findByTestId(`wisp-memory-retract-${BLOCK_ID}`));
+    fireEvent.click(await screen.findByTestId('wisp-memory-retract-confirm'));
+    await waitFor(() => expect(mocks.handleActionError).toHaveBeenCalled());
+    expect(screen.getByTestId('wisp-memory-retract-dialog')).toBeTruthy();
+  });
+
+  it('holds the buttons of the memories until the list was read again', async () => {
+    const rows = [block(), block({ id: 'b2', subjectKey: 'two' })];
+    let release: () => void = () => {};
+    let lists = 0;
+    mocks.fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/wisp/memory?') && ++lists === 2) await new Promise<void>((resolve) => { release = resolve; });
+      return response({ blocks: rows });
+    });
+    render(<WispMemoryPage />);
+    fireEvent.click(await screen.findByTestId(`wisp-memory-confirm-${BLOCK_ID}`));
+    await waitFor(() => expect(lists).toBe(2));
+    expect((screen.getByTestId('wisp-memory-confirm-b2') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('wisp-memory-retract-b2') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { release(); });
+    expect((screen.getByTestId('wisp-memory-retract-b2') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('hides Confirm on confirmed rows and both actions on retracted rows', async () => {
