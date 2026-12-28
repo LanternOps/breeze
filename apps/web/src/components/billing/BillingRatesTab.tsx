@@ -9,11 +9,13 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
 import { showToast } from '../shared/Toast';
 import { Drawer } from '../shared/Drawer';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import { ErrorState } from '../shared/states/ErrorState';
 import WorkTypesCard, { type WorkTypesCardHandle } from '../settings/WorkTypesCard';
 import type { WorkTypeOption } from '../shared/WorkTypeSelect';
-import ArchiveBillingProfileDialog from './ArchiveBillingProfileDialog';
+import BillingProfileStateDialog from './BillingProfileStateDialog';
+import { BillingProfileUsage, useBillingProfileUsage } from './billingProfileUsage';
 import AiUsagePricingFields from './AiUsagePricingFields';
 import { aiUsageRequestFields, normalizeAiUsage, validateAiUsage, type AiModelChoice, type AiRateDraft } from './aiUsagePricing';
 import { useAiUsageSummary } from './useAiUsageSummary';
@@ -36,6 +38,17 @@ const formKey = ({ rules, ...profile }: Profile) => JSON.stringify([profile, rul
   .map((rule) => [rule.workTypeId, rule.coverage, rule.hourlyRate, rule.minimumMinutes, rule.notes ?? null])
   .sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
 
+/** Who uses a profile, read when its menu is opened. */
+function ProfileMenuUsage({ profile }: { profile: Profile }) {
+  const { t } = useTranslation('billing');
+  const state = useBillingProfileUsage(profile.id);
+  return <div className="max-w-xs space-y-1 font-normal text-muted-foreground" data-testid={`billing-profile-usage-${profile.id}`}>
+    <BillingProfileUsage state={state} label={t('rates.actions')} failedText={t('rates.usageFailed')}
+      lead={(count) => t('rates.usedBy', { count })} errorTestId={`billing-profile-usage-error-${profile.id}`} />
+    {profile.isDefault && <p className="text-xs">{t('rates.usageDefault', { currency: profile.currencyCode })}</p>}
+  </div>;
+}
+
 /** The profile drawer saves its metadata, base pricing and rules atomically. */
 export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode?: string }) {
   const { t, i18n } = useTranslation('billing');
@@ -56,10 +69,14 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   const [draft, setDraft] = useState<Profile | null>(null);
   // The drawer's form as it was opened.
   const [opened, setOpened] = useState<string | null>(null);
-  useUnsavedForm(draft !== null && formKey(draft) !== opened);
+  const dirty = draft !== null && formKey(draft) !== opened;
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy, onClose: () => setDraft(null) });
   const [original, setOriginal] = useState<Profile | null>(null);
   const [cloneId, setCloneId] = useState<string | null>(null);
-  const [archiving, setArchiving] = useState<Profile | null>(null);
+  // The profile whose archive or restore is asked about.
+  const [switching, setSwitching] = useState<Profile | null>(null);
+  const [menuOpen, setMenuOpen] = useState<Record<string, boolean>>({});
   const workTypeManager = useRef<WorkTypesCardHandle>(null);
   const activeTypes = workTypes.filter(type => type.isActive);
   const aiSummary = useAiUsageSummary();
@@ -108,9 +125,9 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     setCloneId(null);
     openForm(null, { id: '', name: '', notes: null, currencyCode, isDefault: false, isActive: true, baseCoverage: 'billable', baseHourlyRate: null, baseMinimumMinutes: null, roundingIncrementMinutes: null, rules: [], aiCoverage: 'non_billable', aiMarkupPercent: null, aiRates: [] });
   };
-  const request = (url: string, method: string, body?: unknown) => runAction<{ profile: Profile }>({
+  const request = (url: string, method: string, body?: unknown, successMessage = t('rates.saved')) => runAction<{ profile: Profile }>({
     request: () => fetchWithAuth(url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
-    errorFallback: t('rates.saveError'), successMessage: t('rates.saved'), onUnauthorized: unauthorized,
+    errorFallback: t('rates.saveError'), successMessage, onUnauthorized: unauthorized,
   });
   const catchAction = (err: unknown) => {
     if (err instanceof ActionError && err.status === 401) return;
@@ -131,11 +148,14 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
       catchAction(err);
     } finally { setBusy(false); }
   }
-  async function rowAction(p: Profile, archive: boolean) {
+  async function rowAction(p: Profile, action: 'default' | 'archive' | 'restore') {
     if (!canWrite || busy) return;
     setBusy(true);
     try {
-      await request(`/billing-profiles/${p.id}`, archive ? 'DELETE' : 'PATCH', archive ? undefined : { isDefault: true });
+      const url = `/billing-profiles/${p.id}`;
+      if (action === 'archive') await request(url, 'DELETE', undefined, t('rates.archived', { name: p.name }));
+      else if (action === 'restore') await request(url, 'PATCH', { isActive: true }, t('rates.restored', { name: p.name }));
+      else await request(url, 'PATCH', { isDefault: true }, t('rates.defaultSet', { name: p.name, currency: p.currencyCode }));
       await load();
     } catch (err) { catchAction(err); } finally { setBusy(false); }
   }
@@ -199,18 +219,26 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
         <td className="p-3"><button className={buttonClass} data-testid={`billing-cell-${p.id}-base`} disabled={busy} onClick={() => edit(p)}>{outcome(p.baseCoverage, p.baseHourlyRate, p.baseMinimumMinutes, p.currencyCode)}</button></td>
         {activeTypes.map(type => { const rule = p.rules.find(row => row.workTypeId === type.id); return <td key={type.id} className="p-3"><button className={buttonClass} data-testid={`billing-cell-${p.id}-${type.id}`} disabled={busy} onClick={() => edit(p)}>{rule ? outcome(rule.coverage, rule.hourlyRate, rule.minimumMinutes, p.currencyCode) : <>{outcome(p.baseCoverage, p.baseHourlyRate, p.baseMinimumMinutes, p.currencyCode)}<span className="mt-1 block text-xs font-normal text-muted-foreground">{t('rates.inherits')}</span></>}</button></td>; })}
         <td className="p-3"><button className={buttonClass} data-testid={`billing-ai-cell-${p.id}`} disabled={busy} onClick={() => edit(p)}>{aiSummary(p)}</button></td>
-        {canWrite && <td className="p-3"><details><summary className="cursor-pointer rounded px-2 py-2 focus-visible:ring-2 focus-visible:ring-ring" data-testid={`billing-profile-menu-${p.id}`}>{t('rates.actions')}</summary><div className="flex min-w-40 flex-col gap-2 py-2">
+        {canWrite && <td className="p-3"><details onToggle={event => { const { open } = event.currentTarget; setMenuOpen(current => ({ ...current, [p.id]: open })); }}><summary className="cursor-pointer rounded px-2 py-2 focus-visible:ring-2 focus-visible:ring-ring" data-testid={`billing-profile-menu-${p.id}`}>{t('rates.actions')}</summary><div className="flex min-w-40 flex-col gap-2 py-2">
           <button className={buttonClass} data-testid={`billing-profile-clone-${p.id}`} disabled={busy} onClick={() => edit(p, true)}>{t('rates.clone')}</button>
-          <button className={buttonClass} data-testid={`billing-profile-default-${p.id}`} disabled={busy || p.isDefault} onClick={() => void rowAction(p, false)}>{t('rates.setDefault')}</button>
-          <button className={buttonClass} data-testid={`billing-profile-archive-${p.id}`} disabled={busy || p.isDefault} onClick={() => setArchiving(p)}>{t('rates.archive')}</button>
-          <p className="text-xs text-muted-foreground">{t('rates.usageUnavailable')}</p>
+          <button className={buttonClass} data-testid={`billing-profile-default-${p.id}`} disabled={busy || p.isDefault} onClick={() => void rowAction(p, 'default')}>{t('rates.setDefault')}</button>
+          <button className={buttonClass} data-testid={`billing-profile-archive-${p.id}`} disabled={busy || p.isDefault} aria-describedby={p.isDefault ? `billing-profile-no-archive-${p.id}` : undefined} onClick={() => setSwitching(p)}>{t('rates.archive')}</button>
+          {p.isDefault && <p id={`billing-profile-no-archive-${p.id}`} className="max-w-xs text-xs font-normal text-muted-foreground">{t('rates.defaultNoArchive', { currency: p.currencyCode })}</p>}
+          {menuOpen[p.id] && <ProfileMenuUsage profile={p} />}
         </div></details></td>}
       </tr>)}</tbody></table>
     </div>}
-    {archiving && <ArchiveBillingProfileDialog profile={archiving} onClose={() => setArchiving(null)}
-      onConfirm={() => { setArchiving(null); void rowAction(archiving, true); }} />}
+    {!loading && !failed && profiles.some(p => !p.isActive) && <details className="mt-4 text-sm" data-testid="billing-profiles-archived">
+      <summary className="cursor-pointer rounded py-2 font-medium focus-visible:ring-2 focus-visible:ring-ring">{t('rates.archivedTitle')}</summary>
+      <ul className="divide-y">{profiles.filter(p => !p.isActive).map(p => <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+        <span className="min-w-0 break-words">{p.name} <span className="text-xs text-muted-foreground">{p.currencyCode}</span></span>
+        {canWrite && <button type="button" className={buttonClass} data-testid={`billing-profile-restore-${p.id}`} disabled={busy} onClick={() => setSwitching(p)}>{t('rates.restore')}</button>}
+      </li>)}</ul>
+    </details>}
+    {switching && <BillingProfileStateDialog profile={switching} onClose={() => setSwitching(null)}
+      onConfirm={() => { setSwitching(null); void rowAction(switching, switching.isActive ? 'archive' : 'restore'); }} />}
     <WorkTypesCard ref={workTypeManager} onLoad={acceptWorkTypes} onLoadFailed={workTypesUnread} readOnly={!canWrite} />
-    <Drawer open={draft !== null} onClose={() => setDraft(null)} title={cloneId ? t('rates.clone') : draft?.id ? t('rates.edit') : t('rates.create')} closeDisabled={busy} dataTestId="billing-profile-drawer" width="max-w-xl">
+    <Drawer open={draft !== null} onClose={requestClose} title={cloneId ? t('rates.clone') : draft?.id ? t('rates.edit') : t('rates.create')} closeDisabled={busy} dataTestId="billing-profile-drawer" width="max-w-xl">
       {draft && <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void save(); }}>
         <div className="flex-1 overflow-y-auto px-5 py-4" data-testid="billing-profile-drawer-body">
         <fieldset disabled={busy || !canWrite} className="space-y-4">
@@ -225,8 +253,9 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
             onChange={ai => setDraft({ ...draft, ...ai })} /></>}
         </fieldset>
         </div>
-        <div className="flex justify-end gap-2 border-t px-5 py-4" data-testid="billing-profile-drawer-footer"><button type="button" className={buttonClass} data-testid="billing-profile-cancel" disabled={busy} onClick={() => setDraft(null)}>{t('common:actions.cancel')}</button>{canWrite && <button type="submit" className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" data-testid="billing-profile-save" disabled={busy || !draft.name.trim() || !aiValid}>{busy ? t('common:states.saving') : t('common:actions.save')}</button>}</div>
+        <div className="flex justify-end gap-2 border-t px-5 py-4" data-testid="billing-profile-drawer-footer"><button type="button" className={buttonClass} data-testid="billing-profile-cancel" disabled={busy} onClick={requestClose}>{t('common:actions.cancel')}</button>{canWrite && <button type="submit" className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" data-testid="billing-profile-save" disabled={busy || !draft.name.trim() || !aiValid}>{busy ? t('common:states.saving') : t('common:actions.save')}</button>}</div>
       </form>}
     </Drawer>
+    {discardDialog}
   </section>;
 }

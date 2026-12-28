@@ -55,7 +55,6 @@ components/settings/InstallerDownloadDialog.tsx
 components/settings/OfficeAddinBindingsPage.tsx
 components/settings/Pax8CatalogDrawer.tsx
 components/settings/SsoProvidersPage.tsx
-components/settings/TicketChecklistTemplatesPage.tsx
 components/software/ComplianceDashboard.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx

@@ -9,7 +9,6 @@ components/monitoring/printers/PrintersPage.tsx
 components/organizations/record/OrgTicketsTab.tsx
 components/pam/PamPage.tsx
 components/security/detectionRules/RuleSetEditor.tsx
-components/settings/TicketingSettingsTabs.tsx
 components/settings/WispMemoryPage.tsx
 components/settings/aiModels/AiUsageBreakdown.tsx
 components/software/AddPackageModal.tsx

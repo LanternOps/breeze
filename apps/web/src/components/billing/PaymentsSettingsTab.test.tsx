@@ -1,3 +1,4 @@
+import { showToast } from '../shared/Toast';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
@@ -9,6 +10,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const stepUpMint = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/mfaStepUp', () => ({ mintStepUpGrant: stepUpMint }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const inherited = {
   autopayOffsetDays:{value:7,source:'partner'},autopayOffsetRule:{value:'later',source:'partner'},
@@ -227,7 +229,7 @@ it('preserves zero overrides and displays the inherited fee', async () => {
       effective: { ...inherited, feeAttested: true } }));
   mount();
   const card = await screen.findByTestId('autopay-card-fee-bps');
-  expect(card).toHaveAttribute('placeholder', '300');
+  expect(card).toHaveAttribute('placeholder', '3');
   expect(screen.queryByTestId('autopay-attest-notified')).toBeNull();
   fireEvent.change(card, { target: { value: '0' } });
   fireEvent.change(screen.getByTestId('autopay-ach-fee'), { target: { value: '0.00' } });
@@ -235,6 +237,23 @@ it('preserves zero overrides and displays the inherited fee', async () => {
   await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.some(([, i]) => i?.method === 'PUT')).toBe(true));
   const call = vi.mocked(fetchWithAuth).mock.calls.find(([, i]) => i?.method === 'PUT')!;
   expect(JSON.parse(call[1]!.body as string)).toMatchObject({ cardFeeBps: 0, achFeeAmount: '0.00' });
+});
+it('takes the card fee as a percentage, and says that the payment settings are saved', async () => {
+  vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => Response.json(init?.method === 'PUT'
+    ? { success: true } : { autopayEnabled: true, values: { ...values, cardFeeBps: 250, achFeeAmount: null }, inherited, effective: { ...inherited, feeAttested: true } }));
+  mount();
+  const card = await screen.findByTestId('autopay-card-fee-bps');
+  expect(screen.getByLabelText('Credit-card fee (%, 0–3)')).toBe(card);
+  expect(card).toHaveValue(2.5);
+  // Every step of typing 1.05 stays as typed.
+  for (const typed of ['1', '1.0', '1.05']) {
+    fireEvent.change(card, { target: { value: typed } });
+    expect((card as HTMLInputElement).value).toBe(typed);
+  }
+  fireEvent.click(screen.getByTestId('autopay-settings-save'));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Payment settings saved' }));
+  const call = vi.mocked(fetchWithAuth).mock.calls.find(([, i]) => i?.method === 'PUT')!;
+  expect(JSON.parse(call[1]!.body as string).cardFeeBps).toBe(105);
 });
 it('requires both attestation statements when either is checked', async () => {
   vi.mocked(fetchWithAuth).mockResolvedValue(Response.json({ autopayEnabled: true,
@@ -287,7 +306,8 @@ it('does not carry partner affirmations across organization scope changes',async
 });
 it.each([
   ['autopay-reminders-before', '32', /whole days from 1 to 31/i],
-  ['autopay-card-fee-bps', '301', /basis points from 0 to 300/i],
+  ['autopay-card-fee-bps', '3.01', /percentage from 0 to 3/i],
+  ['autopay-card-fee-bps', '2.555', /at most two decimals/i],
   ['autopay-ach-fee', '25.01', /from 0\.00 to 25\.00/i],
   ['autopay-offset-days', '61', /days from 0 to 60/i],
 ])('says at the field %s what is wrong with it, and nowhere else', async (field, value, message) => {
@@ -359,13 +379,13 @@ describe('fee attestation and authorization display (#7897)', () => {
     const missing = within(await screen.findByTestId('autopay-fee-authorization-missing')).getAllByRole('listitem');
     expect(missing).toHaveLength(2);
     expect(missing[0]).toHaveTextContent('No consent');
-    expect(missing[0]).not.toHaveTextContent('0 basis points;');
+    expect(missing[0]).not.toHaveTextContent('0%;');
     expect(missing[1]).toHaveTextContent('Bank none');
     expect(missing[1]).not.toHaveTextContent('USD null');
     const lower = within(screen.getByTestId('autopay-fee-authorization-gaps')).getAllByRole('listitem');
     expect(lower).toHaveLength(1);
     expect(lower[0]).toHaveTextContent('Real zero');
-    expect(lower[0]).toHaveTextContent('Authorized: 0 basis points');
+    expect(lower[0]).toHaveTextContent('Authorized: 0%; configured: 3%');
   });
   it('lists a client whose accepted cap is narrower, showing only the cap when the fee matches (2a-1)', async () => {
     const orgId = '44444444-4444-4444-8444-444444444444';
@@ -379,7 +399,7 @@ describe('fee attestation and authorization display (#7897)', () => {
     const [first, second] = within(group).getAllByRole('listitem');
     expect(first).toHaveTextContent('Capped client');
     expect(first).toHaveTextContent('Authorized limit: USD 100.00; configured: USD 500.00');
-    expect(first).not.toHaveTextContent('basis points');
+    expect(first).not.toHaveTextContent('%');
     expect(second).toHaveTextContent('Authorized limit: USD 100.00; configured: no limit');
     expect(within(group).getByTestId(`autopay-reauthorize-${orgId}`)).toBeInTheDocument();
   });
@@ -399,7 +419,7 @@ describe('fee attestation and authorization display (#7897)', () => {
       authorizedCardFeeBps: null, authorizedAchFeeAmount: null, cardFeeBps: 0, achFeeAmount: '0.00' }] })));
     mount();
     const group = await screen.findByTestId('autopay-fee-authorization-missing');
-    expect(group).toHaveTextContent('This client has no authorization on file');
+    expect(group).toHaveTextContent('This organization has no authorization on file');
     expect(group).not.toHaveTextContent('Example client');
   });
   it('points the org page to where card fees are affirmed instead of statements below', async () => {
@@ -423,19 +443,19 @@ describe('fee attestation and authorization display (#7897)', () => {
       authorizedCardFeeBps: 100, authorizedAchFeeAmount: '0.00', cardFeeBps: 300, achFeeAmount: '0.00' }] })));
     mount();
     const block = await screen.findByTestId('autopay-fee-authorization-gaps');
-    expect(block).toHaveTextContent('This client has not authorized the configured terms');
+    expect(block).toHaveTextContent('This organization has not authorized the configured terms');
     expect(block).not.toHaveTextContent('Clients with lower authorized terms');
   });
   it('explains blank and zero fees for the scope being edited', async () => {
     mountPartner(partnerView({}));
     const fees = await screen.findByTestId('autopay-fees');
-    expect(screen.getByTestId('autopay-fee-blank-help')).toHaveTextContent('Blank uses the Breeze default (no fee). To exempt one client');
+    expect(screen.getByTestId('autopay-fee-blank-help')).toHaveTextContent('Blank uses the Breeze default (no fee). To exempt one organization');
     expect(fees).not.toHaveTextContent('zero exempts this customer');
     cleanup();
     vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json(partnerView({})));
     mount();
     await screen.findByTestId('autopay-fees');
-    expect(screen.getByTestId('autopay-fee-blank-help')).toHaveTextContent('Blank uses the partner default. Enter 0 to exempt this client.');
+    expect(screen.getByTestId('autopay-fee-blank-help')).toHaveTextContent('Blank uses the partner default. Enter 0 to exempt this organization.');
   });
 });
 

@@ -78,6 +78,7 @@ export default function PartnerBillingSettingsPage() {
   const [activeTab, setActiveTab] = useHashTab<BillingTab>(BILLING_TABS, 'defaults');
   // The page's form as it was read; null until it is.
   const [loadedForm, setLoadedForm] = useState<string | null>(null);
+  const [loadedFields, setLoadedFields] = useState<Record<string, unknown> | null>(null);
 
   const [currencyCode, setCurrencyCode] = useState('USD');
   const [taxPercent, setTaxPercent] = useState('');
@@ -171,7 +172,41 @@ export default function PartnerBillingSettingsPage() {
     lineGrouping, lineShowDate, lineShowNote, lineShowWorkedTime, footer, documentTheme, documentPageSize,
     companyName, phone, website, addr1, addr2, city, region, postal, country, terms, agreementDefaults,
   ]);
-  if (!loading && loadedForm === null) setLoadedForm(formState);
+  const agreementsValid = Object.keys(validateAgreementDefaults(agreementDefaults)).length === 0;
+  // The page's fields as the PATCH writes them. An invalid agreement draft has no such form.
+  const fields: Record<string, unknown> = {
+    currencyCode: currencyCode.trim().toUpperCase(),
+    defaultTaxRate: taxPercent.trim() === '' ? null : Number(taxPercent.trim()) / 100,
+    invoiceNumberPrefix: prefix.trim(),
+    invoiceTermsDays: Number(termsDays),
+    autoEmailInvoiceOnQuoteAccept: autoEmailInvoice,
+    notifyCustomerOnBehalfAcceptance: notifyOnBehalfAcceptance,
+    invoiceDeviceAppendix: deviceAppendix,
+    invoiceLineGrouping: lineGrouping,
+    invoiceLineShowDate: lineShowDate,
+    invoiceLineShowNote: lineShowNote,
+    invoiceLineShowWorkedTime: lineShowWorkedTime,
+    invoiceFooter: footer.trim() === '' ? null : footer,
+    documentTheme,
+    documentPageSize: documentPageSize === '' ? null : documentPageSize,
+    billingCompanyName: companyName.trim() === '' ? null : companyName.trim(),
+    billingPhone: phone.trim() === '' ? null : phone.trim(),
+    billingWebsite: website.trim() === '' ? null : website.trim(),
+    billingAddressLine1: addr1.trim() === '' ? null : addr1.trim(),
+    billingAddressLine2: addr2.trim() === '' ? null : addr2.trim(),
+    billingAddressCity: city.trim() === '' ? null : city.trim(),
+    billingAddressRegion: region.trim() === '' ? null : region.trim(),
+    billingAddressPostalCode: postal.trim() === '' ? null : postal.trim(),
+    billingAddressCountry: country.trim() === '' ? null : country.trim().toUpperCase(),
+    billingTermsAndConditions: terms.trim() === '' ? null : terms,
+    ...(agreementsValid ? agreementDefaultsPatch(agreementDefaults) : {}),
+  };
+  if (!loading && loadedForm === null) {
+    setLoadedForm(formState);
+    setLoadedFields(fields);
+  }
+  const changedFields = Object.keys(fields).filter((key) => loadedFields !== null && fields[key] !== loadedFields[key]
+    && (canEditAgreements || !key.startsWith('agreement')));
   // These drafts live here and survive a tab change; the Rates and Payments tabs register their own.
   const { register, leaveView, leaveViewDialog } = useUnsavedForms({
     dirty: loadedForm !== null && formState !== loadedForm,
@@ -183,60 +218,52 @@ export default function PartnerBillingSettingsPage() {
   // A server flag describes the value that was submitted; editing it supersedes the flag.
   useEffect(() => { setServerErrors({}); }, [taxPercent, termsDays, prefix]);
   const defaultsInvalid = Object.keys(validateBillingDefaults({ taxPercent, termsDays, prefix })).length > 0;
-  const agreementsInvalid = canEditAgreements && Object.keys(validateAgreementDefaults(agreementDefaults)).length > 0;
+  const agreementsInvalid = canEditAgreements && !agreementsValid;
 
   const websiteTrimmed = website.trim();
   const websiteInvalid = websiteTrimmed !== '' && !isHttpUrl(websiteTrimmed);
 
-  const save = useCallback(async () => {
-    if (saving || websiteInvalid || !canWrite) return;
+  const showTab = (tab: BillingTab) => {
+    window.location.hash = tab;
+    setActiveTab(tab);
+  };
+
+  const save = async () => {
+    if (saving || !canWrite) return;
     // Out-of-range values are flagged inline on the Defaults tab (BillingDefaultsTab
     // runs the same validator live); never send them to the API.
     if (defaultsInvalid) {
-      setActiveTab('defaults');
+      showTab('defaults');
       return;
     }
     // Same for the Agreements tab: flagged inline there, never sent.
     if (agreementsInvalid) {
-      setActiveTab('agreements');
+      showTab('agreements');
+      return;
+    }
+    // And for the website on Documents. A stored one that would be refused today is not sent, so it blocks nothing.
+    if (websiteInvalid && changedFields.includes('billingWebsite')) {
+      showTab('documents');
       return;
     }
     setServerErrors({});
     setSaving(true);
     try {
-      const pct = taxPercent.trim();
-      const defaultTaxRate = pct === '' ? null : Number(pct) / 100;
       await runAction({
-        request: () => fetchWithAuth('/partner/billing-settings', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            currencyCode: currencyCode.trim().toUpperCase(),
-            defaultTaxRate,
-            invoiceNumberPrefix: prefix.trim(),
-            invoiceTermsDays: Number(termsDays),
-            autoEmailInvoiceOnQuoteAccept: autoEmailInvoice,
-            notifyCustomerOnBehalfAcceptance: notifyOnBehalfAcceptance,
-            invoiceDeviceAppendix: deviceAppendix,
-            invoiceLineGrouping: lineGrouping,
-            invoiceLineShowDate: lineShowDate,
-            invoiceLineShowNote: lineShowNote,
-            invoiceLineShowWorkedTime: lineShowWorkedTime,
-            invoiceFooter: footer.trim() === '' ? null : footer,
-            documentTheme,
-            documentPageSize: documentPageSize === '' ? null : documentPageSize,
-            billingCompanyName: companyName.trim() === '' ? null : companyName.trim(),
-            billingPhone: phone.trim() === '' ? null : phone.trim(),
-            billingWebsite: website.trim() === '' ? null : website.trim(),
-            billingAddressLine1: addr1.trim() === '' ? null : addr1.trim(),
-            billingAddressLine2: addr2.trim() === '' ? null : addr2.trim(),
-            billingAddressCity: city.trim() === '' ? null : city.trim(),
-            billingAddressRegion: region.trim() === '' ? null : region.trim(),
-            billingAddressPostalCode: postal.trim() === '' ? null : postal.trim(),
-            billingAddressCountry: country.trim() === '' ? null : country.trim().toUpperCase(),
-            billingTermsAndConditions: terms.trim() === '' ? null : terms,
-            ...(canEditAgreements ? agreementDefaultsPatch(agreementDefaults) : {}),
-          }),
-        }),
+        // Only what was changed here, so that a colleague's change to another
+        // field stays. The API wants three fields in every request: unchanged
+        // ones go back as they are stored by now, not as this page once read them.
+        request: async () => {
+          const body = Object.fromEntries(changedFields.map((key) => [key, fields[key]]));
+          const required = (['currencyCode', 'invoiceNumberPrefix', 'invoiceTermsDays'] as const).filter((key) => !(key in body));
+          if (required.length > 0) {
+            const current = await fetchWithAuth('/orgs/partners/me');
+            if (!current.ok) return current;
+            const stored = (await current.json()) as PartnerBilling;
+            for (const key of required) body[key] = stored[key] ?? fields[key];
+          }
+          return fetchWithAuth('/partner/billing-settings', { method: 'PATCH', body: JSON.stringify(body) });
+        },
         errorFallback: t('partnerBillingSettings.saveError'),
         successMessage: t('partnerBillingSettings.saveSuccess'),
         onUnauthorized: UNAUTHORIZED,
@@ -250,7 +277,7 @@ export default function PartnerBillingSettingsPage() {
         const mapped = extractBillingDefaultsFieldErrors(err.body);
         if (mapped) {
           setServerErrors(mapped);
-          setActiveTab('defaults');
+          showTab('defaults');
         } else {
           showToast({ message: err.message, type: 'error' });
         }
@@ -260,8 +287,7 @@ export default function PartnerBillingSettingsPage() {
     } finally {
       setSaving(false);
     }
-  }, [saving, websiteInvalid, defaultsInvalid, agreementsInvalid, canEditAgreements, agreementDefaults, setActiveTab, canWrite, currencyCode, taxPercent, prefix, termsDays, autoEmailInvoice, notifyOnBehalfAcceptance, deviceAppendix,
-      lineGrouping, lineShowDate, lineShowNote, lineShowWorkedTime, footer, documentTheme, documentPageSize, companyName, phone, website, addr1, addr2, city, region, postal, country, terms, load, t]);
+  };
 
   if (loading) return <p className="text-sm text-muted-foreground">{t('partnerBillingSettings.loading')}</p>;
   // A 403 is a permission state, not a transient failure — no Retry.
@@ -299,10 +325,7 @@ export default function PartnerBillingSettingsPage() {
           tabs={overflowTabs}
           activeTab={activeTab}
           onTabChange={(id) => {
-            const show = () => {
-              window.location.hash = id;
-              setActiveTab(id as BillingTab);
-            };
+            const show = () => showTab(id as BillingTab);
             if (id === activeTab) show();
             else leaveView(show);
           }}
@@ -375,7 +398,7 @@ export default function PartnerBillingSettingsPage() {
 
       {canWrite && activeTab !== 'rates' && activeTab !== 'connections' && activeTab !== 'payments' && <div className="flex justify-end">
         <button
-          type="button" onClick={() => void save()} disabled={saving || websiteInvalid}
+          type="button" onClick={() => void save()} disabled={saving}
           data-testid="partner-billing-save"
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >

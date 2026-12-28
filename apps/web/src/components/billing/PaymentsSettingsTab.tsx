@@ -14,6 +14,8 @@ import type {FeeAuthorizationGap,PaymentValues,PaymentSettingsView} from '@breez
 export type {PaymentValues,PaymentSettingsView} from '@breeze/shared';
 export type FeeAffirmations = { notified: boolean; cost: boolean };
 const cardFeeInvalid = (bps: number | null) => bps !== null && (!Number.isInteger(bps) || bps < 0 || bps > 300);
+/** A percentage as the hundredths of a percent the API stores, free of float noise. */
+const toBps = (percent: string) => Math.round(Number(percent) * 1e6) / 1e4;
 const achFeeInvalid = (amount: string | null) => amount !== null && (!/^(0|[1-9]\d?)\.\d{2}$/.test(amount)
   || BigInt(amount.replace('.', '')) > 2500n);
 const offsetDaysInvalid = (days: number | null) => days !== null && (!Number.isInteger(days) || days < 0 || days > 60);
@@ -27,7 +29,9 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
   view: PaymentSettingsView; setValues: (patch: Partial<PaymentValues>) => void; disabled: boolean;
   scope: 'partner' | 'org'; affirmations?: FeeAffirmations; setAffirmations?: (value: FeeAffirmations) => void;
 }) {
-  const { t } = useTranslation('billing');
+  const { t, i18n } = useTranslation('billing');
+  // The card fee as typed: "1.0" on the way to "1.05" is the same number.
+  const [cardText, setCardText] = useState('');
   const [requesting, setRequesting] = useState(false);
   const requestAuthorization = async (orgId: string) => {
     setRequesting(true);
@@ -47,6 +51,9 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
   if (!view.autopayEnabled) return null;
   const bps = view.values.cardFeeBps ?? view.inherited.cardFeeBps.value;
   const percent = Number.isInteger(bps) ? `${Math.trunc(bps / 100)}.${String(bps % 100).padStart(2, '0')}%` : '—';
+  const cardFee = view.values.cardFeeBps;
+  const cardValue = cardFee === null ? '' : Object.is(toBps(cardText), cardFee) ? cardText : String(cardFee / 100);
+  const inPercent = (value: number) => new Intl.NumberFormat(i18n.language, { style: 'percent', maximumFractionDigits: 2 }).format(value / 10_000);
   // The attestation lives on the partner row only, so only the partner view shows it.
   const attestation = scope === 'partner' ? view.feeAttestation ?? null : null;
   const attestedOn = attestation ? formatDateTime(attestation.attestedAt, { dateStyle: 'medium', timeStyle: 'short' }) : '';
@@ -59,8 +66,8 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
   const lower = gaps.filter(client => !unauthorized(client));
   const feeText = (client: FeeAuthorizationGap) => client.methodType === 'card'
     ? client.authorizedCardFeeBps === null
-      ? t('autopay.fees.authorizedCardNone', { configured: client.cardFeeBps })
-      : t('autopay.fees.authorizedCard', { accepted: client.authorizedCardFeeBps, configured: client.cardFeeBps })
+      ? t('autopay.fees.authorizedCardNone', { configured: inPercent(client.cardFeeBps) })
+      : t('autopay.fees.authorizedCard', { accepted: inPercent(client.authorizedCardFeeBps), configured: inPercent(client.cardFeeBps) })
     : client.authorizedAchFeeAmount === null
       ? t('autopay.fees.authorizedAchNone', { configured: client.achFeeAmount })
       : t('autopay.fees.authorizedAch', { accepted: client.authorizedAchFeeAmount, configured: client.achFeeAmount });
@@ -81,10 +88,10 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
   return <fieldset disabled={disabled} data-testid="autopay-fees" className="min-w-0 space-y-4 border-t pt-4">
     <legend className="pr-2 font-semibold">{t('autopay.fees.title')}</legend>
     <InheritedField id="autopay-card-fee-bps" data-testid="autopay-card-fee-bps"
-      label={t('autopay.fees.cardBps')} value={view.values.cardFeeBps === null ? '' : String(view.values.cardFeeBps)}
-      onChange={value => setValues({ cardFeeBps: value === '' ? null : Number(value) })}
-      inheritedValue={String(view.inherited.cardFeeBps.value)}
-      inheritedSource={t(/* i18n-dynamic */ `autopay.source.${view.inherited.cardFeeBps.source}`)} type="number" min={0} max={300} step="1"
+      label={t('autopay.fees.cardBps')} value={cardValue}
+      onChange={value => { setCardText(value); setValues({ cardFeeBps: value === '' ? null : toBps(value) }); }}
+      inheritedValue={String(view.inherited.cardFeeBps.value / 100)}
+      inheritedSource={t(/* i18n-dynamic */ `autopay.source.${view.inherited.cardFeeBps.source}`)} type="number" min={0} max={3} step="0.01"
       error={cardFeeInvalid(view.values.cardFeeBps) ? t('autopay.invalidCardFee') : undefined} />
     <p data-testid="autopay-fee-percent" className="text-sm text-muted-foreground">{percent}</p>
     <InheritedField id="autopay-ach-fee" data-testid="autopay-ach-fee" label={t('autopay.fees.ach')}

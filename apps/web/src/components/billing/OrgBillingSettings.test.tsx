@@ -677,7 +677,7 @@ it('mounts inherited fees without partner attestation in the org page',async()=>
     String(path).endsWith('/autopay')?json({status:'not_requested',method:null}):orgPayload());
   render(<OrgBillingSettings orgId="11111111-1111-4111-8111-111111111111"/>);
   expect(await screen.findByTestId('autopay-org-fee-settings-page')).toBeInTheDocument();
-  expect(await screen.findByTestId('autopay-card-fee-bps')).toHaveAttribute('placeholder','300');
+  expect(await screen.findByTestId('autopay-card-fee-bps')).toHaveAttribute('placeholder','3');
   expect(screen.queryByTestId('autopay-attest-notified')).toBeNull();
 });
 
@@ -724,7 +724,7 @@ describe('OrgBillingSettings payment-settings Save and second-factor confirmatio
 
   it('asks for a confirmation when a payment setting changed and resubmits the same values with the grant', async () => {
     render(<OrgBillingSettings orgId="org-1" />);
-    fireEvent.change(await screen.findByTestId('autopay-card-fee-bps'), { target: { value: '300' } });
+    fireEvent.change(await screen.findByTestId('autopay-card-fee-bps'), { target: { value: '3' } });
     fireEvent.click(screen.getByTestId('org-billing-save'));
     fireEvent.change(await screen.findByTestId('billing-stepup-code'), { target: { value: '333444' } });
     // Nothing else is saved while the confirmation is open.
@@ -741,7 +741,7 @@ describe('OrgBillingSettings payment-settings Save and second-factor confirmatio
 
   it('saves nothing else when the confirmation is closed', async () => {
     render(<OrgBillingSettings orgId="org-1" />);
-    fireEvent.change(await screen.findByTestId('autopay-card-fee-bps'), { target: { value: '300' } });
+    fireEvent.change(await screen.findByTestId('autopay-card-fee-bps'), { target: { value: '3' } });
     fireEvent.change(screen.getByTestId('org-billing-taxid'), { target: { value: 'GB123' } });
     fireEvent.click(screen.getByTestId('org-billing-save'));
     fireEvent.click(await screen.findByTestId('billing-stepup-cancel'));
@@ -749,7 +749,7 @@ describe('OrgBillingSettings payment-settings Save and second-factor confirmatio
     expect(puts()).toHaveLength(1);
     expect(findPatch()).toBeUndefined();
     // The draft is kept for another try.
-    expect(screen.getByTestId('autopay-card-fee-bps')).toHaveValue(300);
+    expect(screen.getByTestId('autopay-card-fee-bps')).toHaveValue(3);
     expect(screen.getByTestId('org-billing-taxid')).toHaveValue('GB123');
   });
 });
