@@ -2,7 +2,7 @@ import { reconcilePendingControls } from './autopay/collectionControl';
 import {createHash} from 'node:crypto';
 import { AUTOPAY_STRIPE_EVENT_TYPES, isAutopayStripeEvent, ingestAutopayStripeEvent, replayAutopayStripeEvents } from './autopay/setupReconciliation';
 import type Stripe from 'stripe';
-import { and, asc, count, eq, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, like, not, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { stripeConnectAccounts, stripeFinancialEvents } from '../db/schema/stripePayments';
 import { getPartnerStripeClient } from './partnerStripe';
@@ -281,6 +281,14 @@ async function pollPartner(partnerId: string, now: Date): Promise<{ ingested: nu
       // are terminal by construction and must not raise a banner that nothing
       // short of manual SQL could ever clear.
       isNotNull(stripeFinancialEvents.paymentIntentId),
+      // A payment event (not a refund or dispute) that never matched a Breeze
+      // payment belongs to a charge made outside Breeze on the same Stripe
+      // account. It reverses nothing, so there is nothing to review. A payment
+      // event blocked for any other reason still counts.
+      or(
+        not(like(stripeFinancialEvents.eventType, 'payment_intent.%')),
+        sql`${stripeFinancialEvents.lastError} IS DISTINCT FROM ${'payment_mapping_not_ready_retry_exhausted'}`,
+      ),
     )));
   const blockedCount = Number(blocked?.value ?? 0);
   if (blockedCount > 0) {
