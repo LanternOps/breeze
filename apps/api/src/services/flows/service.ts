@@ -436,9 +436,8 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
           : []),
         asc(sql`CASE WHEN lower(${flows.name}) = lower(${search}) THEN 0 WHEN starts_with(lower(${flows.name}), lower(${search})) THEN 1 ELSE 2 END`),
         asc(sql`lower(${flows.name})`),
-        asc(flows.id),
       ]
-    : [desc(flows.updatedAt), desc(flows.id)];
+    : [desc(flows.updatedAt)];
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
   const countAll = async () => {
@@ -464,7 +463,7 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
     })
     .from(flows)
     .where(where)
-    .orderBy(...order)
+    .orderBy(...order, search ? asc(flows.id) : desc(flows.id))
     .limit(limit)
     .offset(offset);
 
