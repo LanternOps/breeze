@@ -10,8 +10,10 @@ import {
   Loader2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { usePermissions } from '../../lib/permissions';
 import {
+  MAX_BULK_ALERTS,
   severityConfig,
   statusConfig,
   formatRelativeTime,
@@ -98,6 +100,14 @@ type AlertListProps = {
   onBulkAction?: (action: string, alerts: Alert[]) => void;
   /** Alerts a bulk action is done with; a new array takes them out of the selection. */
   bulkDone?: readonly string[];
+  /** Every alert of the filter, once it was selected as a whole; null while the selection is of this page. */
+  matching?: readonly Alert[] | null;
+  /** They are being read. */
+  selectingMatching?: boolean;
+  /** Given where the rest of the filter can be selected. */
+  onSelectMatching?: () => void;
+  /** The selection was cleared or changed: `matching`, or its answer still to come, no longer counts. */
+  onDropMatching?: () => void;
   actionsBlocked?: boolean;
   /** A bulk action is running; a second one would not be sent. */
   bulkSubmitting?: boolean;
@@ -141,6 +151,10 @@ export default function AlertList({
   onCreateTicket,
   onBulkAction,
   bulkDone,
+  matching = null,
+  selectingMatching = false,
+  onSelectMatching,
+  onDropMatching,
   actionsBlocked = false,
   bulkSubmitting = false,
   submittingIds,
@@ -162,8 +176,18 @@ export default function AlertList({
   const canWrite = can('alerts', 'write');
 
   useEffect(() => {
-    setSelectedIds(previous => new Set([...previous].filter(id => !actionsBlocked && alerts.some(a => a.id === id))));
-  }, [actionsBlocked, alerts]);
+    const present = new Set((matching ?? alerts).map(a => a.id));
+    setSelectedIds(previous => new Set([...previous].filter(id => !actionsBlocked && present.has(id))));
+  }, [actionsBlocked, alerts, matching]);
+
+  useEffect(() => {
+    if (matching) setSelectedIds(new Set(matching.map(a => a.id)));
+  }, [matching]);
+
+  const clearSelection = () => {
+    onDropMatching?.();
+    setSelectedIds(new Set());
+  };
 
   useEffect(() => {
     if (!bulkDone?.length) return;
@@ -175,12 +199,14 @@ export default function AlertList({
     if (checked) {
       setSelectedIds(new Set(alerts.map(a => a.id)));
     } else {
-      setSelectedIds(new Set());
+      clearSelection();
     }
   };
 
   const handleSelectOne = (id: string, checked: boolean) => {
     if (actionsBlocked) return;
+    // An answer that comes now is of the selection before.
+    if (selectingMatching) onDropMatching?.();
     const newSet = new Set(selectedIds);
     if (checked) {
       newSet.add(id);
@@ -192,7 +218,7 @@ export default function AlertList({
 
   const handleBulkAction = (action: string) => {
     if (actionsBlocked) return;
-    const selected = alerts.filter(a => selectedIds.has(a.id));
+    const selected = (matching ?? alerts).filter(a => selectedIds.has(a.id));
     if (selected.length) onBulkAction?.(action, selected);
     // The selection stays: the action may ask first, and Cancel or a refusal
     // must not cost it. `bulkDone` ends it.
@@ -238,6 +264,9 @@ export default function AlertList({
   const allSelected =
     alerts.length > 0 && alerts.every(a => selectedIds.has(a.id));
   const someSelected = alerts.some(a => selectedIds.has(a.id));
+  // One bulk action takes no more than this, so no more is offered.
+  const matchingOffered = Math.min(total ?? 0, MAX_BULK_ALERTS);
+  const offersMatching = !!onSelectMatching && !matching && allSelected && !actionsBlocked && !bulkSubmitting && matchingOffered > alerts.length;
 
   return (
     <div className="rounded-lg border bg-card shadow-xs">
@@ -260,7 +289,7 @@ export default function AlertList({
 
       {/* Bulk action bar */}
       {selectedIds.size > 0 && (canAck || canWrite) && (
-        <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2">
+        <div className="flex items-center flex-wrap gap-3 border-b bg-muted/30 px-4 py-2">
           <span className="text-sm font-medium">{selectedIds.size} {t('alertList.selected')}</span>
           {actionsBlocked || bulkSubmitting ? (
             <button type="button" disabled className={cn(BULK_TRIGGER, 'opacity-50')}>
@@ -277,11 +306,24 @@ export default function AlertList({
           )}
           <button
             type="button"
-            onClick={() => setSelectedIds(new Set())}
+            onClick={clearSelection}
             className="text-sm text-muted-foreground hover:text-foreground"
           >
             {t('alertList.clearSelection')}
           </button>
+          {offersMatching && (
+            <button
+              type="button"
+              data-testid="alert-select-matching"
+              disabled={selectingMatching}
+              onClick={onSelectMatching}
+              className="text-sm font-medium text-primary hover:underline disabled:opacity-50"
+            >
+              {total! > MAX_BULK_ALERTS
+                ? t('alertList.selectNewestMatching', { max: formatNumber(MAX_BULK_ALERTS), total: formatNumber(total!) })
+                : t('common:list.selection.selectAllMatching', { count: total!, formatted: formatNumber(total!) })}
+            </button>
+          )}
         </div>
       )}
 

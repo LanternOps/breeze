@@ -14,9 +14,10 @@ import BulkActionDialog from './BulkActionDialog';
 import { TabIntro } from '../shared/TabIntro';
 import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
+import { useMatchingAlerts } from './useMatchingAlerts';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
-import { CONFIRM_BULK_FROM, isOpenTicketStatus, severityOrder, type AlertSeverity } from './alertConfig';
+import { CONFIRM_BULK_FROM, MAX_BULK_ALERTS, isOpenTicketStatus, severityOrder, type AlertSeverity } from './alertConfig';
 import { ALERTS_LEGACY_KEYS, FIRST_PLACE, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, parseAlertsPlace, withAlertId, withPlace, withoutAlertId, withoutSite, type AlertsPlace } from './alertsHash';
 import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -114,7 +115,7 @@ function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: stri
 /** The longest `search` GET /alerts takes. */
 const MAX_SEARCH_LENGTH = 200;
 
-function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: AlertsPlace, siteId: string | undefined): string {
+function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: { page: number; pageSize: number }, siteId: string | undefined): string {
   const { status, severity, orgId, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
   const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, orgId, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
   return new URLSearchParams(params.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
@@ -710,6 +711,24 @@ export default function AlertsPage() {
     if (hashReady && scopeSettled) rememberAlertsList(currentOrgId, withoutAlertId(window.location.hash));
   });
 
+  const matchingAlerts = useMatchingAlerts(
+    alerts,
+    async () => {
+      const response = await fetchWithAuth(`/alerts?${alertsListParams(filter, search, { page: 1, pageSize: MAX_BULK_ALERTS }, siteId)}`);
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return null;
+      }
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+      const data = await response.json();
+      if (![data, data?.data, data?.alerts].some(Array.isArray)) throw new Error('alerts: malformed answer');
+      return normalizeAlertRows(asList(data, 'alerts'), t('alertsPage.unknownDevice'));
+    },
+    () => showToast({ type: 'error', message: t('alertList.selectMatchingFailed') }),
+  );
+  // What an action can be about: the rows, or every alert of the filter once that is selected.
+  const selectableAlerts = matchingAlerts.matching ?? alerts;
+
   const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
     // The ref stops the second of two quick presses, which runs before a render.
@@ -738,6 +757,7 @@ export default function AlertsPage() {
       // Done with these; the ones that failed stay selected for another try.
       const failedIds = new Set(result?.failedIds ?? []);
       setBulkDone(selectedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
+      matchingAlerts.drop();
       await refreshNow.current();
 
       const past = BULK_PAST_TENSE_KEY[action] ? t(/* i18n-dynamic */ `alertsPage.bulkPast.${BULK_PAST_TENSE_KEY[action]}`) : action;
@@ -771,7 +791,7 @@ export default function AlertsPage() {
   };
 
   const handleBulkAction = async (action: string, selectedAlerts: Alert[]) => {
-    if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
+    if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !selectableAlerts.some(row => row.id === a.id))) return;
     // One alert: the question of its row, which also takes a note. One that is already
     // finished goes the way of several, whose answer says that it was skipped.
     if (action === 'resolve' && selectedAlerts.length === 1 && !['resolved', 'dismissed'].includes(selectedAlerts[0]!.status)) {
@@ -958,6 +978,10 @@ export default function AlertsPage() {
             onDismiss={actions.requestDismiss}
             onCreateTicket={serviceManagementMode === 'native' && can('tickets', 'write') ? (alert) => void requestRowTicket(alert) : undefined}
             onBulkAction={handleBulkAction}
+            matching={matchingAlerts.matching}
+            selectingMatching={matchingAlerts.reading}
+            onSelectMatching={() => void matchingAlerts.select()}
+            onDropMatching={matchingAlerts.drop}
             bulkSubmitting={bulkSubmitting}
             bulkDone={bulkDone}
             actionsBlocked={actionsBlocked}
@@ -1019,7 +1043,8 @@ export default function AlertsPage() {
         <BulkActionDialog
           action={pendingBulk.action}
           asked={pendingBulk.alerts}
-          listed={alerts}
+          listed={selectableAlerts}
+          onPage={alerts}
           disabled={bulkSubmitting || actionsBlocked}
           onCancel={() => setPendingBulk(null)}
           onConfirm={(unchanged, until) => void executeBulkAction(pendingBulk.action, unchanged, until)}

@@ -10,6 +10,8 @@ type BulkActionDialogProps = {
   asked: Alert[];
   /** The alerts of the list now; it can be read again behind the question. */
   listed: Alert[];
+  /** The alerts on screen; the question says how many of its alerts are not among them. */
+  onPage: Alert[];
   disabled?: boolean;
   onCancel: () => void;
   /** Receives only the alerts that are still as they were. */
@@ -22,14 +24,24 @@ type BulkActionDialogProps = {
  * status than when it was asked about is left out: Dismiss is permanent, and
  * the server accepts it from any status.
  */
-export default function BulkActionDialog({ action, asked, listed, disabled = false, onCancel, onConfirm }: BulkActionDialogProps) {
+export default function BulkActionDialog({ action, asked, listed, onPage, disabled = false, onCancel, onConfirm }: BulkActionDialogProps) {
   const { t } = useTranslation('alerts');
   const unchanged = asked.filter((alert) => listed.some((row) => row.id === alert.id && row.status === alert.status));
   const leftOut = asked.length - unchanged.length;
-  const notice = leftOut === 0 ? null : (
-    <span role="status" data-testid="bulk-left-out" className="mt-2 block font-medium text-warning-ink">
-      {unchanged.length === 0 ? t('alertsPage.bulkNoneLeft') : t('alertsPage.bulkLeftOut', { count: leftOut })}
-    </span>
+  const elsewhere = unchanged.filter((alert) => !onPage.some((row) => row.id === alert.id)).length;
+  const notice = (
+    <>
+      {elsewhere > 0 && (
+        <span data-testid="bulk-other-pages" className="mt-2 block font-medium">
+          {t('alertsPage.bulkOtherPages', { count: elsewhere })}
+        </span>
+      )}
+      {leftOut > 0 && (
+        <span role="status" data-testid="bulk-left-out" className="mt-2 block font-medium text-warning-ink">
+          {unchanged.length === 0 ? t('alertsPage.bulkNoneLeft') : t('alertsPage.bulkLeftOut', { count: leftOut })}
+        </span>
+      )}
+    </>
   );
   const nothingToConfirm = unchanged.length === 0;
 
