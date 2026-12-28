@@ -351,7 +351,7 @@ describe('SoftwareCatalog finds everything in the library (#14905)', () => {
 
     answer!(jsonResponse({}, false));
     await screen.findByTestId('software-library-error');
-    expect(next).toHaveFocus();
+    await waitFor(() => expect(next).toHaveFocus());
     fireEvent.click(screen.getByTestId('software-library-pager-prev'));
     await waitFor(() => expect(cards()).toHaveLength(50));
 

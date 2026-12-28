@@ -254,7 +254,7 @@ describe('device, site and category', () => {
     expect(window.location.hash).toBe(`#device=${DEVICE}`);
     fireEvent.click(screen.getByRole('button', { name: 'Search all devices' }));
     await waitFor(() => expect(searches().at(-1)).not.toHaveProperty('deviceIds'));
-    expect(screen.getByRole('button', { name: 'Device: all' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Device: all' })).toHaveFocus());
   });
 
   it('narrows the search to a site, named with its organization', async () => {
