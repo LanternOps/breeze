@@ -59,7 +59,7 @@ async function runHuduSync(
 
   const companies = unwrap(await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey), 'companies');
   for (const co of companies) {
-    await context.db.execute(sql`INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES (${orgId}, ${String(co.id)}, ${String(co.name ?? '')}) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()`);
+    await context.db.execute(sql`INSERT INTO hudu_company_links (org_id, company_id, company_name, domain) VALUES (${orgId}, ${String(co.id)}, ${String(co.name ?? '')}, ${co.domain ? String(co.domain) : null}) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, domain = EXCLUDED.domain, updated_at = now()`);
   }
 
   const articles = unwrap(await fetchJson(huduUrl(conn.base_url, '/articles'), apiKey), 'articles');
