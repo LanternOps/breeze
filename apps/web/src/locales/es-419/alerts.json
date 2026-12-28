@@ -167,6 +167,7 @@
     "saveAsGroup": "Guardar condiciones de dispositivo como grupo",
     "saveAsGroupTitle": "Guarda las condiciones de dispositivo de este filtro como un grupo de dispositivos",
     "sitesFailed": "No se pudieron cargar los sitios",
+    "orgsFailed": "No se pudieron cargar las organizaciones",
     "refused": {
       "nested": "Las condiciones sobre la alerta solo se pueden unir con Y, fuera de un grupo",
       "twice": "La lista admite una sola condición en este campo",
@@ -652,7 +653,9 @@
       "search": "Buscar grupos por alerta o dispositivo",
       "notHere": "Los grupos de alertas no se pueden filtrar por esto",
       "object": "grupos de alertas",
-      "shown": "{{shown}} de {{total}} grupos",
+      "shown_one": "{{shown}} de {{total}} grupo",
+      "shown_other": "{{shown}} de {{total}} grupos",
+      "hidesLinked": "El filtro oculta el grupo que abre esta dirección.",
       "showAllGroups": "Mostrar todos los grupos",
       "showAllAlerts": "Mostrar todas las alertas agrupadas"
     },

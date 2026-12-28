@@ -167,6 +167,7 @@
     "saveAsGroup": "Salva le condizioni dei dispositivi come gruppo",
     "saveAsGroupTitle": "Salva le condizioni dei dispositivi di questo filtro come gruppo di dispositivi",
     "sitesFailed": "Impossibile caricare i siti",
+    "orgsFailed": "Impossibile caricare le organizzazioni",
     "refused": {
       "nested": "Le condizioni sull’avviso possono essere unite solo con E, fuori da un gruppo",
       "twice": "L’elenco accetta una sola condizione su questo campo",
@@ -652,7 +653,9 @@
       "search": "Cerca gruppi per avviso o dispositivo",
       "notHere": "I gruppi di avvisi non possono essere filtrati in base a questo",
       "object": "gruppi di avvisi",
-      "shown": "{{shown}} di {{total}} gruppi",
+      "shown_one": "{{shown}} di {{total}} gruppo",
+      "shown_other": "{{shown}} di {{total}} gruppi",
+      "hidesLinked": "Il filtro nasconde il gruppo aperto da questo indirizzo.",
       "showAllGroups": "Mostra tutti i gruppi",
       "showAllAlerts": "Mostra tutti gli avvisi raggruppati"
     },

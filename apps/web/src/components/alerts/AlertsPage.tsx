@@ -73,6 +73,15 @@ function siteRefusal(status: number, siteId: string | undefined): SiteRefusal | 
   return null;
 }
 
+/**
+ * The same for a request that names more than the site: 403 and 404 can then be
+ * about the rest, and only the text of the answer says what was refused.
+ */
+const SITE_REFUSED = ['Access to this site denied', 'Site not found'];
+function siteRefusalAmongOthers(status: number, siteId: string | undefined, body: unknown): SiteRefusal | null {
+  return SITE_REFUSED.includes((body as { error?: string } | null)?.error ?? '') ? siteRefusal(status, siteId) : null;
+}
+
 function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: string): Alert[] {
   return rows.map((row) => {
     const nonDeviceOwner = row.ownerKind === 'backup_workload' || row.ownerKind === 'topology_site';
@@ -377,8 +386,11 @@ export default function AlertsPage() {
         `/alerts?${alertsListParams(filter, search, { page, pageSize }, siteId)}`
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
-      // About the site only when the request names nothing else that can be refused.
-      const refusal = response.ok || filterOrgId || (filter !== null && namesDevice(filter)) ? null : siteRefusal(response.status, siteId);
+      const refused = response.ok ? null : await response.json().catch(() => null);
+      if (fetchId !== alertsFetchId.current) return;
+      const namesMore = filterOrgId || (filter !== null && namesDevice(filter));
+      const refusal = response.ok ? null
+        : namesMore ? siteRefusalAmongOthers(response.status, siteId, refused) : siteRefusal(response.status, siteId);
       if (refusal) {
         // Shown as the site's state with no rows; never retried without the site.
         setSiteRefused(refusal);
@@ -392,7 +404,7 @@ export default function AlertsPage() {
           void navigateTo('/login', { replace: true });
           return;
         }
-        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        throw loadErrorFromStatus(response.status, refused);
       }
       const data = await response.json();
       if (fetchId !== alertsFetchId.current) return;
@@ -439,7 +451,9 @@ export default function AlertsPage() {
           : '/alerts/summary',
       );
       if (fetchId !== summaryFetchId.current) return;
-      const refusal = response.ok || filterOrgId ? null : siteRefusal(response.status, siteId);
+      const refusal = response.ok ? null
+        : filterOrgId ? siteRefusalAmongOthers(response.status, siteId, await response.json().catch(() => null)) : siteRefusal(response.status, siteId);
+      if (fetchId !== summaryFetchId.current) return;
       if (refusal) {
         setSiteRefused(refusal);
         setOpenSeverityCounts(null);

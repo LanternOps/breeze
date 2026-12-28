@@ -5,8 +5,6 @@ import { formatNumber } from '../../lib/i18n/format';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
-import { showBulkResult } from '../shared/list/bulkResultToast';
-import { showToast } from '../shared/Toast';
 
 /** Each is a request of its own, and the person waits for the last. */
 export const MONITOR_ATTACH_MAX = 50;
@@ -15,6 +13,21 @@ export interface MonitorToAttach { id: string; name: string; orgId: string | nul
 export type AttachTo =
   | { configPolicyId: string }
   | { createPolicyFor: { level: string; targetId: string; name?: string } };
+
+export interface AttachResult {
+  attached: MonitorToAttach[];
+  /** On the policy already, which is what was asked for. */
+  unchanged: MonitorToAttach[];
+  /** `gone`: the monitor was deleted, so asking again cannot help. */
+  refused: Array<{ monitor: MonitorToAttach; reason: string; gone: boolean }>;
+  /** Left when the run stopped. */
+  notSent: MonitorToAttach[];
+  /** Owned by whom the monitor that created it belongs to. */
+  created?: { id: string; orgId: string | null };
+  policyGone: boolean;
+  /** Something may have changed that the page does not show yet. */
+  readAgain: boolean;
+}
 
 /** The policy's monitors come from a shared feature policy, so attaching here would write beside it. Unknown is no: the server decides. */
 export async function isLinkedToFeaturePolicy(configPolicyId: string): Promise<boolean> {
@@ -33,57 +46,97 @@ const attachOne = (monitor: MonitorToAttach, to: AttachTo) => runAction<{ data?:
   errorFallback: i18n.t('monitoring:deploy.errors.attach'),
   friendly: (code) => (code === 'MONITOR_NOT_ATTACHABLE' ? i18n.t('monitoring:deploy.errors.notAttachableShort') : undefined),
   onUnauthorized: () => void navigateTo('/login', { replace: true }),
-  // One toast for all of them follows.
+  // The dialog says it for all of them together.
   suppressErrorToast: () => true,
 });
 
+/** 404 answers for the monitor and for the policy, and only the text tells them apart. */
+const MONITOR_GONE = 'Monitor not found';
+/** No answer of Breeze itself: the request may have been carried out all the same. */
+const NO_ANSWER = [0, 502, 503, 504];
+/** No permission, no policy, too many requests, no answer: the next one would fail the same way. */
+const STOPS = [...NO_ANSWER, 403, 404, 429];
+
 /**
- * Says in one toast what was attached, and what was not with the server's
- * reason. Throws when nothing was attached, for the dialog that is still open
- * to say why: the policy could not be created, or takes none of them.
+ * Attaches them in turn and says what became of each. Throws only when the
+ * session ended. `stopped` is asked before each request.
  */
-export async function attachMonitors(monitors: readonly MonitorToAttach[], to: AttachTo): Promise<void> {
-  const results: Array<{ id: string; outcome: 'succeeded' | 'unchanged' | 'skipped' | 'failed'; code?: string }> = [];
+export async function attachMonitors(
+  monitors: readonly MonitorToAttach[],
+  to: AttachTo,
+  { onProgress, stopped }: { onProgress?(done: number): void; stopped?(): boolean } = {},
+): Promise<AttachResult> {
+  const result: AttachResult = { attached: [], unchanged: [], refused: [], notSent: [], policyGone: false, readAgain: false };
   let target = to;
-  let refused: unknown;
+  let halted = false;
+  let done = 0;
   for (const monitor of monitors) {
+    if (halted || stopped?.()) {
+      result.notSent.push(monitor);
+      continue;
+    }
+    const creating = 'createPolicyFor' in target;
+    const created = (id: unknown): boolean => {
+      if (!creating || typeof id !== 'string') return false;
+      result.created = { id, orgId: monitor.orgId };
+      target = { configPolicyId: id };
+      return true;
+    };
     try {
       const answer = await attachOne(monitor, target);
-      if ('createPolicyFor' in target) {
-        const created = answer?.data?.configPolicyId;
-        if (!created) throw new Error(i18n.t('monitoring:deploy.errors.attach'));
-        target = { configPolicyId: created };
-      }
-      results.push({ id: monitor.id, outcome: 'succeeded' });
+      result.attached.push(monitor);
+      result.readAgain = true;
+      // Without its id the rest would each create a policy of their own.
+      if (creating && !created(answer?.data?.configPolicyId)) halted = true;
     } catch (err) {
       const status = err instanceof ActionError ? err.status : 0;
-      if ('createPolicyFor' in target || status === 401) throw err;
-      refused ??= err;
-      // 409: it was on the policy already, which is what was asked for.
-      if (status === 409) results.push({ id: monitor.id, outcome: 'unchanged' });
-      else if (status >= 400 && status < 500) results.push({ id: monitor.id, outcome: 'skipped', code: (err as ActionError).message });
-      else results.push({ id: monitor.id, outcome: 'failed' });
-      // The person may not change this policy: the next one would be refused for the same reason.
-      if (status === 403) break;
+      if (status === 401) throw err;
+      if (status === 409) {
+        result.unchanged.push(monitor);
+      } else {
+        const body = (err instanceof ActionError ? err.body : null) as { error?: unknown; configPolicyId?: unknown } | null;
+        const gone = status === 404 && body?.error === MONITOR_GONE;
+        // The policy can be there although it did not take the monitor it was created for.
+        const policyMade = created(body?.configPolicyId);
+        if (status === 404 && !gone) result.policyGone = true;
+        if (gone || policyMade || status === 0 || status >= 500) result.readAgain = true;
+        halted = !gone && (STOPS.includes(status) || (creating && !policyMade));
+        result.refused.push({ monitor, gone, reason: reasonOf(err, status, gone, creating) });
+      }
     }
+    onProgress?.(++done);
   }
-  // Those that were not sent any more.
-  for (const { id } of monitors.slice(results.length)) results.push({ id, outcome: 'failed' });
+  return result;
+}
 
-  const count = (outcome: string) => results.filter((result) => result.outcome === outcome).length;
-  const succeeded = count('succeeded');
-  const unchanged = count('unchanged');
-  if (succeeded + unchanged === 0) throw refused;
-  if (succeeded === monitors.length) {
-    showToast({ type: 'success', message: i18n.t('monitoring:deploy.attachedCount', { count: succeeded, formatted: formatNumber(succeeded) }) });
-    return;
-  }
-  const skippedReasons: Record<string, number> = {};
-  for (const { code } of results) if (code) skippedReasons[code] = (skippedReasons[code] ?? 0) + 1;
-  showBulkResult<string>(
-    { total: results.length, succeeded, unchanged, skipped: count('skipped'), failed: count('failed'), skippedReasons, results },
-    // The server's own sentence is the reason, and its key.
-    Object.fromEntries(Object.keys(skippedReasons).map((reason) => [reason, reason])),
-    { nameOf: (id) => monitors.find((monitor) => monitor.id === id)?.name },
-  );
+function reasonOf(err: unknown, status: number, gone: boolean, creating: boolean): string {
+  if (gone) return i18n.t('monitoring:deploy.report.monitorGone');
+  if (status === 404) return i18n.t('monitoring:deploy.report.policyGone');
+  if (creating && (status === 0 || status >= 500)) return i18n.t('monitoring:deploy.report.noAnswerNew');
+  if (NO_ANSWER.includes(status)) return i18n.t('monitoring:deploy.report.noAnswer');
+  return (err as ActionError).message;
+}
+
+const namesOf = (monitors: readonly MonitorToAttach[]) => monitors.map(({ name }) => name).join(', ');
+
+/** The result in words: how many were attached and to what, then who was left out and why. */
+export function attachReport(result: AttachResult, policy: string): { headline: string; lines: string[] } {
+  const { attached, unchanged, refused, notSent } = result;
+  const total = attached.length + unchanged.length + refused.length + notSent.length;
+  const headline = attached.length === 0
+    ? i18n.t('monitoring:deploy.report.none')
+    : attached.length === total
+      ? i18n.t('monitoring:deploy.attachedCount', { count: total, formatted: formatNumber(total), policy })
+      : i18n.t('monitoring:deploy.report.some', { attached: formatNumber(attached.length), total: formatNumber(total), policy });
+  const byReason = new Map<string, MonitorToAttach[]>();
+  for (const { monitor, reason } of refused) byReason.set(reason, [...(byReason.get(reason) ?? []), monitor]);
+  return {
+    headline,
+    lines: [
+      ...(attached.length === 0 && result.created ? [i18n.t('monitoring:deploy.report.created', { policy })] : []),
+      ...[...byReason].map(([reason, monitors]) => `${namesOf(monitors)}: ${reason}`),
+      ...(notSent.length > 0 ? [i18n.t('monitoring:deploy.report.notSent', { names: namesOf(notSent) })] : []),
+      ...(unchanged.length > 0 ? [i18n.t('monitoring:deploy.report.before', { names: namesOf(unchanged) })] : []),
+    ],
+  };
 }

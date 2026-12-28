@@ -67,6 +67,11 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
     enabled: canReadDevices,
   });
   const orgs = useOrgStore((s) => s.organizations);
+  const orgsRead = useOrgStore((s) => s.organizationsLoaded);
+  const orgsFailed = useOrgStore((s) => Boolean(s.organizationsFailure));
+  /** Only a list that was read can say that it does not hold the organization. */
+  const orgLabel = useCallback((id: string) => orgs?.find((org) => org.id === id)?.name
+    ?? (orgsRead ? id : orgsFailed ? t('alertFilters.orgsFailed') : t('common:states.loading')), [t, orgs, orgsRead, orgsFailed]);
   const { sites, orgNameOf, failed: sitesFailed, retry: retrySites } = useAlertSites(canReadDevices);
   const groups = menuState.status === 'ready' ? menuState.groups : undefined;
   const { softwareOptions, onSoftwareSearch } = useSoftwareNameOptions();
@@ -80,10 +85,8 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
   const describe = useCallback<NonNullable<FilterBarProps['describe']>>(
     (field, condition) => {
       if (field.key === 'orgId') {
-        const known = orgs?.some((org) => org.id === condition.value);
-        return summarizeCondition(field, condition, {
-          orgs: known ? orgs : [{ id: String(condition.value), name: t('correlatedAlertGroups.unknownOrganization') }],
-        });
+        const id = String(condition.value);
+        return summarizeCondition(field, condition, { orgs: [{ id, name: orgLabel(id) }] });
       }
       if (field.key === 'deviceId') {
         const device = devices.find((d) => d.id === condition.value);
@@ -97,7 +100,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
         ? summarizeCondition(base, condition, { orgs, sites, groups })
         : undefined;
     },
-    [t, canReadDevices, devices, orgNameOf, orgs, sites, groups],
+    [t, canReadDevices, devices, orgNameOf, orgLabel, orgs, sites, groups],
   );
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) => {
