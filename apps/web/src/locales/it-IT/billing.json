@@ -2672,6 +2672,7 @@
       "changeSuccess": "Valuta di fatturazione dell'organizzazione aggiornata"
     },
     "loadError": "Impossibile caricare le impostazioni di fatturazione.",
+    "paymentsError": "I promemoria di pagamento e il pagamento automatico non sono stati caricati, oppure non hai accesso. Le altre impostazioni di questa pagina si possono comunque salvare.",
     "loading": "Caricamento impostazioni di fatturazione…",
     "saveButton": "Salva impostazioni di fatturazione",
     "saveError": "Impossibile salvare le impostazioni di fatturazione dell'organizzazione.",

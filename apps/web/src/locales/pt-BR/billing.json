@@ -2672,6 +2672,7 @@
       "changeSuccess": "Moeda de faturamento da organização atualizada"
     },
     "loadError": "Falha ao carregar as configurações de cobrança.",
+    "paymentsError": "Não foi possível carregar os lembretes de pagamento e o pagamento automático, ou você não tem acesso a eles. As outras configurações desta página ainda podem ser salvas.",
     "loading": "Carregando configurações de cobrança…",
     "saveButton": "Salvar configurações de cobrança",
     "saveError": "Falha ao salvar as configurações de cobrança da organização.",

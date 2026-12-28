@@ -2672,6 +2672,7 @@
       "changeSuccess": "Devise de facturation de l'organisation mise à jour"
     },
     "loadError": "Échec du chargement des paramètres de facturation.",
+    "paymentsError": "Les rappels de paiement et le paiement automatique n’ont pas pu être chargés, ou vous n’y avez pas accès. Les autres paramètres de cette page peuvent toujours être enregistrés.",
     "loading": "Chargement des paramètres de facturation…",
     "saveButton": "Enregistrer les paramètres de facturation",
     "saveError": "Impossible d’enregistrer les paramètres de facturation de l’organisation.",

@@ -9,7 +9,7 @@ import AgentVersionPinSelectors, {
 } from './AgentVersionPinSelectors';
 import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
 import { useReportDirty } from './useReportDirty';
-import type { InheritableDefaultSettings } from '@breeze/shared';
+import type { InheritableDefaultSettings, ResolvedEnrollmentDefaults } from '@breeze/shared';
 import {
   MAINTENANCE_WINDOW_ALWAYS,
   MAINTENANCE_DAYS,
@@ -85,6 +85,8 @@ type OrgDefaultsEditorProps = {
   // Issue #2776: the partner's enrollment-link lifetime cap, shown read-only.
   // The cap is partner-only — an org can never edit it here (see below).
   partnerMaxEnrollmentTtlMinutes?: number;
+  /** What a blank link lifetime or number of devices comes to; absent while it is not known. */
+  inheritedEnrollment?: ResolvedEnrollmentDefaults;
 };
 
 // Lockable `defaults` fields. `agentVersionPins` is deliberately absent: it is
@@ -164,6 +166,7 @@ export default function OrgDefaultsEditor({
   locked,
   effectiveDefaults,
   partnerMaxEnrollmentTtlMinutes,
+  inheritedEnrollment,
 }: OrgDefaultsEditorProps) {
   const { t } = useTranslation('settings');
   // Matches the isLocked helper in OrgSecuritySettings / OrgNotificationSettings /
@@ -264,6 +267,13 @@ export default function OrgDefaultsEditor({
     ENROLLMENT_TTL_I18N_KEYS[minutes]
       ? t(/* i18n-dynamic */ `devices:${ENROLLMENT_TTL_I18N_KEYS[minutes]}`)
       : t('orgDefaultsEditor.enrollment.capMinutes', { minutes });
+
+  const inheritLabel = (configured?: boolean, value?: string | number): string => {
+    if (value === undefined) return t('orgDefaultsEditor.enrollment.inherit');
+    return configured
+      ? t('orgDefaultsEditor.enrollment.inheritValue', { value })
+      : t('orgDefaultsEditor.enrollment.productValue', { value });
+  };
 
   // Only lifetimes at or below the partner cap are SELECTABLE: picking "7 days"
   // under a 1-hour cap would promise a lifetime the resolver clamps away.
@@ -612,7 +622,9 @@ export default function OrgDefaultsEditor({
               data-testid="org-default-enrollment-ttl"
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             >
-              <option value="">{t('orgDefaultsEditor.enrollment.inherit')}</option>
+              <option value="">
+                {inheritLabel(inheritedEnrollment?.ttlConfigured, inheritedEnrollment && formatTtlMinutes(inheritedEnrollment.ttlMinutes))}
+              </option>
               {ttlOptions.map(minutes => (
                 <option key={minutes} value={minutes}>
                   {formatTtlMinutes(minutes)}
@@ -630,7 +642,7 @@ export default function OrgDefaultsEditor({
               onChange={event => {
                 form.edit({ defaultEnrollmentDeviceCount: event.target.value ? Number(event.target.value) : null });
               }}
-              placeholder={t('orgDefaultsEditor.enrollment.inherit')}
+              placeholder={inheritLabel(inheritedEnrollment?.deviceCountConfigured, inheritedEnrollment?.deviceCount)}
               data-testid="org-default-enrollment-device-count"
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />

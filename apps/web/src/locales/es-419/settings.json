@@ -2101,14 +2101,15 @@
     "enforceFrom": "Aplicar desde (corte de ventana de gracia)",
     "enforceFromHint": "Déjelo en blanco para aplicarlo de inmediato.",
     "toasts": {
-      "saved": "Política de seguridad de aprobación guardada."
+      "saved": "Seguridad de aprobación guardada para todas las organizaciones de su cuenta de partner."
     },
     "errors": {
       "load": "No se pudo cargar la política de seguridad de aprobación.",
       "save": "No se pudo guardar la política de seguridad de aprobación.",
       "unavailable": "No hay política disponible."
     },
-    "scopeNote": "Esta configuración se aplica a todas las organizaciones de tu cuenta de partner."
+    "scopeNote": "Esta configuración se aplica a todas las organizaciones de su cuenta de partner, no solo a esta.",
+    "partnerSettingsLink": "Abrir la sección de seguridad de la configuración del partner"
   },
   "orgAuditRetentionSettings": {
     "title": "Retención de Registros de Auditoría",
@@ -2237,7 +2238,9 @@
       "ttl": "Vigencia predeterminada del enlace",
       "deviceCount": "Dispositivos predeterminados por enlace",
       "inherit": "Heredar del partner",
-      "description": "Preselecciona la vigencia y la cantidad de dispositivos en el cuadro de diálogo Agregar dispositivo. Deje un campo en «Heredar del partner» para seguir el valor predeterminado de su partner.",
+      "inheritValue": "Heredar del partner: {{value}}",
+      "productValue": "Predeterminado de Breeze: {{value}}",
+      "description": "Preselecciona el vencimiento y la cantidad de dispositivos en el cuadro Agregar dispositivo. Deje un campo en blanco para seguir el valor predeterminado de su partner o, si no tiene uno, el de Breeze.",
       "capNotice": "Su partner limita la vigencia de los enlaces de inscripción a {{value}}. Los enlaces, las invitaciones de implementación de MCP y las credenciales emitidas por el instalador dejan de funcionar cuando transcurre ese plazo, por lo que la máquina también debe terminar de inscribirse dentro de esa ventana.",
       "capNoticeUnknown": "Su partner define una vigencia máxima para los enlaces de inscripción. Los enlaces y las credenciales emitidas por el instalador dejan de funcionar cuando transcurre ese plazo, por lo que la máquina también debe terminar de inscribirse dentro de esa ventana.",
       "capMinutes": "{{minutes}} minutos"
@@ -7004,7 +7007,7 @@
       "general": "General",
       "generalDescription": "Perfil y valores predeterminados",
       "contacts": "Contactos",
-      "contactsDescription": "Personas con quienes hablar en este cliente, por sitio o en toda la organización",
+      "contactsDescription": "Abre los contactos de esta organización",
       "domains": "Dominios",
       "domainsDescription": "Dominios de correo electrónico de clientes y prueba de propiedad",
       "contracts": "Contratos",
@@ -7014,7 +7017,7 @@
       "pax8": "Marketplace Pax8",
       "pax8Description": "Suscripciones y pedidos",
       "cloudTenants": "Inquilinos en la nube",
-      "cloudTenantsDescription": "Microsoft 365 y Google Workspace",
+      "cloudTenantsDescription": "Abre Integraciones y cambia el encabezado a esta organización",
       "extensions": "Extensiones",
       "extensionsDescription": "Secciones de extensiones de terceros",
       "portalBranding": "Portal y marca",
@@ -7053,10 +7056,11 @@
       },
       "maxDevices": "Dispositivos máximos {{count}}",
       "unlimitedDevices": "Dispositivos ilimitados",
-      "contract": "Contrato",
+      "contract": "Fechas de contrato en el perfil",
       "noEndDate": "Sin fecha de finalización",
       "started": "Iniciado {{date}}",
-      "noContractDates": "No se han fijado fechas de contrato",
+      "noContractDates": "Ninguna indicada",
+      "openContracts": "Abrir contratos y facturación",
       "organizationId": "Organización ID",
       "copyOrganizationId": "Copiar organización ID",
       "organizationIdHelp": "Utilice este ID cuando invite a usuarios o configure integraciones."
@@ -7125,6 +7129,8 @@
     "description": "Revisa cantidades facturables, prepara cambios y envía pedidos de Pax8.",
     "actions": {
       "newOrder": "Nuevo pedido",
+      "showAll": "Mostrar todos",
+      "showMore": "Mostrar más",
       "retry": "Reintentar"
     },
     "states": {
@@ -7180,6 +7186,7 @@
       "title": "Registro de suscripciones",
       "description": "Las cantidades de Breeze son la fuente de facturación. Los valores de Pax8 son observaciones recientes.",
       "empty": "No se observaron suscripciones de Pax8 para esta organización.",
+      "shown": "{{shown}} de {{total}} suscripciones mostradas",
       "product": "Producto",
       "breeze": "Cantidad de Breeze",
       "pax8": "Informado por Pax8",
@@ -7209,6 +7216,7 @@
       "title": "Pedidos",
       "description": "Trabajo preparado e historial de pedidos de esta organización.",
       "empty": "Aún no hay pedidos de Pax8.",
+      "shown": "{{shown}} de {{total}} pedidos mostrados",
       "quoteOrder": "Pedido de cumplimiento de cotización",
       "directOrder": "Pedido directo"
     },

@@ -2672,6 +2672,7 @@
       "changeSuccess": "Organization billing currency updated"
     },
     "loadError": "Billing settings failed to load.",
+    "paymentsError": "Payment reminders and automatic payment could not be loaded, or you do not have access to them. The other settings on this page can still be saved.",
     "loading": "Loading billing settings…",
     "saveButton": "Save billing settings",
     "saveError": "Failed to save organization billing settings.",

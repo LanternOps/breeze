@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -17,6 +17,7 @@ import {
 import { ApproverAssuranceDefaultNotice, formatPolicyDate } from '../approvals/ApproverAssuranceNotice';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { useReportDirty } from './useReportDirty';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const TIERS: RiskTier[] = ['low', 'medium', 'high', 'critical'];
@@ -44,6 +45,15 @@ const REQUIRE_ENROLLMENT_FOR: Record<EnforcementChoice, boolean | null> = {
   not_required: false,
 };
 
+/** What a save would store, for comparing the form with what is stored. */
+function storedForm(policy: AuthenticatorPolicy): string {
+  return JSON.stringify([
+    TIERS.map((tier) => policy.floorOverrides[tier] ?? DEFAULT_ASSURANCE_FLOOR[tier]),
+    policy.requireEnrollment,
+    policy.requireEnrollment === true ? policy.enforceFrom : null,
+  ]);
+}
+
 /**
  * Breeze Authenticator (Phase 4) — partner "Approval Security" admin tab. Sets
  * the per-tier required assurance floor (raise-only above the Breeze default),
@@ -51,7 +61,10 @@ const REQUIRE_ENROLLMENT_FOR: Record<EnforcementChoice, boolean | null> = {
  * required), and the grace cutoff for an explicit Required choice. The
  * Platform default choice shows the inherited value and where it comes from.
  */
-export function OrgApprovalSecurityTab() {
+export function OrgApprovalSecurityTab({ onDirty, canOpenPartnerSettings = false }: {
+  onDirty?: (dirty?: boolean) => void;
+  canOpenPartnerSettings?: boolean;
+} = {}) {
   const { t, i18n } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [policy, setPolicy] = useState<AuthenticatorPolicy | null>(null);
@@ -60,6 +73,9 @@ export function OrgApprovalSecurityTab() {
   const [loadError, setLoadError] = useState<string | undefined>();
   const [isSaving, setIsSaving] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // The form as it was sent: only an untouched form follows the read after a save.
+  const sent = useRef<AuthenticatorPolicy | null>(null);
+  useReportDirty(policy !== null && serverState !== null && storedForm(policy) !== storedForm(serverState.policy), onDirty);
 
   useEffect(() => {
     let active = true;
@@ -68,10 +84,11 @@ export function OrgApprovalSecurityTab() {
         const state = await getAuthenticatorPolicyState();
         if (active) {
           setServerState(state);
-          setPolicy(state.policy);
+          setPolicy((shown) => (shown === sent.current ? state.policy : shown));
         }
       } catch {
-        if (active) setLoadError(stableT('orgApprovalSecurityTab.errors.load'));
+        // After a save the form stays: what it shows is what was stored.
+        if (active && !sent.current) setLoadError(stableT('orgApprovalSecurityTab.errors.load'));
       } finally {
         if (active) setIsLoading(false);
       }
@@ -90,6 +107,7 @@ export function OrgApprovalSecurityTab() {
   async function handleSave() {
     if (!policy) return;
     setIsSaving(true);
+    sent.current = policy;
     try {
       await runAction({
         request: () =>
@@ -101,6 +119,7 @@ export function OrgApprovalSecurityTab() {
         successMessage: t('orgApprovalSecurityTab.toasts.saved'),
         errorFallback: t('orgApprovalSecurityTab.errors.save'),
       });
+      setServerState((state) => (state ? { ...state, policy } : state));
       // Reload so the inherited value / notice reflect what was saved.
       setReloadKey((k) => k + 1);
     } catch (err) {
@@ -146,9 +165,18 @@ export function OrgApprovalSecurityTab() {
         </div>
       </div>
 
-      <p className="text-sm text-muted-foreground" data-testid="approval-security-scope-note">
-        {t('orgApprovalSecurityTab.scopeNote')}
-      </p>
+      <div
+        role="note"
+        data-testid="approval-security-scope-note"
+        className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+      >
+        <p className="font-medium">{t('orgApprovalSecurityTab.scopeNote')}</p>
+        {canOpenPartnerSettings && (
+          <a href="/settings/partner#security" data-testid="approval-security-partner-link" className="mt-2 inline-block underline hover:no-underline">
+            {t('orgApprovalSecurityTab.partnerSettingsLink')}
+          </a>
+        )}
+      </div>
 
       <div className="space-y-3" data-testid="floor-overrides">
         {TIERS.map((tier) => {

@@ -2672,6 +2672,7 @@
       "changeSuccess": "Organizasyonun faturalama para birimi güncellendi"
     },
     "loadError": "Faturalandırma ayarları yüklenemedi.",
+    "paymentsError": "Ödeme hatırlatmaları ve otomatik ödeme yüklenemedi veya bunlara erişiminiz yok. Bu sayfadaki diğer ayarlar yine de kaydedilebilir.",
     "loading": "Faturalandırma ayarları yükleniyor…",
     "saveButton": "Faturalandırma ayarlarını kaydet",
     "saveError": "Kuruluşun faturalandırma ayarları kaydedilemedi.",

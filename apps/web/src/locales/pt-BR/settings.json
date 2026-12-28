@@ -2101,14 +2101,15 @@
     "enforceFrom": "Aplicar a partir de (fim do período de carência)",
     "enforceFromHint": "Deixe em branco para aplicar imediatamente.",
     "toasts": {
-      "saved": "Política de segurança de aprovação salva."
+      "saved": "Segurança de aprovação salva para todas as organizações da sua conta de parceiro."
     },
     "errors": {
       "load": "Falha ao carregar a política de segurança de aprovação.",
       "save": "Não foi possível salvar a política de segurança de aprovação.",
       "unavailable": "Nenhuma política disponível."
     },
-    "scopeNote": "Estas configurações se aplicam a todas as organizações da sua conta de parceiro."
+    "scopeNote": "Estas configurações se aplicam a todas as organizações da sua conta de parceiro, não só a esta.",
+    "partnerSettingsLink": "Abrir a seção de segurança das configurações do parceiro"
   },
   "orgAuditRetentionSettings": {
     "title": "Retenção de Logs de Auditoria",
@@ -2237,7 +2238,9 @@
       "ttl": "Validade padrão do link",
       "deviceCount": "Dispositivos padrão por link",
       "inherit": "Herdar do parceiro",
-      "description": "Pré-seleciona a validade e a quantidade de dispositivos na caixa de diálogo Adicionar dispositivo. Deixe um campo em “Herdar do parceiro” para seguir o padrão do seu parceiro.",
+      "inheritValue": "Herdar do parceiro: {{value}}",
+      "productValue": "Padrão do Breeze: {{value}}",
+      "description": "Pré-seleciona a validade e o número de dispositivos na janela Adicionar dispositivo. Deixe um campo em branco para seguir o padrão do parceiro ou, se ele não tiver um, o padrão do Breeze.",
       "capNotice": "Seu parceiro limita a validade dos links de registro a {{value}}. Links, convites de implantação do MCP e credenciais emitidas pelo instalador param de funcionar depois disso, então a máquina também precisa concluir o registro dentro dessa janela.",
       "capNoticeUnknown": "Seu parceiro define uma validade máxima para os links de registro. Links e credenciais emitidas pelo instalador param de funcionar depois disso, então a máquina também precisa concluir o registro dentro dessa janela.",
       "capMinutes": "{{minutes}} minutos"
@@ -7067,7 +7070,7 @@
       "general": "Geral",
       "generalDescription": "Perfil e padrões",
       "contacts": "Contatos",
-      "contactsDescription": "Pessoas para procurar neste cliente, por local ou em toda a organização",
+      "contactsDescription": "Abre os contatos desta organização",
       "domains": "Domínios",
       "domainsDescription": "Domínios de e-mail dos clientes e prova de propriedade",
       "contracts": "Contratos",
@@ -7077,7 +7080,7 @@
       "pax8": "Marketplace Pax8",
       "pax8Description": "Assinaturas e pedidos",
       "cloudTenants": "Locatários na nuvem",
-      "cloudTenantsDescription": "Microsoft 365 e Google Workspace",
+      "cloudTenantsDescription": "Abre Integrações e muda o cabeçalho para esta organização",
       "extensions": "Extensões",
       "extensionsDescription": "Seções de extensões de terceiros",
       "portalBranding": "Portal e identidade visual",
@@ -7116,10 +7119,11 @@
       },
       "maxDevices": "Máximo de dispositivos {{count}}",
       "unlimitedDevices": "Dispositivos ilimitados",
-      "contract": "Contrato",
+      "contract": "Datas de contrato no perfil",
       "noEndDate": "Sem data de término",
       "started": "Iniciado {{date}}",
-      "noContractDates": "Nenhuma data de contrato definida",
+      "noContractDates": "Nenhuma informada",
+      "openContracts": "Abrir contratos e cobrança",
       "organizationId": "ID da organização",
       "copyOrganizationId": "Copiar ID da organização",
       "organizationIdHelp": "Use esse ID ao convidar usuários ou configurar integrações."
@@ -7188,6 +7192,8 @@
     "description": "Revise quantidades faturáveis, prepare alterações e envie pedidos Pax8.",
     "actions": {
       "newOrder": "Novo pedido",
+      "showAll": "Mostrar todos",
+      "showMore": "Mostrar mais",
       "retry": "Tentar novamente"
     },
     "states": {
@@ -7243,6 +7249,7 @@
       "title": "Registro de assinaturas",
       "description": "As quantidades do Breeze são a fonte do faturamento. Os valores Pax8 são as observações mais recentes.",
       "empty": "Nenhuma assinatura Pax8 foi observada para esta organização.",
+      "shown": "{{shown}} de {{total}} assinaturas exibidas",
       "product": "Produto",
       "breeze": "Quantidade Breeze",
       "pax8": "Informado pela Pax8",
@@ -7272,6 +7279,7 @@
       "title": "Pedidos",
       "description": "Trabalho preparado e histórico de pedidos desta organização.",
       "empty": "Ainda não há pedidos Pax8.",
+      "shown": "{{shown}} de {{total}} pedidos exibidos",
       "quoteOrder": "Pedido de proposta",
       "directOrder": "Pedido direto"
     },

@@ -13,5 +13,4 @@ components/integrations/M365CustomerGraphActionsCard.tsx
 components/integrations/M365CustomerGraphReadCard.tsx
 components/integrations/M365Integration.tsx
 components/reports/ReportsList.tsx
-components/settings/OrgSettingsPage.tsx
 lib/unsavedWork.ts

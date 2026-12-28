@@ -2101,14 +2101,15 @@
     "enforceFrom": "Şu tarihten itibaren uygula (ek pencere kesmesi)",
     "enforceFromHint": "Hemen uygulamak için boş bırakın.",
     "toasts": {
-      "saved": "Onay güvenliği politikası kaydedildi."
+      "saved": "Onay güvenliği, iş ortağı hesabınızdaki tüm kuruluşlar için kaydedildi."
     },
     "errors": {
       "load": "Onay güvenliği politikası yüklenemedi.",
       "save": "Onay güvenliği politikası kaydedilemedi.",
       "unavailable": "Politika mevcut değil."
     },
-    "scopeNote": "Bu ayarlar, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir."
+    "scopeNote": "Bu ayarlar yalnızca bu kuruluş için değil, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir.",
+    "partnerSettingsLink": "İş ortağı ayarlarının güvenlik bölümünü aç"
   },
   "orgAuditRetentionSettings": {
     "title": "Denetim Günlüğü Saklama",
@@ -2237,7 +2238,9 @@
       "ttl": "Varsayılan bağlantının sona ermesi",
       "deviceCount": "Bağlantı başına varsayılan cihazlar",
       "inherit": "İş ortağından devral",
-      "description": "Cihaz Ekle iletişim kutusunda süre sonu ve cihaz sayısını önceden seçer. Ortağınızın varsayılan ayarını takip etmek için \"Ortaktan devral\" alanında bir alan bırakın.",
+      "inheritValue": "İş ortağından devral: {{value}}",
+      "productValue": "Breeze varsayılanı: {{value}}",
+      "description": "Cihaz Ekle penceresinde geçerlilik süresini ve cihaz sayısını önceden seçer. İş ortağınızın varsayılanını, yoksa Breeze varsayılanını kullanmak için alanı boş bırakın.",
       "capNotice": "İş ortağınız kayıt bağlantısının ömrünü {{value}} ile sınırlandırıyor. Bağlantılar, MCP dağıtım davetleri ve yükleyici tarafından verilen kimlik bilgilerinin tümü, bu süre geçtikten sonra çalışmayı durdurur; dolayısıyla bir makinenin de bu pencereye kaydolmayı tamamlaması gerekir.",
       "capNoticeUnknown": "Partneriniz maksimum kayıt bağlantısı ömrünü belirler. Bağlantılar ve yükleyici tarafından verilen kimlik bilgileri, süre sona erdiğinde çalışmayı durdurur; dolayısıyla bir makinenin de bu pencereye kaydolmayı tamamlaması gerekir.",
       "capMinutes": "{{minutes}} dakika"
@@ -7067,7 +7070,7 @@
       "general": "Genel",
       "generalDescription": "Profil ve varsayılanlar",
       "contacts": "Kişiler",
-      "contactsDescription": "Bu müşteride ulaşılacak kişiler; siteye göre veya kuruluş genelinde",
+      "contactsDescription": "Bu kuruluşun kişilerini açar",
       "domains": "Alan adları",
       "domainsDescription": "Müşteri e-posta alan adları ve sahiplik kanıtı",
       "contracts": "Sözleşmeler",
@@ -7077,7 +7080,7 @@
       "pax8": "Pax8",
       "pax8Description": "Abonelikler ve sipariş",
       "cloudTenants": "Bulut kiracıları",
-      "cloudTenantsDescription": "Microsoft 365 ve Google Workspace",
+      "cloudTenantsDescription": "Entegrasyonları açar ve üst çubuğu bu kuruluşa geçirir",
       "extensions": "Uzantılar",
       "extensionsDescription": "Üçüncü taraf uzantı bölümleri",
       "portalBranding": "Portal ve Markalama",
@@ -7116,10 +7119,11 @@
       },
       "maxDevices": "Maksimum {{count}} cihaz",
       "unlimitedDevices": "Sınırsız cihaz",
-      "contract": "Sözleşme",
+      "contract": "Profildeki sözleşme tarihleri",
       "noEndDate": "Bitiş tarihi yok",
       "started": "Başlatıldı {{date}}",
-      "noContractDates": "Sözleşme tarihi belirlenmedi",
+      "noContractDates": "Girilmedi",
+      "openContracts": "Sözleşmeleri ve faturalandırmayı aç",
       "organizationId": "Kuruluş Kimliği",
       "copyOrganizationId": "Kuruluş Kimliğini Kopyala",
       "organizationIdHelp": "Kullanıcıları davet ederken veya entegrasyonları yapılandırırken bu kimliği kullanın."
@@ -7188,6 +7192,8 @@
     "description": "Faturalandırılabilir miktarları, aşama değişikliklerini inceleyin ve Pax8 siparişlerini gönderin.",
     "actions": {
       "newOrder": "Yeni sipariş",
+      "showAll": "Tümünü göster",
+      "showMore": "Daha fazla göster",
       "retry": "Tekrar deneyin"
     },
     "states": {
@@ -7243,6 +7249,7 @@
       "title": "Abonelik defteri",
       "description": "Breeze miktarları faturalandırma için geçerlidir. Pax8 değerleri bilinen son gözlemlerdir.",
       "empty": "Bu kuruluş için hiçbir Pax8 aboneliği gözlemlenmedi.",
+      "shown": "{{total}} abonelikten {{shown}} tanesi gösteriliyor",
       "product": "Ürün",
       "breeze": "Breeze miktar",
       "pax8": "Pax8 bildirildi",
@@ -7272,6 +7279,7 @@
       "title": "Siparişler",
       "description": "Bu kuruluş için aşamalı çalışma ve sipariş geçmişini açın.",
       "empty": "Henüz Pax8 siparişi yok.",
+      "shown": "{{total}} siparişten {{shown}} tanesi gösteriliyor",
       "quoteOrder": "Teklifin yerine getirilmesi emri",
       "directOrder": "Doğrudan sipariş"
     },

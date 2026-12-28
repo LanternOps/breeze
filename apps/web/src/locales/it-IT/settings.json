@@ -2101,14 +2101,15 @@
     "enforceFrom": "Applica da (termine finestra di tolleranza)",
     "enforceFromHint": "Lascia vuoto per applicare subito.",
     "toasts": {
-      "saved": "Criterio di sicurezza approvazioni salvato."
+      "saved": "Sicurezza approvazioni salvata per tutte le organizzazioni del tuo account partner."
     },
     "errors": {
       "load": "Caricamento criterio di sicurezza approvazioni non riuscito.",
       "save": "Impossibile salvare il criterio di sicurezza approvazioni.",
       "unavailable": "Nessun criterio disponibile."
     },
-    "scopeNote": "Queste impostazioni si applicano a tutte le organizzazioni del tuo account partner."
+    "scopeNote": "Queste impostazioni si applicano a tutte le organizzazioni del tuo account partner, non solo a questa.",
+    "partnerSettingsLink": "Apri la sezione sicurezza delle impostazioni partner"
   },
   "orgAuditRetentionSettings": {
     "title": "Conservazione dei log di audit",
@@ -2237,7 +2238,9 @@
       "ttl": "Validità predefinita del link",
       "deviceCount": "Dispositivi predefiniti per link",
       "inherit": "Eredita dal partner",
-      "description": "Preseleziona la validità e il numero di dispositivi nella finestra Aggiungi dispositivo. Lascia un campo su «Eredita dal partner» per seguire il valore predefinito del partner.",
+      "inheritValue": "Eredita dal partner: {{value}}",
+      "productValue": "Predefinito di Breeze: {{value}}",
+      "description": "Preseleziona la scadenza e il numero di dispositivi nella finestra Aggiungi dispositivo. Lascia vuoto un campo per seguire il valore predefinito del partner o, se non c’è, quello di Breeze.",
       "capNotice": "Il tuo partner limita la durata dei link di registrazione a {{value}}. Link, inviti di distribuzione MCP e credenziali emesse dall’installer smettono di funzionare allo scadere, quindi anche il computer deve completare la registrazione entro quella finestra.",
       "capNoticeUnknown": "Il tuo partner imposta una durata massima per i link di registrazione. I link e le credenziali emesse dall’installer smettono di funzionare allo scadere, quindi anche il computer deve completare la registrazione entro quella finestra.",
       "capMinutes": "{{minutes}} minuti"
@@ -7057,7 +7060,7 @@
       "general": "Generale",
       "generalDescription": "Profilo e predefiniti",
       "contacts": "Contatti",
-      "contactsDescription": "Persone da raggiungere presso questo cliente, per sito o per l’intera organizzazione",
+      "contactsDescription": "Apre i contatti di questa organizzazione",
       "domains": "Domini",
       "domainsDescription": "Domini email dei clienti e prova di proprietà",
       "contracts": "Contratti",
@@ -7067,7 +7070,7 @@
       "pax8": "Pax8",
       "pax8Description": "Abbonamenti e ordini",
       "cloudTenants": "Tenant cloud",
-      "cloudTenantsDescription": "Microsoft 365 e Google Workspace",
+      "cloudTenantsDescription": "Apre Integrazioni e imposta questa organizzazione nell’intestazione",
       "extensions": "Estensioni",
       "extensionsDescription": "Sezioni estensioni di terze parti",
       "portalBranding": "Portale e branding",
@@ -7106,10 +7109,11 @@
       },
       "maxDevices": "Max {{count}} dispositivi",
       "unlimitedDevices": "Dispositivi illimitati",
-      "contract": "Contratto",
+      "contract": "Date del contratto nel profilo",
       "noEndDate": "Nessuna data di fine",
       "started": "Iniziato il {{date}}",
-      "noContractDates": "Nessuna data contratto impostata",
+      "noContractDates": "Nessuna inserita",
+      "openContracts": "Apri contratti e fatturazione",
       "organizationId": "ID organizzazione",
       "copyOrganizationId": "Copia ID organizzazione",
       "organizationIdHelp": "Usa questo ID quando inviti utenti o configuri integrazioni."
@@ -7178,6 +7182,8 @@
     "description": "Rivedi le quantità fatturabili, prepara modifiche e invia ordini Pax8.",
     "actions": {
       "newOrder": "Nuovo ordine",
+      "showAll": "Mostra tutti",
+      "showMore": "Mostra altri",
       "retry": "Riprova"
     },
     "states": {
@@ -7233,6 +7239,7 @@
       "title": "Registro abbonamenti",
       "description": "Le quantità Breeze sono autoritative per la fatturazione. I valori Pax8 sono le ultime osservazioni note.",
       "empty": "Nessun abbonamento Pax8 è stato osservato per questa organizzazione.",
+      "shown": "{{shown}} abbonamenti mostrati su {{total}}",
       "product": "Prodotto",
       "breeze": "Quantita Breeze",
       "pax8": "Riportato da Pax8",
@@ -7262,6 +7269,7 @@
       "title": "Ordini",
       "description": "Lavoro preparato aperto e cronologia ordini per questa organizzazione.",
       "empty": "Nessun ordine Pax8 finora.",
+      "shown": "{{shown}} ordini mostrati su {{total}}",
       "quoteOrder": "Ordine di evasione preventivo",
       "directOrder": "Ordine diretto organizzazione"
     },

@@ -2672,6 +2672,7 @@
       "changeSuccess": "Abrechnungswährung der Organisation aktualisiert"
     },
     "loadError": "Die Abrechnungseinstellungen konnten nicht geladen werden.",
+    "paymentsError": "Zahlungserinnerungen und automatische Zahlung konnten nicht geladen werden, oder Sie haben keinen Zugriff darauf. Die übrigen Einstellungen dieser Seite lassen sich weiterhin speichern.",
     "loading": "Abrechnungseinstellungen werden geladen…",
     "saveButton": "Abrechnungseinstellungen speichern",
     "saveError": "Die Abrechnungseinstellungen der Organisation konnten nicht gespeichert werden.",

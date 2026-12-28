@@ -2101,14 +2101,15 @@
     "enforceFrom": "Enforce from (grace window cutoff)",
     "enforceFromHint": "Leave blank to enforce immediately.",
     "toasts": {
-      "saved": "Approval-security policy saved."
+      "saved": "Approval Security saved for every organization under your partner account."
     },
     "errors": {
       "load": "Failed to load approval-security policy.",
       "save": "Could not save the approval-security policy.",
       "unavailable": "No policy available."
     },
-    "scopeNote": "These settings apply to every organization under your partner account."
+    "scopeNote": "These settings apply to every organization under your partner account, not only this one.",
+    "partnerSettingsLink": "Open the security section of Partner Settings"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit Log Retention",
@@ -2237,7 +2238,9 @@
       "ttl": "Default link expiry",
       "deviceCount": "Default devices per link",
       "inherit": "Inherit from partner",
-      "description": "Pre-selects the expiry and device count in the Add Device dialog. Leave a field on “Inherit from partner” to follow your partner’s default.",
+      "inheritValue": "Inherit from partner: {{value}}",
+      "productValue": "Breeze default: {{value}}",
+      "description": "Pre-selects the expiry and device count in the Add Device dialog. Leave a field blank to follow your partner’s default, or the Breeze default when your partner has none.",
       "capNotice": "Your partner caps enrollment link lifetime at {{value}}. Links, MCP deployment invites, and installer-issued credentials all stop working once that elapses, so a machine also has to finish enrolling inside that window.",
       "capNoticeUnknown": "Your partner sets a maximum enrollment link lifetime. Links and installer-issued credentials stop working once it elapses, so a machine also has to finish enrolling inside that window.",
       "capMinutes": "{{minutes}} minutes"
@@ -7062,7 +7065,7 @@
       "general": "General",
       "generalDescription": "Profile and defaults",
       "contacts": "Contacts",
-      "contactsDescription": "People to reach at this customer, by site or organization-wide",
+      "contactsDescription": "Opens the contacts of this organization",
       "domains": "Domains",
       "domainsDescription": "Customer email domains and proof of ownership",
       "contracts": "Contracts",
@@ -7072,7 +7075,7 @@
       "pax8": "Pax8",
       "pax8Description": "Subscriptions and ordering",
       "cloudTenants": "Cloud tenants",
-      "cloudTenantsDescription": "Microsoft 365 and Google Workspace",
+      "cloudTenantsDescription": "Opens Integrations and switches the header to this organization",
       "extensions": "Extensions",
       "extensionsDescription": "Third-party extension sections",
       "portalBranding": "Portal & Branding",
@@ -7111,10 +7114,11 @@
       },
       "maxDevices": "Max {{count}} devices",
       "unlimitedDevices": "Unlimited devices",
-      "contract": "Contract",
+      "contract": "Contract dates in the profile",
       "noEndDate": "No end date",
       "started": "Started {{date}}",
-      "noContractDates": "No contract dates set",
+      "noContractDates": "None entered",
+      "openContracts": "Open contracts and billing",
       "organizationId": "Organization ID",
       "copyOrganizationId": "Copy Organization ID",
       "organizationIdHelp": "Use this ID when inviting users or configuring integrations."
@@ -7183,6 +7187,8 @@
     "description": "Review billable quantities, stage changes, and submit Pax8 orders.",
     "actions": {
       "newOrder": "New order",
+      "showAll": "Show all",
+      "showMore": "Show more",
       "retry": "Try again"
     },
     "states": {
@@ -7238,6 +7244,7 @@
       "title": "Subscription ledger",
       "description": "Breeze quantities are authoritative for billing. Pax8 values are last-known observations.",
       "empty": "No Pax8 subscriptions have been observed for this organization.",
+      "shown": "{{shown}} of {{total}} subscriptions shown",
       "product": "Product",
       "breeze": "Breeze quantity",
       "pax8": "Pax8 reported",
@@ -7267,6 +7274,7 @@
       "title": "Orders",
       "description": "Open staged work and order history for this organization.",
       "empty": "No Pax8 orders yet.",
+      "shown": "{{shown}} of {{total}} orders shown",
       "quoteOrder": "Quote fulfillment order",
       "directOrder": "Direct order"
     },

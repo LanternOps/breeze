@@ -28,6 +28,11 @@ export type SettingsNavItem = {
    * router) instead of activating an in-page section. Never current, never dirty.
    */
   href?: string;
+  /**
+   * The item opens another page (through `onNavigate`, or its own `href`): it
+   * carries the link-out icon, and its name includes where it leads.
+   */
+  leavesPage?: boolean;
   /** Feature maturity registry key: a beta feature shows the Beta tag on the
    *  rail and " (Beta)" in its name. Hiding a hidden feature stays the caller's job. */
   feature?: FeatureKey;
@@ -77,7 +82,8 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
   const itemName = (item: SettingsNavItem) => {
     const label = labelWithMaturity(item);
     const base = item.dirty && !item.href ? t('settingsSectionNav.unsavedChanges', { label }) : label;
-    return item.status ? t('settingsSectionNav.withStatus', { name: base, status: item.status }) : base;
+    const status = item.status ?? (item.leavesPage ? item.description : undefined);
+    return status ? t('settingsSectionNav.withStatus', { name: base, status }) : base;
   };
   const railRef = useRef<HTMLElement>(null);
 
@@ -179,7 +185,7 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
                       href={item.href ?? `#${item.hash}`}
                       data-testid={testIdPrefix ? `${testIdPrefix}-tab-${item.key}` : undefined}
                       aria-current={isActive ? 'page' : undefined}
-                      aria-label={isLink ? labelWithMaturity(item) : itemName(item)}
+                      aria-label={isLink && !item.leavesPage ? labelWithMaturity(item) : itemName(item)}
                       onClick={e => {
                         // Let modified clicks do their native thing (new tab, etc.).
                         if (isLink) return; // real navigation, no preventDefault
@@ -208,7 +214,7 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
                           {item.status ?? item.description}
                         </span>
                       </span>
-                      {isLink && <ExternalLink aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+                      {(isLink || item.leavesPage) && <ExternalLink aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
                       {isDirty && (
                         <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                       )}
