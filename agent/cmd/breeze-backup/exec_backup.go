@@ -217,6 +217,10 @@ func managerFromBackupRunPayload(payload json.RawMessage) (*backup.BackupManager
 	return backupRunManager(p, publishLeaseExpiresAt, vssEnabled, provider, seed)
 }
 
+// runSeedProtocolVersion is what a brokered run accepts. A seam for tests: only
+// Windows takes a seed block, and the tests of the helper run everywhere.
+var runSeedProtocolVersion = backupSeedProtocolVersion
+
 // brokeredBackupRunManager builds the backup_run manager for a payload that
 // carries a write-scoped storage session: provider is the session's writer
 // and the ONLY storage the run uses. A brokered run must be in server-owned
@@ -234,7 +238,7 @@ func brokeredBackupRunManager(payload json.RawMessage, provider providers.Backup
 	if p.BaseSnapshotID == nil {
 		return nil, fmt.Errorf("storage session: a brokered backup requires a server-selected base (baseSnapshotId)")
 	}
-	seed, err := p.seedConfig(backupSeedProtocolVersion)
+	seed, err := p.seedConfig(runSeedProtocolVersion)
 	if err != nil {
 		return nil, err
 	}
