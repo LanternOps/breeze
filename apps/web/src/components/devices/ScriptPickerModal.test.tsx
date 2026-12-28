@@ -1149,7 +1149,7 @@ describe('ScriptPickerModal: Schedule… (#15666)', () => {
     const { onSchedule, onSelect } = await open({}, { deviceId: 'dev-1', helperLifecycleMode: 'on-demand' });
     fireEvent.change(await screen.findByTestId('script-session-target'), { target: { value: '5' } });
     fireEvent.click(rowSchedule('p1'));
-    expect(onSchedule.mock.calls[0]).toEqual([expect.objectContaining({ id: 'p1' }), 'user', undefined]);
+    expect(vi.mocked(onSchedule).mock.calls[0]).toEqual([expect.objectContaining({ id: 'p1' }), 'user', undefined]);
     // The session was chosen: a run takes it.
     fireEvent.click(row('p1'));
     expect(onSelect.mock.calls[0]![3]).toBe(5);

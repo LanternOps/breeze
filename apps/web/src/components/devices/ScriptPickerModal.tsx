@@ -289,7 +289,7 @@ export default function ScriptPickerModal({
 
   // Nothing else starts while the host works on a press of Schedule….
   const scheduling = schedulePressed && (schedule?.busy ?? false);
-  const runDisabled = runBlocked !== undefined || scheduling;
+  const runDisabled = Boolean(runBlocked) || scheduling;
 
   const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
     setSchedulePressed(true);
