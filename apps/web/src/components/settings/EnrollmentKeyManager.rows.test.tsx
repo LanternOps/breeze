@@ -104,6 +104,28 @@ describe('EnrollmentKeyManager — the site of a key', () => {
   });
 });
 
+describe('EnrollmentKeyManager — the download menu of a key', () => {
+  it('opens outside the table, which would cut it off, and leads to the window for the platform', async () => {
+    await openPage();
+    fireEvent.click(screen.getByTestId('key-download-2'));
+    const menu = await screen.findByRole('menu');
+    expect(menu.closest('.overflow-x-auto')).toBeNull();
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Windows (.msi)', 'macOS (.zip)']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'macOS (.zip)' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Key 2');
+  });
+
+  it.each([
+    ['an expired key', { expiresAt: '2020-01-01T00:00:00Z' }],
+    ['a key without a site', { siteId: null }],
+  ])('is not offered for %s', async (_what, change) => {
+    rows[0] = { ...rows[0]!, ...change } as (typeof rows)[number];
+    await openPage();
+    expect(screen.queryByTestId('key-download-1')).toBeNull();
+    expect(screen.getByTestId('key-download-2')).toBeInTheDocument();
+  });
+});
+
 describe('EnrollmentKeyManager — rows', () => {
   it('names the organization of each key while all are in view', async () => {
     await openPage();
@@ -131,7 +153,7 @@ describe('EnrollmentKeyManager — rows', () => {
   it('offers nothing that changes a key without organizations:write', async () => {
     session.granted = ['organizations:read'];
     await openPage();
-    for (const name of ['Create Key', 'Delete expired', 'Download', 'Rotate', 'Delete']) {
+    for (const name of ['Create Key', 'Delete expired', 'Download pre-configured installer', 'Rotate', 'Delete']) {
       expect(screen.queryByRole('button', { name }), name).toBeNull();
     }
   });

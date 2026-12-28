@@ -7,6 +7,7 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import AccessDenied from '../shared/AccessDenied';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { ActionMenu } from '../shared/ActionMenu';
 import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
@@ -156,7 +157,6 @@ export default function EnrollmentKeyManager() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [rotateTarget, setRotateTarget] = useState<EnrollmentKey | null>(null);
-  const [downloadDropdownId, setDownloadDropdownId] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [installerTarget, setInstallerTarget] = useState<InstallerDownloadTarget | null>(null);
   const [hideExpired, setHideExpired] = useState(false);
@@ -263,13 +263,6 @@ export default function EnrollmentKeyManager() {
       cancelled = true;
     };
   }, [modalMode, defaultsInStore, formOrgId]);
-
-  useEffect(() => {
-    if (!downloadDropdownId) return;
-    const handler = () => setDownloadDropdownId(null);
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
-  }, [downloadDropdownId]);
 
   // Load the site list for the create form's selected org.
   useEffect(() => {
@@ -964,52 +957,26 @@ export default function EnrollmentKeyManager() {
                         {formatDate(key.createdAt)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="relative inline-flex items-center gap-1">
-                          {/* Download Installer Dropdown — gated on the PARENT
+                        <div className="inline-flex items-center gap-1">
+                          {/* Download installer menu — gated on the PARENT
                               key being redeemable, not the token-derived row
                               status: the authenticated installer routes 410 on
                               an expired key, so a row kept "Active" by a live
                               installer token must not offer a download that
                               can only fail. */}
                           {canWrite && isParentActive(key) && key.siteId && (
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDownloadDropdownId(downloadDropdownId === key.id ? null : key.id);
-                                }}
-                                disabled={downloading}
-                                className="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
-                                title={t('enrollmentKeys.downloadInstaller')}
-                              >
-                                {downloading ? t('enrollmentKeys.downloading') : t('common:actions.download')}
-                              </button>
-                              {downloadDropdownId === key.id && (
-                                <div className="absolute right-0 top-full z-10 mt-1 w-44 rounded-md border bg-popover py-1 shadow-md">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInstallerDialog(key, 'windows');
-                                      setDownloadDropdownId(null);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
-                                  >
-                                    Windows (.msi)
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInstallerDialog(key, 'macos');
-                                      setDownloadDropdownId(null);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
-                                  >
-                                    macOS (.zip)
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            // The shared menu is drawn over the page: the table's
+                            // scroll box cannot cut it off.
+                            <ActionMenu
+                              label={t('enrollmentKeys.downloadInstaller')}
+                              trigger={downloading ? t('enrollmentKeys.downloading') : t('common:actions.download')}
+                              triggerClassName="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted"
+                              testId={`key-download-${key.id}`}
+                              items={[
+                                { id: 'windows', label: 'Windows (.msi)', disabled: downloading, onSelect: () => openInstallerDialog(key, 'windows') },
+                                { id: 'macos', label: 'macOS (.zip)', disabled: downloading, onSelect: () => openInstallerDialog(key, 'macos') },
+                              ]}
+                            />
                           )}
                           {canWrite && (
                             <>
