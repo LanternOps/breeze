@@ -9,6 +9,7 @@ import {
   flowQuietPeriodMinutes,
   flowTriggersOf,
   flowTriggerViews,
+  flowWebhookTriggerOf,
   type FlowDocument,
   type FlowDocumentV1,
 } from './flows';
@@ -153,6 +154,11 @@ describe('flowTriggerViews: either version in the single-trigger display shape',
       { type: 'unknown', kind: 'once' },
       { type: 'webhook', auth: 'token' },
     ]);
+  });
+
+  it('a document of either version with an unknown kind has no webhook trigger', () => {
+    expect(flowWebhookTriggerOf(unparsed(v1({ type: 'once' })))).toBeNull();
+    expect(flowWebhookTriggerOf(unparsed(v2([once])))).toBeNull();
   });
 
   it('an unknown kind is still refused on save', () => {
