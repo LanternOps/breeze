@@ -38,6 +38,7 @@ import {
   addDrPlanGroup,
   createDrPlan,
   deleteDrPlanGroup,
+  DEPENDENCY_RUNS_LATER_MESSAGE,
   DEPENDS_ON_GROUP_DENIED,
   DR_PLAN_EXECUTION_IN_PROGRESS,
   GROUP_HAS_DEPENDENTS_MESSAGE,
@@ -219,6 +220,11 @@ function planWriteRefusal(c: Context, result: Exclude<DrPlanWriteResult<unknown>
       return c.json({
         error: DEPENDS_ON_GROUP_DENIED,
         code: 'invalid_group_dependency',
+      }, 400);
+    case 'dependency_runs_later':
+      return c.json({
+        error: DEPENDENCY_RUNS_LATER_MESSAGE,
+        code: 'group_dependency_runs_later',
       }, 400);
     case 'group_has_dependents':
       return c.json({

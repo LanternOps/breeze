@@ -45,13 +45,41 @@ export function mergeRefreshed<T extends Row>(
   return { rows: [...fresh.rows, ...older], hasMore: held.hasMore, nextCursor: held.nextCursor };
 }
 
-/** Adds the page read at `cursor`, unless the list has moved on since it was asked for. */
+/**
+ * Takes over rows that were read one by one because a refresh did not return
+ * them: as they are now, or taken out (null). With a row taken out the older
+ * part is known to have moved, so the list goes on from `freshCursor`, where the
+ * refresh ended, and not from behind that part.
+ */
+export function settleRows<T extends Row>(
+  held: ExecutionList<T>,
+  read: ReadonlyMap<string, T | null>,
+  freshCursor: string | null,
+): ExecutionList<T> {
+  const rows = held.rows.flatMap((row) => {
+    const now = read.get(row.id);
+    return now === null ? [] : [now ?? row];
+  });
+  if (rows.length === held.rows.length) return { ...held, rows };
+  return { rows, hasMore: freshCursor !== null, nextCursor: freshCursor };
+}
+
+/**
+ * Adds the page read at `cursor`, unless the list has moved on since it was
+ * asked for. The page may reach back over rows held already: those are taken
+ * over as they are now, and all stay in the order of their time.
+ */
 export function appendExecutions<T extends Row>(
   held: ExecutionList<T>,
   cursor: string,
   older: ExecutionList<T>,
 ): ExecutionList<T> {
   if (held.nextCursor !== cursor) return held;
+  const read = new Map(older.rows.map((row) => [row.id, row]));
   const known = new Set(held.rows.map((row) => row.id));
-  return { ...older, rows: [...held.rows, ...older.rows.filter((row) => !known.has(row.id))] };
+  const rows = [
+    ...held.rows.map((row) => read.get(row.id) ?? row),
+    ...older.rows.filter((row) => !known.has(row.id)),
+  ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return { ...older, rows };
 }

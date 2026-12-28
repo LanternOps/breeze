@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendExecutions, mergeRefreshed, refreshLimit, type ExecutionList } from './drExecutionList';
+import { appendExecutions, mergeRefreshed, refreshLimit, settleRows, type ExecutionList } from './drExecutionList';
 
 const row = (n: number) => ({ id: `e-${n}`, createdAt: new Date(Date.UTC(2026, 2, 1) + n * 1000).toISOString() });
 const rows = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, index) => row(from - index));
@@ -41,6 +41,21 @@ describe('the loaded execution list', () => {
 
   it('keeps the place it reached when no row was found on the way', () => {
     expect(mergeRefreshed(list([], 'far'), list([], 'near'), 100)).toEqual(list([], 'far'));
+  });
+
+  // Rows behind the refresh that were read one by one: as they are now, or gone (null).
+  it('takes over a row that was read alone, and keeps where to go on', () => {
+    const now = { ...row(1), status: 'failed' };
+    expect(settleRows(list(rows(3, 1), 'after-1'), new Map([['e-1', now]]), 'after-2')).toEqual(list([row(3), row(2), now], 'after-1'));
+  });
+
+  it('goes on from the fresh position once a row was taken out, and finds the rows in between', () => {
+    const settled = settleRows(list(rows(5, 1), 'after-1'), new Map([['e-2', null]]), 'after-4');
+    expect(settled).toEqual(list([...rows(5, 3), row(1)], 'after-4'));
+    const between = { ...row(9), createdAt: new Date(Date.parse(row(3).createdAt) - 500).toISOString() };
+    const again = { ...row(3), status: 'completed' };
+    expect(appendExecutions(settled, 'after-4', list([again, between, row(1), row(0)], null)))
+      .toEqual(list([row(5), row(4), again, between, row(1), row(0)], null));
   });
 
   it('adds no row twice', () => {

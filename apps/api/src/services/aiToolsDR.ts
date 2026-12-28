@@ -37,6 +37,7 @@ import {
 import {
   addDrPlanGroup,
   deleteDrPlanGroup,
+  DEPENDENCY_RUNS_LATER_MESSAGE,
   DEPENDS_ON_GROUP_DENIED,
   DR_PLAN_EXECUTION_IN_PROGRESS,
   GROUP_HAS_DEPENDENTS_MESSAGE,
@@ -233,6 +234,8 @@ function planWriteReply<T>(result: DrPlanWriteResult<T>, key: 'plan' | 'group'):
       return JSON.stringify({ error: PLAN_NOT_FOUND });
     case 'invalid_dependency':
       return JSON.stringify({ error: DEPENDS_ON_GROUP_DENIED });
+    case 'dependency_runs_later':
+      return JSON.stringify({ error: DEPENDENCY_RUNS_LATER_MESSAGE });
     case 'group_has_dependents':
       return JSON.stringify({ error: GROUP_HAS_DEPENDENTS_MESSAGE });
     // Same answer as execute_dr_plan refusing the plan.
@@ -608,7 +611,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
           rpoTargetMinutes: { type: 'number', description: 'RPO target in minutes' },
           rtoTargetMinutes: { type: 'number', description: 'RTO target in minutes' },
           sequence: { type: 'number', description: 'Execution order for a group' },
-          dependsOnGroupId: { type: 'string', description: 'Optional predecessor group UUID' },
+          dependsOnGroupId: { type: 'string', description: 'Optional predecessor group UUID. It must run before this group: its sequence is not higher' },
           devices: {
             type: 'array',
             items: { type: 'string' },

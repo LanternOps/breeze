@@ -99,6 +99,36 @@ describe('a run that ended early (#14917 F4)', () => {
     expect(container.querySelector('article .animate-spin')).toBeNull();
   });
 
+  const send = (key: string, groupId: string, deviceId: string) => ({ [key]: [{ groupId, groupName: groupId, deviceId, commandId: 'c-1', recoveryId: 'r-1' }] });
+  it.each<[string, Record<string, unknown>, string, string]>([
+    ['a command was recorded for the device', send('queuedCommands', 'one', 'd-1'), 'Unknown, may have started', 'Not run'],
+    ['a recovery was recorded for the device', send('queuedRecoveries', 'one', 'd-1'), 'Unknown, may have started', 'Not run'],
+    ['the group was the one being sent', { activeGroupId: 'one' }, 'Unknown, may have started', 'Not run'],
+    ['the server could not send it', { activeGroupId: 'one', failedDispatches: [{ groupId: 'one', groupName: 'one', deviceId: 'd-1', error: 'device offline' }] }, 'Failed', 'Not run'],
+    ['the whole group was refused before it was sent', { activeGroupId: 'one', failedDispatches: [{ groupId: 'one', groupName: 'one', error: 'no command type' }] }, 'Not run', 'Not run'],
+    ['nothing was sent', {}, 'Not run', 'Not run'],
+  ])('says of a stopped run that a device may have started unless it is certain: %s', async (_case, recorded, first, later) => {
+    serve({
+      '/dr/executions/e-1': () => json({
+        data: execution('e-1', {
+          status: 'aborted',
+          groups: [group('one'), group('two', 1)],
+          results: {
+            ...recorded,
+            groupResults: ['one', 'two'].map((id) => ({ groupId: id, status: 'pending', devices: [{ id: 'd-1', status: 'pending' }] })),
+          },
+        }),
+      }),
+    });
+    render(<DRExecutionView open executionId="e-1" onClose={() => {}} />);
+    await screen.findByText(/Group one/);
+    expect(deviceStatus('Group one')).toContain(first);
+    if (first !== 'Not run') expect(groupStatus('Group one')).toBe(first);
+    expect(deviceStatus('Group two')).toContain(later);
+    expect(groupStatus('Group two')).toBe(later);
+    expect(screen.queryAllByText(/device may have received it/)).toHaveLength(first.startsWith('Unknown') ? 1 : 0);
+  });
+
   it('goes on showing a running group in a run that is under way', async () => {
     serve({
       '/dr/executions/e-1': () => json({

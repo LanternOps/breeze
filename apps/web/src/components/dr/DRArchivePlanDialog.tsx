@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { ActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { showToast } from '../shared/Toast';
+import { isAnswerLost, suppressLostAnswerToast } from './drAnswer';
 import type { DRPlan } from './useDrDashboardData';
 
 /** Asks before a plan is archived. Mount it per plan; a refusal is told in the question. */
@@ -16,21 +18,50 @@ export function DRArchivePlanDialog({ plan, devices, onClose, onArchived }: {
   const { t } = useTranslation('backup');
   const [archiving, setArchiving] = useState(false);
   const [refusal, setRefusal] = useState<string>();
+  // No answer came, and the plan could not be read either: nothing is sent until it is.
+  const [unknown, setUnknown] = useState(false);
+
+  /** After an archival without an answer: only the plan itself says whether it happened. */
+  const checkArchived = async () => {
+    let status: unknown;
+    try {
+      const response = await fetchWithAuth(`/dr/plans/${plan.id}`);
+      if (response.ok) status = (await response.json())?.data?.status;
+    } catch { /* told below */ }
+    if (typeof status !== 'string') {
+      setUnknown(true);
+      setRefusal(t('dRDashboard.archiveNotKnown'));
+      return;
+    }
+    setUnknown(false);
+    if (status !== 'archived') {
+      setRefusal(t('dRDashboard.archiveNotDone'));
+      return;
+    }
+    showToast({ type: 'success', message: t('dRDashboard.archived', { name: plan.name }) });
+    onArchived();
+  };
 
   const archive = async () => {
     setArchiving(true);
     setRefusal(undefined);
     try {
+      if (unknown) {
+        await checkArchived();
+        return;
+      }
       await runAction({
         request: () => fetchWithAuth(`/dr/plans/${plan.id}`, { method: 'DELETE' }),
         errorFallback: t('dRDashboard.archiveFailed'),
         successMessage: t('dRDashboard.archived', { name: plan.name }),
+        suppressErrorToast: suppressLostAnswerToast,
         friendly: (code) => (code === 'dr_plan_execution_in_progress' ? t('dRDashboard.archiveInProgress') : undefined),
       });
       onArchived();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      setRefusal(err instanceof ActionError ? err.message : t('dRDashboard.archiveFailed'));
+      if (isAnswerLost(err)) await checkArchived();
+      else setRefusal((err as ActionError).message);
     } finally {
       setArchiving(false);
     }
@@ -44,7 +75,7 @@ export function DRArchivePlanDialog({ plan, devices, onClose, onArchived }: {
       onConfirm={() => void archive()}
       title={t('dRDashboard.archiveTitle')}
       message={devices === undefined ? t('dRDashboard.planFactsUncounted', { name: plan.name }) : t('dRDashboard.planFacts', { name: plan.name, count: devices })}
-      confirmLabel={t('dRDashboard.archive')}
+      confirmLabel={unknown ? t('dRDashboard.checkAgain') : t('dRDashboard.archive')}
       isLoading={archiving}
       dialogTestId="dr-archive-dialog"
       confirmTestId="dr-archive-confirm"

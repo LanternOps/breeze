@@ -96,7 +96,7 @@ describe('DRPlanEditor step type', () => {
       const url = String(input);
       const method = (init as RequestInit | undefined)?.method ?? 'GET';
       if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
-      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1' } });
+      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1', groups: [{ id: 'group-1' }] } });
       return makeJsonResponse({}, false, 404);
     });
 
@@ -139,7 +139,7 @@ describe('DRPlanEditor step type', () => {
       const url = String(input);
       const method = (init as RequestInit | undefined)?.method ?? 'GET';
       if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
-      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1' } });
+      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1', groups: [{ id: 'group-1' }] } });
       return makeJsonResponse({}, false, 404);
     });
     const onSaved = vi.fn();
@@ -223,7 +223,7 @@ describe('DRPlanEditor step type', () => {
       const url = String(input);
       const method = (init as RequestInit | undefined)?.method ?? 'GET';
       if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
-      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1' } });
+      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1', groups: [{ id: 'group-1' }] } });
       return makeJsonResponse({}, false, 404);
     });
     const onSaved = vi.fn();

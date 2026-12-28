@@ -168,9 +168,44 @@ describe('more executions than one page (#14917 F12)', () => {
     expect(screen.queryByText(/Nothing more found in this part/)).toBeNull();
 
     // The refresh reads the newest part again, and ends before the row shown.
+    answers['/dr/executions/e-1'] = () => json({ data: execution('e-1', 'running') });
     await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
     expect(calls('/dr/executions?limit=100')).toBeGreaterThan(1);
     expect(screen.getByText('Rehearsal')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+  });
+
+  describe('a running execution that a refresh no longer returns', () => {
+    const withOlderRunning = async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      answers['/dr/executions?limit=100'] = () => json({ data: [], page: page(true, 'c-1') });
+      answers['/dr/executions?limit=100&cursor=c-1'] = () => json({ data: [execution('e-1', 'running')], page: page(true, 'c-2') });
+      render(<DRDashboard />);
+      await openExecutions();
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByRole('table', { name: 'Executions' });
+      expect(executionsTable().getByText('Running')).toBeInTheDocument();
+    };
+    const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+
+    it('is read on its own, so its end is shown and the page stops asking', async () => {
+      await withOlderRunning();
+      answers['/dr/executions/e-1'] = () => json({ data: { ...execution('e-1', 'failed'), groups: [], results: {} } });
+      await poll();
+      expect(await executionsTable().findByText('Failed')).toBeInTheDocument();
+      const asked = calls('/dr/executions?limit=100');
+      await poll();
+      expect(calls('/dr/executions?limit=100')).toBe(asked);
+    });
+
+    it('goes away when it may no longer be seen, and stays when it only could not be read', async () => {
+      await withOlderRunning();
+      answers['/dr/executions/e-1'] = () => json({}, 500);
+      await poll();
+      expect(executionsTable().getByText('Running')).toBeInTheDocument();
+      answers['/dr/executions/e-1'] = () => json({}, 404);
+      await poll();
+      await waitFor(() => expect(screen.queryByRole('table', { name: 'Executions' })).toBeNull());
+    });
   });
 });
