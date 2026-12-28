@@ -2383,7 +2383,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Denetim Esasları",
+    "title": "Uyumluluk Esasları",
     "description": "Uyumluluk temellerini tanımlayın, cihaz sapmasını değerlendirin ve onaya dayalı iş akışlarıyla sorunu düzeltin.",
     "tabs": {
       "dashboard": "Kontrol Paneli",
@@ -2399,6 +2399,8 @@
     "messages": {
       "invalidJson": "Ayarlarda geçersiz JSON",
       "saveFailed": "Temel kaydedilemedi",
+      "saved": "“{{name}}” taban çizgisi kaydedildi.",
+      "chooseOrg": "Bu taban çizgisinin ait olduğu kuruluşu seçin.",
       "genericError": "Bir hata oluştu"
     },
     "fields": {
@@ -2425,6 +2427,12 @@
     },
     "activeHelp": "(İşletim sistemi türü başına yalnızca bir temel etkin olabilir)",
     "templateDefaultsHelp": "Şablon varsayılanlarını kullanmak için boş bırakın",
+    "changeOs": {
+      "title": "{{next}} seçilsin mi?",
+      "message": "Yazdığınız ayarlar {{current}} içindir. {{next}} için ayrı ayarlar gerekir: ayarlar alanı sıfırlanır ve yazdıklarınız silinir.",
+      "confirm": "{{next}} seç",
+      "keep": "{{current}} kalsın"
+    },
     "actions": {
       "cancel": "İptal",
       "update": "Güncelle",
@@ -2434,12 +2442,20 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Taban çizgileri getirilemedi",
-      "toggleFailed": "Taban çizgisi değiştirilemedi"
+      "toggleFailed": "Taban çizgisi değiştirilemedi",
+      "activated": "“{{name}}” artık etkin.",
+      "deactivated": "“{{name}}” artık etkin değil.",
+      "noPermission": "Taban çizgilerini değiştirme izniniz yok."
     },
     "loading": "Taban çizgileri yükleniyor...",
     "actions": {
       "newBaseline": "Yeni Temel",
       "edit": "Düzenle"
+    },
+    "activate": {
+      "title": "“{{name}}” etkin taban çizgisi yapılsın mı?",
+      "message": "Bu işlem {{others}} öğesini kapatır: bir kuruluşun her işletim sistemi için tek bir etkin taban çizgisi vardır.",
+      "confirm": "Etkinleştir"
     },
     "baselineCount": "{{count}} taban çizgileri",
     "baselineCount_one": "{{count}} temel çizgi",
@@ -2477,12 +2493,7 @@
     "messages": {
       "fetchFailed": "Taban çizgisi getirilemedi"
     },
-    "loading": "Temel yükleniyor...",
-    "backToAuditBaselines": "Denetim Esaslarına Geri Dön",
-    "breadcrumbs": {
-      "auditBaselines": "Denetim Esasları",
-      "baseline": "Temel"
-    },
+    "backToAuditBaselines": "Uyumluluk Esaslarına Geri Dön",
     "status": {
       "active": "Aktif",
       "inactive": "Etkin değil"
@@ -2555,7 +2566,8 @@
       "action": "Taban çizgisi oluştur veya uygula"
     },
     "cards": {
-      "devicesEvaluated": "Değerlendirilen Cihazlar",
+      "results": "Sonuçlar",
+      "resultsHint": "Her cihaz ve taban çizgisi için bir tane",
       "compliant": "Uyumlu",
       "nonCompliant": "Uyumlu Değil",
       "averageScore": "Ortalama Puan"
@@ -2588,6 +2600,7 @@
       "fetchDevicesFailed": "Cihazlar getirilemedi",
       "dryRunFailed": "Deneme çalıştırması başarısız oldu",
       "createApprovalFailed": "Onay isteği oluşturulamadı",
+      "requested": "Onay istendi.",
       "processDecisionFailed": "Karar işlenemedi",
       "applyFailed": "Taban çizgisi uygulanamadı",
       "genericError": "Bir hata oluştu",
@@ -2609,6 +2622,7 @@
       "status": "Durum"
     },
     "windowsOnlyNotice": "Uygulama yalnızca Windows temel çizgileri için kullanılabilir; bu nedenle bu temel çizgi için Değişiklikleri Önizle devre dışıdır.",
+    "noPermission": "Cihazlara taban çizgisi uygulama izniniz yok.",
     "selectedDevices": "{{selected}} / {{total}} cihaz seçildi",
     "actions": {
       "previewChanges": "Değişiklikleri Önizle",

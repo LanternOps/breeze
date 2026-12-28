@@ -8,13 +8,11 @@ import { db } from '../db';
 import { deployments, deploymentDevices, devices } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import {
-  initializeDeployment,
   getDeploymentProgress,
   pauseDeployment,
-  resumeDeployment,
-  cancelDeployment,
-  incrementRetryCount
+  cancelDeployment
 } from '../services/deploymentEngine';
+import { DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY } from '../services/deploymentSending';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import {
@@ -660,7 +658,7 @@ deploymentRoutes.delete(
   }
 );
 
-// POST /:id/initialize - Initialize deployment (resolve targets, create device records)
+// POST /:id/initialize - 501 after the access checks: nothing sends a deployment's work to a device (services/deploymentSending.ts)
 deploymentRoutes.post(
   '/:id/initialize',
   requireScope('organization', 'partner', 'system'),
@@ -677,44 +675,11 @@ deploymentRoutes.post(
       return c.json({ error: 'Deployment not found' }, 404);
     }
 
-    if (deployment.status !== 'draft') {
-      return c.json({ error: 'Deployment must be in draft status to initialize' }, 400);
-    }
-
-    const result = await initializeDeployment(id);
-
-    if (!result.success) {
-      return c.json({ error: result.error }, 400);
-    }
-
-    // Fetch updated deployment
-    const [updated] = await db
-      .select()
-      .from(deployments)
-      .where(eq(deployments.id, id))
-      .limit(1);
-
-    writeRouteAudit(c, {
-      orgId: deployment.orgId,
-      action: 'deployment.initialize',
-      resourceType: 'deployment',
-      resourceId: deployment.id,
-      resourceName: deployment.name,
-      details: {
-        deviceCount: result.deviceCount
-      }
-    });
-
-    return c.json({
-      data: {
-        ...mapDeploymentRow(updated!),
-        deviceCount: result.deviceCount
-      }
-    });
+    return c.json(DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY, 501);
   }
 );
 
-// POST /:id/start - Start deployment execution
+// POST /:id/start - 501, as initialize
 deploymentRoutes.post(
   '/:id/start',
   requireScope('organization', 'partner', 'system'),
@@ -731,41 +696,7 @@ deploymentRoutes.post(
       return c.json({ error: 'Deployment not found' }, 404);
     }
 
-    if (deployment.status !== 'pending') {
-      return c.json({ error: 'Deployment must be in pending status to start (initialize first)' }, 400);
-    }
-
-    // Update status to running
-    const [updated] = await db
-      .update(deployments)
-      .set({
-        status: 'downloading', // First phase
-        startedAt: new Date()
-      })
-      .where(eq(deployments.id, id))
-      .returning();
-
-    if (!updated) {
-      return c.json({ error: 'Failed to start deployment' }, 500);
-    }
-
-    writeRouteAudit(c, {
-      orgId: deployment.orgId,
-      action: 'deployment.start',
-      resourceType: 'deployment',
-      resourceId: updated.id,
-      resourceName: updated.name
-    });
-
-    // Get initial progress
-    const progress = await getDeploymentProgress(id);
-
-    return c.json({
-      data: {
-        ...mapDeploymentRow(updated),
-        progress
-      }
-    });
+    return c.json(DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY, 501);
   }
 );
 
@@ -820,7 +751,7 @@ deploymentRoutes.post(
   }
 );
 
-// POST /:id/resume - Resume a paused deployment
+// POST /:id/resume - 501, as initialize
 deploymentRoutes.post(
   '/:id/resume',
   requireScope('organization', 'partner', 'system'),
@@ -837,37 +768,7 @@ deploymentRoutes.post(
       return c.json({ error: 'Deployment not found' }, 404);
     }
 
-    // The deploymentEngine uses 'paused' status for pause/resume
-    // but the schema has different statuses - need to handle both
-    if (deployment.status !== 'pending') {
-      return c.json({ error: 'Deployment is not paused' }, 400);
-    }
-
-    await resumeDeployment(id);
-
-    // Fetch updated deployment
-    const [updated] = await db
-      .select()
-      .from(deployments)
-      .where(eq(deployments.id, id))
-      .limit(1);
-
-    writeRouteAudit(c, {
-      orgId: deployment.orgId,
-      action: 'deployment.resume',
-      resourceType: 'deployment',
-      resourceId: deployment.id,
-      resourceName: deployment.name
-    });
-
-    const progress = await getDeploymentProgress(id);
-
-    return c.json({
-      data: {
-        ...mapDeploymentRow(updated!),
-        progress
-      }
-    });
+    return c.json(DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY, 501);
   }
 );
 
@@ -1017,7 +918,7 @@ deploymentRoutes.get(
   }
 );
 
-// POST /:id/devices/:deviceId/retry - Retry a failed device
+// POST /:id/devices/:deviceId/retry - 501, as initialize
 deploymentRoutes.post(
   '/:id/devices/:deviceId/retry',
   requireScope('organization', 'partner', 'system'),
@@ -1066,73 +967,6 @@ deploymentRoutes.post(
       }
     }
 
-    if (deploymentDevice.status !== 'failed') {
-      return c.json({ error: 'Only failed devices can be retried' }, 400);
-    }
-
-    const result = await incrementRetryCount(id, deviceId);
-
-    if (!result.canRetry) {
-      return c.json({
-        error: 'Maximum retry count exceeded',
-        retryCount: result.retryCount,
-        maxRetries: deploymentDevice.maxRetries
-      }, 400);
-    }
-
-    // Fetch updated device record
-    const [updated] = await db
-      .select({
-        id: deploymentDevices.id,
-        deploymentId: deploymentDevices.deploymentId,
-        deviceId: deploymentDevices.deviceId,
-        batchNumber: deploymentDevices.batchNumber,
-        status: deploymentDevices.status,
-        retryCount: deploymentDevices.retryCount,
-        maxRetries: deploymentDevices.maxRetries,
-        startedAt: deploymentDevices.startedAt,
-        completedAt: deploymentDevices.completedAt,
-        result: deploymentDevices.result,
-        hostname: devices.hostname,
-        displayName: devices.displayName
-      })
-      .from(deploymentDevices)
-      .leftJoin(devices, eq(deploymentDevices.deviceId, devices.id))
-      .where(
-        and(
-          eq(deploymentDevices.deploymentId, id),
-          eq(deploymentDevices.deviceId, deviceId)
-        )
-      )
-      .limit(1);
-
-    const response: DeploymentDeviceResponse = {
-      id: updated!.id,
-      deploymentId: updated!.deploymentId,
-      deviceId: updated!.deviceId,
-      deviceHostname: updated!.hostname,
-      deviceDisplayName: updated!.displayName,
-      batchNumber: updated!.batchNumber,
-      status: updated!.status,
-      retryCount: updated!.retryCount,
-      maxRetries: updated!.maxRetries,
-      startedAt: updated!.startedAt?.toISOString() ?? null,
-      completedAt: updated!.completedAt?.toISOString() ?? null,
-      result: updated!.result
-    };
-
-    writeRouteAudit(c, {
-      orgId: deployment.orgId,
-      action: 'deployment.device.retry',
-      resourceType: 'deployment',
-      resourceId: deployment.id,
-      resourceName: deployment.name,
-      details: {
-        deviceId,
-        retryCount: response.retryCount
-      }
-    });
-
-    return c.json({ data: response });
+    return c.json(DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY, 501);
   }
 );

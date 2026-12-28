@@ -275,4 +275,18 @@ describe('OneDriveLibraryPicker', () => {
     expect(screen.queryByTestId('onedrive-picker-add-drive-org-a')).toBeNull();
     expect(screen.queryByText('Org A Docs')).toBeNull();
   });
+
+  it('says that at most 100 sites are listed, and how to add a library of another one', async () => {
+    mockedStatus.mockResolvedValue(true);
+    mockedLibraries.mockResolvedValue({ libraries: [lib()], skippedSites: [] });
+    render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
+    expect(await screen.findByTestId('onedrive-picker-site-limit')).toHaveTextContent('at most 100 SharePoint sites');
+  });
+
+  it('is a dialog: Escape closes it', async () => {
+    mockedStatus.mockResolvedValue(false);
+    render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
 });

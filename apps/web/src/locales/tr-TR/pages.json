@@ -39,8 +39,8 @@
     "alerts": "Uyarılar",
     "analytics": "Analitik",
     "approvals": "Eylem Onayları",
-    "auditBaselinesDetail": "Denetim Referans Noktası",
-    "auditBaselines": "Denetim Referans Noktaları",
+    "auditBaselinesDetail": "Uyumluluk Esası",
+    "auditBaselines": "Uyumluluk Esasları",
     "audit": "Denetim İzi",
     "auth": "Giriş yapın veya hesap oluşturun",
     "authConnectSso": "Girişinizi bağlayın",
@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Bağlı uygulamalar",
-    "description": "OAuth üzerinden kiracınıza erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
+    "description": "OAuth üzerinden iş ortağınızın verilerine erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organizasyon ayarları",

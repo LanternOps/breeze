@@ -2383,7 +2383,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Références d’audit",
+    "title": "Références de conformité",
     "description": "Définir les bases de conformité, évaluer la dérive des appareils et remédier avec des flux de travail soumis à l’approbation.",
     "tabs": {
       "dashboard": "Tableau de bord",
@@ -2399,6 +2399,8 @@
     "messages": {
       "invalidJson": "Invalide JSON dans les paramètres",
       "saveFailed": "Impossible d’enregistrer la ligne de base",
+      "saved": "Référence « {{name}} » enregistrée.",
+      "chooseOrg": "Choisissez l’organisation à laquelle cette référence est destinée.",
       "genericError": "Une erreur s’est produite"
     },
     "fields": {
@@ -2425,6 +2427,12 @@
     },
     "activeHelp": "(Une seule référence par type de système d’exploitation peut être active)",
     "templateDefaultsHelp": "Laissez vide pour utiliser les paramètres par défaut du modèle",
+    "changeOs": {
+      "title": "Passer à {{next}} ?",
+      "message": "Les paramètres que vous avez saisis sont pour {{current}}. {{next}} a besoin des siens : le champ des paramètres est réinitialisé et votre saisie est supprimée.",
+      "confirm": "Passer à {{next}}",
+      "keep": "Garder {{current}}"
+    },
     "actions": {
       "cancel": "Annuler",
       "update": "Mettre à jour",
@@ -2434,12 +2442,20 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossible de récupérer les lignes de base",
-      "toggleFailed": "Impossible de basculer la ligne de base"
+      "toggleFailed": "Impossible de basculer la ligne de base",
+      "activated": "« {{name}} » est maintenant active.",
+      "deactivated": "« {{name}} » n’est plus active.",
+      "noPermission": "Vous n’avez pas l’autorisation de modifier les références."
     },
     "loading": "Chargement des lignes de base...",
     "actions": {
       "newBaseline": "Nouvelle base",
       "edit": "Modifier"
+    },
+    "activate": {
+      "title": "Faire de « {{name}} » la référence active ?",
+      "message": "Cela désactive {{others}} : une organisation a une seule référence active par système d’exploitation.",
+      "confirm": "Activer"
     },
     "baselineCount": "{{count}} lignes de base",
     "baselineCount_one": "{{count}} Base",
@@ -2477,12 +2493,7 @@
     "messages": {
       "fetchFailed": "Impossible de récupérer la base"
     },
-    "loading": "Chargement de la ligne de base...",
-    "backToAuditBaselines": "Retour aux références d’audit",
-    "breadcrumbs": {
-      "auditBaselines": "Références d’audit",
-      "baseline": "Référence"
-    },
+    "backToAuditBaselines": "Retour aux références de conformité",
     "status": {
       "active": "Active",
       "inactive": "Inactive"
@@ -2555,7 +2566,8 @@
       "action": "Créer ou appliquer une référence"
     },
     "cards": {
-      "devicesEvaluated": "Dispositifs évalués",
+      "results": "Résultats",
+      "resultsHint": "Un par appareil et par référence",
       "compliant": "Conformes",
       "nonCompliant": "Non-conformes",
       "averageScore": "Score moyen"
@@ -2588,6 +2600,7 @@
       "fetchDevicesFailed": "Impossible de récupérer les appareils",
       "dryRunFailed": "Échec de l’essai à blanc",
       "createApprovalFailed": "Impossible de créer une demande d’approbation",
+      "requested": "Approbation demandée.",
       "processDecisionFailed": "Impossible de traiter la décision",
       "applyFailed": "Impossible de faire la demande de référence",
       "genericError": "Une erreur s’est produite",
@@ -2609,6 +2622,7 @@
       "status": "Statut"
     },
     "windowsOnlyNotice": "L'application n'est disponible que pour les références Windows ; l'aperçu des modifications est donc désactivé pour cette référence.",
+    "noPermission": "Vous n’avez pas l’autorisation d’appliquer une référence aux appareils.",
     "selectedDevices": "{{selected}} de {{total}} dispositifs sélectionnés",
     "actions": {
       "previewChanges": "Aperçu des modifications",
