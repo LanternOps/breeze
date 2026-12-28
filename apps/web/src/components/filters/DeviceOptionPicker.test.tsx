@@ -66,6 +66,20 @@ describe('DeviceOptionPicker', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the reason that the page has in words of its own', () => {
+    render(
+      <DeviceOptionPicker
+        result={result({ state: 'error', error: new Error('network down') })}
+        errorText="This filter has too many conditions."
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        search=""
+        onSearchChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('This filter has too many conditions.');
+  });
+
   it('keeps stale labels visible, announces their state, and blocks submission', () => {
     const onCanSubmitChange = vi.fn();
     render(
