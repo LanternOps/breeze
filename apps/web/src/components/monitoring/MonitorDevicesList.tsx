@@ -25,6 +25,7 @@ import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
 import type { ListColumn } from '../shared/list/types';
 import { LoadingState } from '../shared/states/LoadingState';
+import { MissingValue } from '../shared/states/MissingValue';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import type { MonitorActivityRow } from './MonitorActivityTab';
 import {
@@ -40,6 +41,7 @@ const STATE_STYLES: Record<MonitorActivityRow['lastState'], string> = {
   breach: 'bg-destructive/15 text-destructive border-destructive/30',
   unknown: 'bg-muted text-muted-foreground border-border',
 };
+const NONE = <MissingValue reason="none" />;
 const PILL = 'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium';
 
 export interface MonitorDevicesListProps {
@@ -100,14 +102,14 @@ export default function MonitorDevicesList({ monitorId, devices, orgId, recurren
         </span>
       ), 'subtitle'),
       column('openSince', t('monitoring:activity.columns.openSince'), (state) => (
-        <span data-testid={`monitor-activity-open-since-${state.deviceId}`}>{state.openSince ? formatTimeAgo(state.openSince) : '—'}</span>
+        <span data-testid={`monitor-activity-open-since-${state.deviceId}`}>{state.openSince ? formatTimeAgo(state.openSince) : NONE}</span>
       )),
       column('episodes', t('monitoring:activity.columns.episodesInWindow'), (state) => (
         <span data-testid={`monitor-activity-episodes-count-${state.deviceId}`} className="tabular-nums">
           {recurrenceThreshold ? `${formatNumber(state.episodesInWindow)} / ${formatNumber(recurrenceThreshold)}` : formatNumber(state.episodesInWindow)}
         </span>
       )),
-      column('escalated', t('monitoring:activity.columns.escalated'), (state) => (state.escalatedAt === null ? '—' : (
+      column('escalated', t('monitoring:activity.columns.escalated'), (state) => (state.escalatedAt === null ? NONE : (
         <span data-testid={`monitor-activity-escalated-${state.deviceId}`} className={`${PILL} border-warning/30 bg-warning/15 text-warning`}>
           {t('monitoring:activity.columns.escalated')}
         </span>
@@ -117,7 +119,7 @@ export default function MonitorDevicesList({ monitorId, devices, orgId, recurren
         : <span className="text-xs text-muted-foreground">{t('monitoring:activity.responses.active')}</span>)),
       column('source', t('monitoring:devices.columns.source'), (state) => (state.sourcePolicyId
         ? <EntityLink kind="policy" id={state.sourcePolicyId} name={t('monitoring:devices.openPolicy')} />
-        : '—')),
+        : NONE)),
     ];
   }, [t, stateOf, recurrenceThreshold]);
   const defaultColumns = useMemo(
