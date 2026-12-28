@@ -1185,7 +1185,7 @@ function isHuntressAuthFailure(error: unknown): boolean {
 
 export async function initializeHuntressSyncJob(): Promise<void> {
   huntressSyncWorker = createHuntressSyncWorker();
-  attachWorkerObservability(huntressSyncWorker, 'huntressSyncWorker');
+  attachWorkerObservability(huntressSyncWorker, 'huntressSyncWorker', { isRecordedElsewhere: isHuntressAuthFailure });
   huntressSyncWorker.on('error', (error) => {
     console.error('[HuntressSync] Worker error:', error);
     captureException(error);
