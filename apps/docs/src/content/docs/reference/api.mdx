@@ -958,17 +958,17 @@ Device-scoped management commands exposed as REST endpoints.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/deployments` | List deployments |
-| `POST` | `/deployments` | Create deployment; a `targetConfig.filter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `POST` | `/deployments` | Create a deployment record in `draft`; a `targetConfig.filter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/deployments/:id` | Get deployment |
-| `PATCH` | `/deployments/:id` | Update deployment |
-| `DELETE` | `/deployments/:id` | Delete deployment |
-| `POST` | `/deployments/:id/initialize` | Initialize deployment |
-| `POST` | `/deployments/:id/start` | Start deployment |
-| `POST` | `/deployments/:id/pause` | Pause deployment |
-| `POST` | `/deployments/:id/resume` | Resume deployment |
+| `PUT` | `/deployments/:id` | Update deployment (`draft` only) |
+| `DELETE` | `/deployments/:id` | Delete deployment (`draft` only) |
+| `POST` | `/deployments/:id/initialize` | Not available: answers `501` with `code: 'DEPLOYMENT_SENDING_NOT_AVAILABLE'` |
+| `POST` | `/deployments/:id/start` | Not available: answers `501` with `code: 'DEPLOYMENT_SENDING_NOT_AVAILABLE'` |
+| `POST` | `/deployments/:id/pause` | Only for records started in an earlier version; does not change the status |
+| `POST` | `/deployments/:id/resume` | Not available: answers `501` with `code: 'DEPLOYMENT_SENDING_NOT_AVAILABLE'` |
 | `POST` | `/deployments/:id/cancel` | Cancel deployment |
 | `GET` | `/deployments/:id/devices` | List deployment devices |
-| `POST` | `/deployments/:id/devices/:deviceId/retry` | Retry failed device |
+| `POST` | `/deployments/:id/devices/:deviceId/retry` | Not available: answers `501` with `code: 'DEPLOYMENT_SENDING_NOT_AVAILABLE'` |
 
 A deployment, a software deployment (`POST /software/deployments`, `POST /software/deploy`) or an automation whose target names device groups is checked against the execution-target judge when it is saved. A group whose definition is broken (it references a group that is not found or belongs to another owner, references groups in a cycle or past the limit, holds members its rules do not explain, or has rules that cannot be read) returns `400` with `code: 'GROUP_TARGET_BROKEN'`, `groupIds`, and, except on the automation routes, `groups: Array<{ groupId, reason, causeGroupId? }>`; nothing is saved. A group refused only because its rules use a field the device reports about itself is saved; the deployment responses then carry `warnings: string[]`. The automation saves carry them the same way, in the `201` of `POST /automations` and the `200` of `PUT` and `PATCH /automations/:id`; the field is left out when no target group is refused. A configuration policy assignment to such a group is saved too, and its `warningDetails` entry has `code: 'broken_group'` with `reason` and `causeGroupId`. A named group the caller cannot read (for example, one bound to a site outside the caller's sites) is checked as an unknown id is: it neither refuses the save nor adds a warning or a notice, and the route answers as it does for an unknown id. Among the groups the caller can read, whether a save is refused does not depend on who saves; when the group that decided is a referenced group the caller cannot read, the body, the warnings and the notice report `reason: 'unavailable'` and name neither that group nor its fields.
 

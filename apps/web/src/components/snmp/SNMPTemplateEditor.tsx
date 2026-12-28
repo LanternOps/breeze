@@ -1,16 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Loader2, PlusCircle, Trash2, CheckCircle2, Layers, Search, Copy, AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { asList } from '@/lib/asList';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
+import { handleActionError, runAction } from '@/lib/runAction';
+import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { NewRecordOrgField } from '../shared/NewRecordOrgField';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 type OidRow = {
   id: string;
   oid: string;
   name: string;
+  /** '' when none is stored. */
   type: string;
   description: string;
+  /** The type it came with, to offer beside the usual ones. */
+  storedType?: string;
+  /** What is stored beside the fields of the form (label, unit, mode, cadence, ...). A save replaces the whole list, so it goes back as it came. */
+  stored?: Record<string, unknown>;
 };
 
 type Template = {
@@ -19,6 +30,7 @@ type Template = {
   vendor: string;
   deviceType: string;
   description: string;
+  builtIn: boolean;
   oids: OidRow[];
 };
 
@@ -42,15 +54,41 @@ type Props = {
   selectedTemplateId?: string;
   refreshToken?: number;
   onTemplateSaved?: (templateId: string) => void;
+  /** The template that is open changed in here, or stayed open against the owner's choice. '' is a new one. */
+  onSelectTemplate?: (templateId: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
+/** What the form holds, to tell whether it was changed. */
+const formOf = (template: Pick<Template, 'name' | 'vendor' | 'deviceType' | 'description' | 'oids'>) =>
+  JSON.stringify([template.name, template.vendor, template.deviceType, template.description, template.oids]);
+
+const EMPTY_TEMPLATE: Template = { id: '', name: '', vendor: '', deviceType: '', description: '', builtIn: false, oids: [] };
+const OID_PAGE = 25;
+
+const OID_TYPES = [
+  ['Gauge', 'longTail.snmp.SNMPTemplateEditor.oidTypes.gauge'],
+  ['Counter64', 'longTail.snmp.SNMPTemplateEditor.oidTypes.counter64'],
+  ['TimeTicks', 'longTail.snmp.SNMPTemplateEditor.oidTypes.timeTicks'],
+  ['Integer', 'longTail.snmp.SNMPTemplateEditor.oidTypes.integer'],
+  ['OctetString', 'longTail.snmp.SNMPTemplateEditor.oidTypes.octetString'],
+] as const;
+const isUsualType = (type: string) => OID_TYPES.some(([value]) => value === type);
+
+/** The keys that `normalizeOid` reads into the form. */
+const FORM_KEYS: ReadonlySet<string> = new Set(['id', 'oid', 'objectId', 'name', 'metricName', 'type', 'dataType', 'description']);
+
 function normalizeOid(raw: Record<string, unknown>, index: number): OidRow {
+  const type = String(raw.type ?? raw.dataType ?? '');
   return {
     id: String(raw.id ?? `oid-${index}`),
     oid: String(raw.oid ?? raw.objectId ?? ''),
     name: String(raw.name ?? raw.metricName ?? ''),
-    type: String(raw.type ?? raw.dataType ?? 'Gauge'),
-    description: String(raw.description ?? '')
+    type,
+    description: String(raw.description ?? ''),
+    storedType: type,
+    // The API takes a field that is left out, not one that is null.
+    stored: Object.fromEntries(Object.entries(raw).filter(([key, value]) => !FORM_KEYS.has(key) && value !== null))
   };
 }
 
@@ -66,6 +104,7 @@ function normalizeTemplate(raw: Record<string, unknown>): Template {
     vendor: String(raw.vendor ?? ''),
     deviceType: String(raw.deviceType ?? raw.deviceClass ?? raw.type ?? ''),
     description: String(raw.description ?? ''),
+    builtIn: String(raw.source ?? '').toLowerCase() === 'builtin',
     oids
   };
 }
@@ -74,7 +113,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
 }
 
-function parseOidLookup(payload: unknown): OidLookupResult[] {
+function parseOidLookup(payload: unknown): { results: OidLookupResult[]; total: number } {
   const root = asRecord(payload);
   const data = asRecord(root?.data);
   const rawResults = Array.isArray(data?.results)
@@ -83,7 +122,7 @@ function parseOidLookup(payload: unknown): OidLookupResult[] {
       ? root.results
       : [];
 
-  return rawResults
+  const results = rawResults
     .map((item) => {
       const row = asRecord(item);
       if (!row) return null;
@@ -100,6 +139,7 @@ function parseOidLookup(payload: unknown): OidLookupResult[] {
       } as OidLookupResult;
     })
     .filter((item): item is OidLookupResult => item !== null);
+  return { results, total: typeof data?.total === 'number' ? data.total : results.length };
 }
 
 function parseOidValidation(payload: unknown): OidValidationResult[] {
@@ -127,7 +167,7 @@ function parseOidValidation(payload: unknown): OidValidationResult[] {
     .filter((item): item is OidValidationResult => item !== null);
 }
 
-export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 0, onTemplateSaved }: Props = {}) {
+export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 0, onTemplateSaved, onSelectTemplate, onDirtyChange }: Props = {}) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loading, setLoading] = useState(true);
@@ -143,22 +183,36 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const [oids, setOids] = useState<OidRow[]>([]);
   const [oidQuery, setOidQuery] = useState('');
   const [oidSearchResults, setOidSearchResults] = useState<OidLookupResult[]>([]);
+  const [oidSearchTotal, setOidSearchTotal] = useState(0);
   const [oidSearchLoading, setOidSearchLoading] = useState(false);
   const [oidSearchError, setOidSearchError] = useState<string>();
   const [validating, setValidating] = useState(false);
   const [oidValidationResults, setOidValidationResults] = useState<OidValidationResult[]>([]);
 
-  const handleNewTemplate = useCallback(() => {
-    setTemplateId('');
-    setName('');
-    setVendor('');
-    setDeviceType('');
-    setDescription('');
-    setOids([]);
-    setOidValidationResults([]);
-  }, []);
+  // The template that the form was filled from. A copy of a built-in one counts as changed at once.
+  const [opened, setOpened] = useState<Template>(EMPTY_TEMPLATE);
+  const { can } = usePermissions();
+  const mayWrite = can('devices', 'write');
+  // A new template belongs to one organization, which the route takes from the body.
+  const newOrg = useNewRecordOrg(false);
+  const isNew = templateId === '';
+  // Save was held because no organization is chosen.
+  const [orgUnsetHeld, setOrgUnsetHeld] = useState(false);
+  const orgRef = useRef<HTMLSelectElement>(null);
+  const readOnly = !mayWrite || opened.builtIn;
+  const dirty = !readOnly && formOf({ name, vendor, deviceType, description, oids }) !== formOf(opened);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useUnsavedGuard(dirty, t('longTail.snmp.SNMPTemplateEditor.unsaved.leave'));
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  /** The template asked for while the form holds unsaved changes. */
+  const [asked, setAsked] = useState<string | null>(null);
+  const fieldId = useId();
 
-  const applyTemplate = useCallback((template: Template) => {
+  const fillForm = useCallback((template: Template) => {
     setTemplateId(template.id);
     setName(template.name);
     setVendor(template.vendor);
@@ -168,10 +222,41 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
     setOidValidationResults([]);
   }, []);
 
+  const applyTemplate = useCallback((template: Template) => {
+    fillForm(template);
+    setOpened(template);
+    setAsked(null);
+    setError(undefined);
+  }, [fillForm]);
+
+  /** Opens a template ('' is a new one), or asks first when that would lose changes. */
+  const openTemplate = useCallback((id: string, among: readonly Template[]) => {
+    const template = id === '' ? EMPTY_TEMPLATE : among.find((entry) => entry.id === id);
+    if (!template) return false;
+    if (dirtyRef.current) setAsked(id);
+    else applyTemplate(template);
+    return true;
+  }, [applyTemplate]);
+
+  const choose = (id: string) => {
+    if (openTemplate(id, templates) && !dirty) onSelectTemplate?.(id);
+  };
+
+  // Read on mount and after a change to the templates, not when another one is chosen.
+  const selected = useRef(selectedTemplateId);
+  selected.current = selectedTemplateId;
+  const readSeq = useRef(0);
+  const readEnded = useRef(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const openId = useRef(templateId);
+  openId.current = templateId;
+  const select = useRef(onSelectTemplate);
+  select.current = onSelectTemplate;
   const fetchTemplates = useCallback(async () => {
+    const seq = ++readSeq.current;
     try {
-      setLoading(true);
       setError(undefined);
+      setReadFailed(false);
 
       const response = await fetchWithAuth('/snmp/templates');
 
@@ -180,6 +265,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       }
 
       const payload = await response.json();
+      if (seq !== readSeq.current) return;
       const rawTemplates = asList(payload, 'templates');
       const normalizedTemplates = Array.isArray(rawTemplates)
         ? rawTemplates.map((t: Record<string, unknown>) => normalizeTemplate(t))
@@ -187,49 +273,71 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
 
       setTemplates(normalizedTemplates);
 
-      if (normalizedTemplates.length === 0) {
-        setTemplateId('');
+      const chosen = selected.current ? normalizedTemplates.find((template) => template.id === selected.current) : undefined;
+      // A read never replaces what the user is typing.
+      if (dirtyRef.current) {
+        if (openId.current && !normalizedTemplates.some((template) => template.id === openId.current)) {
+          // Its template was deleted: what was typed becomes a new one.
+          setOpened(EMPTY_TEMPLATE);
+          setTemplateId('');
+          select.current?.('');
+        } else if (chosen && chosen.id !== openId.current) {
+          setAsked(chosen.id);
+        }
         return;
       }
-
-      if (selectedTemplateId === '') {
-        handleNewTemplate();
+      if (selected.current === '' || normalizedTemplates.length === 0) {
+        applyTemplate(EMPTY_TEMPLATE);
         return;
       }
-
-      const preferredTemplate = selectedTemplateId
-        ? normalizedTemplates.find((template) => template.id === selectedTemplateId)
-        : normalizedTemplates[0];
-      if (preferredTemplate) {
-        applyTemplate(preferredTemplate);
-      } else {
-        applyTemplate(normalizedTemplates[0]);
-      }
+      applyTemplate(chosen ?? normalizedTemplates[0]);
+      if (selected.current && !chosen) select.current?.(normalizedTemplates[0].id);
     } catch (err) {
+      if (seq !== readSeq.current) return;
+      setReadFailed(true);
       setError(err instanceof Error ? err.message : stableT('longTail.snmp.SNMPTemplateEditor.errors.loadTemplates'));
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) {
+        readEnded.current = true;
+        setLoading(false);
+      }
     }
-  }, [applyTemplate, handleNewTemplate, selectedTemplateId, stableT]);
+  }, [applyTemplate, stableT]);
 
   useEffect(() => {
     void fetchTemplates();
   }, [fetchTemplates, refreshToken]);
 
+  // The owner chose another template.
+  const templatesRef = useRef(templates);
+  templatesRef.current = templates;
   useEffect(() => {
-    if (selectedTemplateId === '') {
-      handleNewTemplate();
-      return;
-    }
+    if (selectedTemplateId === undefined || selectedTemplateId === openId.current) return;
+    // One that this read did not bring: read again. The first read is still to come, and opens it itself.
+    if (!openTemplate(selectedTemplateId, templatesRef.current) && readEnded.current) void fetchTemplates();
+  }, [selectedTemplateId, openTemplate, fetchTemplates]);
 
-    if (!selectedTemplateId) return;
-    const template = templates.find((entry) => entry.id === selectedTemplateId);
-    if (template) {
-      applyTemplate(template);
-    }
-  }, [selectedTemplateId, templates, applyTemplate]);
+  const discardAndOpen = () => {
+    const template = asked === '' ? EMPTY_TEMPLATE : templates.find((entry) => entry.id === asked);
+    if (!template) return setAsked(null);
+    applyTemplate(template);
+    onSelectTemplate?.(template.id);
+  };
+  const keepEditing = () => {
+    setAsked(null);
+    onSelectTemplate?.(templateId);
+  };
 
+  const makeCopy = () => {
+    setOpened(EMPTY_TEMPLATE);
+    setTemplateId('');
+    setName(t('longTail.snmp.SNMPTemplateEditor.copyName', { name: opened.name }));
+    onSelectTemplate?.('');
+  };
+
+  const oidSeq = useRef(0);
   const fetchOidBrowserResults = useCallback(async (query: string) => {
+    const seq = ++oidSeq.current;
     try {
       setOidSearchLoading(true);
       setOidSearchError(undefined);
@@ -238,7 +346,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       if (query.trim()) {
         params.set('query', query.trim());
       }
-      params.set('limit', '25');
+      params.set('limit', String(OID_PAGE));
 
       const response = await fetchWithAuth(`/snmp/oids/browse?${params.toString()}`);
       if (!response.ok) {
@@ -246,12 +354,16 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       }
 
       const payload = await response.json();
-      setOidSearchResults(parseOidLookup(payload));
+      if (seq !== oidSeq.current) return;
+      const found = parseOidLookup(payload);
+      setOidSearchResults(found.results);
+      setOidSearchTotal(found.total);
     } catch (err) {
+      if (seq !== oidSeq.current) return;
       setOidSearchResults([]);
       setOidSearchError(err instanceof Error ? err.message : stableT('longTail.snmp.SNMPTemplateEditor.errors.loadOidBrowser'));
     } finally {
-      setOidSearchLoading(false);
+      if (seq === oidSeq.current) setOidSearchLoading(false);
     }
   }, [stableT]);
 
@@ -263,14 +375,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
     return () => window.clearTimeout(timer);
   }, [fetchOidBrowserResults, oidQuery]);
 
-  const loadTemplate = (id: string) => {
-    const template = templates.find(t => t.id === id);
-    if (template) {
-      applyTemplate(template);
-    }
-  };
-
-  const updateOid = (id: string, field: keyof OidRow, value: string) => {
+  const updateOid = (id: string, field: 'oid' | 'name' | 'type' | 'description', value: string) => {
     setOidValidationResults(prev => prev.filter(result => result.id !== id));
     setOids(prev => prev.map(oid => (oid.id === id ? { ...oid, [field]: value } : oid)));
   };
@@ -326,7 +431,8 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           oid: entry.oid,
           name: entry.name,
           type: entry.type || 'Gauge',
-          description: entry.description
+          description: entry.description,
+          storedType: entry.type || 'Gauge'
         }
       ];
     });
@@ -335,6 +441,11 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const handleSave = async () => {
     if (!name.trim()) {
       setError(t('longTail.snmp.SNMPTemplateEditor.errors.templateNameRequired'));
+      return;
+    }
+    if (isNew && newOrg.orgId === null) {
+      setOrgUnsetHeld(true);
+      orgRef.current?.focus();
       return;
     }
 
@@ -349,8 +460,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           id: row.id,
           oid: row.oid.trim(),
           name: row.name.trim(),
-          type: row.type.trim(),
-          description: row.description.trim()
+          type: row.type.trim() || undefined,
+          description: row.description.trim(),
+          stored: row.stored
         }))
         .filter((row) => row.oid.length > 0);
 
@@ -358,9 +470,10 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         throw new Error(t('longTail.snmp.SNMPTemplateEditor.errors.oidRequired'));
       }
 
+      // runaction-exempt: checks the OIDs and changes nothing; the answer stands beside each row.
       const validationResponse = await fetchWithAuth('/snmp/oids/validate', {
         method: 'POST',
-        body: JSON.stringify({ oids: oidPayload })
+        body: JSON.stringify({ oids: oidPayload.map(({ stored: _stored, ...row }) => row) })
       });
 
       if (!validationResponse.ok) {
@@ -383,6 +496,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         deviceType: deviceType.trim(),
         description: description.trim(),
         oids: oidPayload.map(o => ({
+          ...o.stored,
           oid: o.oid,
           name: o.name,
           type: o.type,
@@ -390,36 +504,26 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         }))
       };
 
-      let response: Response;
-      if (templateId) {
-        // Update existing template
-        response = await fetchWithAuth(`/snmp/templates/${templateId}`, {
-          method: 'PATCH',
-          body: JSON.stringify(templatePayload)
+      const saveError = t('longTail.snmp.SNMPTemplateEditor.errors.saveTemplate');
+      let savedTemplate: Template;
+      try {
+        savedTemplate = await runAction({
+          request: () => (templateId
+            ? fetchWithAuth(`/snmp/templates/${templateId}`, { method: 'PATCH', body: JSON.stringify(templatePayload) })
+            : fetchWithAuth('/snmp/templates', { method: 'POST', body: JSON.stringify({ ...templatePayload, orgId: newOrg.orgId }) })),
+          errorFallback: saveError,
+          successMessage: t('longTail.snmp.SNMPTemplateEditor.saved', { name: templatePayload.name }),
+          parseSuccess: (body) => normalizeTemplate(asRecord(asRecord(body)?.data) ?? asRecord(body) ?? {})
         });
-      } else {
-        // Create new template
-        response = await fetchWithAuth('/snmp/templates', {
-          method: 'POST',
-          body: JSON.stringify(templatePayload)
-        });
+      } catch (err) {
+        handleActionError(err, saveError);
+        return;
       }
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error ?? errorData.message ?? t('longTail.snmp.SNMPTemplateEditor.errors.saveTemplate'));
-      }
-
-      const result = await response.json();
-      const savedTemplate = normalizeTemplate(result.data ?? result);
-
-      // Update local state
-      if (templateId) {
-        setTemplates(prev => prev.map(t => (t.id === templateId ? savedTemplate : t)));
-      } else {
-        setTemplates(prev => [...prev, savedTemplate]);
-        setTemplateId(savedTemplate.id);
-      }
+      setTemplates(prev => (templateId
+        ? prev.map(entry => (entry.id === templateId ? savedTemplate : entry))
+        : [...prev, savedTemplate]));
+      applyTemplate(savedTemplate);
       onTemplateSaved?.(savedTemplate.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('longTail.snmp.SNMPTemplateEditor.errors.saveTemplate'));
@@ -449,7 +553,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   return (
     <div id="snmp-template-editor" className="space-y-6">
       <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted">
               <Layers className="h-6 w-6 text-muted-foreground" />
@@ -459,12 +563,14 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
               <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.description')}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {templates.length > 0 && (
               <select
                 value={templateId}
-                onChange={e => loadTemplate(e.target.value)}
-                className="h-10 rounded-md border bg-background px-3 text-sm"
+                onChange={e => choose(e.target.value)}
+                disabled={saving}
+                aria-label={t('longTail.snmp.SNMPTemplateEditor.selectTemplate')}
+                className="h-10 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm"
               >
                 <option value="">{t('longTail.snmp.SNMPTemplateEditor.selectTemplate')}</option>
                 {templates.map(t => (
@@ -474,14 +580,17 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                 ))}
               </select>
             )}
-            <button
-              type="button"
-              onClick={handleNewTemplate}
-              className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
-            >
-              <PlusCircle className="h-4 w-4" />
-              {t('longTail.snmp.SNMPTemplateEditor.newTemplate')}
-            </button>
+            {mayWrite && (
+              <button
+                type="button"
+                onClick={() => choose('')}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
+              >
+                <PlusCircle className="h-4 w-4" />
+                {t('longTail.snmp.SNMPTemplateEditor.newTemplate')}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -489,15 +598,45 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
+          {readFailed && (
+            <button type="button" onClick={() => void fetchTemplates()} className="ml-3 underline underline-offset-2">
+              {t('common:actions.retry')}
+            </button>
+          )}
         </div>
       )}
 
+      {readOnly && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3 text-sm" data-testid="snmp-template-read-only">
+          <span>{opened.builtIn ? t('longTail.snmp.SNMPTemplateEditor.builtInReadOnly') : t('longTail.snmp.SNMPTemplateEditor.readOnly')}</span>
+          {mayWrite && (
+            <button type="button" onClick={makeCopy} className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm hover:bg-muted">
+              <Copy className="h-4 w-4" />
+              {t('longTail.snmp.SNMPTemplateEditor.makeCopy')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* While it saves, nothing typed could reach the server any more: every control waits. */}
+      <fieldset disabled={readOnly || saving} className="min-w-0 space-y-6">
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <h3 className="text-lg font-semibold">{t('longTail.snmp.SNMPTemplateEditor.templateDetails')}</h3>
+        {isNew && !readOnly && newOrg.asks && (
+          <div className="mt-4">
+            <NewRecordOrgField
+              org={newOrg}
+              id="snmp-template-org"
+              unsetMessage={orgUnsetHeld ? t('longTail.snmp.SNMPTemplateEditor.needsOrg') : null}
+              selectRef={orgRef}
+            />
+          </div>
+        )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="text-sm font-medium">{t('common:labels.name')}</label>
+            <label htmlFor={`${fieldId}-name`} className="text-sm font-medium">{t('common:labels.name')}</label>
             <input
+              id={`${fieldId}-name`}
               type="text"
               value={name}
               onChange={e => setName(e.target.value)}
@@ -506,8 +645,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
             />
           </div>
           <div>
-            <label className="text-sm font-medium">{t('longTail.snmp.SNMPTemplateEditor.vendor')}</label>
+            <label htmlFor={`${fieldId}-vendor`} className="text-sm font-medium">{t('longTail.snmp.SNMPTemplateEditor.vendor')}</label>
             <input
+              id={`${fieldId}-vendor`}
               type="text"
               value={vendor}
               onChange={e => setVendor(e.target.value)}
@@ -516,8 +656,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
             />
           </div>
           <div>
-            <label className="text-sm font-medium">{t('longTail.snmp.SNMPTemplateEditor.deviceType')}</label>
+            <label htmlFor={`${fieldId}-deviceType`} className="text-sm font-medium">{t('longTail.snmp.SNMPTemplateEditor.deviceType')}</label>
             <input
+              id={`${fieldId}-deviceType`}
               type="text"
               value={deviceType}
               onChange={e => setDeviceType(e.target.value)}
@@ -526,8 +667,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
             />
           </div>
           <div>
-            <label className="text-sm font-medium">{t('common:labels.description')}</label>
+            <label htmlFor={`${fieldId}-description`} className="text-sm font-medium">{t('common:labels.description')}</label>
             <input
+              id={`${fieldId}-description`}
               type="text"
               value={description}
               onChange={e => setDescription(e.target.value)}
@@ -545,14 +687,16 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
             <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.oidListDescription')}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={addOid}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
-            >
-              <PlusCircle className="h-4 w-4" />
-              {t('longTail.snmp.SNMPTemplateEditor.addOid')}
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={addOid}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+              >
+                <PlusCircle className="h-4 w-4" />
+                {t('longTail.snmp.SNMPTemplateEditor.addOid')}
+              </button>
+            )}
           </div>
         </div>
 
@@ -572,7 +716,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                   key={row.id}
                   className={`rounded-md border bg-background p-4 ${hasValidationError ? 'border-destructive/60' : ''}`}
                 >
-                  <div className="grid gap-3 md:grid-cols-4">
+                  <div className="grid gap-3 md:grid-cols-4 2xl:grid-cols-2">
                     <div>
                       <label className="text-xs font-medium text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.oid')}</label>
                       <input
@@ -598,13 +742,15 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                       <select
                         value={row.type}
                         onChange={event => updateOid(row.id, 'type', event.target.value)}
+                        aria-label={t('common:labels.type')}
                         className="mt-2 w-full rounded-md border bg-background px-3 py-2 text-sm"
                       >
-                        <option value="Gauge">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.gauge')}</option>
-                        <option value="Counter64">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.counter64')}</option>
-                        <option value="TimeTicks">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.timeTicks')}</option>
-                        <option value="Integer">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.integer')}</option>
-                        <option value="OctetString">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.octetString')}</option>
+                        {row.storedType !== undefined && !isUsualType(row.storedType) && (
+                          <option value={row.storedType}>{row.storedType || '—'}</option>
+                        )}
+                        {OID_TYPES.map(([value, labelKey]) => (
+                          <option key={value} value={value}>{t(/* i18n-dynamic */ labelKey)}</option>
+                        ))}
                       </select>
                     </div>
                     <div>
@@ -630,20 +776,22 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                           ? (validationWarnings[0] ?? t('longTail.snmp.SNMPTemplateEditor.validated'))
                           : (validation.errors?.[0] ?? t('longTail.snmp.SNMPTemplateEditor.oidValidationFailed'))}
                       </div>
-                    ) : (
+                    ) : readOnly ? null : (
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <AlertCircle className="h-3 w-3" />
                         {t('longTail.snmp.SNMPTemplateEditor.notValidatedYet')}
                       </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => removeOid(row.id)}
-                      className="inline-flex items-center gap-1 text-xs text-red-600"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      {t('common:actions.remove')}
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => removeOid(row.id)}
+                        className="inline-flex items-center gap-1 text-xs text-red-600"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {t('common:actions.remove')}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -651,10 +799,11 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           )}
         </div>
       </div>
+      </fieldset>
 
       <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-start justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <h3 className="text-lg font-semibold">{t('longTail.snmp.SNMPTemplateEditor.oidBrowser')}</h3>
             <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.oidBrowserDescription')}</p>
           </div>
@@ -674,7 +823,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
               type="search"
               value={oidQuery}
               onChange={event => setOidQuery(event.target.value)}
-              placeholder="e.g. 1.3.6.1.2.1.1.3.0 or sysUpTime"
+              placeholder={t('longTail.snmp.SNMPTemplateEditor.placeholders.oidSearch')}
               className="h-10 w-full bg-transparent px-2 text-sm outline-hidden"
             />
           </div>
@@ -697,10 +846,10 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           ) : (
             oidSearchResults.map(result => (
               <div key={`${result.oid}-${result.name}`} className="rounded-md border bg-background px-3 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{result.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{result.oid}</p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium text-foreground">{result.name}</p>
+                    <p className="break-all font-mono text-xs text-muted-foreground">{result.oid}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{result.description || t('longTail.snmp.SNMPTemplateEditor.noDescriptionProvided')}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -712,14 +861,17 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                       <Copy className="h-3 w-3" />
                       {t('common:actions.copy')}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => addOidFromBrowser(result)}
-                      className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
-                    >
-                      <PlusCircle className="h-3 w-3" />
-                      {t('common:actions.add')}
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => addOidFromBrowser(result)}
+                        disabled={saving}
+                        className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
+                      >
+                        <PlusCircle className="h-3 w-3" />
+                        {t('common:actions.add')}
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-2 chart-legend-xs text-muted-foreground">
@@ -730,25 +882,44 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
             ))
           )}
         </div>
+        {!oidSearchLoading && oidSearchTotal > oidSearchResults.length && (
+          <p className="mt-3 text-xs text-muted-foreground" data-testid="snmp-oid-browser-more">
+            {t('longTail.snmp.SNMPTemplateEditor.oidBrowserMore', { shown: oidSearchResults.length, count: oidSearchTotal })}
+          </p>
+        )}
       </div>
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || validating}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-        >
-          {saving || validating ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {validating ? t('longTail.snmp.SNMPTemplateEditor.validatingOids') : t('longTail.snmp.SNMPTemplateEditor.saving')}
-            </>
-          ) : (
-            t('longTail.snmp.SNMPTemplateEditor.saveTemplate')
-          )}
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || validating}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          >
+            {saving || validating ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {validating ? t('longTail.snmp.SNMPTemplateEditor.validatingOids') : t('longTail.snmp.SNMPTemplateEditor.saving')}
+              </>
+            ) : (
+              t('longTail.snmp.SNMPTemplateEditor.saveTemplate')
+            )}
+          </button>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={asked !== null}
+        onClose={keepEditing}
+        onConfirm={discardAndOpen}
+        title={t('longTail.snmp.SNMPTemplateEditor.unsaved.title')}
+        message={name.trim() ? t('longTail.snmp.SNMPTemplateEditor.unsaved.message', { name: name.trim() }) : t('longTail.snmp.SNMPTemplateEditor.unsaved.messageNew')}
+        confirmLabel={t('longTail.snmp.SNMPTemplateEditor.unsaved.discard')}
+        cancelLabel={t('longTail.snmp.SNMPTemplateEditor.unsaved.keep')}
+        variant="warning"
+        confirmDisabled={saving}
+      />
     </div>
   );
 }

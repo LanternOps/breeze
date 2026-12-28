@@ -81,6 +81,8 @@ import { alertSiteScopeByDeviceIds, alertSiteScopeCondition } from '../routes/al
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { mfaGatedToolError } from './aiToolMfaGate';
+import { inToolDbPhase } from './aiToolDbContext';
+import { DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY } from './deploymentSending';
 
 async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly string[]): Promise<void> {
   await Promise.all([...new Set(deviceIds)].map((deviceId) =>
@@ -89,7 +91,7 @@ async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly strin
     })
   ));
 }
-import type { AiTool } from './aiTools';
+import type { AiTool, PreFilingVerdict } from './aiTools';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import {
@@ -198,6 +200,9 @@ import type {
 
 /** `manage_deployments` actions that create or drive a deployment. */
 const DEPLOYMENT_CHANGE_ACTIONS = new Set(['create', 'start', 'pause', 'resume', 'cancel']);
+
+/** The ones that would send work to devices, which nothing does yet. */
+const DEPLOYMENT_SENDING_ACTIONS = new Set(['start', 'resume']);
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -390,6 +395,95 @@ async function resolveDeviceOrg(
 
 function orgWhere(auth: AuthContext, orgIdCol: ReturnType<typeof sql.raw> | any): SQL | undefined {
   return auth.orgCondition(orgIdCol) ?? undefined;
+}
+
+// Deployments have no siteId column — gate site-restricted callers via
+// their member devices (mirrors deniedDeploymentIdsForSiteScope in
+// routes/deployments.ts). Control
+// actions affect ALL member devices, so deny if the deployment includes
+// ANY out-of-site device (fail closed). Unrestricted callers: always false.
+// Batched form: ONE membership query for any number of deployments, so
+// `list` never degenerates into an N+1 for a restricted caller. Returns
+// the subset of `deploymentIds` the caller must not reach; an empty set
+// (and zero queries) for an unrestricted caller.
+async function deniedDeploymentIds(auth: AuthContext, deploymentIds: string[]): Promise<Set<string>> {
+  if (!auth.allowedSiteIds && !auth.allowedDeviceIds) return new Set();
+  if (deploymentIds.length === 0) return new Set();
+  const members = await db.select({
+    deploymentId: deploymentDevices.deploymentId,
+    deviceId: deploymentDevices.deviceId,
+    siteId: devices.siteId,
+  })
+    .from(deploymentDevices)
+    .leftJoin(devices, eq(deploymentDevices.deviceId, devices.id))
+    .where(inArray(deploymentDevices.deploymentId, deploymentIds));
+  const denied = new Set<string>();
+  const seen = new Set<string>();
+  // Three arguments, not two (#6096): the member IS a device, so the
+  // exact-device axis applies — a device-bound run shares its site with
+  // every sibling, and site alone would wave them through. `?? null`
+  // keeps an unresolvable member failing closed for such a run.
+  for (const m of members) {
+    seen.add(m.deploymentId);
+    if (deviceSiteDenied(auth, m.siteId, m.deviceId ?? null)) denied.add(m.deploymentId);
+  }
+  // A deployment with NO member rows produced no evidence either way, so
+  // the denied set stayed empty and it was visible and CONTROLLABLE by a
+  // restricted caller (fail-OPEN). An unattributable resource is denied
+  // to a restricted caller — the same rule the SLA and browser-policy
+  // gates apply to an empty target list.
+  for (const id of deploymentIds) {
+    if (!seen.has(id)) denied.add(id);
+  }
+  return denied;
+}
+
+async function deploymentSiteDenied(auth: AuthContext, deploymentId: string): Promise<boolean> {
+  return (await deniedDeploymentIds(auth, [deploymentId])).has(deploymentId);
+}
+
+/** The refusal (JSON) of an action the caller may not take on any deployment, or null. No read. */
+function deploymentCallerRefusal(action: string, auth: AuthContext): string | null {
+  const mfaError = mfaGatedToolError('manage_deployments', action, auth);
+  if (mfaError) return mfaError;
+
+  // Creating or driving a deployment is an organization-wide change (the
+  // target resolves against the whole org), matching routes/deployments.ts.
+  // Refused for a site- or device-restricted caller before any read.
+  if (DEPLOYMENT_CHANGE_ACTIONS.has(action) && !canMutateOrgWideGovernance(auth)) {
+    return JSON.stringify({ error: SITE_CEILING_WRITE_DENIED_MESSAGE, action });
+  }
+  return null;
+}
+
+/**
+ * `start` and `resume`: whether the caller may reach the deployment, then the
+ * refusal both always give (services/deploymentSending.ts). Writes nothing.
+ */
+async function deploymentSendingRefusal(input: Record<string, unknown>, auth: AuthContext): Promise<string> {
+  if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
+  const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
+  const oc = orgWhere(auth, deployments.orgId);
+  if (oc) conditions.push(oc);
+
+  const [dep] = await db.select({ id: deployments.id }).from(deployments).where(and(...conditions)).limit(1);
+  if (!dep || (await deniedDeploymentIds(auth, [dep.id])).has(dep.id)) {
+    return JSON.stringify({ error: 'Deployment not found or access denied' });
+  }
+  return JSON.stringify(DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY);
+}
+
+/**
+ * `precheckBeforeFiling`: the same answer before a person is asked to approve
+ * a start or resume. The gate passes on only a string, so the code leads it.
+ */
+async function precheckDeploymentSending(input: Record<string, unknown>, auth: AuthContext): Promise<PreFilingVerdict> {
+  const action = input.action as string;
+  if (!DEPLOYMENT_SENDING_ACTIONS.has(action)) return { ok: true };
+  const refusal = JSON.parse(
+    deploymentCallerRefusal(action, auth) ?? await inToolDbPhase(auth, () => deploymentSendingRefusal(input, auth)),
+  ) as { error: string; code?: string };
+  return { ok: false, error: refusal.code ? `${refusal.code}: ${refusal.error}` : refusal.error };
 }
 
 /**
@@ -917,16 +1011,16 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   }
 
   // ============================================
-  // 1. manage_deployments — Staged rollout control
+  // 1. manage_deployments — Generic deployment records
   // ============================================
 
   registerTool({
     tier: 1,
     domain: 'patching',
-    searchHint: 'software deployments: list, get, device status, create, start, pause, resume, cancel',
+    searchHint: 'generic deployment records: list, get, device status, create draft, pause, cancel',
     definition: {
       name: 'manage_deployments',
-      description: 'Manage staged software deployments: list, get details, view per-device status, create, start, pause, resume, or cancel deployments. Actions: list, get, device_status, create, start, pause, resume, cancel.',
+      description: 'Generic deployment records: list, get, device_status, create (draft), pause, cancel. start and resume are not available: nothing is sent to devices. To deploy software use manage_software_deployments.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -949,60 +1043,12 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         required: ['action'],
       },
     },
+    precheckBeforeFiling: precheckDeploymentSending,
     handler: safeHandler('manage_deployments', async (input, auth, context) => {
       const action = input.action as string;
-      const mfaError = mfaGatedToolError('manage_deployments', action, auth);
-      if (mfaError) return mfaError;
-
-      // Creating or driving a deployment is an organization-wide change (the
-      // target resolves against the whole org), matching routes/deployments.ts.
-      // Refused for a site- or device-restricted caller before any read.
-      if (DEPLOYMENT_CHANGE_ACTIONS.has(action) && !canMutateOrgWideGovernance(auth)) {
-        return JSON.stringify({ error: SITE_CEILING_WRITE_DENIED_MESSAGE, action });
-      }
-
-      // Deployments have no siteId column — gate site-restricted callers via
-      // their member devices (mirrors routes/deployments.ts:760-766). Control
-      // actions affect ALL member devices, so deny if the deployment includes
-      // ANY out-of-site device (fail closed). Unrestricted callers: always false.
-      // Batched form: ONE membership query for any number of deployments, so
-      // `list` never degenerates into an N+1 for a restricted caller. Returns
-      // the subset of `deploymentIds` the caller must not reach; an empty set
-      // (and zero queries) for an unrestricted caller.
-      const deniedDeploymentIds = async (deploymentIds: string[]): Promise<Set<string>> => {
-        if (!auth.allowedSiteIds && !auth.allowedDeviceIds) return new Set();
-        if (deploymentIds.length === 0) return new Set();
-        const members = await db.select({
-          deploymentId: deploymentDevices.deploymentId,
-          deviceId: deploymentDevices.deviceId,
-          siteId: devices.siteId,
-        })
-          .from(deploymentDevices)
-          .leftJoin(devices, eq(deploymentDevices.deviceId, devices.id))
-          .where(inArray(deploymentDevices.deploymentId, deploymentIds));
-        const denied = new Set<string>();
-        const seen = new Set<string>();
-        // Three arguments, not two (#6096): the member IS a device, so the
-        // exact-device axis applies — a device-bound run shares its site with
-        // every sibling, and site alone would wave them through. `?? null`
-        // keeps an unresolvable member failing closed for such a run.
-        for (const m of members) {
-          seen.add(m.deploymentId);
-          if (deviceSiteDenied(auth, m.siteId, m.deviceId ?? null)) denied.add(m.deploymentId);
-        }
-        // A deployment with NO member rows produced no evidence either way, so
-        // the denied set stayed empty and it was visible and CONTROLLABLE by a
-        // restricted caller (fail-OPEN). An unattributable resource is denied
-        // to a restricted caller — the same rule the SLA and browser-policy
-        // gates apply to an empty target list.
-        for (const id of deploymentIds) {
-          if (!seen.has(id)) denied.add(id);
-        }
-        return denied;
-      };
-
-      const deploymentSiteDenied = async (deploymentId: string): Promise<boolean> =>
-        (await deniedDeploymentIds([deploymentId])).has(deploymentId);
+      const callerRefusal = deploymentCallerRefusal(action, auth);
+      if (callerRefusal) return callerRefusal;
+      if (DEPLOYMENT_SENDING_ACTIONS.has(action)) return deploymentSendingRefusal(input, auth);
 
       if (action === 'list') {
         const conditions: SQL[] = [];
@@ -1037,7 +1083,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // site-restricted caller must not even see the metadata of a deployment
         // that reaches a device outside their sites (audit §1.1). Batched: one
         // extra query for a restricted caller, zero for an unrestricted one.
-        const denied = await deniedDeploymentIds(rows.map((r) => r.id));
+        const denied = await deniedDeploymentIds(auth, rows.map((r) => r.id));
         const filtered = denied.size > 0 ? rows.filter((r) => !denied.has(r.id)) : rows;
         const visible = filtered.slice(0, limit);
         // Tell the model the page was narrowed, so a short/empty result is not
@@ -1064,7 +1110,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // Same gate the control actions carry: the progress counts below
         // aggregate over EVERY member device, so they are unattributable for a
         // caller who cannot reach all of them (audit §1.1).
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
+        if (await deploymentSiteDenied(auth, dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
 
         // Get progress stats
         const stats = await db.select({
@@ -1178,24 +1224,6 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
-      if (action === 'start') {
-        if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
-        const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
-        const oc = orgWhere(auth, deployments.orgId);
-        if (oc) conditions.push(oc);
-
-        const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
-        if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (!['draft', 'pending'].includes(dep.status)) return JSON.stringify({ error: `Cannot start deployment in ${dep.status} status` });
-
-        await db.update(deployments)
-          .set({ status: 'running', startedAt: new Date() })
-          .where(eq(deployments.id, dep.id));
-
-        return JSON.stringify({ success: true, message: `Deployment "${dep.name}" started` });
-      }
-
       if (action === 'pause') {
         if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
         const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
@@ -1204,26 +1232,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
         if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
+        if (await deploymentSiteDenied(auth, dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
         if (dep.status !== 'running') return JSON.stringify({ error: `Cannot pause deployment in ${dep.status} status` });
 
         await db.update(deployments).set({ status: 'paused' }).where(eq(deployments.id, dep.id));
         return JSON.stringify({ success: true, message: `Deployment "${dep.name}" paused` });
-      }
-
-      if (action === 'resume') {
-        if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
-        const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
-        const oc = orgWhere(auth, deployments.orgId);
-        if (oc) conditions.push(oc);
-
-        const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
-        if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (dep.status !== 'paused') return JSON.stringify({ error: `Cannot resume deployment in ${dep.status} status` });
-
-        await db.update(deployments).set({ status: 'running' }).where(eq(deployments.id, dep.id));
-        return JSON.stringify({ success: true, message: `Deployment "${dep.name}" resumed` });
       }
 
       if (action === 'cancel') {
@@ -1234,7 +1247,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
         if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
+        if (await deploymentSiteDenied(auth, dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
         if (['completed', 'cancelled'].includes(dep.status)) return JSON.stringify({ error: `Cannot cancel deployment in ${dep.status} status` });
 
         await db.update(deployments).set({ status: 'cancelled', completedAt: new Date() }).where(eq(deployments.id, dep.id));

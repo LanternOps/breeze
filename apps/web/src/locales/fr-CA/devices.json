@@ -416,6 +416,7 @@
     "moveDevice": "Déplacer l’appareil"
   },
   "deviceActions": {
+    "lockUnavailable": "Verrouillage impossible : {{reasons}}",
     "moreActions": "Plus d'actions",
     "unavailable": {
       "offline": "L’appareil est hors ligne",
@@ -457,6 +458,12 @@
         "title": "Éteindre l’appareil",
         "message": "Voulez-vous vraiment éteindre {{hostname}} ? L’appareil sera hors ligne et devra être rallumé manuellement.",
         "confirm": "Éteindre"
+      },
+      "lock": {
+        "title": "Verrouiller l'appareil",
+        "message": "Verrouiller l'écran de {{hostname}}? La personne connectée devra saisir à nouveau son mot de passe. Rien n'est fermé.",
+        "messageOffline": "{{hostname}} n'est pas en ligne. L'appareil n'est verrouillé que s'il se reconnecte dans les {{minutes}} minutes; ensuite, le verrouillage expire et n'est jamais exécuté.",
+        "confirm": "Verrouiller"
       },
       "exitMaintenance": {
         "title": "Terminer la maintenance",
@@ -594,10 +601,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Tous les statuts sauf ignorées",
     "failedToFetchAlertHistory": "Impossible de récupérer l’historique des alertes",
+    "from": "Du",
     "loadingAlertHistory": "Historique d’alertes de chargement...",
+    "newestShown": "Les {{count}} alertes les plus récentes sont affichées. Il y en a d’autres.",
+    "noneMatch": "Aucune alerte de cet appareil ne correspond au filtre.",
     "retry": "Réessayer",
     "alertHistory": "Historique des alertes",
+    "showMore": "Afficher plus",
+    "statusFilter": "Statut",
     "to": "à",
     "apply": "Appliquer",
     "clear": "Effacer",
@@ -775,6 +788,7 @@
     "loadingDevices": "Chargement des dispositifs...",
     "deviceComparison": "Comparaison des dispositifs",
     "exportPdf": "Exporter au format PDF",
+    "pdfWindowBlocked": "Le navigateur a bloqué la fenêtre contenant le PDF. Autorisez les fenêtres contextuelles pour ce site, puis exportez à nouveau.",
     "exportCsv": "Exporter au format CSV",
     "linkCopied": "Lien copié",
     "shareLink": "Partager le lien",
@@ -823,16 +837,6 @@
     "deviceCount_other": "{{count}} dispositifs",
     "values": {
       "device": "Dispositif"
-    },
-    "status": {
-      "online": "En ligne",
-      "offline": "Hors ligne",
-      "maintenance": "Maintenance",
-      "decommissioned": "Retiré",
-      "quarantined": "En quarantaine",
-      "updating": "Mise à jour",
-      "pending": "En attente",
-      "unknown": "Inconnu"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -1556,7 +1560,8 @@
     "move": {
       "done": "{{device}} a été déplacé de {{source}} vers {{target}}.",
       "notKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{device}} a été déplacé de {{source}} vers {{target}}. Les groupes sont en cours de relecture.",
-      "inBoth": "{{device}} est maintenant dans {{target}} et toujours dans {{source}} : {{reason}}"
+      "inBoth": "{{device}} est maintenant dans {{target}} et toujours dans {{source}} : {{reason}}",
+      "menuLabel": "Déplacer {{device}} vers un autre groupe"
     },
     "loadingGroupMembership": "Chargement des membres du groupe...",
     "failedToLoadGroupMembership": "Impossible de charger les membres du groupe",
@@ -1626,6 +1631,7 @@
     "deleteGroup2": "Supprimer le groupe",
     "applyPolicyToGroups": "Appliquer la politique aux groupes",
     "policy2": "Politique",
+    "noPolicy": "Aucune politique",
     "selectAPolicy": "Sélectionnez une stratégie",
     "applying": "En postulant...",
     "ownerFilterAll": "Tous les groupes",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Liaison en tant que multi-boot",
     "toGroupThemWhenOnlyOne": "pour les regrouper. Lorsqu’un seul profil est en ligne, les profils associés qui doivent être hors ligne apparaissent sous celui-ci dans la liste des appareils. Chaque appareil reste un terminal entièrement géré avec son propre inventaire et son historique.",
     "profiles": "Profils",
+    "guests_one": "{{count}} invité",
+    "guests_other": "{{count}} invités",
     "unlinkThisDevice": "Déconnectez cet appareil",
     "removeLink": "Supprimer le lien",
     "vmHostTitle": "Hôte de VM + invités",
     "multibootTitle": "Profils de démarrage liés",
+    "confirmUnlink": {
+      "title": "Dissocier cet appareil ?",
+      "host_one": "Cet appareil est l’hôte : tout le groupe est supprimé et {{count}} autre appareil est aussi dissocié. Tous les appareils restent gérés.",
+      "host_other": "Cet appareil est l’hôte : tout le groupe est supprimé et {{count}} autres appareils sont aussi dissociés. Tous les appareils restent gérés.",
+      "last": "Il ne reste qu’un autre appareil dans ce groupe : tout le groupe est supprimé. Les deux appareils restent gérés.",
+      "message_one": "Cet appareil quitte le groupe ; {{count}} autre appareil reste lié. Vous pourrez le lier de nouveau plus tard.",
+      "message_other": "Cet appareil quitte le groupe ; {{count}} autres appareils restent liés. Vous pourrez le lier de nouveau plus tard.",
+      "confirm": "Dissocier"
+    },
     "profile": "Profil",
     "role": "Rôle",
     "roleHost": "Hôte",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Installer",
       "title": "Installer les correctifs en attente",
+      "titleOne": "Installer ce correctif ?",
+      "messageOne": "Installer {{name}} sur cet appareil ? L’appareil peut redémarrer.",
       "message_one": "Mettre en file d’attente l’installation de {{count}} correctif sur cet appareil ? Un redémarrage peut être nécessaire.",
       "message_other": "Mettre en file d’attente l’installation de {{count}} correctifs sur cet appareil ? Un redémarrage peut être nécessaire."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Outrelèvement de politique"
     },
     "recentEvents": "Événements des dernières 24 heures",
+    "newestShown": "Les {{shown}} événements les plus récents sur {{count}} sont affichés.",
     "summary": {
       "activePolicies": "Politiques actives",
       "blocked24h": "Bloqué (24h)",
@@ -2702,6 +2722,8 @@
       "runAs": "Contexte d’exécution",
       "startedAt": "Démarré le"
     },
+    "newestShown": "Les {{count}} exécutions de scripts les plus récentes sont affichées ; les plus anciennes ne figurent pas ici.",
+    "runsOf": "Exécutions de {{name}}",
     "noOutput": "Aucune sortie",
     "output": "Production",
     "queuedExpires": "Expire {{when}}",
@@ -2862,6 +2884,12 @@
       "reopen": "Réouverture"
     },
     "available": "Disponible",
+    "confirm": {
+      "title": "Installer le correctif ?",
+      "one": "Le correctif de {{cve}} est installé sur cet appareil. L’appareil peut redémarrer.",
+      "group_one": "Le correctif pour {{count}} constat dans {{name}} est installé sur cet appareil. L’appareil peut redémarrer.",
+      "group_other": "Les correctifs pour {{count}} constats dans {{name}} sont installés sur cet appareil. L’appareil peut redémarrer."
+    },
     "emptyAll": "Aucune vulnérabilité détectée sur cet appareil.",
     "emptyOpen": "Aucune vulnérabilité ouverte détectée sur cet appareil.",
     "emptyStatus": "Aucune vulnérabilité {{status}} sur cet appareil.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Masquer les constats",
     "knownExploited": "Exploités connus",
     "modal": {
-      "acceptTitle": "Accepter le titre",
+      "acceptTitle": "Accepter le risque de {{cve}}",
       "acceptedUntil": "Accepté jusqu’à",
-      "mitigateTitle": "Atténuer le titre",
+      "mitigateTitle": "Marquer {{cve}} comme atténuée",
       "mitigationNote": "Note d’atténuation",
       "reason": "Raison"
     },
     "noPatchAvailable": "Aucun patch disponible",
+    "noneShown": "Aucune vulnérabilité ne correspond au nombre choisi.",
     "patch": "Correctif",
     "patchAvailable": "Patch disponible",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Moyenne",
       "unknown": "Inconnu"
     },
+    "showAll": "Tout afficher",
     "showFindings": "Afficher les constats",
     "stats": {
       "accepted": "Accepté",
@@ -2910,7 +2940,7 @@
       "patched": "Patché",
       "unknown": "Inconnu"
     },
-    "statusLabel": "Étiquette de statut",
+    "statusLabel": "Statut",
     "table": {
       "actions": "Actions",
       "cve": "CVE",
@@ -2994,6 +3024,10 @@
       "title_other": "Supprimer définitivement {{count}} appareils?"
     },
     "confirmRunAction": "Exécuter {{script}}",
+    "confirmRunOffline_one": "{{count}} appareil est hors ligne et ne l’exécutera que s’il revient en ligne à temps ; ensuite, l’exécution expire.",
+    "confirmRunOffline_other": "{{count}} appareils sont hors ligne et ne l’exécuteront que s’ils reviennent en ligne à temps ; ensuite, l’exécution expire.",
+    "confirmRunOfflineAtLeast_one": "Au moins {{count}} appareil est hors ligne. Un appareil hors ligne ne l’exécutera que s’il revient en ligne à temps ; ensuite, l’exécution expire.",
+    "confirmRunOfflineAtLeast_other": "Au moins {{count}} appareils sont hors ligne. Un appareil hors ligne ne l’exécutera que s’il revient en ligne à temps ; ensuite, l’exécution expire.",
     "confirmRunOrgsUnknown": "{{action}}? Nombre d’appareils : {{total}}. La liste ne les a pas tous affichés; ils peuvent donc appartenir à plusieurs organisations.",
     "confirmScriptRun": "Confirmer l’exécution du script",
     "emptyDescription": "Commencez par ajouter votre premier appareil. L’installateur et la clé d’inscription sont générés automatiquement.",
@@ -3044,10 +3078,6 @@
       "commandSent": "{{action}} envoyé à {{hostname}}",
       "commandCancelled": "{{action}} n’a pas été envoyé à {{hostname}} : commande annulée ({{reason}})",
       "compareNeedsTwo": "La comparaison nécessite au moins 2 appareils avec agent.",
-      "decommissionCancelled": "Retrait annulé",
-      "decommissionFailed": "Échec du retrait",
-      "decommissioned": "Retiré",
-      "decommissioning": "Retrait en cours…",
       "deleteFailed": "Échec de la suppression de {{hostname}}",
       "deviceOnline": "{{hostname}} est maintenant en ligne.",
       "inventoryRefreshRequested": "Actualisation de l'inventaire demandée pour {{hostname}}. Données à jour dans 1–2 minutes.",
@@ -3057,9 +3087,6 @@
       "networkSkipped_one": "1 appareil réseau ignoré — cette action s’applique uniquement aux appareils avec agent.",
       "networkSkipped_other": "{{count}} appareils réseau ignorés — cette action s’applique uniquement aux appareils avec agent.",
       "networkSkipped": "{{count}} appareils réseau ignorés — cette action s’applique uniquement aux appareils avec agent.",
-      "permanentDeleteCancelled": "Suppression permanente annulée",
-      "permanentDeleting": "Suppression permanente de {{hostname}} en cours…",
-      "permanentlyDeleted": "{{hostname}} supprimé définitivement",
       "restored": "Restauré",
       "scriptQueueFailed": "Échec de la mise en file d'attente du script",
       "scriptOutcomeNotKnown": "Le serveur n’a pas répondu; on ne sait donc pas si le script a été mis en file d’attente. La liste des exécutions du script l’indique.",
@@ -3138,7 +3165,7 @@
       "bulkWakeAllBlockedByPolicy": "Aucun réveil envoyé : {{count}} bloqués par la politique Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} n'ont pas pu être vérifiés, réessayez",
       "bulkWakeAllLookupFailed": "Aucun réveil envoyé : {{count}} n'ont pas pu être vérifiés, réessayez",
-      "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera à la reconnexion de l'appareil",
+      "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera si l'appareil se reconnecte avant l'expiration de l'exécution",
       "matchingOrgUnknown": "Impossible de déterminer l’organisation des appareils correspondants. Cochez plutôt les appareils de la page.",
       "matchingBusy": "Une autre action est encore en cours. Réessayez lorsqu’elle sera terminée."
     },
@@ -3206,7 +3233,11 @@
       "nothingToAdd": "Tous les appareils sélectionnés font déjà partie de ce groupe de liaison.",
       "tooMany": "Ajoutez au plus {{max}} appareils à la fois à un groupe de liaison.",
       "addFailed": "Impossible d’ajouter les appareils au groupe de liaison",
+      "linkFailed": "Impossible d'associer les appareils",
+      "selectHostAndGuests": "Sélectionnez au moins deux appareils : un serveur hôte et ses VM invitées.",
       "theHost": "le serveur hôte",
+      "guestsLinked_one": "{{count}} VM invitée associée à {{host}}.",
+      "guestsLinked_other": "{{count}} VM invitées associées à {{host}}.",
       "guestsAdded_one": "{{count}} VM invitée ajoutée sous {{host}}.",
       "guestsAdded_other": "{{count}} VM invitées ajoutées sous {{host}}.",
       "profilesAdded_one": "{{count}} profil de démarrage ajouté au groupe lié.",
@@ -4308,6 +4339,11 @@
     "linkSectionTitle": "Lier à un appareil ou un actif réseau existant",
     "linkDevicePlaceholder": "Sélectionnez un appareil…",
     "linkAssetPlaceholder": "Sélectionnez un actif réseau…",
+    "linkSearchDevices": "Rechercher des appareils",
+    "linkSearchAssets": "Rechercher des actifs réseau",
+    "linkMoreMatches": "{{shown}} sur {{total}} affichés. Lancez une recherche pour réduire la liste.",
+    "linkNoneFound": "Aucun résultat dans cette organisation.",
+    "linkReadFailed": "Impossible de lire la liste.",
     "linkToDevice": "Lier",
     "linkToAsset": "Lier",
     "linkedTo": "Lié à {{name}}",
@@ -4438,11 +4474,16 @@
       "deployKeys": "Clés de déploiement"
     },
     "refresh": "Actualiser",
+    "batchGone_one": "{{count}} des appareils choisis n’attend plus d’attribution.",
+    "batchGone_other": "{{count}} des appareils choisis n’attendent plus d’attribution.",
     "bulkAssign": "Attribuer la sélection ({{count}})",
     "reportedCaption": "Le nom d'hôte, le système d'exploitation, le numéro de série, l'adresse MAC et le modèle sont déclarés par chaque appareil et ne sont pas vérifiés.",
     "loading": "Chargement des appareils…",
     "loadFailed": "Impossible de charger les appareils non attribués.",
     "empty": "Aucun appareil n'attend d'attribution.",
+    "emptyNext": "Un appareil apparaît ici lorsqu'il s'inscrit avec une clé de déploiement. Créez une clé, placez-la dans une image de machine, puis attribuez les appareils qui arrivent.",
+    "emptyNextTechnician": "Un appareil apparaît ici lorsqu'il s'inscrit avec l'une des clés de déploiement de votre partenaire. Un administrateur partenaire complet gère les clés.",
+    "openDeployKeys": "Ouvrir les clés de déploiement",
     "selectAll": "Sélectionner tous les appareils",
     "selectRow": "Sélectionner {{hostname}}",
     "never": "Jamais",
@@ -4474,6 +4515,8 @@
     "usage": "{{active}} clés actives sur {{maxActive}} · {{parked}} appareils en attente sur {{cap}}",
     "loading": "Chargement des clés de déploiement…",
     "loadFailed": "Impossible de charger les clés de déploiement.",
+    "onlyNamed": "Seules les clés nommées « {{name}} » sont affichées.",
+    "showAll": "Afficher toutes les clés",
     "rotatedSuccessor": "Successeur de rotation",
     "neverUsed": "Jamais utilisée",
     "anySource": "Tout réseau",
@@ -6300,6 +6343,7 @@
       "removeFailed": "Impossible de supprimer le lien",
       "vmHostHint": "Pour un hôte de virtualisation et ses machines virtuelles, choisissez plutôt « {{action}} » : les invités s’affichent sous la ligne du serveur hôte dans la liste des appareils et restent des postes entièrement gérés."
     },
+    "waitsWhileOffline": "L’appareil est hors ligne. L’opération ne s’exécute que si l’appareil revient en ligne à temps ; ensuite, elle expire et ne s’exécute jamais.",
     "alertReported": "Alerte signalée",
     "onedrive": {
       "signedIn": "Connecté",

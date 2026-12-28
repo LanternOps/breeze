@@ -110,6 +110,8 @@ type DiscoveryProfileFormProps = {
   /** #7969: loads the devices in a site that may be pinned as the scan agent.
    *  The scan-agent picker is shown only when this is supplied. */
   loadSiteAgents?: (siteId: string) => Promise<ScanAgentOption[]>;
+  /** Whether the form holds something that closing it would lose. */
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 const methodOptions = [
@@ -219,7 +221,8 @@ export default function DiscoveryProfileForm({
   disabled = false,
   error,
   loadMovableAssetCount,
-  loadSiteAgents
+  loadSiteAgents,
+  onDirtyChange
 }: DiscoveryProfileFormProps) {
   const { t } = useTranslation('discovery');
   const uid = useId();
@@ -313,11 +316,26 @@ export default function DiscoveryProfileForm({
       return;
     }
 
-    // Auto-select first site if only one available
-    const autoSiteId = sites.length === 1 ? sites[0].id : '';
-    setFormValues({ ...defaultValues, siteId: autoSiteId });
+    setFormValues(defaultValues);
     setSubnetsText('');
-  }, [initialValues, sites]);
+  }, [initialValues]);
+
+  // The only site there is, is chosen. The list may arrive after the person began to type.
+  const onlySiteId = !initialValues && sites.length === 1 ? sites[0].id : '';
+  useEffect(() => {
+    if (onlySiteId) setFormValues(prev => (prev.siteId ? prev : { ...prev, siteId: onlySiteId }));
+  }, [onlySiteId]);
+
+  const start = initialValues
+    ? { ...initialValues, alertSettings: initialValues.alertSettings ?? defaultAlertSettings }
+    : { ...defaultValues, siteId: formValues.siteId === onlySiteId ? onlySiteId : '' };
+  const dirty = moveAssets
+    || subnetsText !== start.subnets.join('\n')
+    || JSON.stringify(formValues) !== JSON.stringify(start);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   const setSnmp = (change: Partial<SnmpSettings>) => {
     setSecretErrors({});

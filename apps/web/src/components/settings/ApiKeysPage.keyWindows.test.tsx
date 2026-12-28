@@ -1,6 +1,6 @@
 /** The window of a new key, and who created a key. */
-import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { i18n, loadLocale } from '@/lib/i18n';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({
@@ -130,6 +130,20 @@ describe('who created a key', () => {
     open();
     await waitFor(() => expect(screen.getByTestId('api-key-creator')).toHaveTextContent('Pat Example'));
     expect(userReads()).toHaveLength(1);
+  });
+
+  it('writes the dates of a key like every other date, and its state in words', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      await renderPage('me');
+      fireEvent.click(screen.getByRole('button', { name: 'Anzeigen' }));
+      const window = within(screen.getByRole('dialog'));
+      expect(window.getByText('1.9.2026')).toBeInTheDocument();
+      expect(window.getByText('Aktiv')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('says "You" for a key of the person, without a read', async () => {
