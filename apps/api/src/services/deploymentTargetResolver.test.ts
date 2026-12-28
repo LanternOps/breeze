@@ -392,7 +392,7 @@ describe('resolveDeploymentTargets', () => {
       });
 
       expect(result).toEqual([DEVICE_ID_1, DEVICE_ID_2]);
-      expect(mockEvaluateFilter).toHaveBeenCalledWith(filterCondition, { orgId: ORG_ID });
+      expect(mockEvaluateFilter).toHaveBeenCalledWith(filterCondition, { orgId: ORG_ID, machineSoftwareOnly: true });
     });
 
     it('returns empty array when filter is undefined', async () => {
@@ -605,7 +605,7 @@ describe('resolveDeploymentTargets', () => {
       });
 
       expect(result).toEqual([DEVICE_ID_1]);
-      expect(mockEvaluateFilter).toHaveBeenCalledWith(filterCondition, { orgId: ORG_ID });
+      expect(mockEvaluateFilter).toHaveBeenCalledWith(filterCondition, { orgId: ORG_ID, machineSoftwareOnly: true });
       expect(mockWriteAuditEvent).not.toHaveBeenCalled();
     });
   });
@@ -684,7 +684,7 @@ describe('resolveDeploymentTargets', () => {
 
       expect(mockEvaluateFilter).toHaveBeenCalledWith(
         expect.anything(),
-        { orgId: ORG_ID_2 },
+        { orgId: ORG_ID_2, machineSoftwareOnly: true },
       );
     });
   });
