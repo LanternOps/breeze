@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import OrgTicketsTab from './OrgTicketsTab';
 import type { OrgFetch } from './orgRecordFetch';
+import { encodeListFilter } from '@/components/shared/list/listFilterCodec';
+import { useOrgStore } from '@/stores/orgStore';
 import type { TicketSummary } from '../../tickets/ticketConfig';
 
 const navigateTo = vi.fn();
@@ -17,6 +19,12 @@ vi.mock('@/lib/ticketConfigApi', async (importOriginal) => {
   return { ...actual, fetchTicketConfig: vi.fn().mockResolvedValue(null) };
 });
 
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('@/stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/stores/auth')>()), fetchWithAuth }));
+
+const CATEGORY = '33333333-2222-4333-8444-555566667777';
+const PERSON = '44444444-2222-4333-8444-555566667777';
+const DEVICE = '55555555-2222-4333-8444-555566667777';
 const ORG_ID = 'org-record-1';
 const OTHER_ORG_ID = 'org-record-2';
 
@@ -53,7 +61,118 @@ const lastQuery = (orgFetch: OrgFetch) =>
   new URLSearchParams(String((orgFetch as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0]).split('?')[1]);
 
 describe('OrgTicketsTab', () => {
-  beforeEach(() => window.history.replaceState(null, '', '/organizations/o1#tickets'));
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/organizations/o1#tickets');
+    useOrgStore.setState({ currentOrgId: ORG_ID } as never);
+    fetchWithAuth.mockReset();
+    fetchWithAuth.mockImplementation(async (path: string) =>
+      path === '/ticket-categories' ? json({ data: [{ id: CATEGORY, name: 'Hardware' }] }) : path === '/users' ? json({ data: [{ id: PERSON, name: 'Tess Tech', email: 't@example.com' }] }) : json({}, 404));
+  });
+
+  describe('filters', () => {
+    const serve = () => vi.fn(async () => json({ data: [ticket()], pagination: { total: 1 } })) as unknown as OrgFetch;
+    const eq = (field: string, value: unknown) => ({ field, operator: 'equals' as const, value: value as string });
+    const at = (tail: string, ...conditions: ReturnType<typeof eq>[]) => {
+      const filters = encodeListFilter({ operator: 'AND', conditions });
+      window.history.replaceState(null, '', `/organizations/o1#tickets&tickets.filters=${encodeURIComponent(filters!)}${tail}`);
+    };
+    const calls = (f: OrgFetch) => (f as unknown as ReturnType<typeof vi.fn>).mock.calls;
+
+    it('asks the server for the priority, category and assignee the address names, in one request', async () => {
+      at('&tickets.status=closed', eq('priority', 'urgent'), eq('category', CATEGORY), eq('assignee', PERSON));
+      const orgFetch = serve();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Printer is down');
+      expect(calls(orgFetch)).toHaveLength(1);
+      const query = lastQuery(orgFetch);
+      expect(Object.fromEntries(query)).toMatchObject({ statusGroup: 'closed', priority: 'urgent', categoryId: CATEGORY, assignee: PERSON, page: '1' });
+      expect(await screen.findByText(/Hardware/)).toBeInTheDocument();
+      expect(await screen.findByText(/Tess Tech/)).toBeInTheDocument();
+    });
+
+    it('a filter chosen here goes to the address, asks from the first page, and stands after a reload', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#tickets&tickets.page=2');
+      const orgFetch = vi.fn(async () => json({ data: [ticket()], pagination: { total: 137 } })) as unknown as OrgFetch;
+      const { unmount } = render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Printer is down');
+      await userEvent.click(screen.getByTestId('tickets-filter-bar-quick-unreadReplies'));
+      await waitFor(() => expect(lastQuery(orgFetch).get('unreadReplies')).toBe('true'));
+      expect(lastQuery(orgFetch).get('page')).toBe('1');
+      expect(window.location.hash).toMatch(/^#tickets&/);
+      unmount();
+      const again = serve();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={again} />);
+      await screen.findByText('Printer is down');
+      expect(calls(again)).toHaveLength(1);
+      expect(lastQuery(again).get('unreadReplies')).toBe('true');
+    });
+
+    it('under All every status can be asked for', async () => {
+      at('&tickets.status=all', eq('status', 'resolved'));
+      const orgFetch = serve();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Printer is down');
+      expect(lastQuery(orgFetch).get('status')).toBe('resolved');
+      expect(lastQuery(orgFetch).get('statusGroup')).toBeNull();
+      expect(lastQuery(orgFetch).get('deleted')).toBeNull();
+    });
+
+    it('a status the chosen tab does not list holds the list and can be taken away', async () => {
+      at('', eq('status', 'resolved'), eq('priority', 'high'));
+      const orgFetch = serve();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      const remove = await screen.findByTestId('tickets-status-held-remove');
+      expect(calls(orgFetch)).toHaveLength(0);
+      await userEvent.click(remove);
+      await screen.findByText('Printer is down');
+      expect(lastQuery(orgFetch).get('status')).toBeNull();
+      expect(lastQuery(orgFetch).get('priority')).toBe('high');
+    });
+
+    it('a filter that cannot be read shows no tickets until it is cleared', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#tickets&tickets.filters=nonsense');
+      const orgFetch = serve();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await userEvent.click(await screen.findByTestId('org-tickets-filter-held-clear'));
+      await screen.findByText('Printer is down');
+      expect(calls(orgFetch)).toHaveLength(1);
+    });
+
+    it('sorts, shows merged tickets, and keeps both in the address', async () => {
+      const orgFetch = serve();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Printer is down');
+      // The order each tab has by itself is the one the select shows.
+      expect(screen.getByTestId('ticket-sort')).toHaveValue('triage');
+      await userEvent.click(screen.getByTestId('org-tickets-tab-closed'));
+      expect(screen.getByTestId('ticket-sort')).toHaveValue('newest');
+      await waitFor(() => expect(lastQuery(orgFetch).get('sort')).toBe('newest'));
+      await userEvent.selectOptions(screen.getByTestId('ticket-sort'), 'updated');
+      await waitFor(() => expect(lastQuery(orgFetch).get('sort')).toBe('updated'));
+      await userEvent.click(screen.getByTestId('ticket-list-show-merged'));
+      await waitFor(() => expect(lastQuery(orgFetch).get('showMerged')).toBe('true'));
+      expect(window.location.hash).toContain('tickets.sort=updated');
+      expect(window.location.hash).toContain('tickets.merged=1');
+    });
+
+    it.each([[ORG_ID, true], [OTHER_ORG_ID, false]])('offers devices only when the device list is of this organization (%s chosen at the top)', async (chosen, offered) => {
+      useOrgStore.setState({ currentOrgId: chosen } as never);
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={serve()} />);
+      await screen.findByText('Printer is down');
+      await userEvent.click(screen.getByTestId('tickets-filter-bar-add'));
+      expect(await screen.findByTestId('tickets-filter-bar-field-priority')).toBeInTheDocument();
+      expect(screen.queryByTestId('tickets-filter-bar-field-device') !== null).toBe(offered);
+    });
+
+    it('a device the address names is asked for whichever organization is chosen at the top', async () => {
+      useOrgStore.setState({ currentOrgId: OTHER_ORG_ID } as never);
+      at('', eq('device', DEVICE));
+      const orgFetch = serve();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Printer is down');
+      expect(lastQuery(orgFetch).get('deviceId')).toBe(DEVICE);
+    });
+  });
 
   describe('more tickets than one page', () => {
     const paged = () =>
@@ -100,8 +219,8 @@ describe('OrgTicketsTab', () => {
     const { unmount } = render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
     await screen.findByText('Printer is down');
     await userEvent.click(screen.getByTestId('org-tickets-tab-closed'));
-    fireEvent.change(screen.getByTestId('org-tickets-search'), { target: { value: 'printer' } });
-    fireEvent.keyDown(screen.getByTestId('org-tickets-search'), { key: 'Enter' });
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'printer' } });
+    fireEvent.keyDown(screen.getByTestId('tickets-search-input'), { key: 'Enter' });
     await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('printer'));
     expect(lastQuery(orgFetch).get('statusGroup')).toBe('closed');
     unmount();
@@ -109,7 +228,7 @@ describe('OrgTicketsTab', () => {
     const again = vi.fn(async () => json({ data: [ticket()], pagination: { total: 1 } })) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={again} />);
     await screen.findByText('Printer is down');
-    expect(screen.getByTestId('org-tickets-search')).toHaveValue('printer');
+    expect(screen.getByTestId('tickets-search-input')).toHaveValue('printer');
     expect(screen.getByTestId('org-tickets-tab-closed')).toHaveAttribute('aria-selected', 'true');
     // Read once, with both: not first without them.
     expect((again as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
@@ -122,7 +241,7 @@ describe('OrgTicketsTab', () => {
     ) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
     await screen.findByText('Printer is down');
-    const box = screen.getByTestId('org-tickets-search');
+    const box = screen.getByTestId('tickets-search-input');
     fireEvent.change(box, { target: { value: 'printer ' } });
     await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('printer'));
     expect(box).toHaveValue('printer ');
@@ -137,10 +256,9 @@ describe('OrgTicketsTab', () => {
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
     await screen.findByText('Printer is down');
     expect(lastQuery(orgFetch).get('search')).toBe('a'.repeat(200));
-    const box = screen.getByTestId('org-tickets-search');
+    const box = screen.getByTestId('tickets-search-input');
     // What stands in the box is what was searched.
     expect(box).toHaveValue('a'.repeat(200));
-    expect(box).toHaveAttribute('maxlength', '200');
     fireEvent.change(box, { target: { value: 'b'.repeat(230) } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('b'.repeat(200)));

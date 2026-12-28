@@ -1,14 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
+import { fetchWithAuth } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
+import FieldHeldState from '../../tickets/FieldHeldState';
+import TicketFilterBar, { type TicketFilterBarProps } from '../../tickets/TicketFilterBar';
 import TicketQueueList from '../../tickets/TicketQueueList';
+import { heldFilterField, normalizeTicketFilter, ticketFilterSupports, ticketListQuery, withoutField } from '../../tickets/ticketFilterQuery';
+import { isTicketSort, type TicketSort } from '../../tickets/ticketsPageHash';
 import type { TicketSummary } from '../../tickets/ticketConfig';
 import { usePermissions } from '@/lib/permissions';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
-import { SearchBox } from '../../shared/filter/SearchBox';
+import { isGroup } from '../../shared/filter/filterGroup';
+import type { FilterSupports } from '../../shared/filter/types';
+import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
+import { useListFilterHash } from '../../shared/filter/useListFilterHash';
+import { StateRegion } from '../../shared/states/StateRegion';
 import { lastPage, ListPager } from '../../shared/list/ListPager';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 
@@ -20,20 +30,42 @@ export interface OrgTicketsTabProps {
 type StatusTab = 'open' | 'all' | 'closed';
 const STATUS_TABS: readonly StatusTab[] = ['open', 'all', 'closed'] as const;
 
-// Mirrors `tabQuery` in TicketsPage.tsx, collapsed to the three groupings this
-// embedded queue offers (the full page's mine/unassigned/breaching splits
-// don't make sense scoped to a single org's ticket count).
-function tabQuery(tab: StatusTab): string {
-  switch (tab) {
-    case 'open': return 'statusGroup=open';
-    case 'closed': return 'statusGroup=closed&sort=newest';
-    case 'all': return 'sort=newest';
-  }
-}
+/** `All` takes every status, as the archived queue does: the one tab of the Tickets page without a status of its own. */
+const FILTER_TAB = { open: 'open', closed: 'closed', all: 'archived' } as const;
+/** The order a tab has until another is chosen. */
+const OWN_SORT: Record<StatusTab, TicketSort> = { open: 'triage', closed: 'newest', all: 'newest' };
 
 const PAGE_SIZE = 50;
 /** `listTicketsQuerySchema` refuses a longer search. */
 const SEARCH_MAX = 200;
+/** The list waits this long after the last key of a search. */
+const SEARCH_WAIT_MS = 300;
+
+/** Who and what the tickets can be filtered by, by name. What cannot be read is not offered. */
+function useFilterNames(mayReadUsers: boolean): Pick<TicketFilterBarProps, 'categories' | 'assignees'> {
+  const [categories, setCategories] = useState<TicketFilterBarProps['categories']>([]);
+  const [assignees, setAssignees] = useState<TicketFilterBarProps['assignees']>(null);
+  useEffect(() => {
+    let current = true;
+    // Both are of the caller's own team, not of one organization, so neither is pinned.
+    const read = async <T,>(path: string, set: (rows: T[]) => void) => {
+      try {
+        const res = await fetchWithAuth(path);
+        if (!res.ok) return;
+        const body = (await res.json()) as { data?: unknown };
+        if (current && Array.isArray(body?.data)) set(body.data as T[]);
+      } catch (err) {
+        console.warn(`[OrgTicketsTab] ${path} could not be read; its filter is not offered`, err);
+      }
+    };
+    void read('/ticket-categories', setCategories);
+    if (mayReadUsers) void read('/users', setAssignees);
+    return () => {
+      current = false;
+    };
+  }, [mayReadUsers]);
+  return { categories, assignees };
+}
 
 /** `'failed'` = a genuine load error (network/non-2xx other than 403);
  *  `'forbidden'` = the caller lacks `tickets:read` for this org — retrying
@@ -57,12 +89,49 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
   const { t } = useTranslation('organizations');
   // In the address, so a reload and a copied link show the same tickets.
   const [statusParam, setStatusParam] = useHashParam('tickets.status');
-  const [searchParam, setSearch] = useHashParam('tickets.q');
-  const search = searchParam.slice(0, SEARCH_MAX);
+  const [sortParam, setSortParam] = useHashParam('tickets.sort');
+  const [mergedParam, setMergedParam] = useHashParam('tickets.merged');
+  const showMerged = mergedParam === '1';
   const [pageParam, setPageParam] = useHashParam('tickets.page');
   const tab: StatusTab = STATUS_TABS.find((id) => id === statusParam) ?? 'open';
   const page = pageFromHash(pageParam);
   const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
+  const sort = isTicketSort(sortParam) ? sortParam : OWN_SORT[tab];
+
+  const { can } = usePermissions();
+  const { categories, assignees } = useFilterNames(can('users', 'read'));
+  // One rule for what the bar offers and what the list is asked for.
+  const supports = useMemo(() => ticketFilterSupports(t, FILTER_TAB[tab]), [t, tab]);
+  const hash = useListFilterHash({ hashPrefix: 'tickets', supports });
+  const { ready, held, setSearch, setFilter, clearFilters } = hash;
+  const filter = useMemo(() => normalizeTicketFilter(hash.filter), [hash.filter]);
+  const heldField = held && filter ? heldFilterField(filter, supports) : undefined;
+  const search = hash.search.slice(0, SEARCH_MAX);
+  const bar = useMemo(
+    () => ({ ...hash, filter, search, setSearch: (next: string) => setSearch(next.slice(0, SEARCH_MAX)) }),
+    [hash, filter, search, setSearch],
+  );
+  // The device picker lists the devices of the organization chosen at the top, so it is offered for that one only.
+  const devicesAreOurs = useOrgStore((s) => s.currentOrgId === orgId);
+  const offers = useMemo<FilterSupports>(() => {
+    const devicesOf = (group: typeof filter) => group?.conditions.filter((c) => !isGroup(c) && c.field === 'device').length ?? 0;
+    // One that a link brought stays.
+    return (next) => (!devicesAreOurs && devicesOf(next) > devicesOf(filter) ? { ok: false, unsupported: [{ path: [], reason: '' }] } : supports(next));
+  }, [supports, devicesAreOurs, filter]);
+
+  // The search the list was asked for; null until the address has been read.
+  const [asked, setAsked] = useState<string | null>(null);
+  const wanted = search.trim();
+  useEffect(() => {
+    if (!ready) return undefined;
+    if (asked === null || wanted === '') {
+      setAsked(wanted);
+      return undefined;
+    }
+    const timer = setTimeout(() => setAsked(wanted), SEARCH_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [ready, wanted, asked === null]);
+
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,12 +140,16 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
   const ticketsLatest = useLatest<LoadOutcome>();
 
   const load = useCallback(async () => {
+    // Nothing is read without a filter that cannot be asked for: its tickets would be others.
+    if (asked === null || held) return;
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams(tabQuery(tab));
+    const params = new URLSearchParams(ticketListQuery({ tab: tab === 'all' ? 'open' : tab, filter, search: asked, sort, showMerged, siteId: undefined }));
+    if (tab === 'all') params.delete('statusGroup');
+    // The endpoint's own order; the closed tab's query names another.
+    if (sort === 'triage') params.delete('sort');
     params.set('limit', String(PAGE_SIZE));
     params.set('page', String(page));
-    if (search.trim()) params.set('search', search.trim());
     // The `.catch` is chained INSIDE the promise handed to `run` — not after
     // it — so a rejection from an already-superseded request (e.g. the user
     // flipped tabs again while this one was still in flight) is caught before
@@ -108,7 +181,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
       setTotal(result.total);
     }
     setLoading(false);
-  }, [orgFetch, tab, search, page, setPage, ticketsLatest]);
+  }, [orgFetch, tab, filter, asked, held, sort, showMerged, page, setPage, ticketsLatest]);
 
   useEffect(() => {
     void load();
@@ -124,7 +197,6 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
     };
   }, []);
 
-  const { can } = usePermissions();
   const newTicketHref = `/tickets/new#orgId=${encodeURIComponent(orgId)}`;
   // Other rows: the page before them says nothing about these.
   const show = (set: (next: string) => void, next: string) => {
@@ -159,15 +231,6 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
             </button>
           ))}
         </div>
-        <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:ml-auto sm:w-64">
-          <SearchBox
-            value={search}
-            onChange={(next) => show(setSearch, next)}
-            scope={t('tickets:ticketsPage.searchPlaceholder')}
-            maxLength={SEARCH_MAX}
-            testId="org-tickets-search"
-          />
-        </div>
         {can('tickets', 'write') && <a
           href={newTicketHref}
           data-testid="org-tickets-new"
@@ -177,7 +240,26 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
         </a>}
       </div>
 
-      {error === 'forbidden' ? (
+      <TicketFilterBar
+        state={bar}
+        supports={offers}
+        tab={FILTER_TAB[tab]}
+        categories={categories}
+        assignees={assignees}
+        tickets={tickets}
+        config={config}
+        sort={sort}
+        onSort={(next) => show(setSortParam, next === OWN_SORT[tab] ? '' : next)}
+        showMerged={showMerged}
+        onShowMerged={(next) => show(setMergedParam, next ? '1' : '')}
+      />
+
+      <StateRegion label={t('orgRecord.tabs.tickets')}>
+      {heldField ? (
+        <FieldHeldState field={heldField} onRemove={() => setFilter(withoutField(filter!, heldField))} />
+      ) : held ? (
+        <UnreadableFilterState onClear={clearFilters} testId="org-tickets-filter-held" />
+      ) : error === 'forbidden' ? (
         <div className="rounded-lg border px-4 py-8 text-center" data-testid="org-tickets-forbidden">
           <p className="text-sm text-muted-foreground">{t('orgRecord.tickets.forbidden')}</p>
         </div>
@@ -201,7 +283,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
             loading={loading}
             config={config}
             hideOrg
-            onClearFilters={search.trim() ? () => show(setSearch, '') : undefined}
+            onClearFilters={wanted || filter ? clearFilters : undefined}
           />
           {total !== null && total > PAGE_SIZE && (
             <div className="border-t px-4 py-2">
@@ -220,6 +302,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
           )}
         </div>
       )}
+      </StateRegion>
     </div>
   );
 }
