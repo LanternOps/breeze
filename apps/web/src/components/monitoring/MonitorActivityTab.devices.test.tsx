@@ -126,7 +126,8 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
 
   /** The device ids that Run script hands to its dialog. */
   const runScriptOnAll = async () => {
-    const all = within(screen.getByTestId('monitor-devices-list-table')).getByRole('checkbox', { name: 'Select all on this page' });
+    // Ticks come once it is known whose the devices are.
+    const all = await within(screen.getByTestId('monitor-devices-list-table')).findByRole('checkbox', { name: 'Select all on this page' });
     if (!(all as HTMLInputElement).checked) fireEvent.click(all);
     fireEvent.click(await screen.findByRole('button', { name: /run script/i }));
     await waitFor(() => expect(h.scriptTargets).toHaveBeenCalled());
