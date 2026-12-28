@@ -26,8 +26,10 @@ import {
  * that a new TIER1_ACTIONS entry on a Tier-3 tool really is a pure read.
  */
 const RUN_DIRECTLY: Record<string, string[]> = {
-  execute_command: ['event_logs_list', 'file_list', 'list_processes'],
+  execute_command: ['event_logs_list', 'file_list', 'list_processes', 'list_services'],
   manage_browser_policy: ['list'],
+  // Breeze's own catalogue of monitor kinds: no tenant data.
+  manage_monitor_definitions: ['describe'],
   manage_services: ['list'],
   manage_software_policy: ['get', 'list'],
   security_scan: ['vulnerabilities'],

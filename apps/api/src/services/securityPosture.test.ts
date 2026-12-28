@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { computeTrendPoint, scoreAvHealth, scoreEncryption, scorePasswordPolicy } from './securityPosture';
+import { computeTrendPoint, scoreAvHealth, scoreEncryption, scorePasswordPolicy, scorePatchCompliance } from './securityPosture';
 
 function deviceInputWithEncryption(encryptionStatus: string | null, encryptionDetails: unknown = null) {
   return {
@@ -20,6 +20,7 @@ function deviceInputWithEncryption(encryptionStatus: string | null, encryptionDe
       localAdminSummary: null,
       passwordPolicySummary: null
     },
+    patchScanned: false,
     patchStats: { totalCriticalAndImportant: 0, installedCriticalAndImportant: 0 },
     activeThreats: 0,
     portStats: { listeningPortCount: 0, riskyPortCount: 0 }
@@ -71,6 +72,24 @@ describe('scoreEncryption', () => {
       deviceInputWithEncryption('unencrypted', { volumes: [{ protected: true }, { protected: true }] }) as never
     );
     expect(result.score).toBe(100);
+  });
+});
+
+// The rule of the patch compliance numbers: a device that sent a scan is measured.
+describe('scorePatchCompliance', () => {
+  const input = (patchScanned: boolean, total = 0, installed = 0) => ({
+    ...deviceInputWithEncryption(null), patchScanned,
+    patchStats: { totalCriticalAndImportant: total, installedCriticalAndImportant: installed },
+  }) as never;
+
+  it('counts a scanned device without critical or important patches as measured', () => {
+    expect(scorePatchCompliance(input(true))).toMatchObject({ score: 100 });
+    expect(scorePatchCompliance(input(true)).dataGap).toBeUndefined();
+  });
+
+  it('has no data only when the device never sent a scan', () => {
+    expect(scorePatchCompliance(input(false))).toMatchObject({ score: 100, dataGap: expect.any(String) });
+    expect(scorePatchCompliance(input(true, 4, 1))).toMatchObject({ score: 25 });
   });
 });
 

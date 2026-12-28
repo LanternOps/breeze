@@ -323,7 +323,7 @@ describe('REST incident doors, device-bound caller (real Postgres)', () => {
       expect(list.pagination.total).toBe(2);
       const row = list.data.find((r: any) => r.id === m.id);
       expect(row.affectedDevices).toEqual([w.dL]);
-      expectBoundTimeline(m, row.timeline);
+      expect(row).not.toHaveProperty('timeline');
 
       const feed = await (await call(w.rest[who], 'GET', '/feed?kind=tracked&limit=100')).json();
       expect(feed.data.map((r: any) => r.trackedIncidentId).sort()).toEqual([listed, m.id].sort());
@@ -332,7 +332,7 @@ describe('REST incident doors, device-bound caller (real Postgres)', () => {
 
       const detail = await (await call(w.rest[who], 'GET', `/${m.id}`)).json();
       expect(detail.incident.affectedDevices).toEqual([w.dL]);
-      expectBoundTimeline(m, detail.incident.timeline);
+      expect(detail.incident).not.toHaveProperty('timeline');
       expectBoundTimeline(m, detail.timeline);
       expect(detail.actions.map((a: any) => a.description).sort()).toEqual(LISTED_ACTIONS);
       expect(detail.evidence).toHaveLength(1);

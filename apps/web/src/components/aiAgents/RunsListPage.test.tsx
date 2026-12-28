@@ -48,6 +48,7 @@ const RUN_1 = {
   profile: 'full' as const,
   runVerdict: 'remediated' as const,
   queuedAt: '2026-08-20T10:00:00.000Z',
+  startedAt: '2026-08-20T10:01:00.000Z' as string | null,
   finishedAt: '2026-08-20T10:05:00.000Z',
   costCents: 42,
   findingsToReview: 0,
@@ -67,6 +68,7 @@ const RUN_2 = {
   profile: 'full' as const,
   runVerdict: null,
   queuedAt: '2026-08-19T10:00:00.000Z',
+  startedAt: '2026-08-19T10:00:30.000Z' as string | null,
   finishedAt: null,
   costCents: 0,
   findingsToReview: 0,
@@ -105,6 +107,8 @@ beforeEach(() => {
   mockCurrentOrgId = 'org-1';
   mockAllOrgs = false;
   localStorage.clear();
+  // The filters live in the address.
+  window.history.pushState({}, '', '/');
 });
 
 describe('RunsListPage', () => {
@@ -356,7 +360,7 @@ describe('RunsListPage columns', () => {
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     const time = screen.getByTestId('runs-list-row-run-1').querySelector('time');
     expect(time).not.toBeNull();
-    expect(time).toHaveAttribute('dateTime', RUN_1.queuedAt);
+    expect(time).toHaveAttribute('dateTime', RUN_1.startedAt);
     const title = time!.getAttribute('title');
     expect(title).toBeTruthy();
     // Review finding #4: `<time>` maps to the ARIA `generic` role, which
@@ -369,16 +373,30 @@ describe('RunsListPage columns', () => {
     expect(srOnly).not.toBeNull();
     expect(srOnly!.textContent).toContain(title);
     // The visible text is relative, not the raw ISO timestamp.
-    expect(time!.textContent).not.toBe(RUN_1.queuedAt);
+    expect(time!.textContent).not.toBe(RUN_1.startedAt);
   });
 
-  it('computes Duration from queuedAt to finishedAt for a finished run', async () => {
-    const run = { ...RUN_1, queuedAt: '2026-08-20T10:00:00.000Z', finishedAt: '2026-08-20T10:05:12.000Z' };
+  it('computes Duration from the start, not from the time in the queue', async () => {
+    const run = {
+      ...RUN_1,
+      queuedAt: '2026-08-20T09:00:00.000Z',
+      startedAt: '2026-08-20T10:00:00.000Z',
+      finishedAt: '2026-08-20T10:05:12.000Z',
+    };
     mockEndpoints({ runs: [run] });
     render(<RunsListPage />);
 
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     expect(screen.getByTestId('runs-list-row-run-1')).toHaveTextContent('5m 12s');
+  });
+
+  it('says that a queued run has not started, instead of showing when it was queued', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'queued', startedAt: null, finishedAt: null }] });
+    render(<RunsListPage />);
+
+    const row = await screen.findByTestId('runs-list-row-run-1');
+    expect(row).toHaveTextContent('Not started');
+    expect(row.querySelector('time')).toBeNull();
   });
 
   it('shows a Duration column header even for a run that has not finished', async () => {
@@ -1217,5 +1235,127 @@ describe('RunsListPage stop control', () => {
     render(<RunsListPage />);
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     expect(within(screen.getByTestId('runs-list-verdict-run-1')).getByText('No action needed')).toBeInTheDocument();
+  });
+});
+
+describe('RunsListPage filters in the address', () => {
+  beforeEach(() => window.history.pushState({}, '', '/ai-agents/runs'));
+  afterEach(() => window.history.pushState({}, '', '/'));
+
+  it('writes the chosen agent and status to the address and takes them out on clear', async () => {
+    mockEndpoints();
+    render(<RunsListPage />);
+    await screen.findByRole('option', { name: 'Triage' });
+    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: 'a1' } });
+    expect(window.location.hash).toBe('#agent=a1');
+    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
+    expect(window.location.hash).toBe('#agent=a1&status=failed');
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      (url as string).includes('agentId=a1') && (url as string).includes('status=failed'))).toBe(true));
+    fireEvent.click(await screen.findByTestId('runs-list-clear-filters'));
+    expect(window.location.hash).toBe('');
+  });
+
+  it('opens with the status of the address and follows it', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#status=failed');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-status')).toHaveValue('failed'));
+    const firstRuns = fetchMock.mock.calls.find(([url]) => (url as string).startsWith('/ai/agents/runs'));
+    expect(firstRuns?.[0]).toContain('status=failed');
+
+    window.history.pushState({}, '', '/ai-agents/runs#status=nonsense');
+    fireEvent(window, new Event('hashchange'));
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-status')).toHaveValue(''));
+  });
+
+  it('keeps the status when an unknown agent is dropped', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&status=failed');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(window.location.hash).toBe('#status=failed'));
+    expect(screen.getByTestId('runs-list-filter-status')).toHaveValue('failed');
+  });
+
+  it('drops the old ?agentId= once the filter is changed here', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs?agentId=a1');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: '' } });
+    expect(window.location.search).toBe('');
+  });
+});
+
+describe('RunsListPage failed reads', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    window.history.pushState({}, '', '/');
+  });
+  const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+
+  it('says that a live update failed, keeps the rows, and stops saying so after the next good one', async () => {
+    vi.useFakeTimers();
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'running' as const }] });
+    render(<RunsListPage />);
+    await settle();
+    expect(screen.queryByTestId('runs-list-refresh-failed')).not.toBeInTheDocument();
+
+    mockEndpoints({ runsOk: false, runsStatus: 500 });
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    await settle();
+    expect(screen.getByTestId('runs-list-refresh-failed')).toHaveTextContent('could not be updated');
+    expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument();
+
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'completed' as const }] });
+    fireEvent.click(screen.getByTestId('runs-list-refresh-retry'));
+    await settle();
+    expect(screen.queryByTestId('runs-list-refresh-failed')).not.toBeInTheDocument();
+    expect(screen.getByTestId('runs-list-row-run-1')).toHaveTextContent('Completed');
+  });
+
+  it('says beside the filter that the agents could not be read, and reads them again', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#agent=a1');
+    fetchMock.mockImplementation((url: string) => Promise.resolve(
+      url.startsWith('/ai/agents/runs')
+        ? json({ data: [{ ...RUN_1, agentId: 'a1', agentName: 'Triage' }], nextCursor: null })
+        : json({ error: 'nope' }, false, 500)));
+    render(<RunsListPage />);
+    expect(await screen.findByTestId('runs-list-agents-failed')).toHaveTextContent('agents could not be read');
+    // The filter in force is still shown, by the name its runs carry.
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveDisplayValue('Triage'));
+
+    mockEndpoints();
+    fireEvent.click(screen.getByTestId('runs-list-agents-retry'));
+    await waitFor(() => expect(screen.queryByTestId('runs-list-agents-failed')).not.toBeInTheDocument());
+    expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1');
+  });
+});
+
+describe('RunsListPage trigger', () => {
+  it('names and links the alert or ticket that started a run, in the table and on the card', async () => {
+    mockEndpoints({ runs: [
+      { ...RUN_1, triggerKind: 'alert', triggerRecord: { kind: 'alert', id: 'al-1', number: null, title: 'Disk almost full' } },
+      { ...RUN_2, triggerKind: 'ticket', triggerRecord: { kind: 'ticket', id: 'ti-1', number: 'T-1042', title: 'Printer is offline' } },
+    ] });
+    render(<RunsListPage />);
+    const row = await screen.findByTestId('runs-list-row-run-1');
+    const link = within(row).getByRole('link', { name: 'Disk almost full' });
+    expect(link).toHaveAttribute('href', '/alerts/al-1');
+    // A long title is cut, so that it leaves room for the other columns.
+    expect(link.closest('td')).toHaveClass('max-w-48');
+    expect(link.closest('td')).toHaveAttribute('title', 'Disk almost full');
+    expect(screen.getByTestId('runs-list-filter-agent')).toHaveClass('max-w-full');
+    const card = screen.getByTestId('runs-list-card-run-2');
+    expect(within(card).getByRole('link', { name: 'T-1042 Printer is offline' })).toHaveAttribute('href', '/tickets/ti-1');
+    expect(card).toHaveTextContent('Ticket');
+  });
+
+  it('shows the kind alone when the record is not named', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, triggerKind: 'alert', triggerRecord: null }] });
+    render(<RunsListPage />);
+    const row = await screen.findByTestId('runs-list-row-run-1');
+    expect(row).toHaveTextContent('Alert');
+    expect(within(row).getAllByRole('link')).toHaveLength(1);
   });
 });

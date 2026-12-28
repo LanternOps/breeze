@@ -13,6 +13,7 @@ vi.mock('../../services/contractTemplateService', async (importOriginal) => {
     getTemplate: vi.fn(),
     updateTemplate: vi.fn(),
     archiveTemplate: vi.fn(),
+    restoreTemplate: vi.fn(),
     createDraftVersion: vi.fn(),
     createUploadedVersion: vi.fn(),
     getTemplateVersion: vi.fn(),
@@ -191,6 +192,23 @@ describe('contract template routes', () => {
     const body = await res.json();
     expect(body.data.ok).toBe(true);
     expect(svc.archiveTemplate).toHaveBeenCalledWith(expect.anything(), TEMPLATE_ID);
+  });
+
+  it('POST /:id/restore brings an archived template back', async () => {
+    (svc.restoreTemplate as any).mockResolvedValue(undefined);
+    const res = await app().request(`${BASE}/${TEMPLATE_ID}/restore`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { ok: true } });
+    expect(svc.restoreTemplate).toHaveBeenCalledWith(expect.anything(), TEMPLATE_ID);
+  });
+
+  it('POST /:id/restore answers 409 with a code for a template that is not archived', async () => {
+    (svc.restoreTemplate as any).mockRejectedValue(
+      new ContractTemplateServiceError('Contract template is not archived', 409, 'TEMPLATE_NOT_ARCHIVED'),
+    );
+    const res = await app().request(`${BASE}/${TEMPLATE_ID}/restore`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('TEMPLATE_NOT_ARCHIVED');
   });
 
   it('POST /:id/versions creates a new authored draft version', async () => {

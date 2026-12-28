@@ -15,13 +15,32 @@
  * discovery failed, leaves such a group, and this run queues it again
  * (`pending_backstop`), at most `PENDING_BACKSTOP_BATCH` per run in id order.
  *
- * Discovery is two SQL queries, each in its own system transaction
- * (`TIME_RELATIVE_GROUP_SQL`, then the pending backstop); the sweep evaluates
- * nothing itself. The queues coalesce per group, so a sweep that finds a group
- * already waiting adds nothing, and a group both queries find is queued once.
+ * Two more backstops (#13430), each at most `BACKSTOP_BATCH` org groups per
+ * run:
+ *   - fan-out (`fan_out_backstop`), oldest mark first: an org group whose row still carries a
+ *     fan-out mark older than `FAN_OUT_BACKSTOP_GRACE_MS` changed its members
+ *     but did not finish queueing the groups whose rules reference it (a job
+ *     that used all its attempts, or the software sweep's direct evaluation).
+ *     Its queued evaluation fans out from the mark.
+ *   - status (`status_backstop`), oldest stamp first: an org group whose rule uses Status, last
+ *     stamped by a whole evaluation more than `STATUS_BACKSTOP_MAX_AGE_MS` ago
+ *     (a group never stamped reads pending, and the pending backstop has it). A
+ *     device's status change re-evaluates such groups through the per-device
+ *     queue, which does not stamp the group; a request lost there (Redis
+ *     unavailable, a job out of attempts, a process that stopped between the
+ *     write and the enqueue) is caught up here within the hour. A group whose
+ *     evaluation failed within the hour is left for a later run. Partner
+ *     groups are not included: the 6-hourly partner sweep evaluates them all.
+ *
+ * Discovery is four SQL queries over `device_groups`, each in its own system
+ * transaction (`TIME_RELATIVE_GROUP_SQL`, then the three backstops), with no
+ * join; the three backstop queries return at most their batch each. The
+ * sweep evaluates nothing itself. The queues coalesce per group, so a sweep
+ * that finds a group already waiting adds nothing, and a group several
+ * queries find is queued once, under the first query's reason.
  */
 import { Queue, Worker } from 'bullmq';
-import { and, asc, eq, isNotNull, lt } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db, hasDbAccessContext, withSystemDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 import { TIME_RELATIVE_GROUP_SQL } from '../services/groupFilterRefs';
@@ -37,11 +56,30 @@ const REASON: OrgGroupEvaluationReason = 'time_relative_sweep';
 const PENDING_REASON: OrgGroupEvaluationReason = 'pending_backstop';
 /** The most pending org groups one run queues. */
 export const PENDING_BACKSTOP_BATCH = 500;
+/** The most org groups one run queues for each of the fan-out and status backstops. */
+export const BACKSTOP_BATCH = 500;
+/**
+ * How old a fan-out mark is before the sweep queues its group: a mark this
+ * young most likely belongs to a job that is still fanning out or retrying.
+ */
+export const FAN_OUT_BACKSTOP_GRACE_MS = 5 * 60_000;
+/** An org group whose rule uses Status is evaluated whole at least this often. */
+export const STATUS_BACKSTOP_MAX_AGE_MS = 60 * 60_000;
 
 export interface TimeRelativeGroupSweepDeps {
   enqueueOrg?: (groupId: string, reason: OrgGroupEvaluationReason) => Promise<unknown>;
   enqueuePartner?: (groupId: string, reason: string) => Promise<unknown>;
   pendingBatchLimit?: number;
+  backstopBatchLimit?: number;
+  now?: () => number;
+}
+
+export interface TimeRelativeGroupSweepResult {
+  orgGroups: number;
+  partnerGroups: number;
+  pendingGroups: number;
+  fanOutGroups: number;
+  statusGroups: number;
 }
 
 /** Org groups with a rule whose evaluated revision is behind: the SQL form of reading `pending` (C2). */
@@ -55,28 +93,81 @@ function discoverPendingOrgGroups(limit: number): Promise<Array<{ id: string }>>
   'timeRelativeGroupSweep.pendingDiscovery');
 }
 
+/** Org groups whose fan-out mark outlived the grace: their referencing groups were never all queued. */
+function discoverFanOutOwedOrgGroups(limit: number, now: number): Promise<Array<{ id: string }>> {
+  return withSystemDbAccessContext(() => db.select({ id: deviceGroups.id })
+    .from(deviceGroups)
+    .where(and(isNotNull(deviceGroups.orgId), lt(deviceGroups.fanOutOwedAt, new Date(now - FAN_OUT_BACKSTOP_GRACE_MS))))
+    .orderBy(asc(deviceGroups.fanOutOwedAt))
+    .limit(limit),
+  'timeRelativeGroupSweep.fanOutDiscovery');
+}
+
+/** Org groups whose rule uses Status and that no whole evaluation stamped within the hour. */
+function discoverStaleStatusOrgGroups(limit: number, now: number): Promise<Array<{ id: string }>> {
+  const cutoff = new Date(now - STATUS_BACKSTOP_MAX_AGE_MS);
+  return withSystemDbAccessContext(() => db.select({ id: deviceGroups.id })
+    .from(deviceGroups)
+    .where(and(isNotNull(deviceGroups.orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions),
+      // A stored value that is a rule (`isFilterConditionGroup`): one that is
+      // not is never evaluated or stamped, and would be queued every run.
+      sql`jsonb_typeof(${deviceGroups.filterConditions} -> 'conditions') = 'array'`,
+      sql`jsonb_typeof(${deviceGroups.filterConditions} -> 'operator') = 'string'`,
+      sql`${'status'} = any(${deviceGroups.filterFieldsUsed})`,
+      lt(deviceGroups.evaluatedAt, cutoff),
+      // A group whose evaluation keeps failing is tried at most once an hour,
+      // so it cannot hold the batch from the groups behind it.
+      or(isNull(deviceGroups.evaluationFailedAt), lt(deviceGroups.evaluationFailedAt, cutoff))))
+    .orderBy(asc(deviceGroups.evaluatedAt))
+    .limit(limit),
+  'timeRelativeGroupSweep.statusDiscovery');
+}
+
 export async function runTimeRelativeGroupSweep(
   deps: TimeRelativeGroupSweepDeps = {},
-): Promise<{ orgGroups: number; partnerGroups: number; pendingGroups: number }> {
+): Promise<TimeRelativeGroupSweepResult> {
   if (hasDbAccessContext()) throw new Error('time-relative group sweep requires no ambient DB context');
   const enqueueOrg = deps.enqueueOrg ?? requestOrgGroupEvaluation;
   const enqueuePartner = deps.enqueuePartner ?? schedulePartnerGroupEvaluation;
   const pendingLimit = deps.pendingBatchLimit ?? PENDING_BACKSTOP_BATCH;
+  const backstopLimit = deps.backstopBatchLimit ?? BACKSTOP_BATCH;
+  const now = (deps.now ?? Date.now)();
   const groups = await withSystemDbAccessContext(() => db.select({ id: deviceGroups.id, orgId: deviceGroups.orgId })
     .from(deviceGroups)
     .where(and(eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions), TIME_RELATIVE_GROUP_SQL)),
   'timeRelativeGroupSweep.discovery');
-  const pending = await discoverPendingOrgGroups(pendingLimit);
-  if (pending.length >= pendingLimit) {
-    console.warn(`[TimeRelativeGroupSweep] ${pending.length} pending org groups queued this run, the most one run queues; the rest wait for the next run`);
+  const failures: unknown[] = [];
+  // A failed backstop discovery is reported with the run's other failures,
+  // after everything else is queued: it does not hold up the rest.
+  const discover = async (label: string, run: () => Promise<Array<{ id: string }>>): Promise<Array<{ id: string }>> => {
+    try {
+      return await run();
+    } catch (error) {
+      console.error(`[TimeRelativeGroupSweep] ${label} backstop discovery failed:`, error);
+      failures.push(error);
+      return [];
+    }
+  };
+  const backstops: Array<{ reason: OrgGroupEvaluationReason; label: string; limit: number; groups: Array<{ id: string }> }> = [
+    { reason: PENDING_REASON, label: 'pending', limit: pendingLimit,
+      groups: await discover('pending', () => discoverPendingOrgGroups(pendingLimit)) },
+    { reason: 'fan_out_backstop', label: 'fan-out', limit: backstopLimit,
+      groups: await discover('fan-out', () => discoverFanOutOwedOrgGroups(backstopLimit, now)) },
+    { reason: 'status_backstop', label: 'status', limit: backstopLimit,
+      groups: await discover('status', () => discoverStaleStatusOrgGroups(backstopLimit, now)) },
+  ];
+  for (const backstop of backstops) {
+    if (backstop.groups.length >= backstop.limit) {
+      console.warn(`[TimeRelativeGroupSweep] ${backstop.groups.length} ${backstop.label} org groups queued this run, the most one run queues; the rest wait for the next run`);
+    }
   }
 
   let orgGroups = 0;
   let partnerGroups = 0;
-  let pendingGroups = 0;
   const queuedOrgIds = new Set<string>();
-  const failures: unknown[] = [];
+  let attempted = 0;
   for (const group of groups) {
+    attempted += 1;
     try {
       if (group.orgId === null) {
         await enqueuePartner(group.id, REASON);
@@ -91,23 +182,31 @@ export async function runTimeRelativeGroupSweep(
       failures.push(error);
     }
   }
-  const pendingToQueue = pending.filter((group) => !queuedOrgIds.has(group.id));
-  for (const group of pendingToQueue) {
-    try {
-      await enqueueOrg(group.id, PENDING_REASON);
-      pendingGroups += 1;
-    } catch (error) {
-      console.error(`[TimeRelativeGroupSweep] pending backstop enqueue failed for group ${group.id}:`, error);
-      failures.push(error);
+  const backstopQueued: number[] = [];
+  for (const backstop of backstops) {
+    let queued = 0;
+    for (const group of backstop.groups) {
+      if (queuedOrgIds.has(group.id)) continue;
+      queuedOrgIds.add(group.id);
+      attempted += 1;
+      try {
+        await enqueueOrg(group.id, backstop.reason);
+        queued += 1;
+      } catch (error) {
+        console.error(`[TimeRelativeGroupSweep] ${backstop.label} backstop enqueue failed for group ${group.id}:`, error);
+        failures.push(error);
+      }
     }
+    backstopQueued.push(queued);
   }
   // The sweep is the only producer for these groups: a failed enqueue rejects
   // the run so BullMQ retries it and the failure is visible.
   if (failures.length > 0) {
     throw new AggregateError(failures,
-      `time-relative group sweep: ${failures.length} of ${groups.length + pendingToQueue.length} enqueues failed`);
+      `time-relative group sweep: ${failures.length} failure(s) (backstop discoveries and enqueues; ${attempted} enqueues tried)`);
   }
-  return { orgGroups, partnerGroups, pendingGroups };
+  const [pendingGroups = 0, fanOutGroups = 0, statusGroups = 0] = backstopQueued;
+  return { orgGroups, partnerGroups, pendingGroups, fanOutGroups, statusGroups };
 }
 
 let queue: Queue | null = null;

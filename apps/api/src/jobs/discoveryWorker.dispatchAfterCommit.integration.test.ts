@@ -50,7 +50,7 @@ import { withSystemDbAccessContext } from '../db';
 import { discoveryJobs, discoveryProfiles } from '../db/schema';
 import { __testables, REDISPATCH_BATCH_LIMIT } from './discoveryWorker';
 
-async function cronProfile(cron: string) {
+async function cronProfile(cron: string, timezone = 'UTC') {
   const scope = await createTopologyTenant();
   const [profile] = await getTestDb().insert(discoveryProfiles).values({
     orgId: scope.orgId,
@@ -58,7 +58,7 @@ async function cronProfile(cron: string) {
     name: 'scheduler fixture',
     subnets: ['192.0.2.0/24'],
     methods: ['ping'],
-    schedule: { type: 'cron', cron, timezone: 'UTC' },
+    schedule: { type: 'cron', cron, timezone },
   }).returning();
   if (!profile) throw new Error('profile insert failed');
   return { scope, profile };
@@ -113,6 +113,32 @@ describe('scheduled discovery dispatch waits for commit', () => {
     });
     // Before the fix this was null: the worker saw "status is missing".
     expect(addCalls.find((c) => c.jobId === job!.id)!.visibleStatus).toBe('scheduled');
+  });
+});
+
+describe('a stored schedule that cannot be read as it is', () => {
+  it('skips and names a profile with an invalid cron, and runs one with an unknown time zone on UTC', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const due = await cronProfile('* * * * *');
+    const invalidCron = await cronProfile('stored text');
+    const unknownZone = await cronProfile('* * * * *', 'Not/A_Zone');
+    // An interval of another type is the default interval.
+    const intervalOnly = await cronProfile('* * * * *');
+    await getTestDb().update(discoveryProfiles).set({ schedule: { type: 'interval', intervalMinutes: { toString: 1 } } })
+      .where(eq(discoveryProfiles.id, intervalOnly.profile.id));
+
+    await runScheduleTick();
+
+    expect(await jobsFor(due.profile.id)).toHaveLength(1);
+    expect(await jobsFor(invalidCron.profile.id)).toHaveLength(0);
+    expect(await jobsFor(unknownZone.profile.id)).toHaveLength(1);
+    expect(await jobsFor(intervalOnly.profile.id)).toHaveLength(1);
+    const lines = error.mock.calls.map((call) => JSON.stringify(call)).filter((line) => line.includes('[Schedules]'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`discovery_profile ${invalidCron.profile.id}`);
+    expect(lines[0]).not.toContain('stored text');
+    error.mockRestore();
+    await settle();
   });
 });
 

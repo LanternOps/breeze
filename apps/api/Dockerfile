@@ -93,7 +93,7 @@ COPY apps/api/assets ./apps/api/assets
 # platform (pure Go, CGO off) instead of under QEMU for each target arch. The
 # Go tag must equal agent/go.mod's `go` directive
 # (scripts/security/check-go-version-pins.sh); the digest pins the image.
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS yarac
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674 AS yarac
 ARG TARGETOS
 ARG TARGETARCH
 ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0
@@ -112,7 +112,8 @@ WORKDIR /app
 # Refresh libcrypto3/libssl3 because the pinned base digest predates the fix for
 # CVE-2026-14456; install wget for healthcheck; remove the bundled npm (and its
 # vendored undici, CVE-2026-12151) since the runtime entrypoint is `node`, not npm.
-RUN apk upgrade --no-cache libcrypto3 libssl3 && \
+# CVE-2026-124747: the base also ships busybox 1.38.0-r9; fixed in 1.38.0-r12.
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
     apk add --no-cache wget && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 

@@ -1,3 +1,4 @@
+import { failingSettingsLeftOut } from './passwordPolicySettings';
 import { and, asc, desc, eq, gte, ilike, inArray, lte, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 import { db } from '../db';
@@ -5,13 +6,16 @@ import {
   deviceConnections,
   devicePatches,
   devices,
+  OUTSTANDING_DEVICE_PATCH_STATUSES,
   patches,
   securityPostureOrgSnapshots,
   securityPostureSnapshots,
   securityStatus,
   securityThreats
 } from '../db/schema';
+import { loadPatchScannedDevices } from './patchScanEvidence';
 import { EFFECTIVE_PATCH_SEVERITY_SQL } from './patchSeverityOverlay';
+import { AV_START_SCORE, AV_UNDATED_PENALTY, hasSecurityReading } from './securityFactorReading';
 import { normalizeSiteAllowlist } from './siteAllowlist';
 
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
@@ -121,6 +125,8 @@ type DeviceInput = {
     localAdminSummary: unknown;
     passwordPolicySummary: unknown;
   };
+  /** Whether the device ever sent a patch scan, by the rule of the patch compliance numbers. */
+  patchScanned: boolean;
   patchStats: {
     totalCriticalAndImportant: number;
     installedCriticalAndImportant: number;
@@ -171,13 +177,20 @@ function getEncryptionVolumeCoverage(rawDetails: unknown): number | null {
   return Math.round((protectedCount / volumes.length) * 100);
 }
 
-function scorePatchCompliance(input: DeviceInput): FactorResult {
+export function scorePatchCompliance(input: DeviceInput): FactorResult {
   const total = input.patchStats.totalCriticalAndImportant;
+  if (total <= 0 && input.patchScanned) {
+    return {
+      score: 100,
+      confidence: 0.9,
+      evidence: { totalCriticalAndImportant: 0, installedCriticalAndImportant: 0 }
+    };
+  }
   if (total <= 0) {
     return {
       score: 100,
       confidence: 0.35,
-      dataGap: 'No critical/important patch telemetry found for this device.',
+      dataGap: 'No patch scan was received from this device.',
       evidence: { totalCriticalAndImportant: 0, installedCriticalAndImportant: 0 }
     };
   }
@@ -217,7 +230,8 @@ export function scoreEncryption(input: DeviceInput): FactorResult {
     score: 50,
     confidence: 0.3,
     dataGap: 'Encryption status was unavailable.',
-    evidence: { encryptionStatus: normalized }
+    // The agent's own word tells a device that cannot encrypt (`unsupported`) from one nobody read.
+    evidence: { encryptionStatus: normalized, reportedStatus: input.security.encryptionStatus?.trim() || null }
   };
 }
 
@@ -225,7 +239,7 @@ export function scoreAvHealth(input: DeviceInput): FactorResult {
   // A null reading means the agent's AV collector failed (#8043): score it as a
   // neutral data gap like firewall/encryption do, not as protection off (#8252).
   const rtp = input.security.realTimeProtection;
-  let score = rtp === true ? 85 : rtp === null ? 50 : 20;
+  let score: number = rtp === true ? AV_START_SCORE.on : rtp === null ? AV_START_SCORE.unread : AV_START_SCORE.off;
   let confidence = input.security.realTimeProtection === null ? 0.3 : 0.9;
   const evidence: Record<string, unknown> = {
     realTimeProtection: input.security.realTimeProtection ?? null,
@@ -241,7 +255,7 @@ export function scoreAvHealth(input: DeviceInput): FactorResult {
   } else {
     confidence = Math.min(confidence, 0.6);
     evidence.definitionsAgeHours = null;
-    score -= 10;
+    score -= AV_UNDATED_PENALTY;
   }
 
   const activeThreats = Math.max(0, input.activeThreats, input.security.threatCount ?? 0);
@@ -279,7 +293,7 @@ function scoreOpenPorts(input: DeviceInput): FactorResult {
 
   if (portCount === 0) {
     return {
-      score: input.deviceStatus === 'online' ? 60 : 75,
+      score: input.deviceStatus === 'online' ? STAND_IN_PORTS_SCORE.online : STAND_IN_PORTS_SCORE.offline,
       confidence: 0.35,
       dataGap: 'No listening-port telemetry available.',
       evidence: { listeningPortCount: 0, riskyPortCount: 0 }
@@ -316,6 +330,9 @@ export function scorePasswordPolicy(input: DeviceInput): FactorResult {
   const maxAgeDays = typeof policy.maxAgeDays === 'number' ? policy.maxAgeDays : null;
   const lockoutThreshold = typeof policy.lockoutThreshold === 'number' ? policy.lockoutThreshold : null;
 
+  // Not scored (the weighting is unchanged), but a measured failure to a reader that counts devices.
+  const failingLeftOut = failingSettingsLeftOut(raw, input.osType);
+
   const checks = [
     minLength !== null ? minLength >= 12 : null,
     complexityEnabled !== null ? complexityEnabled : null,
@@ -329,7 +346,7 @@ export function scorePasswordPolicy(input: DeviceInput): FactorResult {
       score: 60,
       confidence: 0.25,
       dataGap: 'Password policy summary had no parseable checks.',
-      evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold }
+      evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold, failingLeftOut }
     };
   }
 
@@ -337,7 +354,7 @@ export function scorePasswordPolicy(input: DeviceInput): FactorResult {
   return {
     score: clampScore((passed / knownChecks.length) * 100),
     confidence: Math.max(0.35, Math.min(0.9, knownChecks.length / 4)),
-    evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold, checksEvaluated: knownChecks.length }
+    evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold, checksEvaluated: knownChecks.length, failingLeftOut }
   };
 }
 
@@ -587,7 +604,8 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
 
   const deviceIds = baseRows.map((row) => row.deviceId);
 
-  const [patchRows, threatRows, portRows] = await Promise.all([
+  const [scannedDevices, patchRows, threatRows, portRows] = await Promise.all([
+    loadPatchScannedDevices(deviceIds),
     db
       .select({
         deviceId: devicePatches.deviceId,
@@ -603,7 +621,13 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
       })
       .from(devicePatches)
       .innerJoin(patches, eq(devicePatches.patchId, patches.id))
-      .where(inArray(devicePatches.deviceId, deviceIds))
+      // The score is installed / (installed + outstanding). A 'missing' row is
+      // one the last scan no longer reported, and a failed install is counted
+      // while the device still reports the patch as pending.
+      .where(and(
+        inArray(devicePatches.deviceId, deviceIds),
+        inArray(devicePatches.status, ['installed', ...OUTSTANDING_DEVICE_PATCH_STATUSES]),
+      ))
       .groupBy(devicePatches.deviceId, EFFECTIVE_PATCH_SEVERITY_SQL, devicePatches.status),
     db
       .select({
@@ -666,6 +690,7 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
       localAdminSummary: row.localAdminSummary,
       passwordPolicySummary: row.passwordPolicySummary
     },
+    patchScanned: scannedDevices.has(row.deviceId),
     patchStats: patchMap.get(row.deviceId) ?? { totalCriticalAndImportant: 0, installedCriticalAndImportant: 0 },
     activeThreats: threatMap.get(row.deviceId) ?? 0,
     portStats: portStatsMap.get(row.deviceId) ?? { listeningPortCount: 0, riskyPortCount: 0 }
@@ -826,7 +851,8 @@ export async function computeAndPersistOrgSecurityPosture(orgId: string): Promis
       topIssues: summary.topIssues,
       summary: {
         generatedBy: 'security-posture-service',
-        devicesAudited: summary.devicesAudited
+        devicesAudited: summary.devicesAudited,
+        devicesMeasured: devicesPosture.filter(hasSecurityReading).length
       }
     });
   });
@@ -1242,6 +1268,8 @@ type TrendScoreRow = {
   capturedAt: Date;
   /** Weight across orgs within a day (#9643): the snapshot's device count. */
   devicesAudited: number;
+  /** Devices with a reading, as the run stored it or as its device snapshots say; null for an older run. */
+  devicesMeasured?: number | null;
   overallScore: number;
   patchComplianceScore: number;
   encryptionScore: number;
@@ -1253,6 +1281,61 @@ type TrendScoreRow = {
   adminExposureScore: number;
 };
 
+/** The open ports score of a device that sent no ports, by its status. */
+const STAND_IN_PORTS_SCORE = { online: 60, offline: 75 } as const;
+
+/**
+ * The scores a run stores when no device sent anything: `computeDeviceFactors`
+ * gives every device the same stand-ins. The open ports one differs by device
+ * status, and the OS version is known from enrollment and says nothing.
+ */
+const STAND_IN_SCORES = {
+  patchComplianceScore: 100,
+  encryptionScore: 50,
+  avHealthScore: AV_START_SCORE.unread - AV_UNDATED_PENALTY,
+  firewallScore: 50,
+  passwordPolicyScore: 60,
+  adminExposureScore: 70
+} as const;
+
+/**
+ * Whether a run says anything about its organization. A run without readings has
+ * a score too (about 65, from stand-ins), which is not a point of the trend. A
+ * run that did not store its number of measured devices is judged by its scores.
+ */
+function runWasMeasured(row: TrendScoreRow): boolean {
+  if (row.devicesAudited === 0 || row.devicesMeasured === 0) return false;
+  if (row.devicesMeasured != null) return true;
+  const ports = Number(row.openPortsScore);
+  return ports < STAND_IN_PORTS_SCORE.online || ports > STAND_IN_PORTS_SCORE.offline
+    || (Object.keys(STAND_IN_SCORES) as Array<keyof typeof STAND_IN_SCORES>)
+      .some((key) => Number(row[key]) !== STAND_IN_SCORES[key]);
+}
+
+/** A factor with a reading, the rule of `hasSecurityReading`: no data gap, or a gap that still tells something. */
+const MEASURED_FACTOR_PATH = `$.* ? (!exists(@.dataGap) || @.evidence.failingLeftOut > 0
+  || (@.evidence.reportedStatus.type() == "string" && !(@.evidence.reportedStatus like_regex "^unknown$" flag "i")))`;
+
+/**
+ * How many devices of a run had a reading, from their own snapshots: any score
+ * that is no stand-in, or else a factor with a reading (a clean patch scan
+ * scores as a missing one). The scores come first, so the details are read only
+ * for a device that seems silent. Averages would not do: one firewall that is on
+ * and one that is off average to the stand-in.
+ */
+function measuredDevicesInRun(): SQL<number> {
+  const snapshot = securityPostureSnapshots;
+  const otherScore = sql.join(
+    (Object.keys(STAND_IN_SCORES) as Array<keyof typeof STAND_IN_SCORES>)
+      .map((key) => sql`${snapshot[key]} <> ${STAND_IN_SCORES[key]}`),
+    sql` or `,
+  );
+  return sql<number>`count(*) filter (where case
+    when ${otherScore} or ${snapshot.openPortsScore} not in (${STAND_IN_PORTS_SCORE.online}, ${STAND_IN_PORTS_SCORE.offline}) then true
+    else jsonb_path_exists(${snapshot.factorDetails} - 'os_currency', ${MEASURED_FACTOR_PATH}::jsonpath)
+  end)::int`;
+}
+
 /**
  * One trend point per UTC day. Posture runs hourly, so an org writes many
  * snapshots a day; each day keeps only each org's LAST snapshot of that day,
@@ -1263,6 +1346,7 @@ type TrendScoreRow = {
 function groupTrendPoints(rows: TrendScoreRow[]): Array<Record<string, string | number>> {
   const latestByDayAndOrg = new Map<string, Map<string, TrendScoreRow>>();
   for (const row of rows) {
+    if (!runWasMeasured(row)) continue;
     const day = row.capturedAt.toISOString().slice(0, 10);
     let byOrg = latestByDayAndOrg.get(day);
     if (!byOrg) {
@@ -1311,6 +1395,7 @@ async function listSiteScopedTrendRuns(
       orgId: securityPostureSnapshots.orgId,
       capturedAt: securityPostureSnapshots.capturedAt,
       devicesAudited: sql<number>`count(*)::int`,
+      devicesMeasured: measuredDevicesInRun(),
       overallScore: avgScore(securityPostureSnapshots.overallScore),
       patchComplianceScore: avgScore(securityPostureSnapshots.patchComplianceScore),
       encryptionScore: avgScore(securityPostureSnapshots.encryptionScore),
@@ -1354,6 +1439,7 @@ export async function getSecurityPostureTrend(params: {
       orgId: securityPostureOrgSnapshots.orgId,
       capturedAt: securityPostureOrgSnapshots.capturedAt,
       devicesAudited: securityPostureOrgSnapshots.devicesAudited,
+      devicesMeasured: sql<number | null>`(${securityPostureOrgSnapshots.summary}->>'devicesMeasured')::int`,
       overallScore: securityPostureOrgSnapshots.overallScore,
       patchComplianceScore: securityPostureOrgSnapshots.patchComplianceScore,
       encryptionScore: securityPostureOrgSnapshots.encryptionScore,

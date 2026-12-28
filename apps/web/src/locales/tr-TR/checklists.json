@@ -35,6 +35,11 @@
     "confirm": "Yine de çöz",
     "cancel": "Geri dön"
   },
+  "deleteConfirm": {
+    "title": "Adım silinsin mi?",
+    "message": "“{{step}}” kontrol listesinden kalıcı olarak kaldırılır. Bu işlem geri alınamaz.",
+    "notKnown": "Yanıt gelmedi, bu yüzden adımın silinip silinmediği bilinmiyor. Kontrol listesi yeniden yükleniyor."
+  },
   "errors": {
     "loadFailed": "Kontrol listesi yüklenemedi.",
     "saveFailed": "Kontrol listesi adımı kaydedilemedi.",

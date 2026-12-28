@@ -60,6 +60,9 @@ export const helperDeviceColumns = {
   osVersion: devices.osVersion,
   agentVersion: devices.agentVersion,
   assistIdentityEnforcedAt: devices.assistIdentityEnforcedAt,
+  // With the stamp above, decides whether GET /helper/config offers requests
+  // on the device credential (services/assistRequests/availability.ts).
+  assistPrincipalProtocolVersion: devices.assistPrincipalProtocolVersion,
   helperTokenHash: devices.helperTokenHash,
   previousHelperTokenHash: devices.previousHelperTokenHash,
   previousHelperTokenExpiresAt: devices.previousHelperTokenExpiresAt,

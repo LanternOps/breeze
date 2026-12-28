@@ -54,6 +54,8 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../routes/agentWs', () => ({
   sendCommandToAgent: sendCommandToAgentMock,
+  // The relay facade's local write (#13656 W2b), answered by the same mock.
+  writeCommandToLocalSocket: (...args: unknown[]) => (sendCommandToAgentMock(...args) ? 'written' : 'not_connected'),
   isAgentConnected: isAgentConnectedMock,
 }));
 

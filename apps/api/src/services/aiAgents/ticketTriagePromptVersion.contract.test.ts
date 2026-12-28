@@ -22,7 +22,9 @@ const CANONICAL_TRIAGE_CTX: AgentRunPromptContext = {
     tags: ['printer', 'hardware'],
     dueDate: '2026-09-01T00:00:00.000Z',
     comments: [
-      { authorType: 'portal', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00.000Z' },
+      { authorRole: 'requester', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00.000Z' },
+      // triage-3 (#14028): a contact copied on the ticket is a participant.
+      { authorRole: 'participant', content: 'Same on my PC.', createdAt: '2026-08-27T12:05:00.000Z' },
     ],
     linkedDevice: null,
     similarResolvedTickets: [],

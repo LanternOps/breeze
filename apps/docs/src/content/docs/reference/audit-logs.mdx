@@ -94,6 +94,15 @@ The following actions are flagged as security events and appear in the security 
 
 Remote desktop consent outcomes are recorded as `session_consent_granted`, `session_consent_denied`, `session_consent_bypassed`, `session_consent_blocked_unanswered`, and `session_consent_blocked_unavailable` entries. Their details carry the `reason` (for example `user`, `timeout`, `no_user_session` when nobody is signed in, or `helper_unreachable` when a signed-in user could not be asked), `consentProtocol` (`1` for older agents, `2` for current ones), and, from protocol 2 agents, `consentOutcome` (whether the prompt was shown and answered) and `consentOccupancy` (whether anyone was signed in), and, from agents talking to a server that accepts it, `consentRenderer`: which renderer was asked to show the prompt (`assist` for the Breeze Assist card, `native` for the helper's system dialog, `unknown` for a value this server does not recognise). It is recorded even when that renderer failed to show the prompt; `consentOutcome` says whether it appeared. See [Remote Access → Session Consent](/features/remote-access/#session-consent--end-user-notification).
 
+### Correcting Entries
+
+An audit entry is written at once, before the request that records it has saved its changes. If those changes are then not saved, Breeze adds a second entry that says so. The first entry is never changed or removed.
+
+- The second entry has the action `audit.entry.corrected` (shown as **Correction of an earlier entry**) and the result `failure`. Its text names the first entry and speaks of the request's database changes only: an effect outside the database, such as a command already sent to a device, can still have happened.
+- On the audit log page the first entry carries a mark beside its action. **Request not saved** means that the request, or the part of it that recorded the entry, did not save its changes. **Request outcome unknown** means that Breeze could not tell, for example because the database connection was lost while the changes were being saved.
+- The details of either entry have a link to the other one.
+- CSV exports, and JSON exports with chosen columns, have a last column, `correction`: `not_saved` or `unknown` on a first entry, `corrects <id>` on a correcting entry, and empty on every other. It is added whenever `action` or `result` is exported.
+
 ### Tamper Evidence
 
 Audit log rows are append-only at the database layer. Postgres triggers refuse `UPDATE`, `DELETE`, and `TRUNCATE` against the table — even a superuser cannot rewrite history without explicit administrative privileges.
@@ -142,6 +151,7 @@ The audit log list endpoints support the following query parameters for filterin
 | `user` | String | Free-text match on the stored actor email, or the joined user's email or name (ILIKE). The joined user is visible only when your session can see that user (an organization-scoped session cannot see MSP staff), so prefer `userId` when you know the user. |
 | `action` | String | Filter by action name (ILIKE match) |
 | `resource` | String | Filter by resource type or resource name (ILIKE match) |
+| `result` | String | One or more results, separated by commas: `success`, `failure`, `denied` or `dispatched` (sent to the device). An unknown one returns `400` |
 | `from` | ISO 8601 datetime | Start of date range (inclusive) |
 | `to` | ISO 8601 datetime | End of date range (inclusive). The audit log page's **Custom** range sends the start of the first day and the last millisecond of the last day in your browser's time zone, converted to UTC. |
 | `skipCount` | Boolean | When `true`, the list endpoint skips the `count(*)` over the filtered set and returns only the page itself. Use it on high-frequency dashboard widgets where the total isn't displayed. |
@@ -164,7 +174,7 @@ Audit log retention is configured per organization in the `audit_retention_polic
 
 From v0.110.0, **an organization created on this version or later gets a policy automatically** — 365 days, enforced from the moment the organization exists, whichever way it was created.
 
-**An organization created before that has no row**, and the daily retention worker skips any organization without one — so its audit logs accumulate indefinitely until someone sets a policy. This is the case for every organization on an upgraded install: nothing has been pruned and nothing will be until you save a policy, which also means nothing was quietly deleted by the upgrade. Configure one from **Settings > Security & Access > Audit Retention**, or directly via the API:
+**An organization created before that has no row**, and the daily retention worker skips any organization without one — so its audit logs accumulate indefinitely until someone sets a policy. This is the case for every organization on an upgraded install: nothing has been pruned and nothing will be until you save a policy, which also means nothing was quietly deleted by the upgrade. Configure one from **Organizations → (organization) → Settings → Audit Retention**, or directly via the API:
 
 <Aside type="note">
   Both endpoints are gated on the `audit:read` (read) / `audit:manage` (write) permission. An **organization-scoped** session — an Org Admin, for example — can read and set the policy for **its own organization only**; a request naming any other organization returns `404 Organization not found`. Partner- and system-scoped sessions can configure any organization they can access.
@@ -452,7 +462,9 @@ Returns entries in a flattened format used by the AuditLogViewer UI component. S
       "changes": {
         "before": {},
         "after": {}
-      }
+      },
+      "correction": null,
+      "corrects": null
     }
   ],
   "pagination": {
@@ -495,12 +507,19 @@ Returns entries in a detailed format used by RecentActivity and UserActivityRepo
       "result": "success",
       "ipAddress": "192.168.1.10",
       "userAgent": "Mozilla/5.0...",
-      "details": {}
+      "details": {},
+      "correction": { "id": "uuid", "outcome": "not_saved", "part": "request" },
+      "corrects": null
     }
   ],
   "pagination": { "page": 1, "limit": 50, "total": 142, "totalPages": 3 }
 }
 ```
+
+In both formats, in the search results, in a single entry and in a JSON export without chosen columns, two fields link an entry and its [correction](#correcting-entries). Both are `null` on every other entry.
+
+- `correction`, on an entry that was corrected: the `id` of the correcting entry, the `outcome` (`not_saved` or `unknown`) and the `part` (`request` or `savepoint`, a part of the request)
+- `corrects`, on a correcting entry: the `id` and the `action` of the entry it corrects, and the `outcome`. A correcting entry also has `errorMessage`, the full sentence
 
 #### Get Single Audit Log
 
@@ -516,7 +535,7 @@ Returns a single audit log entry in full format. Returns `404` if the entry does
 GET /audit-logs/search?q=login
 ```
 
-Full-text search across action, actor email, resource type, resource name, and details. The `q` parameter is required (minimum 1 character). All standard filter parameters (`user`, `action`, `resource`, `from`, `to`) can be combined with the search query.
+Full-text search across action, actor email, resource type, resource name, and details. The `q` parameter is required (minimum 1 character). All standard filter parameters (`user`, `action`, `resource`, `result`, `from`, `to`) can be combined with the search query.
 
   </TabItem>
   <TabItem label="Export">
@@ -546,9 +565,9 @@ POST /audit-logs/export
 - `format`: `"csv"` or `"json"` (default: `"json"`)
 - `filters`: Optional object with `user`, `action`, and `resource` fields
 - `dateRange`: Optional object with `from` and `to` ISO 8601 timestamps
-- Maximum 10,000 rows per export
+- Maximum 10,000 rows per export, newest first. A cut CSV says so in the first cell of its last line, which has as many cells as the header; a JSON answer carries `matched` (all matching rows, `null` when they could not be counted) and `truncated`
 
-When `format` is `"csv"`, the response is returned with `Content-Type: text/csv` and a `Content-Disposition` header for file download. The CSV columns are: `id`, `timestamp`, `actorId`, `actorName`, `actorEmail`, `action`, `resourceType`, `resourceId`, `resourceName`, `category`, `result`, `ipAddress`, `userAgent`, `details`.
+When `format` is `"csv"`, the response is returned with `Content-Type: text/csv` and a `Content-Disposition` header for file download. The CSV columns are: `id`, `timestamp`, `actorId`, `actorName`, `actorEmail`, `action`, `resourceType`, `resourceId`, `resourceName`, `category`, `result`, `ipAddress`, `userAgent`, `details`, `correction`. The last one is described in [Correcting Entries](#correcting-entries).
 
 The export action itself is recorded as an audit event with action `audit_logs.export`.
 
@@ -558,7 +577,7 @@ The export action itself is recorded as an audit event with action `audit_logs.e
 GET /audit-logs/export?from=<iso>&to=<iso>&action=<action>&q=<text>
 ```
 
-CSV-only export endpoint used by the **Export** button on the audit log page. From v0.123.0 it accepts the same filters as the list and search endpoints (`from`, `to`, `userId`, `user`, `action`, `resource`, `q`, `orgId`, `excludeActions`), so the file contains exactly what the filtered list shows; earlier releases ignored every filter except `userId`. An `orgId` you cannot access returns `403`. Maximum 10,000 rows. The `audit_logs.export` event records the filters that were applied.
+CSV-only export endpoint used by the **Export** button on the audit log page. From v0.123.0 it accepts the same filters as the list and search endpoints (`from`, `to`, `userId`, `user`, `action`, `resource`, `result`, `q`, `orgId`, `excludeActions`), so the file contains exactly what the filtered list shows; earlier releases ignored every filter except `userId`. An `orgId` you cannot access returns `403`. Maximum 10,000 rows, newest first; a cut file says so in the first cell of its last line. The `audit_logs.export` event records the filters that were applied.
 
   </TabItem>
   <TabItem label="Reports">

@@ -10,8 +10,16 @@ import type { AuthContext } from '../../middleware/auth';
 import { deviceScopeCondition, siteScopeCondition } from '../aiToolsSiteScope';
 import { getDeviceTimeStatusView, type DeviceTimeStatusView } from './view';
 import { notParkedDeviceCondition } from '../unassignedPool/selectorPredicate';
-import { fleetTimeFiltersSchema, type FleetTimeFilters } from './fleetFilters';
-export { fleetTimeFiltersSchema, type FleetTimeFilters };
+import {
+  fleetReportFiltersSchema,
+  fleetTimeFiltersSchema,
+  type FleetTimeFilters,
+} from './fleetFilters';
+export {
+  fleetReportFiltersSchema,
+  fleetTimeFiltersSchema,
+  type FleetTimeFilters,
+};
 export interface FleetTimeRow {
   deviceId: string;
   hostname: string;
@@ -82,6 +90,10 @@ export function fleetScope(
     displayFilters && filters.domain
       ? eq(t.domainDns, filters.domain)
       : undefined,
+    // A device without a report has no row here, and no domain either.
+    displayFilters && filters.noDomain
+      ? sql`coalesce(${t.domainDns}, '') = ''`
+      : undefined,
   );
 }
 export function fleetRowsQuery() {
@@ -92,7 +104,7 @@ export function fleetRowsQuery() {
     .leftJoin(sites, eq(sites.id, devices.siteId))
     .leftJoin(t, eq(t.deviceId, devices.id));
 }
-async function hydrate(
+export async function hydrate(
   rows: Array<Omit<FleetTimeRow, 'view'>>,
 ): Promise<FleetTimeRow[]> {
   const result: FleetTimeRow[] = [];
@@ -102,14 +114,16 @@ async function hydrate(
   }
   return result;
 }
-type ParsedFleetFilters = ReturnType<typeof fleetTimeFiltersSchema.parse>;
+export type ParsedFleetFilters = ReturnType<
+  typeof fleetReportFiltersSchema.parse
+>;
 // Every statically eligible candidate is hydrated through the same uncached,
 // policy-aware view used for device display; finding/health filters are applied
 // only after that. One pass is O(visible candidates), sequential on the ambient
 // request connection. Any later batching must reuse the same resolver; never
 // restore a SQL prefilter on policy findings. Callers that need every row (the
 // CSV exports) consume this stream once rather than re-walking it per page.
-async function* hydratedFleetRows(
+export async function* hydratedFleetRows(
   q: ParsedFleetFilters,
   where: SQL | undefined,
 ): AsyncGenerator<FleetTimeRow> {
@@ -140,7 +154,7 @@ export function iterateFleetTimeRows(
   filters: FleetTimeFilters,
   auth: AuthContext,
 ): AsyncGenerator<FleetTimeRow> {
-  const q = fleetTimeFiltersSchema.parse(filters);
+  const q = fleetReportFiltersSchema.parse(filters);
   return hydratedFleetRows(
     q,
     and(
@@ -154,7 +168,7 @@ export async function listFleetTimeStatus(
   filters: FleetTimeFilters,
   auth: AuthContext,
 ): Promise<FleetTimeResult> {
-  const q = fleetTimeFiltersSchema.parse(filters),
+  const q = fleetReportFiltersSchema.parse(filters),
     // Site + device axes named at the entry point (idempotent with fleetScope)
     // so the aiToolsDeviceScope/SiteScope contracts can verify this delegate.
     where = and(
@@ -191,7 +205,6 @@ export async function listFleetTimeStatus(
       total += 1;
     }
   }
-  const domains: FleetTimeDomain[] = [];
   const keys = [
     ...new Map(
       data
@@ -202,47 +215,59 @@ export async function listFleetTimeStatus(
         ]),
     ).values(),
   ];
-  if (keys.length) {
-    const domainRows = await db
-      .select({
-        orgId: devices.orgId,
-        domainDns: t.domainDns,
-        pdcExpected: sql<boolean>`bool_or(${t.pdcName} IS NOT NULL)`,
-        pdcId: sql<
-          string | null
-        >`(array_agg(${devices.id} ORDER BY ${pdcRank},${devices.id}) FILTER (WHERE ${t.domainRole} IN ('forest_root_pdc_emulator','pdc_emulator')))[1]`,
-      })
-      .from(devices)
-      .innerJoin(t, eq(t.deviceId, devices.id))
-      .where(
-        and(
-          fleetScope(q, auth, false),
-          or(
-            ...keys.map((k) =>
-              and(eq(devices.orgId, k.orgId), eq(t.domainDns, k.domainDns)),
-            ),
+  const domains = await domainSources(keys, q, auth);
+  return { data, total, page: q.page, limit: q.limit, domains };
+}
+/**
+ * The time source (the PDC emulator) of each of these domains, among the
+ * devices the caller may see. The display filters do not apply to it.
+ */
+export async function domainSources(
+  keys: Array<{ orgId: string; domainDns: string }>,
+  q: ParsedFleetFilters,
+  auth: AuthContext,
+): Promise<FleetTimeDomain[]> {
+  const domains: FleetTimeDomain[] = [];
+  if (!keys.length) return domains;
+  const domainRows = await db
+    .select({
+      orgId: devices.orgId,
+      domainDns: t.domainDns,
+      pdcExpected: sql<boolean>`bool_or(${t.pdcName} IS NOT NULL)`,
+      pdcId: sql<
+        string | null
+      >`(array_agg(${devices.id} ORDER BY ${pdcRank},${devices.id}) FILTER (WHERE ${t.domainRole} IN ('forest_root_pdc_emulator','pdc_emulator')))[1]`,
+    })
+    .from(devices)
+    .innerJoin(t, eq(t.deviceId, devices.id))
+    .where(
+      and(
+        fleetScope(q, auth, false),
+        or(
+          ...keys.map((k) =>
+            and(eq(devices.orgId, k.orgId), eq(t.domainDns, k.domainDns)),
           ),
         ),
+      ),
+    )
+    .groupBy(devices.orgId, t.domainDns);
+  const ids = domainRows.flatMap((r) => (r.pdcId ? [r.pdcId] : []));
+  const pdcs = ids.length
+    ? await hydrate(
+        await fleetRowsQuery().where(
+          and(fleetScope(q, auth, false), inArray(devices.id, ids)),
+        ),
       )
-      .groupBy(devices.orgId, t.domainDns);
-    const ids = domainRows.flatMap((r) => (r.pdcId ? [r.pdcId] : []));
-    const pdcs = ids.length
-      ? await hydrate(
-          await fleetRowsQuery().where(
-            and(fleetScope(q, auth, false), inArray(devices.id, ids)),
-          ),
-        )
-      : [];
-    for (const row of domainRows) {
-      const pdc = pdcs.find((p) => p.deviceId === row.pdcId) ?? null;
-      domains.push({
-        orgId: row.orgId,
-        domainDns: row.domainDns!,
-        pdcExpected: row.pdcExpected,
-        pdcEnrolled: pdc !== null,
-        pdc,
-      });
-    }
+    : [];
+  for (const row of domainRows) {
+    const pdc = pdcs.find((p) => p.deviceId === row.pdcId) ?? null;
+    domains.push({
+      orgId: row.orgId,
+      domainDns: row.domainDns!,
+      pdcExpected: row.pdcExpected,
+      pdcEnrolled: pdc !== null,
+      pdc,
+    });
   }
-  return { data, total, page: q.page, limit: q.limit, domains };
+  return domains;
 }

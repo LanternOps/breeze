@@ -15,7 +15,7 @@
 //! accounted buffers (line buffer, ancillary chunks, ICC profile, text) to the
 //! same 4 MiB. The decoder's unfiltering window and inflate state are outside
 //! that accounting; they are a few rows of a 1,024 px image. Any refusal
-//! restores the Breeze icon (`icons/icon.png`, as a template image) and logs
+//! restores the Breeze icon ([`breeze_icon`], as a template image) and logs
 //! one line naming the step, never the bytes. Steps 1-3 run when the sync
 //! frame arrives ([`verify_frame`]); steps 4-5 and the decode run when the
 //! icon is applied ([`decode_png`]), so every path to the tray passes both.
@@ -307,7 +307,7 @@ fn tray_image(png: Option<&[u8]>, badged: bool) -> (tauri::image::Image<'static>
     });
     let (image, template) = match custom {
         Some(img) => (tauri::image::Image::new_owned(img.rgba, img.side, img.side), false),
-        None => (tauri::include_image!("icons/icon.png"), true),
+        None => return breeze_icon(cfg!(target_os = "macos"), badged),
     };
     if !badged {
         return (image, template);
@@ -316,6 +316,30 @@ fn tray_image(png: Option<&[u8]>, badged: bool) -> (tauri::image::Image<'static>
     let mut rgba = image.rgba().to_vec();
     badge_rgba(&mut rgba, width, height);
     (tauri::image::Image::new_owned(rgba, width, height), false)
+}
+
+/// The Breeze icon and its template flag.
+///
+/// The macOS menu bar draws a template image from its alpha alone, in the
+/// bar's own colour. The app icon is opaque edge to edge, so as a template it
+/// is a filled square (#13786); there the icon is the mark alone on a clear
+/// background (`icons/tray-template.png`, also the launch icon in
+/// `tauri.macos.conf.json`). A template cannot carry the badge's colours, and
+/// the black mark drawn as itself would vanish on a dark bar, so the badged
+/// icon is the app icon in colour with the dot, on every OS.
+fn breeze_icon(macos: bool, badged: bool) -> (tauri::image::Image<'static>, bool) {
+    if badged {
+        let icon = tauri::include_image!("icons/icon.png");
+        let (width, height) = (icon.width(), icon.height());
+        let mut rgba = icon.rgba().to_vec();
+        badge_rgba(&mut rgba, width, height);
+        return (tauri::image::Image::new_owned(rgba, width, height), false);
+    }
+    if macos {
+        (tauri::include_image!("icons/tray-template.png"), true)
+    } else {
+        (tauri::include_image!("icons/icon.png"), true)
+    }
 }
 
 /// Set the tray icon to `png` (`None` = the Breeze icon). Returns at once: the
@@ -725,7 +749,8 @@ mod tests {
         assert_eq!((custom.width(), custom.height()), (64, 64));
         let (breeze, template) = tray_image(None, false);
         assert!(template, "the Breeze icon is a template image");
-        assert_eq!((breeze.width(), breeze.height()), (512, 512));
+        let side = if cfg!(target_os = "macos") { 72 } else { 512 };
+        assert_eq!((breeze.width(), breeze.height()), (side, side));
         let (refused, template) = tray_image(Some(b"not a png"), false);
         assert!(template);
         assert_eq!(refused.rgba(), breeze.rgba(), "a refused icon falls back to the Breeze icon");
@@ -812,18 +837,73 @@ mod tests {
 
     #[test]
     fn tray_image_composes_the_badge_over_the_current_icon() {
-        for png in [None, Some(rgba_png(64))] {
-            let (plain, plain_template) = tray_image(png.as_deref(), false);
-            let (badged, badged_template) = tray_image(png.as_deref(), true);
-            assert_eq!((plain.width(), plain.height()), (badged.width(), badged.height()));
-            assert_ne!(plain.rgba(), badged.rgba(), "the badge is drawn");
-            let mut expected = plain.rgba().to_vec();
-            badge_rgba(&mut expected, plain.width(), plain.height());
-            assert_eq!(badged.rgba(), &expected[..], "the badge over the same icon");
-            // A badged icon keeps its colours: a template image would drop the red dot.
-            assert!(!badged_template);
-            assert_eq!(plain_template, png.is_none());
+        let png = rgba_png(64);
+        let (plain, plain_template) = tray_image(Some(&png), false);
+        let (badged, badged_template) = tray_image(Some(&png), true);
+        assert_eq!((plain.width(), plain.height()), (badged.width(), badged.height()));
+        let mut expected = plain.rgba().to_vec();
+        badge_rgba(&mut expected, plain.width(), plain.height());
+        assert_eq!(badged.rgba(), &expected[..], "the badge over the same icon");
+        // A badged icon keeps its colours: a template image would drop the red dot.
+        assert!(!badged_template && !plain_template);
+    }
+
+    /// The macOS menu bar draws a template image from its alpha alone, so the
+    /// Breeze icon there is the mark on a clear background (#13786): the app
+    /// icon is opaque edge to edge and would be drawn as a filled square.
+    #[test]
+    fn breeze_icon_on_macos_is_the_mark_alone_as_a_template() {
+        let (mark, template) = breeze_icon(true, false);
+        assert!(template);
+        assert_eq!((mark.width(), mark.height()), (72, 72));
+        let px: Vec<&[u8]> = mark.rgba().chunks_exact(4).collect();
+        assert!(px.iter().all(|p| p[..3] == [0, 0, 0]), "a template image carries shape only");
+        let solid = px.iter().filter(|p| p[3] > 127).count();
+        let clear = px.iter().filter(|p| p[3] == 0).count();
+        assert!(solid * 10 > px.len() && solid * 10 < px.len() * 4, "the mark covers {solid} of {}", px.len());
+        assert!(clear * 2 > px.len(), "most of the image is clear");
+        for corner in [0, 71, 71 * 72, 72 * 72 - 1] {
+            assert_eq!(px[corner][3], 0, "corner {corner} is clear");
         }
+    }
+
+    /// A template image cannot carry the red dot, and the black mark drawn in
+    /// its own colours would vanish on a dark menu bar, so the badged Breeze
+    /// icon on macOS is the app icon in colour with the dot.
+    #[test]
+    fn breeze_icon_badged_is_the_app_icon_in_colour_with_the_dot() {
+        let (colour, _) = breeze_icon(false, false);
+        let mut expected = colour.rgba().to_vec();
+        badge_rgba(&mut expected, colour.width(), colour.height());
+        for macos in [true, false] {
+            let (badged, template) = breeze_icon(macos, true);
+            assert!(!template);
+            assert_eq!((badged.width(), badged.height()), (512, 512));
+            assert_eq!(badged.rgba(), &expected[..]);
+        }
+        // The path the tray takes for the Breeze icon with unread replies.
+        let (via_tray, template) = tray_image(None, true);
+        assert!(!template);
+        assert_eq!(via_tray.rgba(), &expected[..]);
+    }
+
+    #[test]
+    fn breeze_icon_off_macos_is_the_app_icon() {
+        let (icon, template) = breeze_icon(false, false);
+        assert!(template, "the flag is read on macOS only");
+        assert_eq!((icon.width(), icon.height()), (512, 512));
+        assert!(icon.rgba().chunks_exact(4).filter(|p| p[3] > 127).count() * 10 > 512 * 512 * 9);
+    }
+
+    /// The icon shown from launch until the first change comes from the Tauri
+    /// config, so macOS names the same mark there.
+    #[test]
+    fn macos_config_starts_with_the_mark() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.macos.conf.json")).unwrap();
+        assert_eq!(conf["app"]["trayIcon"]["iconPath"], "icons/tray-template.png");
+        assert_eq!(conf["app"]["trayIcon"]["iconAsTemplate"], true);
+        let base: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(base["app"]["trayIcon"]["iconPath"], "icons/icon.png");
     }
 
     #[test]

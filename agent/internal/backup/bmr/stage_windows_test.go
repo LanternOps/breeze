@@ -12,6 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+var diskFullError error = windows.ERROR_DISK_FULL
+
 func daclSDDL(t *testing.T, h windows.Handle) (string, windows.SECURITY_DESCRIPTOR_CONTROL) {
 	t.Helper()
 	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)

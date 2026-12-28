@@ -1,7 +1,8 @@
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../../services/deviceGroupOwnership';
 import { createHash, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { ENDPOINT_MESSAGE_LIMITS, endpointMessageSendSchema, type EndpointMessageSendInput } from '@breeze/shared';
+import { z } from 'zod';
+import { ENDPOINT_MESSAGE_LIMITS, endpointMessageSendSchema, endpointMessageTargetsSchema, type EndpointMessageSendInput } from '@breeze/shared';
 import { runOutsideDbContext } from '../../db';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
@@ -37,9 +38,11 @@ import {
   attachDeliveryCommand,
   markDeliveryQueueFailed,
   persistSend,
+  recordMidSendWithdrawal,
   type PersistDeviceInput,
 } from '../../services/endpointMessaging/persistence';
 import { withdrawCommand } from '../../services/endpointMessaging/retract';
+import { warningsForRefusedExecutionGroups } from '../../services/executionTargetGating';
 import { resolveTargetsDetailed, type TargetGroup } from './resolveTargets';
 import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../../services/tenantWorkEligibility';
 
@@ -68,6 +71,8 @@ export interface SendSuccessBody {
   batchId: string;
   deviceCount: number;
   results: DeviceSendResult[];
+  /** One line per requested device group refused as a target (it reached no device); absent when none. */
+  warnings?: string[];
 }
 
 /** Everything a send needs from its caller; the HTTP route, resend and the AI tool each build one. */
@@ -111,12 +116,13 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
   const { auth, permissions } = ctx;
   const startedAt = Date.now();
 
-  const { groups, denied } = await resolveTargetsDetailed(auth, input.targets, { permissions });
+  const { groups, denied, refusedGroups } = await resolveTargetsDetailed(auth, input.targets, { permissions });
   const resolvedDevices = groups.flatMap((g) => g.devices.map((d) => ({ ...d, orgId: g.orgId })));
   const deviceCount = resolvedDevices.length;
+  const warnings = warningsForRefusedExecutionGroups(refusedGroups);
 
   if (deviceCount === 0 && denied.length === 0) {
-    return { status: 400, body: { error: 'no_devices_resolved' } };
+    return { status: 400, body: { error: 'no_devices_resolved', ...(warnings.length > 0 ? { warnings } : {}) } };
   }
   if (deviceCount > ENDPOINT_MESSAGE_LIMITS.maxDevices) {
     return { status: 400, body: { error: 'cap_exceeded', deviceCount } };
@@ -279,6 +285,18 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
         deviceId: result.deviceId, batchId, errorCode: withdrawn.errorCode,
       });
     }
+    if (withdrawn.kind === 'command' || withdrawn.kind === 'failed') {
+      // The message may be on the screen: the history must not call it withdrawn yet.
+      try {
+        await recordMidSendWithdrawal(deliveryId, withdrawn.kind === 'command'
+          ? { retractCommandId: withdrawn.commandId }
+          : { errorCode: 'retract_failed' });
+      } catch (err) {
+        console.error('[endpoint-messages] could not record a mid-send withdrawal', {
+          deliveryId, batchId, error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
     return { deviceId: result.deviceId, orgId: result.orgId, status: 'failed', errorCode: 'retracted' };
   }
 
@@ -316,6 +334,9 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
           offlinePolicy: { kind: 'queue', deliverWithinMs },
           // Set when an AI surface drove this send; undefined for a person.
           aiOrigin: auth.aiOrigin,
+          // #5137: a person's own send (console or chat) is re-checked for
+          // endpoint_messages:send when the device claims it.
+          requesterSession: auth.principal?.kind === 'user_session',
         },
       );
       if (res.error || !res.command) {
@@ -393,7 +414,7 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
     });
   }
 
-  return { status: 200, body: { batchId, deviceCount: results.length, results } };
+  return { status: 200, body: { batchId, deviceCount: results.length, results, ...(warnings.length > 0 ? { warnings } : {}) } };
 }
 
 /**
@@ -455,6 +476,30 @@ sendRoutes.post(
       ipAddress: getTrustedClientIpOrUndefined(c),
     }, input);
     return c.json(outcome.body, outcome.status);
+  },
+);
+
+// Pre-flight for the compose dialog (#14587): whether any helper policy of the
+// target organizations can turn endpoint messaging on. A superset answer, like
+// the send path's own early refusal: true can still end in a per-device refusal.
+// Targets resolve exactly as a send resolves them, so a caller limited to some
+// sites only learns about organizations of devices it can reach.
+sendRoutes.post(
+  '/availability',
+  authMiddleware,
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.ENDPOINT_MESSAGES_SEND.resource, PERMISSIONS.ENDPOINT_MESSAGES_SEND.action),
+  zValidator('json', z.object({ targets: endpointMessageTargetsSchema })),
+  async (c) => {
+    const { targets } = c.req.valid('json');
+    const { groups } = await resolveTargetsDetailed(
+      c.get('auth') as AuthContext,
+      targets,
+      { permissions: c.get('permissions') as UserPermissions | undefined },
+    );
+    // Nothing resolved: the send answers no_devices_resolved itself.
+    const available = groups.length === 0 || (await endpointMessagingMayBeEnabled(groups.map((g) => g.orgId)));
+    return c.json({ available });
   },
 );
 

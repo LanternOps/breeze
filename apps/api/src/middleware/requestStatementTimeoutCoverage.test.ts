@@ -371,18 +371,20 @@ describe('request statement limit coverage', () => {
      * the request-long wrap (a self-managed route, an MCP self-managed tool
      * call) is made inside the budget too, so that continuation carries it.
      */
+    // #8840: each exported middleware is a one-line pool-lane wrapper; its body
+    // (and so every decision) lives in `<name>OnPoolLane`.
     const SKIP_BRANCH: ReadonlyArray<readonly [string, (source: ts.SourceFile) => ts.Node[]]> = [
       ['middleware/auth.ts', (s) => callsNamed(s, 'isSelfManagedDbContextRoute')],
-      ['middleware/clientAiAuth.ts', (s) => callsNamed(functionNamed(s, 'clientAiAuthMiddleware'), 'isSelfManagedDbContextRoute')],
+      ['middleware/clientAiAuth.ts', (s) => callsNamed(functionNamed(s, 'clientAiAuthMiddlewareOnPoolLane'), 'isSelfManagedDbContextRoute')],
       // Every authenticated continuation, the inactive-account sign-out included.
       ['routes/portal/auth.ts', (s) => [
         ...callsNamed(s, 'isSelfManagedDbContextRoute'),
-        ...callsNamed(functionNamed(s, 'portalAuthMiddleware'), 'next'),
+        ...callsNamed(functionNamed(s, 'portalAuthMiddlewareOnPoolLane'), 'next'),
       ]],
       ...(['middleware/apiKeyAuth.ts', 'middleware/bearerTokenAuth.ts', 'middleware/partnerServicePrincipalMcpAuth.ts'] as const)
         .map((file) => [file, (s: ts.SourceFile) => mcpSkipChecks(s)] as const),
       // Reads and writes: every continuation of the partner API middleware.
-      ['middleware/partnerApiAuth.ts', (s) => callsNamed(functionNamed(s, 'partnerApiAuthMiddleware'), 'next')],
+      ['middleware/partnerApiAuth.ts', (s) => callsNamed(functionNamed(s, 'partnerApiAuthMiddlewareOnPoolLane'), 'next')],
     ];
 
     it.each(SKIP_BRANCH)('%s makes its skip-the-wrap decision (or continuation) inside it', (file, find) => {

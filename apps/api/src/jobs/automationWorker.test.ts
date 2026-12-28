@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { automationRuns, devices, organizations } from '../db/schema';
 import { metricsRegistry } from '../services/metricsRegistry';
+import { refusedFilterFieldsReason } from '../services/targetFilterRefusal';
 
 const { selectMock, createRunMock, addMock, targetIncludesMock, withDbTransactionMock } = vi.hoisted(() => ({
   targetIncludesMock: vi.fn(),
@@ -68,6 +69,10 @@ vi.mock('../services/automationTriggerAlert', () => ({
   )),
 }));
 
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -82,7 +87,7 @@ vi.mock('bullmq', () => ({
 // Every device is in its automation's target unless a test says otherwise.
 beforeEach(() => {
   targetIncludesMock.mockReset();
-  targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [], targetNotes: [] });
+  targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [] });
 });
 
 import {
@@ -179,9 +184,11 @@ describe('automationWorker trigger helpers', () => {
       timezone: 'UTC',
     };
 
+    const trigger = { key: 'trigger-1', cron: '0 * * * *', timezone: 'UTC' };
     const dispatches = collectDueConfigPolicyScheduleDispatches([
       {
         automation: baseAutomation as any,
+        trigger,
         assignmentLevel: 'organization',
         assignmentTargetId: 'org-1',
         policyId: 'policy-1',
@@ -189,6 +196,7 @@ describe('automationWorker trigger helpers', () => {
       } as any,
       {
         automation: baseAutomation as any,
+        trigger,
         assignmentLevel: 'site',
         assignmentTargetId: 'site-1',
         policyId: 'policy-1',
@@ -200,6 +208,7 @@ describe('automationWorker trigger helpers', () => {
           id: 'cp-auto-2',
           cronExpression: '15 * * * *',
         } as any,
+        trigger: { key: 'trigger-2', cron: '15 * * * *', timezone: 'UTC' },
         assignmentLevel: 'organization',
         assignmentTargetId: 'org-1',
         policyId: 'policy-2',
@@ -278,7 +287,7 @@ describe('processTriggerEvent device binding', () => {
   it('runs on the device id as stored and carries the target warnings into the run', async () => {
     selectRows([automation]);
     selectRows([{ id: deviceId, orgId, partnerId }]);
-    targetIncludesMock.mockResolvedValue({ included: true, warnings: ['one group was excluded'], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: true, warnings: ['one group was excluded'], problems: [] });
 
     expect(await __testOnly.processTriggerEvent(event({ deviceId: deviceId.toUpperCase() }))).toEqual({ runId: 'run-1' });
     expect(targetIncludesMock).toHaveBeenCalledExactlyOnceWith(automation, { deviceId, orgId });
@@ -292,7 +301,7 @@ describe('processTriggerEvent device binding', () => {
     selectRows([automation]);
     selectRows([{ id: deviceId, orgId, partnerId }]);
     selectRows([]);
-    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [] });
 
     expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_device_outside_automation_target' });
     expect(createRunMock).not.toHaveBeenCalled();
@@ -304,7 +313,7 @@ describe('processTriggerEvent device binding', () => {
     selectRows([automation]);
     selectRows([{ id: deviceId, orgId, partnerId }]);
     selectRows([]);
-    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: ['Target device group(s) g1 no longer exist'], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: ['Target device group(s) g1 no longer exist'] });
 
     expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_automation_target_unresolvable' });
     expect(createRunMock).not.toHaveBeenCalled();
@@ -315,7 +324,7 @@ describe('processTriggerEvent device binding', () => {
     selectRows([automation]);
     selectRows([{ id: deviceId, orgId, partnerId }]);
     const lookup = selectRows([{ id: 'run-committed' }]);
-    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [] });
 
     expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ runId: 'run-committed' });
     expect(lookup.from).toHaveBeenCalledWith(automationRuns);
@@ -323,26 +332,26 @@ describe('processTriggerEvent device binding', () => {
     expect(addMock).toHaveBeenCalledWith('execute-run', expect.objectContaining({ runId: 'run-committed', targetDeviceIds: [deviceId] }), expect.any(Object));
   });
 
-  it('the skip log line carries the target\'s reasons, so a refused inline filter reads differently from a non-match', async () => {
+  it('a refused filter is an unresolvable target, so it reads differently from a non-match', async () => {
     selectRows([automation]);
     selectRows([{ id: deviceId, orgId, partnerId }]);
     selectRows([]);
     targetIncludesMock.mockResolvedValue({
       included: false,
       warnings: [],
-      problems: [],
-      targetNotes: ['This inline filter target was refused because it matches on agent-reported field(s) (hostname) that the device reports about itself.'],
+      problems: [refusedFilterFieldsReason(['hostname'])],
     });
 
-    expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_device_outside_automation_target' });
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/event_device_outside_automation_target.*refused.*\(hostname\)/));
+    expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_automation_target_unresolvable' });
+    expect(createRunMock).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/event_automation_target_unresolvable.*refused.*\(hostname\)/));
   });
 
   it('the skip log line of an ordinary non-match names no reason', async () => {
     selectRows([automation]);
     selectRows([{ id: deviceId, orgId, partnerId }]);
     selectRows([]);
-    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [] });
 
     await __testOnly.processTriggerEvent(event({ deviceId }));
     expect(console.warn).toHaveBeenCalledWith(`[AutomationWorker] Skipping automation ${automation.id}: event_device_outside_automation_target (device ${deviceId})`);
@@ -356,7 +365,6 @@ describe('processTriggerEvent device binding', () => {
       included: false,
       warnings: ['Device group g2 was excluded from this execution target because its rules match on agent-reported field(s) (hostname)'],
       problems: ['Every target device group was refused as an execution target; nothing was run'],
-      targetNotes: [],
     });
 
     await __testOnly.processTriggerEvent(event({ deviceId }));
@@ -409,7 +417,7 @@ describe('processTriggerEvent device binding', () => {
   it('an event with no id is skipped without looking for a committed run', async () => {
     selectRows([automation]);
     selectRows([{ id: deviceId, orgId, partnerId }]);
-    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [] });
 
     expect(await __testOnly.processTriggerEvent({ ...event({ deviceId }), eventId: undefined }))
       .toEqual({ skipped: 'event_device_outside_automation_target' });
@@ -519,7 +527,7 @@ describe('rehomed policy workflow events', () => {
     vi.clearAllMocks(); selectMock.mockReset();
     vi.mocked(policyWorkflowApplies).mockResolvedValue(true);
     vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValue(null);
-    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'policy', automations: [{ id: 'source', enabled: true, retiredAt: new Date(), triggerType: 'event', eventType: event.type } as never] });
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'policy', deviceOrgId: 'org', automations: [{ id: 'source', enabled: true, retiredAt: new Date(), triggerType: 'event', eventType: event.type } as never] });
     createRunMock.mockResolvedValue({ run: { id: 'run' }, targetDeviceIds: ['device'] });
   });
   it('queues unrelated-rule alerts once, excludes retired policy jobs, and rechecks reassignment', async () => {
@@ -546,7 +554,7 @@ describe('rehomed policy workflow events', () => {
     expect(await __testOnly.processTriggerEvent({ ...job, eventPayload: { ...payload, severity: 'low' } })).toEqual({ skipped: 'filter_mismatch' });
   });
   it('a workflow whose target leaves the device out runs nothing for it', async () => {
-    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [] });
     rows([workflow]); rows([{ id: 'device', orgId: 'org', partnerId: 'partner' }]); rows([]);
     expect(await __testOnly.processTriggerEvent(job)).toEqual({ skipped: 'event_device_outside_automation_target' });
     expect(createRunMock).not.toHaveBeenCalled();

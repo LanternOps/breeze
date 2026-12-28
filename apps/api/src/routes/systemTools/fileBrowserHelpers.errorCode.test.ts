@@ -8,11 +8,12 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
   // never reach this classifier, and no pre-#4026 agent sent their prose, so
   // there is no legacy answer to stay in parity with. They are pinned below.
   // The backup verification code (#11813) likewise rides only verification
-  // results; it is pinned with them.
-  type IsolationCode = Extract<AgentCommandErrorCode, `isolation_${string}`> | 'verification_queue_expired';
+  // results, and the network guard codes (#12369) only guarded network
+  // commands; they are pinned with them.
+  type IsolationCode = Extract<AgentCommandErrorCode, `isolation_${string}` | `network_${string}`> | 'verification_queue_expired';
   type FileOpCode = Exclude<AgentCommandErrorCode, IsolationCode>;
   const isIsolationCode = (code: AgentCommandErrorCode): code is IsolationCode =>
-    code.startsWith('isolation_') || code === 'verification_queue_expired';
+    code.startsWith('isolation_') || code.startsWith('network_') || code === 'verification_queue_expired';
   const FILE_OP_CODES = AGENT_COMMAND_ERROR_CODES.filter((code): code is FileOpCode => !isIsolationCode(code));
   const ISOLATION_CODES = AGENT_COMMAND_ERROR_CODES.filter(isIsolationCode);
 
@@ -37,6 +38,8 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
     invalid_argument: 'destPath is required',
     scan_in_progress:
       'filesystem analysis already in progress on this device (command 6f1c, running for 1m35s); not starting a second scan',
+    protected_service:
+      'cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead',
   };
 
   it.each(FILE_OP_CODES.map((code) => [code]))(
@@ -51,6 +54,12 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
       expect(typed.kind).not.toBe(ERROR_CODES.AGENT_EXECUTION_FAILED);
     },
   );
+
+  it('classifies a pre-#13646 agent\'s service-name refusal as a 422', () => {
+    for (const error of ['service name is required', 'service name contains invalid characters', 'service name must not contain wildcard characters']) {
+      expect(classifyCommandFailure({ status: 'failed', error }).status, error).toBe(422);
+    }
+  });
 
   it('branches on the code when the prose has been reworded', () => {
     // The failure the issue describes: an agent release rewords a refusal and

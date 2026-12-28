@@ -84,6 +84,11 @@ export type StepUpOperation =
   // only accepts enabled=true. Turning it OFF is a kill switch and needs no
   // step-up.
   | 'pre_assignment_enable'
+  // Turning ON holding-area triage by technicians limited to selected orgs
+  // (#8318 §9, wave H): it widens who sees and assigns the partner's parked
+  // devices. Bound to the partner; the resource schema only accepts
+  // enabled=true. Turning it OFF only narrows, so it needs no step-up.
+  | 'holding_area_technician_access_enable'
   // Minting or rotating a holding-area deploy key (#8318 wave D-1): each opens
   // a new way for devices to enroll into the partner's holding area. Mint is
   // bound to { partnerId, imageLabel }; rotate to { partnerId, deployKeyId }
@@ -209,7 +214,14 @@ export type StepUpOperation =
   // kind of credential AND its target (recoveryCredentialMintResourceDigest),
   // so a grant for one never mints another. Spent immediately before the
   // credential is created.
-  | 'recovery_credential_mint';
+  | 'recovery_credential_mint'
+  // Moving a partner team member into one of the partner's organizations
+  // (#12683, spec 2026-11-28 D2/D6): it ends a partner identity, signs the
+  // person out everywhere and revokes their human API keys, and no single call
+  // undoes it. Bound by resourceDigest to the exact { userId, orgId, roleId,
+  // siteIds } the operator confirmed (userMoveOrgResourceDigest), so a grant
+  // can never move another person, or into another org, role or site set.
+  | 'user_move_org';
 
 export interface StepUpGrant {
   id: string;
@@ -427,6 +439,31 @@ export function moveOrgResourceDigest(input: {
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
+/**
+ * Canonical digest for a member move into an organization (#12683 spec D2).
+ * Ids are canonicalized; `siteIds` is de-duplicated and sorted, and `null`
+ * (or absent) means every site of the org, so the mint route and the move
+ * route hash the same bytes for the same intent in any order or case.
+ */
+export function userMoveOrgResourceDigest(input: {
+  userId: string;
+  orgId: string;
+  roleId: string;
+  siteIds?: readonly string[] | null;
+}): `sha256:${string}` {
+  const siteIds = input.siteIds == null
+    ? null
+    : [...new Set(canonicalIds(input.siteIds))].sort();
+  const canonical = JSON.stringify({
+    kind: 'user_move_org',
+    orgId: canonicalId(input.orgId),
+    roleId: canonicalId(input.roleId),
+    siteIds,
+    userId: canonicalId(input.userId),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
 export interface ParkedAssignResource {
   deviceId: string;
   targetOrgId: string;
@@ -454,6 +491,12 @@ export function parkedBulkAssignResourceDigest(items: readonly ParkedAssignResou
     .map((item) => ({ deviceId: canonicalId(item.deviceId), targetOrgId: canonicalId(item.targetOrgId), targetSiteId: canonicalId(item.targetSiteId) }))
     .sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0));
   const canonical = JSON.stringify({ kind: 'parked_device_assign_bulk', items: sorted });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/** Binding for turning ON holding-area triage by technicians for one partner (#8318 §9). */
+export function holdingAreaTechnicianAccessEnableResourceDigest(input: { partnerId: string }): `sha256:${string}` {
+  const canonical = JSON.stringify({ kind: 'holding_area_technician_access_enable', partnerId: canonicalId(input.partnerId), enabled: true });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 

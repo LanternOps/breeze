@@ -9,6 +9,15 @@ import { PgDialect } from 'drizzle-orm/pg-core';
  * The real-Postgres race is pinned in __tests__/integration/deviceSiteMoveGuard.integration.test.ts.
  */
 
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),

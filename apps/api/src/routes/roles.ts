@@ -410,6 +410,27 @@ async function validateParentRole(
   return { valid: true };
 }
 
+// The checks a parent link of a role that is being made has to pass, for create
+// and clone alike. Null when the link is admitted.
+async function refuseParentOfNewRole(
+  parentRoleId: string,
+  scopeContext: ScopeContext,
+  callerPermissions: UserPermissions | null
+): Promise<{ error: string; status: 400 | 403 } | null> {
+  const validation = await validateParentRole(parentRoleId, scopeContext);
+  if (!validation.valid) {
+    return { error: validation.error ?? 'Parent role not accessible', status: 400 };
+  }
+  const permissionError = validateAssignablePermissions(await getEffectivePermissions(parentRoleId), callerPermissions);
+  if (permissionError) {
+    return { error: permissionError, status: 403 };
+  }
+  if (await exceedsInheritanceDepth(null, parentRoleId)) {
+    return { error: `Role inheritance cannot be more than ${MAX_ROLE_INHERITANCE_DEPTH} levels deep`, status: 400 };
+  }
+  return null;
+}
+
 
 // GET /roles - List all roles (system + custom for scope). W18 (#6789): the
 // query lives in services/roleDirectory.ts, shared with the list_roles AI tool.
@@ -480,20 +501,8 @@ roleRoutes.post(
 
     // Validate parent role if provided
     if (body.parentRoleId) {
-      const validation = await validateParentRole(body.parentRoleId, scopeContext);
-      if (!validation.valid) {
-        return c.json({ error: validation.error }, 400);
-      }
-      const parentPermissionError = validateAssignablePermissions(
-        await getEffectivePermissions(body.parentRoleId),
-        callerPermissions
-      );
-      if (parentPermissionError) {
-        return c.json({ error: parentPermissionError }, 403);
-      }
-      if (await exceedsInheritanceDepth(null, body.parentRoleId)) {
-        return c.json({ error: `Role inheritance cannot be more than ${MAX_ROLE_INHERITANCE_DEPTH} levels deep` }, 400);
-      }
+      const refusal = await refuseParentOfNewRole(body.parentRoleId, scopeContext, callerPermissions);
+      if (refusal) return c.json({ error: refusal.error }, refusal.status);
     }
 
     // Create role
@@ -972,12 +981,17 @@ roleRoutes.post(
   '/:id/clone',
   requirePermission(PERMISSIONS.USERS_WRITE.resource, PERMISSIONS.USERS_WRITE.action),
   requireMfa(),
-  zValidator('json', z.object({ name: z.string().min(1).max(100), description: z.string().optional() })),
+  zValidator('json', z.object({
+    name: z.string().min(1).max(100),
+    description: z.string().optional(),
+    // Absent = the parent of the source, null = none.
+    parentRoleId: z.string().guid().nullable().optional()
+  })),
   async (c) => {
     const auth = c.get('auth');
     const focusedOrgId = c.req.query('orgId');
     const roleId = c.req.param('id')!;
-    const { name, description } = c.req.valid('json');
+    const { name, description, parentRoleId: chosenParentRoleId } = c.req.valid('json');
     const callerPermissions = await getCallerPermissions(c, auth);
 
     // Get source role
@@ -989,6 +1003,7 @@ roleRoutes.post(
         scope: roles.scope,
         isSystem: roles.isSystem,
         forceMfa: roles.forceMfa,
+        parentRoleId: roles.parentRoleId,
         partnerId: roles.partnerId,
         orgId: roles.orgId
       })
@@ -1023,6 +1038,29 @@ roleRoutes.post(
       return c.json({ error: permissionError }, 403);
     }
 
+    // A parent named in the request is taken or refused, as on create. Without
+    // one the clone keeps the source's parent; when that is not admitted, the
+    // clone is made without a parent and the response names every permission
+    // that did not come along.
+    let parentRoleId: string | null = chosenParentRoleId ?? null;
+    let parentRoleOmitted = false;
+    let missingPermissions: Array<{ resource: string; action: string }> = [];
+    if (chosenParentRoleId) {
+      const refusal = await refuseParentOfNewRole(chosenParentRoleId, scopeContext, callerPermissions);
+      if (refusal) return c.json({ error: refusal.error }, refusal.status);
+    } else if (chosenParentRoleId === undefined && sourceRole.parentRoleId) {
+      if (await refuseParentOfNewRole(sourceRole.parentRoleId, scopeContext, callerPermissions)) {
+        parentRoleOmitted = true;
+        // What the source inherits at run time: a parent it cannot inherit from
+        // gives it nothing, so a clone without that parent lacks nothing.
+        missingPermissions = (await getEffectivePermissions(sourceRole.id))
+          .filter((perm) => perm.inherited)
+          .map(({ resource, action }) => ({ resource, action }));
+      } else {
+        parentRoleId = sourceRole.parentRoleId;
+      }
+    }
+
     // Create new role
     const roleData: {
       name: string;
@@ -1030,10 +1068,12 @@ roleRoutes.post(
       scope: 'partner' | 'organization';
       isSystem: boolean;
       forceMfa: boolean;
+      parentRoleId: string | null;
       partnerId?: string;
       orgId?: string;
     } = {
       name,
+      parentRoleId,
       // #9603: never the source's text or server-written English; the clone dialog
       // sends its own localized, editable description (null when none is given).
       description: description ?? null,
@@ -1093,7 +1133,8 @@ roleRoutes.post(
         sourceRoleName: sourceRole.name,
         scope: scopeContext.scope,
         permissionCount: rolePerms.length,
-        forceMfa: result.forceMfa
+        forceMfa: result.forceMfa,
+        parentRoleId
       }
     });
 
@@ -1105,6 +1146,10 @@ roleRoutes.post(
         scope: result.scope,
         isSystem: result.isSystem,
         forceMfa: result.forceMfa,
+        parentRoleId,
+        // Set when the source inherits from a role this clone could not keep.
+        parentRoleOmitted,
+        missingPermissions,
         permissions: rolePerms,
         createdAt: result.createdAt,
         updatedAt: result.updatedAt

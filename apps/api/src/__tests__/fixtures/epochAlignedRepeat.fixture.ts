@@ -4,7 +4,7 @@
  * The contract test scans real source for BullMQ repeatable registrations. Its
  * assertions are only worth anything if the *discovery* half works, and no
  * mutation of an already-discovered call site can prove that — the scanner had
- * already found those. So this file deliberately contains the three shapes the
+ * already found those. So this file deliberately contains the four shapes the
  * scanner must catch, and the test points a second scan at this directory and
  * asserts each one is found and flagged.
  *
@@ -29,6 +29,13 @@ export async function registerFixtureScheduler(queue: FixtureQueue): Promise<voi
     { every: 6 * 60 * 60 * 1000 },
     { name: 'fixture', data: {} },
   );
+}
+
+declare function registerScheduler(queue: FixtureQueue, id: string, repeat: unknown, job: unknown): Promise<void>;
+
+/** Shared helper: the repeat options are the third argument. */
+export async function registerFixtureThroughHelper(queue: FixtureQueue): Promise<void> {
+  await registerScheduler(queue, 'fixture-helper', { every: 12 * 60 * 60 * 1000 }, { name: 'fixture', data: {} });
 }
 
 /** An opaque repeat option — must be reported as unresolved, never skipped. */

@@ -13,6 +13,7 @@ import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode, UnofficialStatusCode } from 'hono/utils/http-status';
 import { getCookie, generateCookie } from 'hono/cookie';
 import { randomBytes } from 'node:crypto';
+import { isForAnotherSlot } from '../middleware/apiSlotRouting';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { getTrustedClientIp } from '../services/clientIp';
 import { isTunnelOriginEnabledForOrg } from '../services/tunnelOriginOptIn';
@@ -145,6 +146,10 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
   }
 
   const consumed = await consumeWsTicket(ticket, { ip: getTrustedClientIp(c), userAgent: c.req.header('user-agent') ?? '' });
+  if (!consumed.ok && consumed.reason === 'owner_unavailable') {
+    recordTunnelHttpOutcome('host', 'owner_unavailable');
+    return c.text('Service unavailable', 503);
+  }
   if (!consumed.ok || consumed.sessionId !== tunnelId || consumed.sessionType !== 'tunnel-http') return authFailed(c);
 
   const liveAuthority = await authorizeTunnelContinuation(tunnelId, consumed.userId);
@@ -179,9 +184,15 @@ const CLIENT_CLOSED_REQUEST = 499 as UnofficialStatusCode;
 tunnelHostRoutes.all('*', async (c) => {
   const config = getTunnelOriginConfig();
   if (!config) return c.text('Not found', 404);
-  const tunnelId = matchTunnelHost(c.req.header('host'), config);
-  if (!tunnelId) return c.text('Not found', 404);
-  const tunnelOrigin = buildTunnelOrigin(config, tunnelId);
+  const host = matchTunnelHost(c.req.header('host'), config);
+  if (!host) return c.text('Not found', 404);
+  // This surface ends before the API's own slot check (index.ts).
+  if (isForAnotherSlot(c)) {
+    recordTunnelHttpOutcome('host', 'host_rejected');
+    return c.text('Please try again', 409);
+  }
+  const { tunnelId } = host;
+  const tunnelOrigin = buildTunnelOrigin(config, tunnelId, host.slot);
   const url = new URL(c.req.url);
 
   const admission = admitTunnelHostRequest({

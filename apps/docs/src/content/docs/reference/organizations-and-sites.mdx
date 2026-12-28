@@ -402,9 +402,24 @@ A **Site** represents a physical or logical location within an organisation -- f
 
 ### The Sites list
 
-**Fleet Management → Sites** (`/settings/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab is unchanged.
+**Fleet → Sites** (`/settings/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab is unchanged.
 
 To move devices between sites, see [Moving devices to another site](/features/devices/#moving-devices-to-another-site).
+
+### The Site page
+
+From v0.134.0 every site has a page of its own. Open it from the Sites list, from the organisation record's **Sites** tab, or with search (Cmd/Ctrl+K).
+
+| Tab | Contents |
+|---|---|
+| **Overview** | The address, timezone and primary contact, and links to the site's lists. Counts are shown for devices, assigned policies, open alerts and network assets. |
+| **Devices** | The full device list of the site: agent devices, network devices and manual assets. |
+| **Configuration Policies** | What is assigned at the site and what reaches it from elsewhere. See [Policies on a site](#policies-on-a-site). |
+| **Details** | The site's own fields, to view or edit. |
+
+From **Overview** you open the site's open alerts, the tickets of its devices, its software, printers, network map, network assets, network monitoring, baselines and changes. Each list opens filtered to the site. The link to the organisation's tickets covers the whole organisation.
+
+Opening the page needs `sites:read`. The **Devices** and **Configuration Policies** tabs also need `devices:read`.
 
 ### Site Fields
 
@@ -449,6 +464,26 @@ POST /api/v1/orgs/sites
 ```
 
 Only `orgId` and `name` are required. `timezone`, `address`, `contact`, and `settings` are all optional and can be filled in or changed later via `PATCH`; the minimal valid payload is just `{ "orgId": "...", "name": "..." }`. Returns the created site object with a `201` status. If `timezone` is omitted, it defaults to `UTC`.
+
+### Policies on a site
+
+The **Policies** tab of a site's record shows two lists of configuration policies:
+
+- **Assigned at this site** -- the policies assigned to the site itself. With `devices:write` you can assign and remove them here.
+- **Also applies here** -- the active policies that reach the site from the partner, the organisation and device groups. This list is read-only.
+
+For each policy, **Also applies here** shows:
+
+| Column | Meaning |
+|---|---|
+| **Configuration policy** | The policy's name, with a link to the policy. |
+| **Level** | **All organizations** (assigned at the partner), **Organization**, or **Device group** with the group's name. A group you cannot open is shown as **Device group** without a name. |
+| **Devices here** | How many of the site's devices the assignment covers: **All 40**, or **3 of 40** for a device group or an assignment limited to operating systems or device roles. The limit is named under the count, for example **Windows only**. The count opens the site's **Devices** tab on those devices, except for a device group shown without a name. A site without devices shows **No devices**. |
+| **Features** | The features the policy carries. |
+
+A policy assigned to the partner or the organisation is listed even when it covers none of the site's devices. A policy assigned to a device group is listed when it covers at least one of the group's devices at the site. Only devices with an agent are counted, and removed devices are left out.
+
+For most features the closest level wins, so a policy on this list can be overridden by one assigned at the site, to a device group or to a device. Open a device to see what is in effect on it, including policies assigned to that device alone.
 
 ### Site location
 
@@ -657,6 +692,7 @@ These endpoints allow partner-scoped users to view and update their own partner 
 | `GET` | `/orgs/sites` | `organization`, `partner`, `system` | List sites. Supports `orgId` (or `organizationId`) filter plus `page` and `limit` query params. Without a filter, returns sites from all accessible organisations. |
 | `POST` | `/orgs/sites` | `organization`, `partner`, `system` | Create a new site. `orgId` is required. `timezone` defaults to `UTC` if omitted. |
 | `GET` | `/orgs/sites/:id` | `organization`, `partner`, `system` | Get a site by ID. Access is checked against the site's parent organisation. |
+| `GET` | `/orgs/sites/:id/applied-policies` | `organization`, `partner`, `system` | List the active configuration policies that reach the site from the partner, the organisation and device groups, each with its level, its features and the number of the site's devices it covers. Requires `sites:read` and `devices:read`. |
 | `PATCH` | `/orgs/sites/:id` | `organization`, `partner`, `system` | Update a site. `orgId` cannot be changed. Returns `400` if no fields provided. |
 | `DELETE` | `/orgs/sites/:id` | `organization`, `partner`, `system` | **Hard-delete** a site. The record is permanently removed. Returns `{ success: true }`. |
 

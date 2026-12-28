@@ -29,7 +29,7 @@ func CollectSystemState(ctx context.Context) (manifest *SystemStateManifest, sta
 // bounded call (every step, the OS version probe, the hardware profile),
 // however the host behaves: see bounded.go.
 func CollectSystemStateWithOptions(ctx context.Context, opts CollectOptions) (manifest *SystemStateManifest, stagingDir string, err error) {
-	stagingDir, err = os.MkdirTemp("", "breeze-systemstate-*")
+	stagingDir, err = os.MkdirTemp(opts.StagingDir, "breeze-systemstate-*")
 	if err != nil {
 		return nil, "", fmt.Errorf("systemstate: failed to create staging dir: %w", err)
 	}

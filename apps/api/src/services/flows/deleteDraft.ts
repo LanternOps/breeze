@@ -24,7 +24,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { flowAutomationConversions, flowRuns, flows, flowVersions, type FlowRow } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
-import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
+import { requestLikeFromSnapshot, writeAuditEvent, type AuditEventInput } from '../auditEvents';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { captureException } from '../sentry';
 import { partnerWideReach } from './versions';
@@ -34,7 +34,24 @@ export type DeleteDraftFlowResult =
   | { ok: false; error: 'flow_not_found' | 'partner_wide_forbidden' | 'version_conflict' }
   | { ok: false; error: 'flow_has_history'; conversionId?: string; automationId?: string };
 
-export async function deleteDraftFlow(auth: AuthContext, flowId: string, expectedVersion: number): Promise<DeleteDraftFlowResult> {
+/** Options of `deleteDraftFlow`. */
+export interface DeleteDraftFlowOptions {
+  /** Extra `flow.draft.delete` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
+  /**
+   * When set, the `flow.draft.delete` audit event is handed here instead of
+   * written, for a caller that writes it once its own transaction has
+   * committed (the bulk route, #14729). The row route leaves it unset.
+   */
+  onAudit?: (event: AuditEventInput) => void;
+}
+
+export async function deleteDraftFlow(
+  auth: AuthContext,
+  flowId: string,
+  expectedVersion: number,
+  opts: DeleteDraftFlowOptions = {},
+): Promise<DeleteDraftFlowResult> {
   const [row] = await db.select().from(flows).where(eq(flows.id, flowId)).for('update').limit(1);
   if (!row) return { ok: false, error: 'flow_not_found' };
   if (partnerWideReach(row, auth) === 'not_found') return { ok: false, error: 'flow_not_found' };
@@ -75,13 +92,18 @@ export async function deleteDraftFlow(auth: AuthContext, flowId: string, expecte
   // Unreachable while the lock is held; never report a delete that did not happen.
   if (deleted.length !== 1) return { ok: false, error: 'flow_not_found' };
 
-  auditDraftDelete(auth, row);
+  auditDraftDelete(auth, row, opts.auditDetails, opts.onAudit);
   return { ok: true };
 }
 
-function auditDraftDelete(auth: AuthContext, row: FlowRow): void {
+function auditDraftDelete(
+  auth: AuthContext,
+  row: FlowRow,
+  extra: Record<string, unknown> | undefined,
+  onAudit: ((event: AuditEventInput) => void) | undefined,
+): void {
   try {
-    writeAuditEvent(requestLikeFromSnapshot({}), {
+    const event: AuditEventInput = {
       orgId: row.orgId,
       ...(row.orgId ? {} : { partnerId: row.partnerId }),
       actorId: auth.user.id,
@@ -93,10 +115,13 @@ function auditDraftDelete(auth: AuthContext, row: FlowRow): void {
       result: 'success',
       // Never the definition: it can carry ids and free text.
       details: {
+        ...extra,
         definitionVersion: row.definitionVersion,
         ownerScope: row.orgId ? 'organization' : 'partner',
       },
-    });
+    };
+    if (onAudit) onAudit(event);
+    else writeAuditEvent(requestLikeFromSnapshot({}), event);
   } catch (err) {
     console.error('[flows] audit write failed', err);
     captureException(

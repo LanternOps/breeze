@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { selectMock, promptMock } = vi.hoisted(() => ({
+const { selectMock, promptMock, peripheralRulesMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
   promptMock: vi.fn(),
+  peripheralRulesMock: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -14,6 +15,7 @@ vi.mock('../db/schema', () => ({
 }));
 vi.mock('./configurationPolicy', () => ({ resolveEffectiveConfig: vi.fn() }));
 vi.mock('../routes/remote/helpers', () => ({ promptConfigFromEffective: promptMock }));
+vi.mock('./peripheralEffectivePolicy', () => ({ loadPeripheralClassRulesForDevice: peripheralRulesMock }));
 
 import { beforeAll } from 'vitest';
 import { describeAppliedRestrictions } from './effectiveConfigRestrictions';
@@ -206,5 +208,115 @@ describe('describeAppliedRestrictions', () => {
       inheritanceChain: [],
     } as any);
     expect(out.containment!.appliedSettings).toMatchObject({ extraAllow: [], requireSignedReleaseToken: true, restrictionUnreadable: true });
+  });
+});
+
+describe('describeAppliedRestrictions — peripheral control (#14069)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    groupNames([{ id: 'grp-kiosk', name: 'Kiosks' }]);
+  });
+
+  const link = (featurePolicyId: string, over: Record<string, unknown> = {}) => ({
+    ...winner({}, 'organization'),
+    featureType: 'peripheral_control',
+    featurePolicyId,
+    inlineSettings: null,
+    ...over,
+  });
+  const groupLink = (featurePolicyId: string, over: Record<string, unknown> = {}) => link(featurePolicyId, {
+    sourceLevel: 'device_group',
+    sourceTargetId: 'grp-kiosk',
+    sourcePolicyId: 'policy-kiosk',
+    sourcePolicyName: 'Kiosk lock-down',
+    ...over,
+  });
+
+  it('names the group\'s link and lists the device\'s rule per class, marking the classes the group\'s link decides', async () => {
+    peripheralRulesMock.mockResolvedValue([
+      { deviceClass: 'all_usb', policyId: 'pp-group', policyName: 'Group USB', action: 'block' },
+      { deviceClass: 'storage', policyId: 'pp-org', policyName: 'Org storage', action: 'read_only' },
+    ]);
+    const out = await describeAppliedRestrictions({
+      deviceId: DEVICE_ID,
+      features: { peripheral_control: link('pp-org') },
+      restrictOnlyFeatures: { peripheral_control: groupLink('pp-group', { appliesAfterAdmission: true }) },
+      inheritanceChain: [],
+    } as any);
+    expect(peripheralRulesMock).toHaveBeenCalledWith(DEVICE_ID);
+    expect(out.peripheral_control).toEqual({
+      featureType: 'peripheral_control',
+      sourcePolicyId: 'policy-kiosk',
+      sourcePolicyName: 'Kiosk lock-down',
+      sourceLevel: 'device_group',
+      sourceTargetId: 'grp-kiosk',
+      sourceTargetName: 'Kiosks',
+      appliedSettings: {},
+      appliesAfterAdmission: true,
+      peripheralClasses: [
+        { deviceClass: 'all_usb', policyId: 'pp-group', policyName: 'Group USB', action: 'block', fromRestriction: true },
+        { deviceClass: 'storage', policyId: 'pp-org', policyName: 'Org storage', action: 'read_only', fromRestriction: false },
+      ],
+    });
+  });
+
+  it('a class whose policy is also the winner\'s does not come from the restriction', async () => {
+    peripheralRulesMock.mockResolvedValue([{ deviceClass: 'storage', policyId: 'pp-same', policyName: null, action: 'block' }]);
+    const out = await describeAppliedRestrictions({
+      deviceId: DEVICE_ID,
+      features: { peripheral_control: link('pp-same') },
+      restrictOnlyFeatures: { peripheral_control: groupLink('pp-same') },
+      inheritanceChain: [],
+    } as any);
+    expect(out.peripheral_control!.peripheralClasses).toEqual([
+      { deviceClass: 'storage', policyId: 'pp-same', policyName: null, action: 'block', fromRestriction: false },
+    ]);
+    expect(out.peripheral_control).not.toHaveProperty('appliesAfterAdmission');
+  });
+
+  it('with only the Breeze Defaults layer as winner, the restriction\'s classes come from it', async () => {
+    peripheralRulesMock.mockResolvedValue([{ deviceClass: 'storage', policyId: 'pp-group', policyName: 'Group', action: 'block' }]);
+    const out = await describeAppliedRestrictions({
+      deviceId: DEVICE_ID,
+      features: { peripheral_control: { ...winner(null as never, 'default'), featureType: 'peripheral_control' } },
+      restrictOnlyFeatures: { peripheral_control: groupLink('pp-group') },
+      inheritanceChain: [],
+    } as any);
+    expect(out.peripheral_control!.peripheralClasses![0]!.fromRestriction).toBe(true);
+  });
+
+  it('says the per-class rule could not be read when the resolver fails, and logs why', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    peripheralRulesMock.mockRejectedValue(new Error('connection reset'));
+    const out = await describeAppliedRestrictions({
+      deviceId: DEVICE_ID,
+      features: {},
+      restrictOnlyFeatures: { peripheral_control: groupLink('pp-group') },
+      inheritanceChain: [],
+    } as any);
+    expect(out.peripheral_control).toMatchObject({ sourcePolicyId: 'policy-kiosk', peripheralClassesUnreadable: true });
+    expect(out.peripheral_control).not.toHaveProperty('peripheralClasses');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(DEVICE_ID), 'connection reset');
+    warn.mockRestore();
+  });
+
+  it('says the per-class rule could not be read when the device is gone', async () => {
+    peripheralRulesMock.mockResolvedValue(null);
+    const out = await describeAppliedRestrictions({
+      deviceId: DEVICE_ID,
+      features: {},
+      restrictOnlyFeatures: { peripheral_control: groupLink('pp-group') },
+      inheritanceChain: [],
+    } as any);
+    expect(out.peripheral_control).toMatchObject({ peripheralClassesUnreadable: true });
+  });
+
+  it('reads nothing for a device with no peripheral restriction', async () => {
+    await describeAppliedRestrictions({
+      deviceId: DEVICE_ID,
+      features: { peripheral_control: link('pp-org') },
+      inheritanceChain: [],
+    } as any);
+    expect(peripheralRulesMock).not.toHaveBeenCalled();
   });
 });

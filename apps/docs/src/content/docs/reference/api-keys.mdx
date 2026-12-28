@@ -51,7 +51,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/api-keys \
   -d '{
     "orgId": "ORG_UUID",
     "name": "CI/CD Pipeline Key",
-    "scopes": ["devices:read", "scripts:execute"],
+    "scopes": ["devices:read", "ai:read"],
     "expiresAt": "2099-12-31T23:59:59Z",
     "rateLimit": 5000
   }'
@@ -78,11 +78,16 @@ curl -X POST https://breeze.yourdomain.com/api/v1/api-keys \
 Scopes restrict which API operations a key can perform. When a route is protected by `requireApiKeyScope()`, the key must include at least one of the required scopes.
 
 - A key with an **empty scopes array** (`[]`) can access unsecured endpoints but will be denied by any scope-protected route.
+- These scopes open something, and Settings offers only these for a new key:
+  - `ai:read`, `ai:write` and `ai:execute` for the [MCP server](/features/mcp-server/).
+  - `devices:read` and `devices:write` for the custom field values of a device.
+- `ai:execute_admin` and `devices:execute` also open something, but are given only through the API. In production, Tier 3 tools need `ai:execute_admin` as well as `ai:execute`, unless `MCP_REQUIRE_EXECUTE_ADMIN` is `false`. `devices:execute` is for pushing development builds of the agent.
+- Older keys may carry other scope names, such as `scripts:read` or `users:read`. They stay visible in Settings, but no endpoint uses them.
 - There is **no wildcard scope**. Requesting `"*"` as a scope is rejected with a 400 (`Wildcard API key scopes are not supported`) — list every scope the key needs explicitly.
 
 ```json
 {
-  "scopes": ["devices:read", "devices:write", "scripts:execute"]
+  "scopes": ["devices:read", "devices:write", "ai:read"]
 }
 ```
 
@@ -461,7 +466,8 @@ List API keys for accessible organizations. The `keyHash` is never returned.
 | `page` | `string` | Page number (default: `1`). |
 | `limit` | `string` | Results per page (default: `50`, max: `100`). |
 | `orgId` | `string (uuid)` | Filter by organization. |
-| `status` | `active \| revoked \| expired` | Filter by key status. |
+| `status` | `active \| revoked \| expired` | Filter by key status. The expiry date decides: a key whose `expiresAt` has passed is `expired`, not `active`, even before anybody tries it. A revoked key stays `revoked`. |
+| `search` | `string` | Only keys whose name or `keyPrefix` contains this text, over every page. Upper and lower case are the same. |
 
 **Required permission:** `organizations:read`
 

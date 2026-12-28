@@ -437,6 +437,7 @@ export function WispConcernsPanel({
         {c.signature?.startsWith('wisp-readiness:') && typeof c.evidence.href === 'string' && safeActivityHref(c.evidence.href) && (
           <a
             href={safeActivityHref(c.evidence.href) as string}
+            onClick={(event) => claimSamePageHashClick(event)}
             data-testid={`wisp-concern-link-${c.id}`}
             className="mt-1 ml-3.5 inline-block text-[11px] font-medium text-primary underline-offset-2 hover:underline"
           >

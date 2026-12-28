@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const { showToastMock, orgScopeRef, authUserRef } = vi.hoisted(() => ({
@@ -251,7 +251,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
   // #4018: sso_providers.trustsIdpMfa lets an org opt into treating the IdP's
   // own MFA assertion as satisfying Breeze's MFA-gated routes. Off by default.
-  function routeEditableProvider(trustsIdpMfa: boolean) {
+  function routeEditableProvider(trustsIdpMfa: boolean, stepUpAcr: string | null = null) {
     fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
       if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
       if (url === '/sso/providers?scope=partner') return Promise.resolve(jsonRes({ data: [] }));
@@ -273,6 +273,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
               allowedDomains: '',
               enforceSSO: false,
               trustsIdpMfa,
+              stepUpAcr,
               hasClientSecret: true,
             },
           })
@@ -294,6 +295,40 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
     const toggle = await screen.findByTestId('provider-trusts-idp-mfa');
     expect((toggle as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('loads the configured fresh-MFA context and can explicitly clear it', async () => {
+    routeEditableProvider(true, 'breeze-fresh-mfa');
+    render(<SsoProvidersPage />);
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const context = await screen.findByTestId('provider-step-up-acr');
+    expect(context).toHaveValue('breeze-fresh-mfa');
+    fireEvent.change(context, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+      );
+      expect(patchCall).toBeTruthy();
+      expect(JSON.parse((patchCall![1] as { body: string }).body).stepUpAcr).toBeNull();
+    });
+  });
+
+  it('saves a trimmed fresh-MFA context', async () => {
+    routeEditableProvider(true);
+    render(<SsoProvidersPage />);
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByTestId('provider-step-up-acr'), { target: { value: '  breeze-fresh-mfa  ' } });
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+      );
+      expect(patchCall).toBeTruthy();
+      expect(JSON.parse((patchCall![1] as { body: string }).body).stepUpAcr).toBe('breeze-fresh-mfa');
+    });
   });
 
   it('PATCHes trustsIdpMfa when the toggle is turned on', async () => {
@@ -1031,5 +1066,64 @@ describe('SsoProvidersPage per-provider redirect URI', () => {
     render(<SsoProvidersPage />);
 
     expect(await screen.findByTestId('sso-callback-test-result')).toHaveTextContent(/failed/i);
+  });
+});
+
+describe('SsoProvidersPage: a provider whose settings were not read', () => {
+  it('opens no form, says so with Retry, and Retry opens the stored values', async () => {
+    fetchWithAuth.mockReset();
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    let failing = true;
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
+      if (url === '/sso/providers/pp-1') {
+        return Promise.resolve(failing
+          ? jsonRes({ error: 'Boom' }, false, 500)
+          : jsonRes({ data: { name: 'Team Login', issuer: 'https://idp.example.com', clientId: 'client-1', hasClientSecret: true } }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const error = await screen.findByTestId('sso-details-load-error');
+    expect(error).toHaveTextContent('Team Login');
+    expect(error).toHaveTextContent('Boom');
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+
+    failing = false;
+    fireEvent.click(screen.getByTestId('sso-details-load-error-retry'));
+    expect(await screen.findByDisplayValue('client-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('sso-details-load-error')).toBeNull();
+  });
+
+  it('a late answer for another provider leaves the open form and its target alone', async () => {
+    fetchWithAuth.mockReset();
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    let answerFirst = (_: unknown) => {};
+    const details = (name: string) => jsonRes({ data: { name, issuer: `https://${name}.example.com`, clientId: `client-${name}`, hasClientSecret: true } });
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') {
+        return Promise.resolve(jsonRes({ data: [
+          { ...PARTNER_PROVIDER, id: 'pp-1', name: 'First' }, { ...PARTNER_PROVIDER, id: 'pp-2', name: 'Second' },
+        ] }));
+      }
+      if (url === '/sso/providers/pp-1') return new Promise((resolve) => { answerFirst = resolve; });
+      if (url === '/sso/providers/pp-2') return Promise.resolve(details('second'));
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+    const edit = await screen.findAllByRole('button', { name: 'Edit' });
+    fireEvent.click(edit[0]!);
+    fireEvent.click(edit[1]!);
+    await screen.findByDisplayValue('client-second');
+    await act(async () => { answerFirst(details('first')); });
+    expect(screen.getByDisplayValue('client-second')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    const patched = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url]) => url);
+    await waitFor(() => expect(patched()).toEqual(['/sso/providers/pp-2']));
   });
 });

@@ -3,6 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import OrgSignInRegistrationCard from './OrgSignInRegistrationCard';
 import { makePolicyView } from './viewFixture';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
@@ -85,6 +88,23 @@ describe('OrgSignInRegistrationCard', () => {
     expect(within(row).getByTestId('org-sign-in-domain-d1')).toHaveTextContent(/contoso\.com.*verified · DNS/i);
     expect(within(row).getByTestId('org-sign-in-domain-d2')).toHaveTextContent(/contoso\.co\.uk.*declared — mail routing only/i);
     expect(within(row).getByTestId('org-sign-in-domains-link').getAttribute('href')).toBe('#domains');
+  });
+
+  it('keeps a choice made while the save runs', async () => {
+    mockRoutes();
+    const onSaving = vi.fn();
+    const onSave = vi.fn();
+    render(<OrgSignInRegistrationCard orgId={ORG} onDirty={vi.fn()} onSaving={onSaving} onSave={onSave} />);
+    const allowed = await screen.findByTestId('portal-access-policy-password-allowed');
+    fireEvent.click(allowed);
+    fireEvent.click(screen.getByTestId('org-sign-in-card-save'));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('portal-access-policy-password-sso_only'));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(screen.getByTestId('org-sign-in-card-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('org-sign-in-card-save'));
+    await waitFor(() => expect(patchCalls()).toHaveLength(2));
+    expect(JSON.parse(String((patchCalls()[1]![1] as RequestInit).body))).toEqual({ passwordMode: 'sso_only' });
   });
 
   it('the card hides the Domains row without a toast when customer-domains returns 403', async () => {
@@ -187,8 +207,6 @@ describe('OrgSignInRegistrationCard', () => {
     mockRoutes({ pending: [request('r1'), request('r2')] });
     const target = document.createElement('section');
     target.id = 'portal-access-requests';
-    const scrollIntoView = vi.fn();
-    target.scrollIntoView = scrollIntoView;
     document.body.appendChild(target);
     try {
       renderCard();
@@ -196,7 +214,8 @@ describe('OrgSignInRegistrationCard', () => {
       expect(button).toHaveTextContent('Requests (2)');
       const hashBefore = window.location.hash;
       fireEvent.click(button);
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledWith(target, { block: 'start', behavior: 'smooth' });
       expect(window.location.hash).toBe(hashBefore);
     } finally {
       target.remove();

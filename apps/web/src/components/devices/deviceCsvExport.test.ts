@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { csvRow } from '../../lib/csvExport';
 import { buildDevicesCsv, devicesCsvFilename, exportColumns, formatAttentionForCsv } from './deviceCsvExport';
 import type { ColumnId } from './columnVisibility';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 const base: Device = {
   id: 'd1',

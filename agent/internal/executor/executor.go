@@ -58,10 +58,16 @@ var cancelRefusalTTL = 2 * time.Hour
 // asserted exhaustively on EVERY platform: the Unix path can prove it with a
 // real process, but the Windows case it exists for — an RD Session Host denying
 // the Job Object assignment — cannot be reproduced in a test at all.
-func gradeCancelOutcome(started bool, killErr error, contained bool) CancelOutcome {
+func gradeCancelOutcome(started bool, kill killState, killErr error, contained bool) CancelOutcome {
 	if !started {
 		// The process never made it past Start, so nothing is running.
 		return CancelTerminated
+	}
+	if kill == notKilled {
+		// It ended before the cancel could reach it (#15086). Nothing was
+		// stopped, and children it left live on as after any script. Its result
+		// says how it ended.
+		return CancelNotFound
 	}
 	if killErr != nil || !contained {
 		// Containment was never established (e.g. an RDS session job denied the
@@ -69,8 +75,20 @@ func gradeCancelOutcome(started bool, killErr error, contained bool) CancelOutco
 		// survive. Never report `terminated`.
 		return CancelKillFailed
 	}
+	if kill == killedByTimeout {
+		return CancelNotFound // gone, but not by this cancel
+	}
 	return CancelTerminated
 }
+
+// killState says whether a process was killed, and what for.
+type killState int
+
+const (
+	notKilled killState = iota
+	killedByCancel
+	killedByTimeout
+)
 
 // CancelOutcome is what a cancel request actually achieved on the endpoint.
 // The server turns this into `cancel_state`, and only CancelTerminated is
@@ -82,7 +100,8 @@ const (
 	CancelTerminated CancelOutcome = "terminated"
 	// CancelNotFound means this executor has no such execution. It is NOT
 	// confirmation of a stop: the agent may have restarted, or the script may
-	// have finished a moment ago with its result still in flight.
+	// have finished a moment ago, by itself or at its timeout, with its result
+	// still in flight.
 	CancelNotFound CancelOutcome = "not_found"
 	// CancelKillFailed means we asked but cannot prove the tree is gone —
 	// the kill errored, containment was never established, or termination was
@@ -130,7 +149,8 @@ type ScriptExecution struct {
 
 	// BeforeLaunch, when set, runs at most once, after the content refusals in
 	// Execute (duplicate id, queued cancel, type, platform, parameter
-	// rendering, security validation, script-file write, bash syntax gate) and
+	// rendering, security validation, script-file write, bash syntax gate, no
+	// usable working directory) and
 	// BEFORE the script's timeout clock starts or any process exists. The
 	// service-side script handler takes its #4609 System Restore checkpoint
 	// here, so a script refused for its content never consumes the day's one
@@ -166,7 +186,7 @@ type ScriptResult struct {
 	CompletedAt     string   `json:"completedAt"`
 	TruncatedFields []string `json:"truncatedFields,omitempty"`
 
-	// #3525. Set when this execution ended because a cancel request killed it.
+	// #3525. Set when a cancel request stopped this execution, provably.
 	// Without the marker the server cannot tell "we killed it" from "it
 	// finished on its own", and OD9-C requires it to preserve the natural
 	// outcome whenever the original result wins the race.
@@ -179,11 +199,16 @@ type ScriptResult struct {
 
 // Executor handles script execution with security controls
 type Executor struct {
-	config    *config.Config
-	workDir   string
-	validator *SecurityValidator
-	running   map[string]*runningExecution
-	mu        sync.Mutex
+	config  *config.Config
+	workDir string
+	// resolveWorkDir, when set, re-resolves workDir before a script starts if
+	// the current one is missing or no longer usable (see workingDir). The
+	// user helper sets it; the agent's own Executor keeps a fixed workDir.
+	resolveWorkDir func() (string, error)
+	workDirMu      sync.Mutex
+	validator      *SecurityValidator
+	running        map[string]*runningExecution
+	mu             sync.Mutex
 }
 
 // runningExecution tracks a running script execution.
@@ -236,9 +261,11 @@ type runningExecution struct {
 	graceSeconds    int
 	cancelRequested bool
 	cancelCommandID string
-	// killErr is set by the cmd.Cancel callback so Cancel can distinguish a
-	// failed kill from a successful one. The async callback error otherwise
-	// surfaces only to cmd.Wait, never to the cancel caller.
+	// kill and killErr are set by the cmd.Cancel callback so Cancel can tell a
+	// failed kill from a successful one, and both from a process that ended by
+	// itself. The async callback error otherwise surfaces only to cmd.Wait,
+	// never to the cancel caller.
+	kill    killState
 	killErr error
 }
 
@@ -315,18 +342,32 @@ func (r *runningExecution) grace() int {
 	return r.graceSeconds
 }
 
-func (r *runningExecution) setKillErr(err error) {
+func (r *runningExecution) noteKill(kill killState, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.killErr = err
+	r.kill, r.killErr = kill, err
+}
+
+// stopped reports whether a cancel stopped this execution, and by which
+// script_cancel command id: it kept the process from starting, or went to kill
+// it. One that was only asked for did not: the process ended first (#15086).
+// proven is false if the kill failed or may have left children, as in
+// gradeCancelOutcome.
+func (r *runningExecution) stopped() (stopped, proven bool, by string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.cancelRequested || (r.started && r.kill != killedByCancel) {
+		return false, false, ""
+	}
+	return true, !r.started || (r.killErr == nil && r.contained), r.cancelCommandID
 }
 
 // killOutcome snapshots everything Cancel needs to grade the stop once done
 // has closed.
-func (r *runningExecution) killOutcome() (started bool, killErr error, contained bool) {
+func (r *runningExecution) killOutcome() (started bool, kill killState, killErr error, contained bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.started, r.killErr, r.contained
+	return r.started, r.kill, r.killErr, r.contained
 }
 
 // attachProcessGroup records the pgid captured at Start. A real process group
@@ -397,16 +438,14 @@ func (r *runningExecution) command() *exec.Cmd {
 	return r.cmd
 }
 
-// New creates a new Executor instance
+// New creates the agent's Executor. Scripts start in <data dir>/scripts when
+// that directory is usable (see agentWorkDir). The user helper uses
+// NewForUserHelper instead.
 func New(cfg *config.Config) *Executor {
-	workDir := os.TempDir()
-	if dir := config.GetDataDir(); dir != "" {
-		scriptDir := dir + "/scripts"
-		if err := os.MkdirAll(scriptDir, 0700); err == nil {
-			workDir = scriptDir
-		}
-	}
+	return newExecutor(cfg, agentWorkDir())
+}
 
+func newExecutor(cfg *config.Config, workDir string) *Executor {
 	return &Executor{
 		config:    cfg,
 		workDir:   workDir,
@@ -531,6 +570,18 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 		}
 	}
 
+	// The user helper's working directory is checked (and re-resolved) here,
+	// before BeforeLaunch, so a script refused for having no usable directory
+	// never takes a restore-point checkpoint.
+	workDir, err := e.workingDir()
+	if err != nil {
+		log.Error("no usable working directory for the script", "executionId", script.ID, "error", err)
+		result.ExitCode = -1
+		result.Error = fmt.Sprintf("no usable working directory: %v", err)
+		result.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+		return result, err
+	}
+
 	// #4609: the last point before the script can change anything, and before
 	// its timeout context exists (see ScriptExecution.BeforeLaunch).
 	if script.BeforeLaunch != nil {
@@ -568,7 +619,7 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 	cmd := procspawn.CommandContext(ctx, launch.Name, launch.Args...)
 
 	// Set working directory
-	cmd.Dir = e.workDir
+	cmd.Dir = workDir
 
 	// Set up output capture with size limits
 	var stdout, stderr bytes.Buffer
@@ -600,8 +651,17 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 	// graceSeconds is 0 for a timeout (today's straight-to-SIGKILL behaviour)
 	// and whatever the cancel request asked for otherwise.
 	cmd.Cancel = func() error {
+		kill := killedByCancel
+		if ctx.Err() == context.DeadlineExceeded {
+			kill = killedByTimeout
+		}
 		killErr := terminateProcessTree(running, running.grace())
-		running.setKillErr(killErr)
+		if errors.Is(killErr, os.ErrProcessDone) {
+			// It had ended. os/exec takes this error to mean the same, and leaves
+			// the script's own result alone.
+			return killErr
+		}
+		running.noteKill(kill, killErr)
 		return killErr
 	}
 	// Safety net: if killing the tree doesn't cause Wait to return within this
@@ -677,11 +737,12 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 		result.Stderr += "\n[breeze: stderr truncated at 1MB]"
 	}
 
-	// #3525: stamp the cancellation marker regardless of how the process ended.
-	// A script that exits 0 in the same instant it is cancelled still carries
-	// the marker, and the server applies OD9-C to preserve the real outcome.
-	cancelled, cancelledBy := running.cancellation()
-	if cancelled {
+	// #3525: the server closes the execution as cancelled on the word of this
+	// marker. So it is there only when Cancel answers terminated (#15086): not on a
+	// script that ended by itself before the kill, whose own outcome counts, nor
+	// when the kill failed or may have left children.
+	cancelled, proven, cancelledBy := running.stopped()
+	if proven {
 		result.Cancelled = true
 		result.CancelledByCommandID = cancelledBy
 	}
@@ -865,8 +926,8 @@ func (e *Executor) Cancel(executionID, cancelCommandID string, graceSeconds int)
 		return CancelKillFailed, nil
 	}
 
-	started, killErr, contained := running.killOutcome()
-	outcome := gradeCancelOutcome(started, killErr, contained)
+	started, kill, killErr, contained := running.killOutcome()
+	outcome := gradeCancelOutcome(started, kill, killErr, contained)
 	if outcome == CancelKillFailed {
 		log.Warn("cancel could not prove the process tree is gone",
 			"executionId", executionID, "contained", contained, "killError", killErr)

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 vi.mock('../db', () => ({
@@ -57,6 +57,10 @@ vi.mock('../services/credentialLookupSourceLimit', () => ({
   enforceCredentialLookupSourceLimit: vi.fn(async () => null),
 }));
 
+vi.mock('../services/serviceManagement', () => ({
+  getServiceManagementMode: vi.fn(async () => 'native'),
+}));
+
 import { helperAuth, helperDbAccessContext } from './helperAuth';
 import { buildHelperConfigUpdate } from '../services/helperSettings';
 import { db, withDbAccessContext } from '../db';
@@ -64,6 +68,8 @@ import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { matchAgentTokenHash } from './agentAuth';
 import { getAgentTenantState } from '../services/tenantStatus';
 import { enforceCredentialLookupSourceLimit } from '../services/credentialLookupSourceLimit';
+import { getServiceManagementMode } from '../services/serviceManagement';
+import { allowAssistPrincipal } from './helperPrincipalAuth';
 
 function mockDeviceRow(overrides: Record<string, unknown> = {}) {
   vi.mocked(db.select).mockReturnValueOnce({
@@ -342,6 +348,73 @@ describe('helperAuth middleware', () => {
       expect(middlewareCtx).toEqual(helperDbAccessContext({ orgId: 'org-1', partnerId: 'partner-1' }));
     });
   });
+  // GET /helper/config answers requests.state for the device credential too
+  // (the released Assist sends the device credential on /config). The partner's
+  // Service Management mode is read only for that route, and only for a device
+  // that signs people in per person inside the requests rollout.
+  describe('Service Management mode on the device credential', () => {
+    const TOKEN = { Authorization: 'Bearer brz_' + 'a'.repeat(64) };
+    const ENFORCED = new Date('2026-12-01T00:00:00Z');
+    const modeApp = new Hono();
+    const probe = (c: import('hono').Context) => c.json({
+      mode: c.get('helperDevice').serviceManagementMode,
+      protocol: c.get('helperDevice').assistPrincipalProtocolVersion,
+      principal: c.get('helperPrincipal'),
+    });
+    modeApp.use('/api/v1/helper/config', allowAssistPrincipal);
+    modeApp.use('/api/v1/helper/requests/*', allowAssistPrincipal);
+    modeApp.use('*', helperAuth);
+    modeApp.get('/api/v1/helper/config', probe);
+    modeApp.get('/api/v1/helper/device-info', probe);
+    modeApp.get('/api/v1/helper/requests', probe);
+    modeApp.get('/api/v1/extensions/acme/helper/config', probe);
+
+    beforeEach(() => {
+      vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+      vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+      vi.mocked(getServiceManagementMode).mockResolvedValue('external');
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('loads the mode for GET /helper/config on an enforced device that reports protocol 1', async () => {
+      mockDeviceRow({ assistIdentityEnforcedAt: ENFORCED, assistPrincipalProtocolVersion: 1 });
+      const res = await modeApp.request('/api/v1/helper/config', { headers: TOKEN });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ mode: 'external', protocol: 1, principal: null });
+      expect(getServiceManagementMode).toHaveBeenCalledWith('partner-1');
+    });
+
+    it.each([
+      ['protocol 0 (re-enrolled with an older agent)', { assistIdentityEnforcedAt: ENFORCED, assistPrincipalProtocolVersion: 0 }, 0],
+      ['a device that is not enforced', { assistIdentityEnforcedAt: null, assistPrincipalProtocolVersion: 1 }, 1],
+    ])('does not load the mode for GET /helper/config on %s', async (_label, overrides, protocol) => {
+      mockDeviceRow(overrides);
+      const res = await modeApp.request('/api/v1/helper/config', { headers: TOKEN });
+      expect(await res.json()).toEqual({ mode: null, protocol, principal: null });
+      expect(getServiceManagementMode).not.toHaveBeenCalled();
+    });
+
+    it('does not load the mode for GET /helper/config when the requests rollout is off', async () => {
+      vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'off');
+      mockDeviceRow({ assistIdentityEnforcedAt: ENFORCED, assistPrincipalProtocolVersion: 1 });
+      const res = await modeApp.request('/api/v1/helper/config', { headers: TOKEN });
+      expect((await res.json()).mode).toBeNull();
+      expect(getServiceManagementMode).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      '/api/v1/helper/device-info',
+      '/api/v1/helper/requests',
+      '/api/v1/extensions/acme/helper/config',
+    ])('does not load the mode for the device credential on %s', async (path) => {
+      mockDeviceRow({ assistIdentityEnforcedAt: ENFORCED, assistPrincipalProtocolVersion: 1 });
+      const res = await modeApp.request(path, { headers: TOKEN });
+      expect(res.status).toBe(200);
+      expect((await res.json()).mode).toBeNull();
+      expect(getServiceManagementMode).not.toHaveBeenCalled();
+    });
+  });
+
   describe('Helper disabled by policy', () => {
     const TOKEN = { Authorization: 'Bearer brz_' + 'a'.repeat(64) };
     const disabledApp = new Hono();

@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { devices, securityScans } from '../db/schema';
 import { isCronDue } from '../services/cronDue';
+import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
@@ -15,7 +16,7 @@ import {
   resolvePartnerTimezoneForOrg,
   type SecurityScanSchedulable,
 } from '../services/featureConfigResolver';
-import { securityScanCron, type SecurityScanSettings } from '@breeze/shared';
+import { isValidIanaTimezone, securityScanCron, type SecurityScanSettings } from '@breeze/shared';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { parsePositiveIntEnv, scheduledScanQueueTtlMinutes } from '../services/securityScanSweepConfig';
 import { claimAndDispatchScan, type ClaimOutcome, type DispatchScanJobData } from './securityScanClaim';
@@ -323,10 +324,15 @@ export async function schedulePolicyScans(
   return created.length;
 }
 
-async function processSchedulePolicies(now: Date): Promise<{
+export async function processSchedulePolicies(now: Date): Promise<{
   scheduledPolicies: number;
   scansQueued: number;
 }> {
+  // One run at a time: an overlapping run reads its busy devices only after the
+  // one before it committed (#14964). It waits instead of giving way, because
+  // due-ness matches the exact minute and no later run makes up a skipped one.
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('security-scan-schedule-policies'))`);
+
   const entries = await resolveAllSecurityScanScheduledDevices();
   let scheduledPolicies = 0;
   let scansQueued = 0;
@@ -344,6 +350,15 @@ async function processSchedulePolicies(now: Date): Promise<{
       }
       timezone = timezoneByOrg.get(entry.orgId)!;
     }
+    const row = { kind: 'security_scan_policy', id: entry.configPolicyId } as const;
+    if (!isValidIanaTimezone(timezone)) {
+      // The zone is the partner's setting, not this policy's: UTC, as reports
+      // and patch schedules do.
+      reportUnevaluableSchedule(row, 'unknown_partner_time_zone');
+      timezone = 'UTC';
+    }
+    const cron = securityScanCron(entry.settings);
+    if (cron && !scheduleIsEvaluable(row, cron, timezone)) continue;
     if (!shouldScheduleSecurityScan(entry.settings, timezone, now)) continue;
 
     const queued = await schedulePolicyScans(entry, now, skippedMacosDeviceIds);

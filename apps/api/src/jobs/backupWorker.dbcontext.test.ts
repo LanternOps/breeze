@@ -57,6 +57,7 @@ vi.mock('../services/unassignedPool/deliveryEligibility', async (importOriginal)
 }));
 
 vi.mock('../db', () => ({
+  withDbTransactionIfHeld: async (fn: () => Promise<unknown>) => fn(),
   db: mockDb,
   // Real-ish context wrapper: tracks depth around fn so the tests can assert
   // what runs inside the context vs after it closes. Unlike
@@ -82,13 +83,13 @@ vi.mock('../db', () => ({
 // DB context (see the describe block below).
 const cleanupExpiredSnapshotsMock = vi.fn(async () => {
   ctxState.events.push(`cleanupExpiredSnapshots@depth${ctxState.depth}`);
-  return { deleted: 0, skippedLegalHold: 0, skippedImmutable: 0, skippedPinned: 0, skippedUnresolved: 0, skippedChainBase: 0, prunedByMaxVersions: 0, failed: 0 };
+  return { deleted: 0, skippedLegalHold: 0, skippedImmutable: 0, skippedPinned: 0, skippedUnresolved: 0, skippedChainBase: 0, skippedNeededBackup: 0, prunedByMaxVersions: 0, failed: 0 };
 });
 const sweepUnreferencedBackupObjectsMock = vi.fn(async () => {
   ctxState.events.push(`sweepUnreferencedBackupObjects@depth${ctxState.depth}`);
   return {
     deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-    retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+    retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
   };
 });
 vi.mock('./backupRetention', () => ({
@@ -187,7 +188,9 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
         rows = []; label = 'baseFallbackProbeSelect';
       } else if (keys.length === 1 && keys[0] === 'id') {
         rows = []; label = 'baseLockOrRetirementSelect';
-      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
+      } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
+        rows = [{ seedSeriesId: null }]; label = 'jobSeriesSelect';
+      } else if (keys.length === 3 && keys[0] === 'integrityVersion' && keys[1] === 'manifestVersion' && keys[2] === 'incarnationStartedAt') {
         // stampDispatchPinAndIdentity's helper-capability read: an older
         // helper, so the legacy base selection runs.
         rows = []; label = 'deviceIntegritySelect';
@@ -270,6 +273,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // tentative identity/lease stamp UPDATE, both inside this same short
       // context (no eligible base -> one candidate select, one update).
       'deviceIntegritySelect@depth1',
+      'jobSeriesSelect@depth1',
       'baseCandidateSelect@depth1',
       'update@depth1',
       'baseFallbackProbeSelect@depth1',
@@ -406,6 +410,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // tentative identity/lease stamp UPDATE, both inside this same short
       // context (no eligible base -> one candidate select, one update).
       'deviceIntegritySelect@depth1',
+      'jobSeriesSelect@depth1',
       'baseCandidateSelect@depth1',
       'update@depth1',
       'baseFallbackProbeSelect@depth1',

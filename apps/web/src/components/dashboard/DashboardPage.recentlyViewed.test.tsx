@@ -51,7 +51,8 @@ describe('DashboardPage — recently viewed card', () => {
     const card = await screen.findByTestId('dashboard-recently-viewed');
     expect(screen.getAllByTestId('dashboard-recently-viewed-link')).toHaveLength(8);
     const row = screen.getByTestId('recent-activity-stub').parentElement!.parentElement!;
-    expect(row).toBe(card.parentElement);
+    // The right column holds the Device groups card (hidden here) above this one.
+    expect(row).toBe(card.parentElement!.parentElement);
     expect(row.className).toContain('lg:grid-cols-3');
   });
 

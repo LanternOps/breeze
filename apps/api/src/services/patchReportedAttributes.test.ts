@@ -8,6 +8,7 @@ import {
   EFFECTIVE_PATCH_VENDOR_SQL,
   catalogEffectiveDescriptionSql,
   catalogEffectiveIdentitySql,
+  groupedCatalogEffectiveValuesSql,
 } from './patchReportedAttributes';
 
 const dialect = new PgDialect();
@@ -69,5 +70,32 @@ describe('vendor of a row no curated entry describes', () => {
 
   it('keeps the shared title as the uncurated fallback (see the writer-side tests in routes/agents/patches.test.ts)', () => {
     expect(elseBranch(EFFECTIVE_PATCH_TITLE_SQL)).toContain('"patches"."title"');
+  });
+});
+
+describe('grouped catalog-row values (GET /patches)', () => {
+  const grouped = groupedCatalogEffectiveValuesSql();
+  const latest = (column: string) =>
+    `(array_agg(${column} ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST, "device_patches"."id" DESC)\n    FILTER (WHERE ${column} IS NOT NULL))[1]`;
+
+  it('read the most recently checked report among the grouped device rows, as the correlated form orders them', () => {
+    expect(text(grouped.packageId)).toContain(latest('"device_patches"."reported_package_id"'));
+    expect(text(grouped.version)).toContain(latest('"device_patches"."available_version"'));
+    expect(text(grouped.releaseDate)).toContain(latest('"device_patches"."reported_release_date"::text'));
+    expect(text(grouped.description)).toBe(latest('"device_patches"."reported_description"'));
+    // No subquery of their own over device rows: the grouped query's join and
+    // WHERE are the tenant boundary.
+    expect(text(catalogEffectiveDescriptionSql(scope))).toContain('FROM "device_patches"');
+    for (const fragment of Object.values(grouped)) expect(text(fragment)).not.toContain('FROM "device_patches"');
+  });
+
+  it('keep the curated entry\'s title and vendor and never read the shared description or uncurated vendor', () => {
+    expect(text(grouped.title)).toContain('tpc.friendly_name');
+    expect(text(grouped.vendor)).toContain('tpc.vendor');
+    const elseBranch = (fragment: SQL) => text(fragment).split(/\bELSE\b/)[1] ?? '';
+    expect(elseBranch(grouped.vendor)).not.toContain('"patches"."vendor"');
+    expect(elseBranch(grouped.title)).toContain('"patches"."title"');
+    expect(text(grouped.description)).not.toContain('"patches"."description"');
+    expect(text(grouped.requiresReboot)).toBe('COALESCE(BOOL_OR("device_patches"."reported_requires_reboot"), "patches"."requires_reboot")');
   });
 });

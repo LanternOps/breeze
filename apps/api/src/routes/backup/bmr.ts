@@ -1,8 +1,9 @@
+import { isPrivateCheckpoint } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
-import type { AuditResult } from '@breeze/shared';
+import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, not } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   backupJobs,
@@ -116,7 +117,7 @@ const BMR_AUTHENTICATE_REFUSED_TOKEN_LIMIT = BMR_AUTHENTICATE_TOKEN_LIMIT;
 // integrity gate: the token itself is proven valid, so not counting them as
 // first sign-ins tells the caller nothing a token holder does not already
 // know. A guessed or unknown token never gets this far.
-const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required']);
+const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required', 'client_manifest_segments_required']);
 // D13: getAuthenticatedRecoveryDownloadTarget is fetched ONE OBJECT PER FILE, so
 // a legitimate bare-metal recovery of a 10,000+-file snapshot makes that many
 // requests against this per-token limit in the course of a normal restore — a
@@ -204,8 +205,21 @@ export function toTokenSummary(row: {
   authenticatedAt?: Date | null;
   completedAt?: Date | null;
   usedAt?: Date | null;
+  // Left-joined device names (list route only). `undefined` means the caller
+  // did not join devices, so no `device` key is emitted; null means the join
+  // found no visible device.
+  deviceHostname?: string | null;
+  deviceDisplayName?: string | null;
 }) {
+  const joinedDevice = row.deviceHostname === undefined && row.deviceDisplayName === undefined
+    ? {}
+    : {
+        device: row.deviceHostname == null && row.deviceDisplayName == null
+          ? null
+          : { hostname: row.deviceHostname ?? null, displayName: row.deviceDisplayName ?? null },
+      };
   return {
+    ...joinedDevice,
     id: row.id,
     deviceId: row.deviceId,
     snapshotId: row.snapshotId,
@@ -495,7 +509,13 @@ export async function enforcePublicRateLimit(
   const key = unresolved ? `bmr:${action}:unresolved` : `bmr:${action}:${rateLimitIpKey(ip)}`;
   const multiplier = action === 'exchange' ? BMR_UNRESOLVED_EXCHANGE_MULTIPLIER : BMR_UNRESOLVED_IP_LIMIT_MULTIPLIER;
   const effectiveLimit = unresolved ? limit * multiplier : limit;
-  const rateCheck = await rateLimiter(getRedis(), key, effectiveLimit, 60);
+  // The recovery helper waits out a refused `complete` and sends it again, and
+  // after a disaster many machines recover behind one address. A refused report
+  // gives its slot back, so they are slowed to the limit, not locked out by
+  // their own retries.
+  const rateCheck = action === 'complete'
+    ? await rateLimiter(getRedis(), key, effectiveLimit, 60, 1, { refundOnReject: true })
+    : await rateLimiter(getRedis(), key, effectiveLimit, 60);
   if (rateCheck.allowed) return null;
 
   const retryAfter = Math.max(1, Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000));
@@ -615,6 +635,7 @@ bmrRoutes.get(
           limit: query.limit,
           offset: query.offset,
           count: 0,
+          total: 0,
         },
       });
     }
@@ -629,11 +650,22 @@ bmrRoutes.get(
           limit: query.limit,
           offset: query.offset,
           count: 0,
+          total: 0,
         },
       });
     }
     await expireTokenArtifacts(orgId);
 
+    // Reads backup_snapshots, so both queries below join it.
+    const listed = and(
+      eq(recoveryTokens.orgId, orgId),
+      not(isPrivateCheckpoint()),
+      query.status ? eq(recoveryTokens.status, query.status) : undefined,
+      query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
+      query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,
+      allowedDeviceIds ? inArray(recoveryTokens.deviceId, allowedDeviceIds) : undefined,
+      allowedSnapshotIds ? inArray(recoveryTokens.snapshotId, allowedSnapshotIds) : undefined
+    );
     const rows = await db
       .select({
         id: recoveryTokens.id,
@@ -646,21 +678,21 @@ bmrRoutes.get(
         authenticatedAt: recoveryTokens.authenticatedAt,
         completedAt: recoveryTokens.completedAt,
         usedAt: recoveryTokens.usedAt,
+        deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
       })
       .from(recoveryTokens)
-      .where(
-        and(
-          eq(recoveryTokens.orgId, orgId),
-          query.status ? eq(recoveryTokens.status, query.status) : undefined,
-          query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
-          query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,
-          allowedDeviceIds ? inArray(recoveryTokens.deviceId, allowedDeviceIds) : undefined,
-          allowedSnapshotIds ? inArray(recoveryTokens.snapshotId, allowedSnapshotIds) : undefined
-        )
-      )
+      .leftJoin(backupSnapshots, eq(backupSnapshots.id, recoveryTokens.snapshotId))
+      .leftJoin(devices, eq(devices.id, recoveryTokens.deviceId))
+      .where(listed)
       .orderBy(desc(recoveryTokens.createdAt), desc(recoveryTokens.id))
       .limit(query.limit)
       .offset(query.offset);
+    const [counted] = await db
+      .select({ total: count() })
+      .from(recoveryTokens)
+      .leftJoin(backupSnapshots, eq(backupSnapshots.id, recoveryTokens.snapshotId))
+      .where(listed);
 
     return c.json({
       data: rows.map(toTokenSummary),
@@ -668,6 +700,7 @@ bmrRoutes.get(
         limit: query.limit,
         offset: query.offset,
         count: rows.length,
+        total: Number(counted?.total ?? rows.length),
       },
     });
   }
@@ -711,6 +744,7 @@ bmrRoutes.post(
         deviceId: backupSnapshots.deviceId,
         referencedFiles: backupJobs.referencedFiles,
         storageIdentity: backupSnapshots.storageIdentity,
+        coverageKind: backupSnapshots.coverageKind,
         bareMetalRestorable: backupSnapshots.bareMetalRestorable,
         bareMetalReasons: backupSnapshots.bareMetalReasons,
       })
@@ -721,6 +755,13 @@ bmrRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+
+    // Even a selective recovery token grants snapshot-wide downloads.
+    // targetConfig is a client hint, not an enforced list of indexed files.
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, 'full');
+      return c.json({ error: refusal.code, reasons: [refusal.error] }, 409);
     }
 
     // #6470: this route mints a token directly, without going through
@@ -1407,6 +1448,20 @@ bmrPublicRoutes.post(
         return c.json({ error: `Token is ${row.status}` }, 401);
       }
 
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(snapshot, 'full');
+        writeAuditEvent(c, {
+          orgId: row.orgId,
+          action: 'bmr.recovery.authenticate',
+          resourceType: 'recovery_token',
+          resourceId: row.id,
+          details: { snapshotId: row.snapshotId, reason: refusal.code },
+          result: 'failure',
+          errorMessage: refusal.error,
+        });
+        return c.json({ error: refusal.code, message: refusal.error }, 409);
+      }
+
       const [device] = await db
         .select({
           id: devices.id,
@@ -1475,6 +1530,7 @@ bmrPublicRoutes.post(
         ? normalizeStorageIdentity(resolvedSnapshot.providerType, asRecord(resolvedSnapshot?.providerConfig))
         : null;
       const negotiation = negotiateRecoveryCapabilities({
+        manifestFormatVersion: asRecord(snapshot.metadata).manifestFormatVersion === 4 ? 4 : null,
         clientCapabilities,
         previouslyNegotiated: row.negotiatedCapabilities ?? null,
         referencedFiles: indexState?.referencedFiles ?? null,

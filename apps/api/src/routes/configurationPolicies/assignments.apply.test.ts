@@ -90,6 +90,11 @@ const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForc
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
+vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
+  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+}));
 import { checkAddArming } from './assignmentGates';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../../services/configurationPolicy';
 import { ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
@@ -588,7 +593,7 @@ describe('POST /:id/assignments/apply', () => {
     const preview = await apply({ add: [{ level: 'device_group', targetId: GROUP_ID }], dryRun: true });
     expect(preview.status).toBe(200);
     expect(await preview.json()).toMatchObject({ dryRun: true, warnings: ['remote access can only restrict here'], warningDetails: [detail] });
-    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }]);
+    expect(groupWarningsMock).toHaveBeenCalledWith(POLICY_ID, [{ level: 'device_group', targetId: GROUP_ID }], expect.objectContaining({ scope: expect.any(String) }));
 
     groupWarningsMock.mockClear();
     assignPolicyMock.mockClear();

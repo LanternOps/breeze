@@ -286,7 +286,7 @@ describe('GET /wisp/thread', () => {
         id: GRANT_ID, status: 'active', orgId: null, expiresAt: '2027-04-01T00:00:00.000Z',
         currentRevisionId: REV, budgetCentsPerDay: 200, floorTickMinutes: 30,
         // w00 A32 spend meter — field names are the cross-wave contract.
-        spentTodayCents: 42, backgroundCents: 30, chatCents: 12, budgetResetsAt: '2026-10-25T00:00:00.000Z', pausedReason: null, unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false,
+        spentTodayCents: 42, backgroundCents: 30, chatCents: 12, budgetResetsAt: '2026-10-25T00:00:00.000Z', pausedReason: null, unattendedReads: false, unattendedReadsPinned: false, unattendedEventLogs: false, summaryRefine: false,
         assessmentAutonomy: 'ask',
         assessmentAutonomySelectable: ['record_only', 'ask'],
       },
@@ -708,7 +708,7 @@ describe('GET /wisp/thread/:id (W06 Task 6)', () => {
           id: GRANT_ID, status: 'active', orgId: null, expiresAt: '2027-04-01T00:00:00.000Z', currentRevisionId: REV,
           budgetCentsPerDay: 200, floorTickMinutes: 30, spentTodayCents: 42, backgroundCents: 30, chatCents: 12, budgetResetsAt: '2026-10-25T00:00:00.000Z',
           pausedReason: null,
-          unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false,
+          unattendedReads: false, unattendedReadsPinned: false, unattendedEventLogs: false, summaryRefine: false,
           assessmentAutonomy: 'ask',
           assessmentAutonomySelectable: ['record_only', 'ask'],
         },
@@ -730,6 +730,20 @@ describe('GET /wisp/thread/:id (W06 Task 6)', () => {
     h.dbResults.push([ownRow({ grantUnattendedReads: false, grantUnattendedReadsPinned: true })]);
     body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
     expect(body.data.grant).toMatchObject({ unattendedReads: false, unattendedReadsPinned: true });
+  });
+
+  it('the second consent reads on only with the switch and both pins', async () => {
+    const all = { grantUnattendedReads: true, grantUnattendedReadsPinned: true, grantUnattendedEventLogsPinned: true };
+    for (const [row, expected] of [
+      [all, true],
+      [{ ...all, grantUnattendedReads: false }, false],
+      [{ ...all, grantUnattendedReadsPinned: false }, false],
+      [{ ...all, grantUnattendedEventLogsPinned: false }, false],
+    ] as const) {
+      h.dbResults.push([ownRow(row)]);
+      const body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
+      expect(body.data.grant.unattendedEventLogs).toBe(expected);
+    }
   });
 
   it('#10390: carries the session-notes switch, false unless the column is literally true', async () => {

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck, PencilLine } from 'lucide-react';
 import type { ScriptOrigin, ScriptVersionDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 
 type ScriptProvenancePanelProps = {
   scriptId: string;
@@ -19,52 +18,41 @@ const ORIGIN_KEY_SUFFIX: Record<ScriptOrigin, string> = {
   system: 'System',
 };
 
+async function loadVersions(url: string): Promise<ScriptVersionDto[]> {
+  const response = await fetchWithAuth(url);
+  if (response.status === 401) void navigateTo('/login', { replace: true });
+  const { versions } = await readBody<{ versions?: ScriptVersionDto[] }>(response);
+  if (!Array.isArray(versions)) throw new Error('The versions came without a list');
+  return versions;
+}
+
 export default function ScriptProvenancePanel({ scriptId }: ScriptProvenancePanelProps) {
   const { t } = useTranslation(['scripts', 'common']);
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [versions, setVersions] = useState<ScriptVersionDto[] | null>(null);
-  const [error, setError] = useState<string>();
-
-  const fetchVersions = useCallback(async () => {
-    try {
-      setError(undefined);
-      const response = await fetchWithAuth(`/scripts/${scriptId}/versions`);
-      if (!response.ok) {
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
+  const read = useRead(`/scripts/${scriptId}/versions`, loadVersions);
+  return (
+    <StateRegion label={t('provenance.provenanceTitle')}>
+      {read.data ? (
+        <Provenance versions={read.data} />
+      ) : read.error ? (
         // Reuses ScriptVersionHistory's existing error copy — this panel reads
         // the same underlying version history, just shaped for provenance.
-        throw new Error(stableT('scriptVersionHistory.errors.fetch'));
-      }
-      const data = await response.json();
-      setVersions(Array.isArray(data.versions) ? data.versions : []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('scriptVersionHistory.errors.generic'));
-    }
-  }, [scriptId, stableT]);
+        <LoadErrorState
+          error={read.error}
+          onRetry={read.reload}
+          title={t('scriptVersionHistory.errors.fetch')}
+          size="sm"
+          testId="script-provenance-failed"
+        />
+      ) : (
+        // Waits before it shows, so what is usually a near-instant read does not flash.
+        <LoadingState layout="block" label={t('scriptVersionHistory.loading')} testId="script-provenance-loading" />
+      )}
+    </StateRegion>
+  );
+}
 
-  useEffect(() => {
-    void fetchVersions();
-  }, [fetchVersions]);
-
-  if (error) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      </div>
-    );
-  }
-
-  if (versions === null) {
-    // Still loading — render nothing rather than a flashing skeleton for what
-    // is usually a near-instant read.
-    return null;
-  }
-
+function Provenance({ versions }: { versions: ScriptVersionDto[] }) {
+  const { t } = useTranslation(['scripts', 'common']);
   if (versions.length === 0) {
     return (
       <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="script-provenance-empty">

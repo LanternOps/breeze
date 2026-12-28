@@ -70,3 +70,23 @@ describe('AuditLogDetail changes snapshot', () => {
     expect(screen.getByTestId('audit-detail-no-changes')).toBeTruthy();
   });
 });
+
+describe('AuditLogDetail result', () => {
+  const show = (result?: AuditLogEntry['result']) =>
+    render(<AuditLogDetail entry={{ ...entry({}), result }} isOpen onClose={() => {}} />);
+
+  it.each([
+    ['success', 'Succeeded'],
+    ['failure', 'Failed'],
+    ['denied', 'Denied'],
+  ] as const)('says that an action ended as %s', (result, words) => {
+    show(result);
+    expect(screen.getByTestId('audit-detail-result')).toHaveTextContent(`Result: ${words}`);
+  });
+
+  it('says so when the answer has no result', () => {
+    show();
+    expect(screen.getByTestId('audit-detail-result')).toHaveTextContent('Not reported');
+    expect(screen.queryByTestId('audit-result')).toBeNull();
+  });
+});

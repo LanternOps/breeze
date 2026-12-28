@@ -1,5 +1,5 @@
 import {
-  VULN_SKIP_REASON_LABELS,
+  VULN_SKIP_REASONS,
   type BulkActionResult,
   type CveCatalogRecord,
   type DeviceVulnFinding,
@@ -13,14 +13,17 @@ import {
   type SoftwareGroupDetail,
   type SoftwareGroupDeviceFindings,
   type VulnSeverity,
-  type VulnSkipReason,
   type VulnStatus,
   type VulnTicketPriority,
   type VulnTicketResult,
 } from '@breeze/shared';
 
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n } from '../i18n';
+import { navigateTo } from '@/lib/navigation';
+import { fetchForOrg } from '../orgFetch';
 import { runAction, ActionError } from '../runAction';
+import { failedRead, listIn } from './failedRead';
 import { showToast } from '../../components/shared/Toast';
 
 // Re-export the shared fleet-triage domain types so existing web call sites that
@@ -108,11 +111,9 @@ export async function fetchVulnerabilities(
       expiringWithinDays: filters.expiringWithinDays,
     })}`,
   );
-  if (!res.ok) {
-    throw new Error(`Failed to load vulnerabilities (${res.status})`);
-  }
+  if (!res.ok) throw await failedRead(res, 'vulnerabilities');
   const body = (await res.json()) as { items?: FleetVulnerability[]; hasMore?: boolean };
-  return { items: body.items ?? [], hasMore: body.hasMore ?? false };
+  return { items: listIn(body.items, 'vulnerabilities'), hasMore: body.hasMore ?? false };
 }
 
 /** Per-device findings (one row per CVE on the device) for the device tab. */
@@ -129,28 +130,26 @@ export async function fetchDeviceVulnerabilities(
       patchAvailable: filters.patchAvailable,
     })}`,
   );
-  if (!res.ok) {
-    throw new Error(`Failed to load device vulnerabilities (${res.status})`);
-  }
+  if (!res.ok) throw await failedRead(res, 'device vulnerabilities');
   const body = (await res.json()) as { items?: DeviceVulnerabilityItem[] };
-  return { items: body.items ?? [] };
+  return { items: listIn(body.items, 'device vulnerabilities') };
 }
 
 /** Device tab: software-grouped findings + posture stats for one device. */
 export async function fetchDeviceSoftwareGroups(
   deviceId: string,
   filters: { status?: string } = {},
+  orgId?: string,
 ): Promise<DeviceVulnSoftwareResponse> {
-  const res = await fetchWithAuth(
+  const res = await fetchForOrg(
+    orgId,
     `/vulnerabilities/devices/${deviceId}/software${buildVulnQuery({ status: filters.status })}`,
   );
-  if (!res.ok) {
-    throw new Error(`Failed to load device vulnerabilities (${res.status})`);
-  }
+  if (!res.ok) throw await failedRead(res, 'device vulnerabilities');
   const body = (await res.json()) as Partial<DeviceVulnSoftwareResponse>;
   return {
-    groups: body.groups ?? [],
-    findings: body.findings ?? [],
+    groups: listIn(body.groups, 'device software groups'),
+    findings: listIn(body.findings, 'device findings'),
     stats: body.stats ?? {
       openTotal: 0, critical: 0, high: 0, medium: 0, low: 0, unscored: 0,
       kevFindingCount: 0, patchReadyFindingCount: 0,
@@ -190,24 +189,33 @@ export function buildVulnQuery(params: Record<string, string | number | boolean 
 }
 
 /**
- * Summarize a `skipped[]` list as distinct reasons with counts, mapping each
- * `VulnSkipReason` CODE to its human label (`VULN_SKIP_REASON_LABELS`). Unknown
- * codes fall back to the 'unknown' label so a new server code never renders raw.
- * e.g. "10 not found, 8 site access denied".
+ * Summarize a `skipped[]` list as distinct reasons with counts, each code in
+ * the reader's words. A code this page does not know reads as "unknown", so a
+ * new server code never renders raw. e.g. "10 finding not found, 8 site access denied".
  */
 export function summarizeSkipReasons(skipped: SkippedItem[]): string {
   const counts = new Map<string, number>();
   for (const { reason } of skipped) {
-    const label = VULN_SKIP_REASON_LABELS[reason as VulnSkipReason] ?? VULN_SKIP_REASON_LABELS.unknown;
-    counts.set(label, (counts.get(label) ?? 0) + 1);
+    const code = (VULN_SKIP_REASONS as readonly string[]).includes(reason) ? reason : 'unknown';
+    counts.set(code, (counts.get(code) ?? 0) + 1);
   }
-  return [...counts.entries()].map(([label, count]) => `${count} ${label}`).join(', ');
+  return [...counts.entries()]
+    .map(([code, count]) => `${count} ${i18n.t(/* i18n-dynamic */ `vulnerabilities:outcome.skipReasons.${code}`)}`)
+    .join(', ');
 }
 
-export function bulkSummary(verb: string, succeeded: number, skipped: SkippedItem[]): string {
-  const base = `${succeeded} ${verb}`;
-  if (skipped.length === 0) return base;
-  return `${base}, ${skipped.length} skipped — ${summarizeSkipReasons(skipped)}`;
+function withSkipped(text: string, skipped: SkippedItem[]): string {
+  if (skipped.length === 0) return text;
+  return i18n.t('vulnerabilities:outcome.withSkipped', { text, count: skipped.length, reasons: summarizeSkipReasons(skipped) });
+}
+
+export function bulkSummary(kind: 'accepted' | 'mitigated', succeeded: number, skipped: SkippedItem[]): string {
+  return withSkipped(
+    kind === 'accepted'
+      ? i18n.t('vulnerabilities:outcome.accepted', { count: succeeded })
+      : i18n.t('vulnerabilities:outcome.mitigated', { count: succeeded }),
+    skipped,
+  );
 }
 
 // ---- Reads: fleet triage ----
@@ -225,14 +233,18 @@ export async function fetchSoftwareGroups(
       expiringWithinDays: filters.expiringWithinDays,
     })}`,
   );
-  if (!res.ok) throw new Error('Failed to load software groups');
-  return res.json() as Promise<{ items: SoftwareGroup[]; hasMore: boolean }>;
+  if (!res.ok) throw await failedRead(res, 'software groups');
+  const body = (await res.json()) as { items?: SoftwareGroup[]; hasMore?: boolean };
+  return { items: listIn(body.items, 'software groups'), hasMore: body.hasMore ?? false };
 }
 
 export async function fetchSoftwareGroupDetail(groupKey: string): Promise<SoftwareGroupDetail> {
   const res = await fetchWithAuth(`/vulnerabilities/software/${encodeURIComponent(groupKey)}`);
-  if (!res.ok) throw new Error('Failed to load software group');
-  return res.json() as Promise<SoftwareGroupDetail>;
+  if (!res.ok) throw await failedRead(res, 'software group');
+  const body = (await res.json()) as SoftwareGroupDetail;
+  listIn(body.devices, 'devices of the software group');
+  listIn(body.cves, 'CVEs of the software group');
+  return body;
 }
 
 /** Drawer drill-down: one device's findings within a software group (#2262). */
@@ -240,21 +252,23 @@ export async function fetchSoftwareGroupDeviceFindings(groupKey: string, deviceI
   const res = await fetchWithAuth(
     `/vulnerabilities/software/${encodeURIComponent(groupKey)}/devices/${encodeURIComponent(deviceId)}`,
   );
-  if (!res.ok) throw new Error('Failed to load device findings');
-  const body = (await res.json()) as SoftwareGroupDeviceFindings;
-  return body.findings;
+  if (!res.ok) throw await failedRead(res, 'device findings');
+  const body = (await res.json()) as Partial<SoftwareGroupDeviceFindings>;
+  return listIn(body.findings, 'device findings');
 }
 
 export async function fetchVulnStats(): Promise<FleetVulnStats> {
   const res = await fetchWithAuth('/vulnerabilities/stats');
-  if (!res.ok) throw new Error('Failed to load vulnerability stats');
+  if (!res.ok) throw await failedRead(res, 'vulnerability stats');
   return res.json() as Promise<FleetVulnStats>;
 }
 
 export async function fetchCveDevices(cveId: string): Promise<CveDevicesPayload> {
   const res = await fetchWithAuth(`/vulnerabilities/${encodeURIComponent(cveId)}/devices`);
-  if (!res.ok) throw new Error('Failed to load CVE details');
-  return res.json() as Promise<CveDevicesPayload>;
+  if (!res.ok) throw await failedRead(res, 'CVE details');
+  const body = (await res.json()) as CveDevicesPayload;
+  listIn(body.findings, 'findings of the CVE');
+  return body;
 }
 
 // ---- Bulk chunking (#3694) ----
@@ -277,13 +291,13 @@ function chunkIds(ids: string[]): string[][] {
 }
 
 interface ChunkedSpec<T> {
-  /** Sends ONE batch. `toast` is false for multi-batch runs so runAction stays
-   *  silent and this helper emits a single aggregate toast instead. */
-  send: (batch: string[], toast: boolean) => Promise<T>;
+  /** Sends ONE batch, without a success message: this helper shows a single one
+   *  for the whole run. */
+  send: (batch: string[]) => Promise<T>;
   empty: T;
   merge: (acc: T, next: T) => T;
-  /** Aggregate success copy, used only on the multi-batch path. */
-  summary: (merged: T) => string;
+  /** The message of a run whose batches all succeeded. */
+  done: (merged: T) => Parameters<typeof showToast>[0];
   /** Partial-progress copy when a later batch fails mid-run. Must describe the
    *  merged total as a CONFIRMED LOWER BOUND, never as an exact applied count —
    *  see runChunked. */
@@ -293,8 +307,7 @@ interface ChunkedSpec<T> {
 /**
  * Runs an id-capped bulk action, batching only when it has to.
  *
- * At or under the cap this is a single request and the behaviour is unchanged —
- * runAction owns the toast exactly as before. Above the cap the batches run
+ * At or under the cap this is a single request. Above the cap the batches run
  * SEQUENTIALLY (parallel would multiply the per-finding server work the cap
  * exists to bound) and a single merged toast replaces N per-batch ones.
  *
@@ -322,25 +335,27 @@ interface ChunkedSpec<T> {
  */
 async function runChunked<T>(ids: string[], spec: ChunkedSpec<T>): Promise<T> {
   const batches = chunkIds(ids);
-  if (batches.length <= 1) return spec.send(ids, true);
+  if (batches.length <= 1) {
+    const result = await spec.send(ids);
+    showToast(spec.done(result));
+    return result;
+  }
 
   let merged = spec.empty;
   for (let i = 0; i < batches.length; i++) {
     try {
-      merged = spec.merge(merged, await spec.send(batches[i]!, false));
+      merged = spec.merge(merged, await spec.send(batches[i]!));
     } catch (err) {
       const done = batches.slice(0, i).reduce((n, b) => n + b.length, 0);
       showToast({ message: spec.partial(merged, done, ids.length), type: 'error' });
       throw err;
     }
   }
-  showToast({ message: spec.summary(merged), type: 'success' });
+  showToast(spec.done(merged));
   return merged;
 }
 
 // ---- Mutations (all wrapped in runAction so every outcome surfaces a toast) ----
-
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * Remediation outcome copy. Leads with INSTALLS (#9533): one install_patches
@@ -350,26 +365,47 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
  * the count is not read as new installs.
  */
 export const remediateSummary = (d: RemediateResult): string => {
-  const head = d.scheduled === 0
-    ? 'Nothing scheduled'
-    : `Scheduled ${plural(d.installs, 'install')} covering ${plural(d.scheduled, 'finding')}`
-      + (d.alreadyQueued.length > 0 ? ` (${d.alreadyQueued.length} already queued)` : '');
-  if (d.skipped.length === 0) return head;
-  return `${head}; ${d.skipped.length} skipped — ${summarizeSkipReasons(d.skipped)}`;
+  if (d.scheduled === 0) return withSkipped(i18n.t('vulnerabilities:outcome.nothingScheduled'), d.skipped);
+  const scheduled = i18n.t('vulnerabilities:outcome.scheduled', {
+    count: d.installs,
+    findings: i18n.t('vulnerabilities:outcome.findings', { count: d.scheduled }),
+  });
+  const head = d.alreadyQueued.length > 0
+    ? i18n.t('vulnerabilities:outcome.withQueued', { text: scheduled, count: d.alreadyQueued.length })
+    : scheduled;
+  return withSkipped(head, d.skipped);
 };
 
-export async function remediateVuln(deviceVulnerabilityIds: string[]): Promise<RemediateResult> {
+/** Where the scheduled installs wait: the Patches tab of the device they are for. */
+function remediateToast(d: RemediateResult, deviceIds: string[] | undefined): Parameters<typeof showToast>[0] {
+  const message = remediateSummary(d);
+  if (d.scheduled === 0) return { type: 'warning', message };
+  const devices = new Set(deviceIds);
+  if (devices.size === 0) return { type: 'success', message };
+  if (devices.size > 1) return { type: 'success', message, detail: i18n.t('vulnerabilities:outcome.installsWait') };
+  const [deviceId] = devices;
+  return {
+    type: 'success',
+    message,
+    action: {
+      label: i18n.t('vulnerabilities:outcome.openInstalls'),
+      onClick: () => void navigateTo(`/devices/${encodeURIComponent(deviceId!)}#patches`),
+    },
+  };
+}
+
+/** `deviceIds`: the devices of the findings, so that the message can lead to where the installs wait. */
+export async function remediateVuln(deviceVulnerabilityIds: string[], orgId?: string, deviceIds?: string[]): Promise<RemediateResult> {
   return runChunked<RemediateResult>(deviceVulnerabilityIds, {
-    send: (batch, toast) =>
+    send: (batch) =>
       runAction<RemediateResult>({
         request: () =>
-          fetchWithAuth('/vulnerabilities/remediate', {
+          fetchForOrg(orgId, '/vulnerabilities/remediate', {
             method: 'POST',
             headers: JSON_HEADERS,
             body: JSON.stringify({ deviceVulnerabilityIds: batch }),
           }),
-        errorFallback: 'Failed to schedule remediation',
-        ...(toast ? { successMessage: remediateSummary } : {}),
+        errorFallback: i18n.t('vulnerabilities:cveDrawer.errors.scheduleRemediation'),
         parseSuccess: (data) => {
           const d = data as { scheduled?: number; installs?: number; alreadyQueued?: string[]; skipped?: SkippedItem[] };
           const scheduled = d.scheduled ?? 0;
@@ -387,50 +423,49 @@ export async function remediateVuln(deviceVulnerabilityIds: string[]): Promise<R
       alreadyQueued: [...a.alreadyQueued, ...b.alreadyQueued],
       skipped: [...a.skipped, ...b.skipped],
     }),
-    summary: remediateSummary,
-    partial: (d, done, total) =>
-      `Stopped after ${done} of ${total} findings. At least ${d.scheduled} scheduled — some in the failed batch may also have `
-      + `been scheduled. Retrying the selection will not queue a second install for any that are already queued.`,
+    done: (d) => remediateToast(d, deviceIds),
+    partial: (d, done, total) => i18n.t('vulnerabilities:outcome.partialRemediate', { done, total, scheduled: d.scheduled }),
   });
 }
 
 export async function acceptVulnRisk(
   id: string,
   body: { reason: string; acceptedUntil: string },
+  orgId?: string,
 ): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth(`/vulnerabilities/${id}/accept-risk`, {
+      fetchForOrg(orgId, `/vulnerabilities/${id}/accept-risk`, {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify(body),
       }),
-    errorFallback: 'Failed to accept risk',
-    successMessage: 'Risk accepted',
+    errorFallback: i18n.t('vulnerabilities:cveDrawer.errors.acceptRisk'),
+    successMessage: i18n.t('vulnerabilities:outcome.riskAccepted'),
   });
 }
 
-export async function mitigateVuln(id: string, body: { note: string }): Promise<void> {
+export async function mitigateVuln(id: string, body: { note: string }, orgId?: string): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth(`/vulnerabilities/${id}/mitigate`, {
+      fetchForOrg(orgId, `/vulnerabilities/${id}/mitigate`, {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify(body),
       }),
-    errorFallback: 'Failed to mitigate vulnerability',
-    successMessage: 'Marked as mitigated',
+    errorFallback: i18n.t('vulnerabilities:cveDrawer.errors.mitigate'),
+    successMessage: i18n.t('vulnerabilities:outcome.markedMitigated'),
   });
 }
 
-export async function reopenVuln(id: string): Promise<void> {
+export async function reopenVuln(id: string, orgId?: string): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth(`/vulnerabilities/${id}/reopen`, {
+      fetchForOrg(orgId, `/vulnerabilities/${id}/reopen`, {
         method: 'POST',
       }),
-    errorFallback: 'Failed to reopen finding',
-    successMessage: 'Finding reopened',
+    errorFallback: i18n.t('vulnerabilities:cveDrawer.errors.reopen'),
+    successMessage: i18n.t('vulnerabilities:outcome.reopened'),
   });
 }
 
@@ -446,17 +481,12 @@ function parseBulk(data: unknown): BulkActionResult {
   return { success: d.success ?? false, succeeded: d.succeeded ?? 0, skipped: d.skipped ?? [] };
 }
 
-/** Trailing skip clause for a ticket toast, e.g. ", 18 skipped — 18 access denied". */
-function ticketSkipSuffix(skipped: SkippedItem[]): string {
-  return skipped.length === 0 ? '' : `, ${skipped.length} skipped — ${summarizeSkipReasons(skipped)}`;
-}
-
 export async function bulkAcceptVulnRisk(
   deviceVulnerabilityIds: string[],
   payload: { reason: string; acceptedUntil: string },
 ): Promise<BulkActionResult> {
   return runChunked<BulkActionResult>(deviceVulnerabilityIds, {
-    send: (batch, toast) =>
+    send: (batch) =>
       runAction<BulkActionResult>({
         request: () =>
           fetchWithAuth('/vulnerabilities/bulk/accept-risk', {
@@ -464,16 +494,13 @@ export async function bulkAcceptVulnRisk(
             headers: JSON_HEADERS,
             body: JSON.stringify({ deviceVulnerabilityIds: batch, ...payload }),
           }),
-        errorFallback: 'Failed to accept risk',
-        ...(toast ? { successMessage: (d: BulkActionResult) => bulkSummary('accepted', d.succeeded, d.skipped) } : {}),
+        errorFallback: i18n.t('vulnerabilities:cveDrawer.errors.acceptRisk'),
         parseSuccess: parseBulk,
       }),
     empty: { success: true, succeeded: 0, skipped: [] },
     merge: mergeBulk,
-    summary: (d) => bulkSummary('accepted', d.succeeded, d.skipped),
-    partial: (d, done, total) =>
-      `Stopped after ${done} of ${total} findings. At least ${d.succeeded} accepted; the rest were not attempted. `
-      + `Reload to see the current state before retrying.`,
+    done: (d) => ({ type: 'success', message: bulkSummary('accepted', d.succeeded, d.skipped) }),
+    partial: (d, done, total) => i18n.t('vulnerabilities:outcome.partialAccepted', { done, total, succeeded: d.succeeded }),
   });
 }
 
@@ -482,7 +509,7 @@ export async function bulkMitigateVulns(
   payload: { note: string },
 ): Promise<BulkActionResult> {
   return runChunked<BulkActionResult>(deviceVulnerabilityIds, {
-    send: (batch, toast) =>
+    send: (batch) =>
       runAction<BulkActionResult>({
         request: () =>
           fetchWithAuth('/vulnerabilities/bulk/mitigate', {
@@ -490,16 +517,13 @@ export async function bulkMitigateVulns(
             headers: JSON_HEADERS,
             body: JSON.stringify({ deviceVulnerabilityIds: batch, ...payload }),
           }),
-        errorFallback: 'Failed to mitigate',
-        ...(toast ? { successMessage: (d: BulkActionResult) => bulkSummary('mitigated', d.succeeded, d.skipped) } : {}),
+        errorFallback: i18n.t('vulnerabilities:cveDrawer.errors.mitigate'),
         parseSuccess: parseBulk,
       }),
     empty: { success: true, succeeded: 0, skipped: [] },
     merge: mergeBulk,
-    summary: (d) => bulkSummary('mitigated', d.succeeded, d.skipped),
-    partial: (d, done, total) =>
-      `Stopped after ${done} of ${total} findings. At least ${d.succeeded} mitigated; the rest were not attempted. `
-      + `Reload to see the current state before retrying.`,
+    done: (d) => ({ type: 'success', message: bulkSummary('mitigated', d.succeeded, d.skipped) }),
+    partial: (d, done, total) => i18n.t('vulnerabilities:outcome.partialMitigated', { done, total, succeeded: d.succeeded }),
   });
 }
 
@@ -516,8 +540,7 @@ export async function createVulnTicket(
   // items`. Raising the server cap for this one route, or having it accept a
   // batch token and append to an existing ticket, is a maintainer call.
   if (deviceVulnerabilityIds.length > BULK_ID_LIMIT) {
-    const msg = `Select at most ${BULK_ID_LIMIT} findings per ticket (${deviceVulnerabilityIds.length} selected). `
-      + `A ticket is created per organization, so splitting the request would create duplicates.`;
+    const msg = i18n.t('vulnerabilities:outcome.tooManyForTicket', { limit: BULK_ID_LIMIT, count: deviceVulnerabilityIds.length });
     showToast({ message: msg, type: 'error' });
     throw new ActionError(msg, 0);
   }
@@ -529,16 +552,13 @@ export async function createVulnTicket(
         headers: JSON_HEADERS,
         body: JSON.stringify({ deviceVulnerabilityIds, ...payload }),
       }),
-    errorFallback: 'Failed to create ticket',
+    errorFallback: i18n.t('vulnerabilities:cveDrawer.errors.createTicket'),
     // The server builds each org's device/CVE description itself, one ticket per
     // org. Surface both the created count AND any per-org skips (SF#1) so a
     // partial success (e.g. access denied on some orgs) is never silent. When
     // ALL orgs are skipped the server returns success:false and runAction
     // surfaces its message instead — this only runs on success.
-    successMessage: (d) => {
-      const base = d.tickets.length === 1 ? 'Ticket created' : `${d.tickets.length} tickets created (one per organization)`;
-      return `${base}${ticketSkipSuffix(d.skipped)}`;
-    },
+    successMessage: (d) => withSkipped(i18n.t('vulnerabilities:outcome.ticketsCreated', { count: d.tickets.length }), d.skipped),
     parseSuccess: (data) => {
       const d = data as Partial<VulnTicketResult>;
       return { success: d.success ?? false, tickets: d.tickets ?? [], skipped: d.skipped ?? [] };

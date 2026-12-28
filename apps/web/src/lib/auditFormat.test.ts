@@ -283,3 +283,18 @@ describe('useAuditActionFormatter', () => {
     );
   });
 });
+
+describe('the activities of a device record', () => {
+  it('has a name for every action the server labels', () => {
+    const source = readFileSync(join(localesDir, '../../../api/src/services/deviceEventFeed.ts'), 'utf-8');
+    const labels = /actionLabels[^{]*\{([\s\S]*?)\n\s*\};/.exec(source)?.[1] ?? '';
+    const codes = [...labels.matchAll(/^\s*'([^']+)':/gm)].map(([, code]) => code!);
+    expect(codes.length).toBeGreaterThan(60);
+    const en = auditActions('en');
+    expect(codes.filter((code) => !en[code])).toEqual([]);
+  });
+
+  it('names the state change of a heartbeat for all it holds, a new hostname as well as the connection', () => {
+    expect(auditActions('en')['agent.heartbeat.state_change']).toBe('Device state changed');
+  });
+});

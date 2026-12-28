@@ -58,6 +58,12 @@ export const aiAgents = pgTable('ai_agents', {
   offeringId: uuid('offering_id'),
   offeringPartnerId: uuid('offering_partner_id'),
   toolAllowlist: jsonb('tool_allowlist').$type<string[]>().notNull().default([]),
+  // Agent tool grants W2 (#13236): capability ids the operator chose in full in
+  // the picker. A picker record with NO effect on authority: never merged,
+  // snapshotted or read by the guardrail, admission or release; the picker and
+  // the agents list use it to show ungranted operations for review.
+  // CORE_TENANT_EXPORT_POLICY excludedOpen (same bucket as tool_allowlist).
+  toolCapabilitiesChosen: text('tool_capabilities_chosen').array().notNull().default(sql`'{}'::text[]`),
   protectedResources: jsonb('protected_resources').$type<Partial<AiAgentProtectedResources>>().notNull().default({}),
   limits: jsonb('limits').$type<Partial<AiAgentLimits>>().notNull().default({}),
   triggers: jsonb('triggers').$type<Partial<AiAgentTriggers>>().notNull().default({}),

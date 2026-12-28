@@ -105,6 +105,16 @@ describe('OverflowTabs', () => {
       expect(onTabChange).toHaveBeenCalledWith('c');
     });
 
+    it('blocks both visible and overflow selections while a switch is pending', () => {
+      const onTabChange = vi.fn();
+      render(<OverflowTabs tabs={tabs} activeTab="a" onTabChange={onTabChange} testIdPrefix="t-" disabled />);
+      fireEvent.click(screen.getByTestId('t-a'));
+      fireEvent.click(screen.getByText('More'));
+      expect(screen.getByTestId('t-c')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByTestId('t-c'));
+      expect(onTabChange).not.toHaveBeenCalled();
+    });
+
     // #reviewFix10a: with the active tab collapsed into "More", none of the
     // visible tabs used to get tabIndex 0 — a keyboard user tabbing to the
     // tablist landed nowhere reachable at all.
@@ -165,6 +175,14 @@ describe('OverflowTabs', () => {
       expect(screen.getByTestId('t-b')).toHaveAttribute('aria-controls', overflowPanelId('b', 't-'));
       expect(screen.getByTestId('t-c')).not.toHaveAttribute('aria-controls');
       expect(screen.getByTestId('t-d')).not.toHaveAttribute('aria-controls');
+    });
+
+    it.each(['altKey', 'ctrlKey', 'metaKey'])('leaves an arrow with %s to the browser: Alt+Left is Back', (modifier) => {
+      const onTabChange = vi.fn();
+      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      // `fireEvent` answers false when the default was prevented.
+      expect(fireEvent.keyDown(screen.getByTestId('t-b'), { key: 'ArrowLeft', [modifier]: true })).toBe(true);
+      expect(onTabChange).not.toHaveBeenCalled();
     });
 
     it('ArrowRight moves focus to the next tab and selects it, wrapping past the last', () => {

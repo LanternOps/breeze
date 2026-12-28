@@ -664,7 +664,7 @@ export async function prepareSoftwareVersionUpdate<D>(params: {
   if (supportedOs !== undefined && versionUpdateChangesSupportedOs({ supportedOs }, existingVersion)) {
     updates.supportedOs = supportedOs;
   }
-  if (payload.architecture !== undefined) updates.architecture = payload.architecture;
+  if (payload.architecture !== undefined) updates.architecture = payload.architecture.trim() || null;
   if (installerFieldChanged('silentInstallArgs')) updates.silentInstallArgs = payload.silentInstallArgs;
   if (installerFieldChanged('silentUninstallArgs')) updates.silentUninstallArgs = payload.silentUninstallArgs;
   if (payload.detectionRules !== undefined) updates.detectionRules = payload.detectionRules;

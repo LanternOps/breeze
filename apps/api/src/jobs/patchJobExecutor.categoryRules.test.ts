@@ -38,7 +38,7 @@ vi.mock('../services/patchEligibility', async (importOriginal) => {
       captured.approvedIds = (await actual.resolveApprovedPatchesForDevice(...args)).map((p) => p.patchId);
       return [];
     }),
-    areAllPendingPatchesManagedByVendorLane: vi.fn(async () => false),
+    whyNoPendingPatchInstalls: vi.fn(async () => null),
   };
 });
 
@@ -87,6 +87,7 @@ async function runJob(rule: Record<string, unknown>): Promise<string[] | null> {
         deferralDays: 0, thirdPartyApps: false, autoApproveUnrated: true,
       },
       appRules: [], featureUpdates: { mode: 'block' },
+      holdFailingVersions: true, restorePreviousOnMissing: true,
     },
   });
   const results = [

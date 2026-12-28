@@ -55,6 +55,9 @@ export default function DomainStatusPanel({
   const removing = domain.status === 'removing';
   const suspended = domain.status === 'suspended';
   const sendable = domain.status === 'verified' || domain.status === 'at_risk';
+  // Without DNS verification an accepted test message is what verifies the
+  // domain, so the test is offered while it waits; the server accepts it then.
+  const canTest = sendable || (!verifiesByDns && domain.status === 'pending');
   const canCheck = verifiesByDns && (domain.status === 'pending' || sendable);
   // Spec §10: Retry only INSIDE the 72 h window, which is the window in which a
   // retry keeps the same DNS records. Past it the row is about to be expired by
@@ -132,7 +135,7 @@ export default function DomainStatusPanel({
         </p>
       )}
 
-      {sendable && children}
+      {canTest && children}
 
       {(canCheck || canRetry || canRemove) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">

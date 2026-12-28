@@ -347,6 +347,35 @@ describe('StartRecipeForm — identity_onboarding variant', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  it('12b. on the organization record the existing contact link opens Contacts and closes the dialog', async () => {
+    startResponse = () => json({
+      error: 'A contact already uses this person\'s address.', code: 'OPERATOR_CONTACT_ALREADY_EXISTS', existingContactId: EXISTING,
+    }, 409);
+    window.history.replaceState({}, '', `/organizations/${ORG}#overview`);
+    const onClose = vi.fn();
+    const onHashChange = vi.fn();
+    window.addEventListener('hashchange', onHashChange);
+    try {
+      render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} onClose={onClose} />);
+      fillM365();
+      await previewAndSubmit();
+      const link = await screen.findByTestId('start-recipe-existing-contact-link');
+
+      // A new tab stays the browser's: nothing moves here, the form stays open.
+      fireEvent.click(link, { ctrlKey: true });
+      expect(window.location.hash).toBe('#overview');
+      expect(onClose).not.toHaveBeenCalled();
+
+      expect(fireEvent.click(link)).toBe(false);
+      expect(window.location.hash).toBe('#contacts');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onHashChange).toHaveBeenCalledTimes(1));
+    } finally {
+      window.removeEventListener('hashchange', onHashChange);
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('14. a flag renders verbatim next to its subject', async () => {
     draftResponse = () => json({ data: draft({
       createPlanPreview: [], provisionPlanPreview: [],

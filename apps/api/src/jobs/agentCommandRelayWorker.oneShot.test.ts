@@ -76,9 +76,7 @@ vi.mock('../services/agentPresence', async (importOriginal) => ({
   }),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 // The database clock: by default the database agrees with this process's
@@ -155,7 +153,7 @@ function connect(
   agentId: string,
   opts: { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string; leaseToken?: string } = {},
 ): FakeWs {
-  const ws = { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+  const ws = { readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
   registerConnection(agentId, ws, {
     partnerId: 'partner-1',
     trustState: opts.trustState ?? 'trusted',

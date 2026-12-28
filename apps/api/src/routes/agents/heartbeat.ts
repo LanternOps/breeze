@@ -16,7 +16,6 @@ import {
 } from '../../services/agentEditionAutoMigrate';
 import {
   devices,
-  deviceMetrics,
   agentLogs,
   onedriveDeviceState,
   bareMetalRecoveries,
@@ -25,7 +24,7 @@ import { ownDeviceRowChangedHands, selectOwnDeviceRowForUpdate, updateOwnDeviceR
 import type { OsFloorHoldReason } from '../../services/agentOsFloor';
 import { hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
 import type { AssistOwnerRevision, BatteryStatus, ContainmentDesiredBlock, DesktopAccessState, TCCPermissions } from '@breeze/shared';
-import { ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
+import { AGENT_SESSION_HEADER, ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { recordWithheldAgentReportedRole, resolveAgentReportedDeviceRole } from '../../services/agentReportedDeviceRole';
 import { raiseRenamedHostnameCollisionAlert } from '../../services/deviceIdentityCollisionAlert';
@@ -39,6 +38,8 @@ import {
   normalizeBackupIntegrityProtocolVersion,
   normalizeBackupWriteProtocolVersion,
   hypervCheckpointProtocolColumnWrite,
+  backupSeedProtocolColumnWrite,
+  manifestProtocolColumnWrite,
 } from '../../services/backupHelperProtocols';
 import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
@@ -48,7 +49,7 @@ import { pgErrorCode } from '../../utils/pgErrors';
 import { deviceAssistRevisions } from '../../services/assistRequests/revisions';
 import { assistRequestsStage, deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
 import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
-import { noteRebootUserActionDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
+import { noteRebootUserActionDropped, recordRebootDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
 import { callerVerificationEnabled } from '../../config/env';
 import type { PolicyProbeConfigUpdate } from './schemas';
 import {
@@ -94,10 +95,12 @@ import {
 } from './heartbeatSettingsDecision';
 import { agentCollectorAbsenceCache, agentCollectorAbsenceKey, deviceHasAgentCollectors } from '../../services/unifi/unifiCollectorService';
 import { orgHelperSettingsCache, orgPamFallbackCache, orgPolicyProbeCache } from '../../services/agentOrgSettingsCache';
+import { withAssistPortalDefault } from '../../services/helperSettings';
 import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../../services/deviceIpHistory';
 import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { publishEvent } from '../../services/eventBus';
 import { DRAIN_CLAIM_TYPE_ALLOWLIST, staleAgentCredentialRejection } from '../../middleware/agentAuth';
@@ -112,6 +115,7 @@ import {
   type ManifestTrustKey,
   type ManifestKeyDelegation,
 } from '../../services/manifestSigning';
+import { recordMetricRowsWritten, recordSample, type MetricWrite } from '../../services/metricsStore';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { normalizeReportedScriptSecretEnvVersion } from '../../services/scriptSecretDelivery';
 import { redactSecretsDeep } from '../../services/secretRedaction';
@@ -140,6 +144,7 @@ import {
   applyNetworkAttachmentChange, noteCaptureTimeSkew, planNetworkAttachmentIngest,
 } from '../../services/learnedNetworks/ingest';
 import { ingestRollbackObservation } from '../../services/agentRollbackResult';
+import { recordRestartBitLockerEvents } from '../../services/restartBitLockerEvents';
 import {
   editionWithheldDetail,
   effectiveWatchdogEdition,
@@ -535,17 +540,21 @@ export function normalizeBackupReadProtocolVersion(value: unknown): 0 | 1 {
 /** Backup-helper protocols reported in the heartbeat, by device column. */
 const BACKUP_HELPER_CAPABILITY_FIELDS: ReadonlyArray<
   readonly [
-    BackupHelperCapability,
+    BackupHelperCapability | 'seed',
     | 'backupReadProtocolVersion'
     | 'backupIntegrityProtocolVersion'
     | 'backupWriteProtocolVersion'
-    | 'backupHypervCheckpointProtocolVersion',
+    | 'backupHypervCheckpointProtocolVersion'
+    | 'backupManifestProtocolVersion'
+    | 'backupSeedProtocolVersion',
   ]
 > = [
   ['read', 'backupReadProtocolVersion'],
   ['integrity', 'backupIntegrityProtocolVersion'],
   ['write', 'backupWriteProtocolVersion'],
   ['hyperv_checkpoint', 'backupHypervCheckpointProtocolVersion'],
+  ['seed', 'backupSeedProtocolVersion'],
+  ['manifest_segments', 'backupManifestProtocolVersion'],
 ];
 
 // #5250 — the agent recomputes `checkedAt` (and, on macOS/Linux, the whole
@@ -638,6 +647,7 @@ heartbeatRoutes.on('POST', '/:id/heartbeat', async (c, next) => {
 });
 
 heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), zValidator('json', heartbeatSchema), async (c) => {
+  const received = new Date();
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
   const agent = c.get('agent') as AgentAuthContext | undefined;
@@ -645,6 +655,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   if (!agent?.deviceId) {
     return c.json({ error: 'Agent context not found' }, 401);
   }
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
 
   // #3986 Layer 4 — MINIMAL DRAIN BEAT.
   //
@@ -697,7 +708,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     const drainCommands = await runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const claimed = await claimPendingCommandsForDevice(
-          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
           10,
           'agent',
           // Fail closed: the middleware always populates this while draining,
@@ -877,6 +888,9 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     : false;
   let ipHistoryInsertedRows = 0;
   let ipHistoryDeviceId: string | null = null;
+  // Set by the sample insert, counted once its transaction has committed.
+  // The cast keeps the declared type: the only assignment is in the closure below.
+  let sampleWritten = null as MetricWrite | null;
 
   // #8318 §6.4: what the scoped block hands back when this beat turns out to
   // be a stale caller (see `ownDeviceRowChangedHands` below). The rejection is
@@ -1370,6 +1384,10 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   deviceUpdates.backupHypervCheckpointProtocolVersion = hypervCheckpointProtocolColumnWrite(
     data.backupHypervCheckpointProtocolVersion,
   );
+
+  const seedCapability = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion, data.backupSeedAutoSlice);
+  deviceUpdates.backupSeedProtocolVersion = seedCapability;
+  deviceUpdates.backupManifestProtocolVersion = manifestProtocolColumnWrite(data.backupManifestProtocolVersion);
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
   // devices are visible in the UI (the log/Sentry above are once per process
@@ -1972,7 +1990,9 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         result: 'success',
         details: { capability, before, after },
       });
-      recordBackupCapabilityRegressed(capability);
+      // The metrics recorder has a fixed set of protocol labels. Seed drops
+      // are recorded by the per-device audit above.
+      if (capability !== 'seed') recordBackupCapabilityRegressed(capability);
       if (capability === 'read') {
         console.warn('[heartbeat] backup read protocol dropped; restore commands for this device are refused until its backup helper is updated', {
           deviceId: device.id,
@@ -2090,34 +2110,32 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   }
 
   if (data.metrics) {
-    await db
-      .insert(deviceMetrics)
-      .values({
-        deviceId: device.id,
-        orgId: device.orgId,
-        timestamp: new Date(),
-        cpuPercent: data.metrics.cpuPercent,
-        ramPercent: data.metrics.ramPercent,
-        ramUsedMb: data.metrics.ramUsedMb,
-        diskPercent: data.metrics.diskPercent,
-        diskUsedGb: data.metrics.diskUsedGb,
-        diskActivityAvailable: data.metrics.diskActivityAvailable ?? null,
-        diskReadBytes: data.metrics.diskReadBytes != null ? BigInt(data.metrics.diskReadBytes) : null,
-        diskWriteBytes: data.metrics.diskWriteBytes != null ? BigInt(data.metrics.diskWriteBytes) : null,
-        diskReadBps: data.metrics.diskReadBps != null ? BigInt(data.metrics.diskReadBps) : null,
-        diskWriteBps: data.metrics.diskWriteBps != null ? BigInt(data.metrics.diskWriteBps) : null,
-        diskReadOps: data.metrics.diskReadOps != null ? BigInt(data.metrics.diskReadOps) : null,
-        diskWriteOps: data.metrics.diskWriteOps != null ? BigInt(data.metrics.diskWriteOps) : null,
-        networkInBytes: data.metrics.networkInBytes != null ? BigInt(data.metrics.networkInBytes) : null,
-        networkOutBytes: data.metrics.networkOutBytes != null ? BigInt(data.metrics.networkOutBytes) : null,
-        bandwidthInBps: data.metrics.bandwidthInBps != null ? BigInt(data.metrics.bandwidthInBps) : null,
-        bandwidthOutBps: data.metrics.bandwidthOutBps != null ? BigInt(data.metrics.bandwidthOutBps) : null,
-        interfaceStats: data.metrics.interfaceStats ?? null,
-        processCount: data.metrics.processCount,
-        // Agent's own Go runtime memory gauges (#2389) — jsonb sidecar, so no
-        // migration; null (not {}) when an old agent doesn't send them.
-        customMetrics: data.agentRuntime ? { agentRuntime: data.agentRuntime } : null
-      });
+    sampleWritten = await recordSample({
+      deviceId: device.id,
+      orgId: device.orgId,
+      timestamp: new Date(),
+      cpuPercent: data.metrics.cpuPercent,
+      ramPercent: data.metrics.ramPercent,
+      ramUsedMb: data.metrics.ramUsedMb,
+      diskPercent: data.metrics.diskPercent,
+      diskUsedGb: data.metrics.diskUsedGb,
+      diskActivityAvailable: data.metrics.diskActivityAvailable ?? null,
+      diskReadBytes: data.metrics.diskReadBytes != null ? BigInt(data.metrics.diskReadBytes) : null,
+      diskWriteBytes: data.metrics.diskWriteBytes != null ? BigInt(data.metrics.diskWriteBytes) : null,
+      diskReadBps: data.metrics.diskReadBps != null ? BigInt(data.metrics.diskReadBps) : null,
+      diskWriteBps: data.metrics.diskWriteBps != null ? BigInt(data.metrics.diskWriteBps) : null,
+      diskReadOps: data.metrics.diskReadOps != null ? BigInt(data.metrics.diskReadOps) : null,
+      diskWriteOps: data.metrics.diskWriteOps != null ? BigInt(data.metrics.diskWriteOps) : null,
+      networkInBytes: data.metrics.networkInBytes != null ? BigInt(data.metrics.networkInBytes) : null,
+      networkOutBytes: data.metrics.networkOutBytes != null ? BigInt(data.metrics.networkOutBytes) : null,
+      bandwidthInBps: data.metrics.bandwidthInBps != null ? BigInt(data.metrics.bandwidthInBps) : null,
+      bandwidthOutBps: data.metrics.bandwidthOutBps != null ? BigInt(data.metrics.bandwidthOutBps) : null,
+      interfaceStats: data.metrics.interfaceStats ?? null,
+      processCount: data.metrics.processCount,
+      // Agent's own Go runtime memory gauges (#2389) — jsonb sidecar, so no
+      // migration; null (not {}) when an old agent doesn't send them.
+      customMetrics: data.agentRuntime ? { agentRuntime: data.agentRuntime } : null
+    });
   } else if (data.agentRuntime) {
     // #2389 — the gauges ride the device_metrics insert, and that table's OS
     // columns are NOT NULL, so a heartbeat whose OS metrics collection failed
@@ -2179,6 +2197,16 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
 
   if (data.onedriveDeviceState) {
     const s = data.onedriveDeviceState;
+    // A map or list the schema dropped (over its bound, another shape, or null) is null: stored as JSON
+    // null, unknown, so its stored count is NULL and not 0. The columns are NOT
+    // NULL; a JS null would bind as SQL NULL, hence the literal.
+    const jsonOrUnknown = (value: unknown) => (value === null ? sql`'null'::jsonb` : value);
+    const lists = {
+      kfmFolderStates: jsonOrUnknown(s.kfmFolderStates),
+      mountedLibraries: jsonOrUnknown(s.mountedLibraries),
+      entitledLibraries: jsonOrUnknown(s.entitledLibraries),
+      driftEntries: jsonOrUnknown(s.driftEntries),
+    };
     try {
       await withDbTransaction(() => db.insert(onedriveDeviceState).values({
         deviceId: device.id,
@@ -2186,11 +2214,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         signedIn: s.signedIn,
         oneDriveVersion: s.oneDriveVersion ?? null,
         filesOnDemandOn: s.filesOnDemandOn,
-        kfmFolderStates: s.kfmFolderStates,
-        mountedLibraries: s.mountedLibraries,
-        entitledLibraries: s.entitledLibraries,
+        ...lists,
         signedInUpns: s.signedInUpns,
-        driftEntries: s.driftEntries,
         lastReportedAt: new Date(),
         updatedAt: new Date(),
       }).onConflictDoUpdate({
@@ -2199,11 +2224,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
           signedIn: s.signedIn,
           oneDriveVersion: s.oneDriveVersion ?? null,
           filesOnDemandOn: s.filesOnDemandOn,
-          kfmFolderStates: s.kfmFolderStates,
-          mountedLibraries: s.mountedLibraries,
-          entitledLibraries: s.entitledLibraries,
+          ...lists,
           signedInUpns: s.signedInUpns,
-          driftEntries: s.driftEntries,
           lastReportedAt: new Date(),
           updatedAt: new Date(),
         },
@@ -2239,8 +2261,17 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // Today a device-remove drain returns from the minimal branch at the top of
   // this handler and never reaches this line; the invariant is stated here
   // because that branch is what a future refactor is most likely to remove.
+  const inventory = c.req.header('X-Breeze-Backup-In-Flight');
+  if (inventory && agent.role === 'agent') {
+    try {
+      const { reconcileBackupStartup } = await import('../../services/backupStartup');
+      await withDbTransaction(() => reconcileBackupStartup(db, agent, inventory, received));
+    } catch (error) {
+      console.warn('[heartbeat] Could not check interrupted backups. The normal timeout checks will continue.', error);
+    }
+  }
   const commands = await claimPendingCommandsForDevice(
-    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
     10,
     'agent',
     agent?.claimTypeAllowlist,
@@ -2569,6 +2600,9 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // The checkpoint capability's null is carried through: a checkpoint
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
+    // A failed probe still defers an ordinary seed on this beat.
+    reportedBackupSeedProtocolVersion: seedCapability,
+    reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,
     ),
@@ -2806,6 +2840,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     },
   );
 
+  if (sampleWritten) recordMetricRowsWritten(sampleWritten.table, sampleWritten.rows);
+
   // Charge the address rows the org transaction inserted, now that it is
   // released (never throws; see ingestQuota.ts).
   if (ipHistoryDeviceId && ipHistoryInsertedRows > 0) {
@@ -2878,6 +2914,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       console.error('[heartbeat] restart decision audit failed', { deviceId: scoped.deviceId, err });
     });
   }
+  // #12833 — a pending restart the agent dropped instead of performing; same
+  // shape as the decision audit above.
+  if (agent.role !== 'watchdog' && data.rebootDropped) {
+    void recordRebootDropped(scoped.deviceId, scoped.deviceOrgId, data.rebootDropped, { c, agentId })
+      .catch((err) => {
+        console.error('[heartbeat] dropped restart audit failed', { deviceId: scoped.deviceId, err });
+      });
+  }
 
   // Self-health is independent from reachability and is persisted only after
   // the request's org-scoped transaction has released. A failed observation
@@ -2929,6 +2973,20 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       captureException(err);
     }
   }
+
+  // #12321 — the agent's BitLocker restart events, after the main heartbeat
+  // transaction. Each event is recorded in its own savepoint; the ids come back
+  // only once the short org context has committed, so an event is never
+  // acknowledged (and deleted by the agent) unless it is on disk. Never throws.
+  // Watchdog-role heartbeats are answered before this point.
+  const acknowledgedRestartBitLockerEventIds =
+    data.restartBitLockerEvents?.length
+      ? await recordRestartBitLockerEvents(
+        dbContext,
+        { deviceId: scoped.deviceId, orgId: scoped.deviceOrgId, agentId, c },
+        data.restartBitLockerEvents,
+      )
+      : [];
 
   // #1105 — the org transaction is now released. Fetch the manifest trust
   // keyset OUTSIDE it: getActiveTrustKeyset opens its own system-scoped
@@ -3529,7 +3587,10 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     enabled: retainStateKillSwitchEnabled(),
     policyHierarchyLoaded: hierarchyOutcome === 'loaded',
     pamSettings,
-    helperSettings,
+    // The only place helper settings leave for the agent. The customer portal
+    // default is applied here, after either source (Redis or a fresh build),
+    // so it is never cached and reaches entries cached before it existed.
+    helperSettings: helperSettings && withAssistPortalDefault(helperSettings),
     remoteManagement: scoped.remoteManagement,
   });
 
@@ -3550,6 +3611,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     promptHost: { enabledKinds: enabledPromptKinds() },
     ...(promptIdentity ? { promptIdentity } : {}),
     acknowledgedRollbackObservationId,
+    ...(acknowledgedRestartBitLockerEventIds.length > 0 ? { acknowledgedRestartBitLockerEventIds } : {}),
     ...(identityAssertion ? { identityAssertion } : {}),
     ...(rebind ? { rebind } : {}),
     ...(settingsDecision.retainState ? { retainState: settingsDecision.retainState } : {}),

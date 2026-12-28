@@ -17,14 +17,14 @@ import {
 import { z } from 'zod';
 import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { hierarchyFor } from './deviceHierarchy';
-import { candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
+import { policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
+import { candidateGroupIdsForDevice, executionCandidatesWithLink, keepExecutionGroupAssignments } from './executionGatedAssignments';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   devices,
   organizations,
 } from '../db/schema';
@@ -37,6 +37,7 @@ import {
   type BrandingCandidate,
   type BrandingDecision,
 } from './helperBranding';
+import { portalBase } from './portalUrl';
 
 const LEVEL_PRIORITY: Record<string, number> = {
   device: 5,
@@ -232,7 +233,7 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   // #8142: the heartbeat passes the beat's one-statement policy set.
   const set = policySetFor(deviceId, opts);
   if (set) {
-    const linked = candidatesWithLink(set, 'helper', HELPER_APPLICABILITY);
+    const linked = await executionCandidatesWithLink(set, 'helper', HELPER_APPLICABILITY);
     return attachHelperBranding(
       helperSettingsFromRows(linked.map(({ candidate, link }) => ({
         level: candidate.level,
@@ -265,13 +266,9 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       .where(eq(organizations.id, device.orgId))
       .limit(1);
 
-  // 3. Load device group memberships
-  const groupIds = passed
-    ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+  // 3. Candidate groups: stored and admitted. `helper` is execution-gated: a
+  // group's row applies only where the device executes in the group (kept below).
+  const groupIds = await candidateGroupIdsForDevice(deviceId, passed);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -291,9 +288,10 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   }
 
   // 5. Single query: assignments → active policies → helper feature link (pure JSONB)
-  const rows = await db
+  const candidateRows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
@@ -309,6 +307,7 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       or(...targetConditions),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
+  const rows = await keepExecutionGroupAssignments(deviceId, candidateRows);
 
   return attachHelperBranding(
     helperSettingsFromRows(rows),
@@ -348,6 +347,33 @@ export async function endpointMessagingMayBeEnabled(orgIds: readonly string[]): 
     ))
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * The customer portal base Assist's "Open Breeze Portal" opens, or undefined.
+ * Without a link the app falls back to the agent's server address (the
+ * technician app). Only https is offered: the app refuses anything else.
+ * Never throws: a portal base that cannot be built leaves the link unset.
+ */
+function assistPortalUrlDefault(): string | undefined {
+  try {
+    const base = portalBase();
+    return new URL(base).protocol === 'https:' ? base : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The helper settings as sent to the agent: a policy-set portalUrl wins;
+ * otherwise the customer portal base. Applied on the way out (after any cache
+ * read), so the device cache and helperSettingsFromRows (#8142) never hold
+ * this env-derived value, and entries cached before it existed still get it.
+ */
+export function withAssistPortalDefault(settings: HelperSettings): HelperSettings {
+  if (settings.portalUrl) return settings;
+  const portalUrl = assistPortalUrlDefault();
+  return portalUrl ? { ...settings, portalUrl } : settings;
 }
 
 const HELPER_CACHE_TTL_SECONDS = 120;

@@ -114,7 +114,7 @@ describe('AiRunCard (spec §5.5)', () => {
       .toBe(`/ai-agents/runs/${RUN}`);
   });
 
-  it('polls pollPath when given, and hides the full-run link', async () => {
+  it('polls pollPath when given, and hides the full-run link and its notice (#13384)', async () => {
     const { findByTestId, queryByTestId } = render(
       <AiRunCard runId={RUN} initialStatus="queued" run={undefined} pollPath="/tickets/T/ai-work/runs/R1" />,
     );
@@ -122,6 +122,7 @@ describe('AiRunCard (spec §5.5)', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/T/ai-work/runs/R1');
     expect(fetchWithAuth).not.toHaveBeenCalledWith(`/ai/agents/runs/${RUN}`);
     expect(queryByTestId('ai-run-card-open')).toBeNull();
+    expect(queryByTestId('ai-run-card-offline-notice')).toBeNull();
   });
 
   it('omits that notice when the result was delivered live into this conversation', async () => {

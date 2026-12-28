@@ -39,14 +39,19 @@ export async function loadBackupsVerifiedEvidence(orgId: string, deviceIds: stri
   const eligibleIds = new Set(jobDevices.map((r) => r.deviceId).filter((v): v is string => typeof v === 'string'));
   if (eligibleIds.size === 0) return zero();
   const windowStart = new Date(asOf.getTime() - maxAgeDays * 86400000);
+  // Verification history outlives the snapshot. The owning job retains its
+  // checkpoint status even after retention clears the verification's snapshot ID.
   const rows = await db.select({
+      jobStatus: backupJobs.status,
       deviceId: backupVerifications.deviceId, status: backupVerifications.status,
       verificationType: backupVerifications.verificationType, completedAt: backupVerifications.completedAt,
     }).from(backupVerifications)
+    .innerJoin(backupJobs, and(eq(backupJobs.id, backupVerifications.backupJobId), eq(backupJobs.orgId, backupVerifications.orgId)))
     .where(and(eq(backupVerifications.orgId, orgId), inArray(backupVerifications.deviceId, [...eligibleIds]), gte(backupVerifications.startedAt, windowStart)));
   const passedDevices = new Set<string>();
   let newest: string | null = null;
   for (const r of rows) {
+    if (r.jobStatus === 'checkpointed') continue;
     if (!r.completedAt || r.completedAt < windowStart) continue;
     if (r.verificationType !== 'integrity' && r.verificationType !== 'test_restore') continue;
     if (r.status === 'passed') passedDevices.add(r.deviceId);

@@ -11,6 +11,7 @@ import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { groupSiteAllowed } from '../../services/groupSiteAccess';
 import { resolveScopedOrgId } from './helpers';
+import { attachDeviceNames } from './deviceNames';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
@@ -97,6 +98,7 @@ slaRoutes.post(
         name: payload.name,
         rpoTargetMinutes: payload.rpoTargetMinutes,
         rtoTargetMinutes: payload.rtoTargetMinutes,
+        ...(payload.seedOverdueGraceDays !== undefined ? { seedOverdueGraceDays: payload.seedOverdueGraceDays } : {}),
         targetDevices: payload.targetDevices ?? [],
         targetGroups: payload.targetGroups ?? [],
         alertOnBreach: payload.alertOnBreach ?? true,
@@ -116,7 +118,11 @@ slaRoutes.post(
       resourceType: 'backup_sla_config',
       resourceId: row.id,
       resourceName: row.name,
-      details: { rpoMinutes: row.rpoTargetMinutes, rtoMinutes: row.rtoTargetMinutes },
+      details: {
+        rpoMinutes: row.rpoTargetMinutes,
+        rtoMinutes: row.rtoTargetMinutes,
+        seedOverdueGraceDays: row.seedOverdueGraceDays,
+      },
     });
 
     return c.json({ data: row }, 201);
@@ -147,10 +153,10 @@ slaRoutes.get('/configs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async
   const perms = c.get('permissions') as UserPermissions | undefined;
   const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, perms);
   if (allowedDeviceIds) {
-    return c.json({ data: await narrowSlaTargets(rows, allowedDeviceIds, perms) });
+    return c.json({ data: await narrowSlaTargets(rows, allowedDeviceIds, perms), canWrite: canMutateOrgWideGovernance(auth) });
   }
 
-  return c.json({ data: rows });
+  return c.json({ data: rows, canWrite: canMutateOrgWideGovernance(auth) });
 });
 
 // ── PATCH /configs/:id — update SLA config ───────────────────────────────────
@@ -210,6 +216,7 @@ slaRoutes.patch(
     if (payload.name !== undefined) updateData.name = payload.name;
     if (payload.rpoTargetMinutes !== undefined) updateData.rpoTargetMinutes = payload.rpoTargetMinutes;
     if (payload.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = payload.rtoTargetMinutes;
+    if (payload.seedOverdueGraceDays !== undefined) updateData.seedOverdueGraceDays = payload.seedOverdueGraceDays;
     if (payload.targetDevices !== undefined) updateData.targetDevices = payload.targetDevices;
     if (payload.targetGroups !== undefined) updateData.targetGroups = payload.targetGroups;
     // A changed scope has not been evaluated yet: read as not measured until the worker re-checks it.
@@ -346,7 +353,7 @@ slaRoutes.get(
       .orderBy(desc(backupSlaEvents.detectedAt))
       .limit(limit);
 
-    return c.json({ data: rows });
+    return c.json({ data: await attachDeviceNames(orgId, rows) });
   }
 );
 

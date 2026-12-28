@@ -299,8 +299,7 @@ describe('#5505 D3 — arming autoInstall requires devices.execute + MFA', () =>
     expect(res.status).toBe(201);
   });
 
-  it('POST does NOT gate an autoUninstall-only create', async () => {
-    executeRef.current = false;
+  it('POST does not ask the install right for an autoUninstall-only create; the uninstall check has its own', async () => {
     mockInsertCapturing({});
 
     const res = await app().request('/software-policies', {
@@ -308,8 +307,16 @@ describe('#5505 D3 — arming autoInstall requires devices.execute + MFA', () =>
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...ARMED_BODY, remediationOptions: { autoUninstall: true } }),
     });
-
     expect(res.status).toBe(201);
+
+    executeRef.current = false;
+    const refused = await app().request('/software-policies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...ARMED_BODY, remediationOptions: { autoUninstall: true } }),
+    });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
   });
 
   it('PATCH gates a rules edit on an ALREADY-armed policy (post-write merged state)', async () => {

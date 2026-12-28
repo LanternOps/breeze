@@ -103,6 +103,17 @@ afterEach(() => {
 });
 
 describe('openSession — new conversation', () => {
+  it.each([['2026-12-21T10:00:00.000Z', true], [null, false]])('takes the stored pause (%s)', async (pausedAt, isPaused) => {
+    const live = liveSse();
+    on('/ai/sessions/s1', () => session({ pausedAt }));
+    on('/ai/sessions/s1/stream', () => live.res);
+    const p = useWorkspaceStore.getState().openSession('s1');
+    await vi.waitFor(() => expect(callsTo('/ai/sessions/s1/stream')).toHaveLength(1));
+    live.push(frame(snap()));
+    await p;
+    expect(useWorkspaceStore.getState().tabs[0]!.isPaused).toBe(isPaused);
+  });
+
   it('one GET, a tab appended and activated with chip fields, attach started, resolves only after attach_state', async () => {
     const live = liveSse();
     on('/ai/sessions/s1', () => session({}, [{ id: 'm1', role: 'user', content: 'hi', createdAt: '2026-10-24T00:00:00Z' }]));

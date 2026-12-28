@@ -249,12 +249,18 @@ function mockSelectOnce(rows: unknown[]) {
  * Returns a spy on `where` so tests can assert on the conditions passed in.
  */
 function mockSubscriptionSelectOnce(integrationRows: unknown[], snapshotRows: unknown[]) {
+  const pages: Array<{ limit: number; offset: number }> = [];
   let whereConditions: unknown;
   const whereSpy = vi.fn((cond: unknown) => {
     whereConditions = cond;
     return {
       orderBy: vi.fn(() => ({
-        limit: vi.fn(async () => snapshotRows),
+        limit: vi.fn((limit: number) => ({
+          offset: vi.fn(async (offset: number) => {
+            pages.push({ limit, offset });
+            return snapshotRows;
+          }),
+        })),
       })),
     };
   });
@@ -282,7 +288,7 @@ function mockSubscriptionSelectOnce(integrationRows: unknown[], snapshotRows: un
     })),
   } as any);
 
-  return { whereSpy, getConditions: () => whereConditions };
+  return { whereSpy, pages, getConditions: () => whereConditions };
 }
 
 function mockCompanySelectOnce(integrationRows: unknown[], companyRows: unknown[]) {
@@ -1342,6 +1348,33 @@ describe('pax8 routes', () => {
     });
     expect(body.data[0]).not.toHaveProperty('raw');
     expect(JSON.stringify(body)).not.toContain('do-not-return');
+  });
+
+  it('GET /subscriptions answers one page with the count of all of them', async () => {
+    const integration = { id: '44444444-4444-4444-4444-444444444444', partnerId: authState.partnerId };
+    const { pages } = mockSubscriptionSelectOnce([integration], [{ id: 'snap-101', orgId: ORG_A, total: '120', raw: null }]);
+
+    const res = await app.request('/pax8/subscriptions?page=3&limit=50');
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(pages).toEqual([{ limit: 50, offset: 100 }]);
+    expect(body.pagination).toEqual({ page: 3, limit: 50, total: 120 });
+    expect(body.data[0]).not.toHaveProperty('total');
+  });
+
+  it('GET /subscriptions searches with the typed wildcards taken literally', async () => {
+    const integration = { id: '44444444-4444-4444-4444-444444444444', partnerId: authState.partnerId };
+    const { whereSpy } = mockSubscriptionSelectOnce([integration], []);
+
+    const res = await app.request('/pax8/subscriptions?search=100%25');
+
+    expect(res.status).toBe(200);
+    const where = JSON.stringify(whereSpy.mock.calls[0]?.[0]);
+    expect(where).toContain('ilike');
+    expect(where).toContain(JSON.stringify('%100\\%%').slice(1, -1));
+    // The search narrows the organizations the caller may see; it never replaces them.
+    expect(orgConditionSpy).toHaveBeenCalledWith('pax8_subscription_snapshots.org_id');
   });
 
   it('GET /subscriptions with inaccessible orgId returns 403', async () => {

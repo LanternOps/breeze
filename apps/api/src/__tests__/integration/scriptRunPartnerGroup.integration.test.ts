@@ -30,6 +30,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 
 const hooks = vi.hoisted(() => ({
   /** Runs when the route hands the resolved ids to admission. */
@@ -240,6 +241,11 @@ async function auditRows(action: string, resourceId: string, count: number): Pro
 const byOrg = (rows: AuditRow[]) => Object.fromEntries(rows.map((row) => [row.orgId, row]));
 
 describe('script runs on partner groups (#13193)', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it("runs a partner group's stored members in each organization, one batch and one audit pair per organization", async () => {
     const res = await execute(target(f.gAccepted));
 

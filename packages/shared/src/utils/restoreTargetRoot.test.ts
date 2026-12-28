@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyRestoreTarget,
   isVolumeRootRestoreTarget,
+  measureRestoreTargetWork,
   type RestoreTargetClass,
   type RestoreTargetHost,
 } from './restoreTargetRoot';
@@ -46,17 +47,6 @@ describe('isVolumeRootRestoreTarget (#12638)', () => {
 // Strix on #12654: the trailing dot/space trim was an end-anchored regex that
 // retried at every offset, quadratic on a long run followed by another character.
 describe('isVolumeRootRestoreTarget cost (#12654)', () => {
-  // Best of nine: one GC pause or scheduler stall on a loaded runner must
-  // not read as superlinear growth.
-  const time = (target: string): number => {
-    let best = Infinity;
-    for (let run = 0; run < 9; run++) {
-      const start = performance.now();
-      isVolumeRootRestoreTarget(target);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
-  };
   const cases: Array<[string, (n: number) => string]> = [
     ['spaces then a letter', (n) => `C:\\${' '.repeat(n)}x`],
     ['dots then a letter', (n) => `C:\\${'.'.repeat(n)}x`],
@@ -75,18 +65,50 @@ describe('isVolumeRootRestoreTarget cost (#12654)', () => {
     ['mount points within mount points', (n) => `/Volumes/x${'/Volumes/x'.repeat(n / 10)}/y`],
     ['data volume paths within mount points', (n) => `${'/Volumes/x/System/Volumes/Data'.repeat(n / 30)}/y`],
     ['colons after a drive', (n) => `C:\\${'a:'.repeat(n / 2)}x`],
+    // The trim loop scans the whole run only when the segment is not the last.
+    ['dots then a segment', (n) => `C:\\${'.'.repeat(n)}\\x`],
+    ['spaces then a segment', (n) => `C:\\${' '.repeat(n)}\\x`],
     ['whitespace around a target', (n) => `${' '.repeat(n / 2)}C:\\x${' '.repeat(n / 2)}`],
     ['a long tail under /proc', (n) => `/proc/self/root/${'a/'.repeat(n / 2)}x`],
   ];
 
+  // Counts the work the classifier does (path segments resolved, characters
+  // scanned by the trailing trim) instead of timing it, so a busy runner
+  // cannot change the result (#14422).
   it.each(cases)('%s scales linearly', (_name, build) => {
-    build(1000); // warm up
-    time(build(1000));
-    const small = Math.max(time(build(50_000)), 0.5);
-    const large = time(build(200_000));
-    // 4x the input: linear is ~4x; quadratic is ~16x. 10x is robust to CI noise.
-    expect(large / small).toBeLessThan(10);
-    expect(large).toBeLessThan(250);
+    const small = measureRestoreTargetWork(build(50_000));
+    const large = measureRestoreTargetWork(build(200_000));
+    expect(small).toBeGreaterThan(0);
+    // At 4x the input, linear work is about 4x; quadratic work is about 16x.
+    expect(large, `work units: 50k=${small}, 200k=${large}`).toBeLessThanOrEqual(small * 6);
+    // And bounded per character, whatever the shape.
+    expect(large, `work units at 200k=${large}`).toBeLessThanOrEqual(200_000 * 4);
+  });
+
+  // The counts above only see the work the meter counts. This is the coarse
+  // end-to-end guard on each exported entry point: one call on the largest
+  // input must finish under a ceiling far above any observed time (200
+  // calls per case under load: min 0.05 ms, median 2.4 ms, max 23.5 ms), so
+  // only a catastrophic regression, counted or not, can trip it. No ratios
+  // between sizes: those were the flaky part (#14422).
+  const CEILING_MS = 2000;
+  it.each(cases)('%s: exported functions finish under the ceiling at 200k', (_name, build) => {
+    const input = build(200_000);
+    for (const run of [() => isVolumeRootRestoreTarget(input), () => classifyRestoreTarget(input)]) {
+      const start = performance.now();
+      run();
+      expect(performance.now() - start).toBeLessThan(CEILING_MS);
+    }
+  });
+
+  it.each(['.', ' '])('trim scans every character of a %j run', (ch) => {
+    const work = measureRestoreTargetWork(`C:\\${ch.repeat(50_000)}\\x`);
+    expect(work).toBeGreaterThanOrEqual(50_000);
+  });
+
+  it('pins the meter to a known count', () => {
+    // Segments '', a, b: 3 scanned for colons, 3 resolved, 2 trim steps.
+    expect(measureRestoreTargetWork('C:\\a\\b', 'windows')).toBe(8);
   });
 
   it('still classifies long runs correctly', () => {

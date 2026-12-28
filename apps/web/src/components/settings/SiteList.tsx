@@ -1,15 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatAddress } from '@/lib/formatAddress';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import { EntityLink } from '../shared/EntityLink';
+import { NoMatchState } from '../shared/states';
 
 export type Site = {
   id: string;
   name: string;
   timezone: string;
   deviceCount: number;
+  /** Decommissioned devices: not in `deviceCount`, but the server refuses to delete a site that has any. */
+  removedDeviceCount?: number;
   /** Every `GET /orgs/sites` row carries its org; `orgName` rides along on a
    *  cross-org (no `organizationId`) listing (#9794). */
   orgId?: string;
@@ -55,6 +59,10 @@ type SiteListProps = {
   showOrgColumn?: boolean;
   /** Links a row's device count; a null href leaves the count as plain text. */
   deviceCountHref?: (site: Site) => string | null;
+  /** Links the number of removed devices of a row; null leaves it as plain text. */
+  removedDevicesHref?: (site: Site) => string | null;
+  /** Links the organization's name to its record, which organization users cannot open. */
+  linkOrg?: boolean;
   /** `data-testid` prefix for desktop rows: `<prefix>-<siteId>`. */
   rowTestIdPrefix?: string;
   addButtonTestId?: string;
@@ -69,12 +77,15 @@ export default function SiteList({
   onSiteClick,
   showOrgColumn = false,
   deviceCountHref,
+  removedDevicesHref,
+  linkOrg = false,
   rowTestIdPrefix = 'site-row',
   addButtonTestId,
   emptyMessage,
 }: SiteListProps) {
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const showSearch = sites.length >= SITE_SEARCH_THRESHOLD;
   const emptyText = emptyMessage ?? t('siteList.empty');
   const columnCount = showOrgColumn ? 7 : 6;
@@ -95,7 +106,15 @@ export default function SiteList({
     );
   }, [query, sites, showSearch, showOrgColumn]);
 
-  const renderOrgName = (site: Site) => site.orgName || '—';
+  // There are sites, only none that the search finds.
+  const noMatch = sites.length > 0 && filteredSites.length === 0;
+  const clearSearch = () => {
+    setQuery('');
+    searchRef.current?.focus();
+  };
+
+  const renderOrgName = (site: Site) =>
+    linkOrg && site.orgId && site.orgName ? <EntityLink kind="org" id={site.orgId} name={site.orgName} tone="muted" /> : site.orgName || '—';
 
   // The count links to the site's devices when the caller can build that href
   // (R4: an unbuildable one stays plain text, no disabled styling). The click
@@ -118,11 +137,36 @@ export default function SiteList({
     );
   };
 
+  // Removed devices keep their site, so they are named where Delete is off for them.
+  const renderRemovedCount = (site: Site) => {
+    if (!site.removedDeviceCount) return null;
+    const text = t('siteList.removedDevices', { count: site.removedDeviceCount });
+    const href = removedDevicesHref?.(site) ?? null;
+    return (
+      <span className="block text-xs text-muted-foreground">
+        {href ? (
+          <a
+            href={href}
+            data-testid={`sites-removed-count-link-${site.id}`}
+            onClick={(event) => event.stopPropagation()}
+            className="rounded-sm underline underline-offset-2 hover:no-underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {text}
+            <span className="sr-only">, {t('siteList.viewRemovedDevicesAt', { name: site.name })}</span>
+          </a>
+        ) : (
+          text
+        )}
+      </span>
+    );
+  };
+
   // Row pieces shared by the desktop table and the mobile cards. With
   // `onSiteClick` the whole row opens the site (like the Devices tab's rows)
-  // and "Open" is the keyboard path, so the name itself stays plain text —
-  // one tab stop per action, not two that do the same thing.
-  const renderSiteName = (site: Site) => site.name;
+  // and "Open" is the keyboard path. The name is a real link, for a new tab,
+  // but no second tab stop that does the same thing.
+  const renderSiteName = (site: Site) =>
+    onSiteClick ? <EntityLink kind="site" id={site.id} name={site.name} tabIndex={-1} /> : site.name;
 
   const renderAddress = (site: Site) => siteAddressText(site) || '—';
 
@@ -170,6 +214,8 @@ export default function SiteList({
         onSelect: () => onDelete(site),
         tone: 'destructive',
         separatorBefore: menuItems.length > 0,
+        disabled: Boolean(site.removedDeviceCount),
+        description: site.removedDeviceCount ? t('siteList.deleteBlockedByRemoved', { count: site.removedDeviceCount }) : undefined,
         testId: tid('delete'),
       });
     }
@@ -214,6 +260,7 @@ export default function SiteList({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           {showSearch && (
             <input
+              ref={searchRef}
               type="search"
               placeholder={t('siteList.searchPlaceholder')}
               aria-label={t('siteList.searchPlaceholder')}
@@ -255,7 +302,7 @@ export default function SiteList({
               {filteredSites.length === 0 ? (
                 <tr>
                   <td colSpan={columnCount} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {emptyText}
+                    {noMatch ? <NoMatchState object={t('common:stateParts.objects.sites')} size="sm" onClearFilters={clearSearch} testId="sites-no-match" /> : emptyText}
                   </td>
                 </tr>
               ) : (
@@ -271,7 +318,10 @@ export default function SiteList({
                     <td className="px-4 py-3 text-sm">{renderAddress(site)}</td>
                     <td className="px-4 py-3 text-sm">{renderContact(site)}</td>
                     <td className="px-4 py-3 text-sm">{site.timezone}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums">{renderDeviceCount(site)}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums">
+                      {renderDeviceCount(site)}
+                      {renderRemovedCount(site)}
+                    </td>
                     <td className="px-4 py-3 text-right">{renderActions(site, 'table')}</td>
                   </tr>
                 ))
@@ -282,9 +332,11 @@ export default function SiteList({
         cards={
           filteredSites.length === 0 ? (
             <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {emptyText}
-              </p>
+              {noMatch ? (
+                <NoMatchState object={t('common:stateParts.objects.sites')} size="sm" onClearFilters={clearSearch} testId="sites-card-no-match" />
+              ) : (
+                <p className="py-2 text-center text-sm text-muted-foreground">{emptyText}</p>
+              )}
             </DataCard>
           ) : (
             filteredSites.map(site => (
@@ -306,7 +358,10 @@ export default function SiteList({
                     <span className="text-sm">{site.timezone}</span>
                   </CardField>
                   <CardField label={t('siteList.columns.devices')}>
-                    <span className="text-sm">{renderDeviceCount(site)}</span>
+                    <span className="text-sm">
+                      {renderDeviceCount(site)}
+                      {renderRemovedCount(site)}
+                    </span>
                   </CardField>
                 </div>
                 <CardActions>{renderActions(site, 'card')}</CardActions>

@@ -4,12 +4,16 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 )
 
 // WsSessionManager manages multiple WebSocket desktop streaming sessions
 type WsSessionManager struct {
 	sessions map[string]*WsStreamSession
 	mu       sync.RWMutex
+	// live is the set of running streams for readers that must not wait for mu
+	// (ws_release.go).
+	live atomic.Pointer[[]*WsStreamSession]
 
 	// RequestRevocationLeaseRenew asks the control plane to renew a stream's
 	// revocation lease (fire-and-forget; the answer arrives via
@@ -180,9 +184,10 @@ func (m *WsSessionManager) SetActivityObserver(fn func()) {
 	m.notifyActivityLocked()
 }
 
-// notifyActivityLocked tells the activity observer that the running set may
-// have changed. Caller holds m.mu.
+// notifyActivityLocked publishes the running set and tells the activity
+// observer that it may have changed. Caller holds m.mu.
 func (m *WsSessionManager) notifyActivityLocked() {
+	m.publishLiveLocked()
 	if m.activityObserver != nil {
 		m.activityObserver()
 	}

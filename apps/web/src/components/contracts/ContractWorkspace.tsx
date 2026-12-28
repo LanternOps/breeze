@@ -3,10 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
+import { parseHashGrammar } from '@/lib/hashParams';
+import { writeHashFlag } from '@/lib/hashFlag';
 import '@/lib/i18n';
 import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
 import { usePermissions } from '../../lib/permissions';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
 import RecordSignedAgreementDialog from '../agreements/RecordSignedAgreementDialog';
 import SendAgreementDialog from '../agreements/SendAgreementDialog';
 import {
@@ -17,7 +20,10 @@ import {
 import { listContractDocuments, type ContractDocument } from '../../lib/api/contractDocuments';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { EntityLink } from '@/components/shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import HashLink from '@/components/shared/HashLink';
+import { useOrgStore } from '../../stores/orgStore';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 import { usePageItemName } from '../layout/usePageItemName';
 import { showToast } from '../shared/Toast';
@@ -45,13 +51,26 @@ export default function ContractWorkspace({ contractId }: Props) {
     (h) => new URLSearchParams(h).get('orgId') ?? undefined,
   );
 
+  // A new contract starts with the organization chosen at the top of the page.
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+
   const [detail, setDetail] = useState<ContractDetailData | null>(null);
   usePageItemName(detail?.contract.name);
   useRecordPageContext(detail ? { kind: 'contract', id: detail.contract.id, orgId: detail.contract.orgId, label: detail.contract.name } : null);
   const [loading, setLoading] = useState(!isNew);
   const [error, setError] = useState<string>();
   // Active contracts are read-mostly; an explicit toggle reveals the editor.
-  const [editing, setEditing] = useState(false);
+  // `#edit=1`, so a reload and a link keep it. An anchor of this page
+  // (`#signed-agreements`) is no change of state: the editor stays as it is.
+  const editingRef = useRef(false);
+  const [editing, setEditing] = useHashState(false, (hash) => (
+    hash === 'signed-agreements' ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
+  ));
+  editingRef.current = editing;
+  const toggleEditing = () => {
+    setEditing(!editing);
+    writeHashFlag('edit', !editing);
+  };
 
   // Mirrors `detail` for `load()` without making it a dependency: a background
   // refresh (editor autosave -> onChanged) must not change `load`'s identity and
@@ -118,8 +137,10 @@ export default function ContractWorkspace({ contractId }: Props) {
   const [sourceQuote, setSourceQuote] = useState<{ id: string; number: string } | null>(null);
   const [recordOpen, setRecordOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
-  // Bumped after a recording so the pill below re-reads the agreement list.
+  // Bumped after a recording or a sending, so that the pill and the section read again.
   const [recordedTick, setRecordedTick] = useState(0);
+  // A request that was just sent stands under "Awaiting signature", a recorded one under "Signed".
+  const [agreementsView, setAgreementsView] = useState<StatusView>('signed');
   useEffect(() => {
     if (isNew || !contractId) return;
     let cancelled = false;
@@ -150,14 +171,9 @@ export default function ContractWorkspace({ contractId }: Props) {
       <div className="space-y-4" data-testid="contract-workspace">
         <div>
           <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
-          <h1 className="text-xl font-semibold" data-testid="contract-workspace-title">{t('contracts.contractWorkspace.newContract')}</h1>
+          <PageHeader title={t('contracts.contractWorkspace.newContract')} headingTestId="contract-workspace-title" />
         </div>
-        {/* ContractEditor seeds its org select from presetOrgId in a useState
-            initializer, so it must remount when the hash-derived value arrives
-            post-mount (#2421) — otherwise the deep-linked org (the "New
-            contract" CTA on the org Contracts tab) is silently dropped and the
-            picker comes up empty. */}
-        <ContractEditor key={presetOrgId ?? 'new'} presetOrgId={presetOrgId} />
+        <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} />
       </div>
     );
   }
@@ -184,6 +200,20 @@ export default function ContractWorkspace({ contractId }: Props) {
   }
 
   const { contract } = detail;
+  // The mark's link opens the signed view (SignedAgreementsPage follows the hash), but
+  // a browser reports no change when the page's address already ends in it.
+  const showSignedAgain = () => {
+    if (window.location.hash === '#signed-agreements') window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  // An agreement was recorded or sent, or no answer came: both dialogs close, and the
+  // contract and its agreements are read again, so the page shows what is true.
+  const readAgreementsAgain = (view: StatusView) => {
+    setAgreementsView(view);
+    setRecordOpen(false);
+    setSendOpen(false);
+    setRecordedTick((n) => n + 1);
+    void load();
+  };
   // #10361: a quote with no agreement block files no executed document, so the
   // agreement-derived link above is absent; fall back to the contract's own
   // source_quote_id link (named by GET /contracts/:id). Same pill, same rule:
@@ -193,70 +223,80 @@ export default function ContractWorkspace({ contractId }: Props) {
   // Drafts always edit; active contracts read-mostly with an Edit toggle.
   // A read-only viewer (no contracts:write) never sees the editor, even for a
   // draft — the server enforces it too, this just hides the write affordance.
-  const showEditor = canWrite && (contract.status === 'draft' || editing);
+  const showEditor = canWrite && (contract.status === 'draft' || (contract.status === 'active' && editing));
 
   return (
     <div className="space-y-4" data-testid="contract-workspace">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="truncate text-xl font-semibold" data-testid="contract-workspace-title">{contract.name}</h1>
+      <div>
+        <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
+        <PageHeader
+          title={contract.name}
+          headingTestId="contract-workspace-title"
+          badge={
             <StatusPill
               role={CONTRACT_STATUS_ROLES[contract.status].role}
               label={t(/* i18n-dynamic */ `contracts.shared.status.${contract.status}`)}
               className={CONTRACT_STATUS_ROLES[contract.status].className}
             />
-            {firstAgreement && (
-              <HashLink hash="signed-agreements" data-testid="contract-under-agreement-pill"
-                 className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
-                {t('agreements.contractPill.under', {
-                  template: firstAgreement.templateName,
-                  n: firstAgreement.templateVersionNumber,
-                })}
-              </HashLink>
+          }
+          description={(detail.organization || firstAgreement || fromQuote) && (
+            <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+              {detail.organization && (
+                <span data-testid="contract-workspace-org">
+                  <EntityLink kind="org" id={detail.organization.id} name={detail.organization.name} tone="muted" />
+                </span>
+              )}
+              {firstAgreement && (
+                <HashLink hash="signed-agreements" onClick={showSignedAgain} data-testid="contract-under-agreement-pill"
+                   className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
+                  {t('agreements.contractPill.under', {
+                    template: firstAgreement.templateName,
+                    n: firstAgreement.templateVersionNumber,
+                  })}
+                </HashLink>
+              )}
+              {fromQuote && (
+                <a href={`/billing/quotes/${fromQuote.id}`} data-testid="contract-from-quote-pill"
+                   className="inline-flex shrink-0 items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
+                  {t('agreements.contractPill.fromQuote', { number: fromQuote.number })}
+                </a>
+              )}
+            </span>
+          )}
+          actions={<>
+            <WispTalkButton kind="contract" id={contract.id} orgId={contract.orgId} label={contract.name} size="sm" />
+            {canSendAgreement && (
+              <button
+                type="button"
+                onClick={() => setSendOpen(true)}
+                data-testid="contract-send-agreement-open"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+              >
+                {t('agreements.signedPage.sendForSignature')}
+              </button>
             )}
-            {fromQuote && (
-              <a href={`/billing/quotes/${fromQuote.id}`} data-testid="contract-from-quote-pill"
-                 className="inline-flex shrink-0 items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
-                {t('agreements.contractPill.fromQuote', { number: fromQuote.number })}
-              </a>
+            {can('agreements', 'send') && (
+              <button
+                type="button"
+                onClick={() => setRecordOpen(true)}
+                data-testid="contract-record-signed-open"
+                className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              >
+                {t('agreements.signedPage.recordSigned')}
+              </button>
             )}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-        <WispTalkButton kind="contract" id={contract.id} orgId={contract.orgId} label={contract.name} size="sm" />
-        {canSendAgreement && (
-          <button
-            type="button"
-            onClick={() => setSendOpen(true)}
-            data-testid="contract-send-agreement-open"
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('agreements.signedPage.sendForSignature')}
-          </button>
-        )}
-        {can('agreements', 'send') && (
-          <button
-            type="button"
-            onClick={() => setRecordOpen(true)}
-            data-testid="contract-record-signed-open"
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-          >
-            {t('agreements.signedPage.recordSigned')}
-          </button>
-        )}
-        {contract.status === 'active' && canWrite && (
-          <button
-            type="button"
-            onClick={() => setEditing((v) => !v)}
-            data-testid="contract-edit-toggle"
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-          >
-            {editing ? t('contracts.contractWorkspace.doneEditing') : t('common:actions.edit')}
-          </button>
-        )}
-        </div>
+            {contract.status === 'active' && canWrite && (
+              <button
+                type="button"
+                onClick={toggleEditing}
+                data-testid="contract-edit-toggle"
+                className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              >
+                {editing ? t('contracts.contractWorkspace.doneEditing') : t('common:actions.edit')}
+              </button>
+            )}
+          </>}
+        />
       </div>
       {can('agreements', 'send') && (
         <RecordSignedAgreementDialog
@@ -264,11 +304,8 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setRecordOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onRecorded={() => {
-            setRecordOpen(false);
-            setRecordedTick((n) => n + 1);
-            void load();
-          }}
+          onRecorded={() => readAgreementsAgain('signed')}
+          onResultUnknown={() => readAgreementsAgain('signed')}
         />
       )}
       {canSendAgreement && (
@@ -277,16 +314,13 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setSendOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onSent={() => {
-            setSendOpen(false);
-            void load();
-          }}
+          onSent={(view = 'pending') => readAgreementsAgain(view)}
         />
       )}
       {showEditor ? (
-        <ContractEditor detail={detail} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
+        <ContractEditor detail={detail} agreementsVersion={recordedTick} agreementsView={agreementsView} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
       ) : (
-        <ContractDetail detail={detail} onChanged={() => void load()} />
+        <ContractDetail detail={detail} agreementsVersion={recordedTick} agreementsView={agreementsView} onChanged={() => void load()} />
       )}
     </div>
   );

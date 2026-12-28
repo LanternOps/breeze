@@ -15,6 +15,15 @@ const { dispatchCommandToAgent, evictAgentSockets } = vi.hoisted(() => ({
   evictAgentSockets: vi.fn(),
 }));
 
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('./deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('./agentCommandRelay', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./agentCommandRelay')>()),
   dispatchCommandToAgent,
@@ -55,7 +64,7 @@ vi.mock('../db', () => {
         callOrder.push(isRevoke ? 'revoke' : 'session-cas');
         const result = Promise.resolve([]);
         return Object.assign(result, {
-          returning: vi.fn(() => Promise.resolve(isRevoke ? [] : (casResults.shift() ?? [{ id: 'sess-1', deviceId: 'dev-1' }]))),
+          returning: vi.fn(() => Promise.resolve(isRevoke ? [{ orgId: 'qs-org' }] : (casResults.shift() ?? [{ id: 'sess-1', deviceId: 'dev-1' }]))),
         });
       }),
     })),
@@ -86,9 +95,11 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('./helperPrincipalTokens', () => ({ revokePrincipalTokens: vi.fn() }));
+vi.mock('../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluationAfterCommit: vi.fn() }));
 
 import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { endSupportSession } from './quickSupportEnd';
+import { requestDeviceGroupReevaluationAfterCommit } from '../jobs/deviceGroupJobs';
 
 const READY_SESSION = {
   id: 'sess-1',
@@ -177,6 +188,19 @@ describe('endSupportSession', () => {
     expect(revoke?.where).toEqual({ eq: ['devices.id', 'dev-1'] });
   });
 
+  it('re-evaluates the decommissioned device out of its dynamic groups after the commit (#13430)', async () => {
+    readySessionWithAgent();
+
+    await endSupportSession('sess-1', 'tech');
+
+    expect(requestDeviceGroupReevaluationAfterCommit).toHaveBeenCalledWith({
+      deviceId: 'dev-1',
+      orgId: 'qs-org',
+      eventType: 'device.created',
+      reason: 'device_decommissioned',
+    });
+  });
+
   it('the revoking write is a CAS on non-terminal status; losing the race returns ended:false and evicts nothing', async () => {
     readySessionWithAgent();
     casResults.push([]); // another end (tech, reaper) won between read and write
@@ -194,6 +218,7 @@ describe('endSupportSession', () => {
       ],
     });
     expect(updates.some((u) => u.table === 'devices')).toBe(false);
+    expect(requestDeviceGroupReevaluationAfterCommit).not.toHaveBeenCalled();
     expect(evictAgentSockets).not.toHaveBeenCalled();
   });
 

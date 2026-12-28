@@ -5,7 +5,7 @@ import SoftwareVersionManager from './SoftwareVersionManager';
 import { fetchWithAuth } from '../../stores/auth';
 import { uploadPackageVersion } from '../../lib/softwarePackageUpload';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
 
@@ -27,7 +27,7 @@ const EXISTING = {
 async function renderLoaded(props: Record<string, unknown>) {
   render(<SoftwareVersionManager catalogId="cat-1" embedded {...props} />);
   await waitFor(() =>
-    expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+    expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
   );
   fireEvent.click(screen.getByRole('button', { name: /add version/i }));
 }

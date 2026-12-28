@@ -300,3 +300,55 @@ describe('manage_groups approval impact shows the description (#13184 W1a)', () 
     if (!validation.success) expect(validation.error).toMatch(/too long to show in full/);
   });
 });
+
+describe('manage_groups approval text for an update that moves a group into review (#13824 A5)', () => {
+  const INNER_ID = '0123abcd-0000-4000-8000-0000000000aa';
+  const OUTER_ID = '0123abcd-0000-4000-8000-0000000000bb';
+  const enter = (groupId: string, revision = 4) => ({ groupId, direction: 'enter', revision });
+  const ENTER_TEXT = 'Jobs on this group will run on 0 devices until a person admits members';
+
+  it(`an update that moves a group into review carries approval text "${ENTER_TEXT}"`, () => {
+    const input = { action: 'update', groupId: GROUP_ID, filterConditions: RULE, confirmReviewChange: [enter(GROUP_ID)] };
+    expect(validateToolInput('manage_groups', input).success).toBe(true);
+    expect(impact(input)).toBe(
+      'Replaces the group rule. Device groups whose rules refer to this group are evaluated again, so their members can change. '
+      + `Its members become the devices that match this rule, plus pinned devices: ${RULE_TEXT}. `
+      + `This update moves the group into review. ${ENTER_TEXT}.`,
+    );
+    expect(buildApprovalCardDetail('manage_groups', 'update', input)).toContain(`${ENTER_TEXT}.`);
+  });
+
+  it('names each group whose rule refers to the saved group that moves into review with it', () => {
+    const input = { action: 'update', groupId: INNER_ID, filterConditions: RULE, confirmReviewChange: [enter(INNER_ID), enter(OUTER_ID, 9)] };
+    expect(impact(input)).toContain(
+      `This update moves the group into review. ${ENTER_TEXT}. `
+      + `It also moves 1 device group whose rule refers to this group into review ("${OUTER_ID}"): `
+      + 'jobs on it will run on 0 devices until a person admits members.',
+    );
+  });
+
+  it('a referencing group alone moving into review is named, and the saved group is not said to move', () => {
+    const second = '0123abcd-0000-4000-8000-0000000000cc';
+    const text = impact({ action: 'update', groupId: INNER_ID, filterConditions: RULE, confirmReviewChange: [enter(OUTER_ID), enter(second)] });
+    expect(text).not.toContain('This update moves the group into review');
+    expect(text).toContain(`It also moves 2 device groups whose rules refer to this group into review ("${OUTER_ID}", "${second}"): `
+      + 'jobs on them will run on 0 devices until a person admits members.');
+  });
+
+  it('the review sentence comes before a description', () => {
+    const text = impact({ action: 'update', groupId: GROUP_ID, filterConditions: RULE, description: 'Kiosks', confirmReviewChange: [enter(GROUP_ID)] });
+    expect(text.endsWith(`${ENTER_TEXT}. Sets the description to "Kiosks".`)).toBe(true);
+  });
+
+  it('an update with no confirmation says nothing about review', () => {
+    expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: RULE })).not.toMatch(/review/);
+  });
+
+  it('a confirmation of leaving review is refused before filing: REVIEW_EXIT_REQUIRES_PERSON', () => {
+    const result = validateToolInput('manage_groups', {
+      action: 'update', groupId: GROUP_ID, filterConditions: RULE, confirmReviewChange: [{ groupId: GROUP_ID, direction: 'exit', revision: 4 }],
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error).toContain('REVIEW_EXIT_REQUIRES_PERSON');
+  });
+});

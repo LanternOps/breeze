@@ -23,6 +23,12 @@ const UNKNOWN_GROUP_ID = '55555555-5555-4555-8555-555555555555';
 
 vi.mock('../../services', () => ({}));
 
+const attachNamesMock = vi.hoisted(() => vi.fn(async (_orgId: string, rows: unknown[]) => rows));
+vi.mock('./deviceNames', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./deviceNames')>()),
+  attachDeviceNames: (...args: [string, unknown[]]) => attachNamesMock(...args),
+}));
+
 const writeRouteAuditMock = vi.fn();
 
 function chainMock(resolvedValue: unknown = []) {
@@ -241,6 +247,16 @@ describe('sla routes', () => {
     });
   });
 
+  it('says whether the caller may change SLA rules', async () => {
+    const read = async () => {
+      selectMock.mockReturnValueOnce(chainMock([]));
+      return (await app.request('/backup/sla/configs', { headers: { Authorization: 'Bearer token' } })).json();
+    };
+    expect((await read()).canWrite).toBe(true);
+    authState = { ...authState, allowedSiteIds: [SITE_A] };
+    expect((await read()).canWrite).toBe(false);
+  });
+
   it('skips the group lookup for a site-restricted reader when no config targets a group', async () => {
     permissionsState = { allowedSiteIds: [SITE_A] };
     selectMock
@@ -284,6 +300,54 @@ describe('sla routes', () => {
     expect(row.targetDevices).toEqual([DEVICE_ID, OTHER_DEVICE_ID]);
     expect(row.targetGroups).toEqual([GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID]);
     expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('seed overdue grace', () => {
+    const send = (method: 'POST' | 'PATCH', body: Record<string, unknown>) =>
+      app.request(method === 'POST' ? '/backup/sla/configs' : `/backup/sla/configs/${CONFIG_ID}`, {
+        method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(method === 'POST'
+          ? { name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [DEVICE_ID], ...body }
+          : body),
+      });
+
+    it.each([0, 366, 1.5, '7', null])('rejects %j on create and update', async (seedOverdueGraceDays) => {
+      expect((await send('POST', { seedOverdueGraceDays })).status).toBe(400);
+      expect((await send('PATCH', { seedOverdueGraceDays })).status).toBe(400);
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([1, 365])('writes and audits %i days on create and update', async (seedOverdueGraceDays) => {
+      const row = { id: CONFIG_ID, targetDevices: [DEVICE_ID], targetGroups: [], seedOverdueGraceDays };
+      const insert = chainMock([row]);
+      const update = chainMock([row]);
+      insertMock.mockReturnValueOnce(insert);
+      selectMock.mockReturnValueOnce(chainMock([row]));
+      updateMock.mockReturnValueOnce(update);
+      const grace = { seedOverdueGraceDays };
+      expect((await send('POST', grace)).status).toBe(201);
+      expect(insert.values).toHaveBeenCalledWith(expect.objectContaining(grace));
+      expect(writeRouteAuditMock).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ details: expect.objectContaining(grace) }));
+      expect((await send('PATCH', grace)).status).toBe(200);
+      expect(update.set).toHaveBeenCalledWith(expect.objectContaining(grace));
+      expect(writeRouteAuditMock).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ details: grace }));
+    });
+
+    it('leaves the database default and existing value alone when omitted', async () => {
+      const row = { id: CONFIG_ID, targetDevices: [DEVICE_ID], targetGroups: [], seedOverdueGraceDays: 14 };
+      const insert = chainMock([row]);
+      const update = chainMock([row]);
+      insertMock.mockReturnValueOnce(insert);
+      selectMock.mockReturnValueOnce(chainMock([row]));
+      updateMock.mockReturnValueOnce(update);
+      expect((await send('POST', {})).status).toBe(201);
+      expect(insert.values.mock.calls[0][0]).not.toHaveProperty('seedOverdueGraceDays');
+      expect((await send('PATCH', { name: 'renamed' })).status).toBe(200);
+      expect(update.set.mock.calls[0][0]).not.toHaveProperty('seedOverdueGraceDays');
+    });
   });
 
   it('creates an SLA config', async () => {
@@ -392,6 +456,21 @@ describe('sla routes', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).data).toHaveLength(2);
     expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the device on each SLA event (#13447)', async () => {
+    attachNamesMock.mockImplementationOnce(async (_orgId, rows) =>
+      (rows as Array<{ deviceId: string | null }>).map((r) => ({ ...r, deviceName: r.deviceId ? 'FRONT-DESK-01' : null })));
+    selectMock.mockReturnValueOnce(chainMock([makeSlaEvent({ deviceId: DEVICE_ID })]));
+
+    const res = await app.request('/backup/sla/events', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data[0].deviceName).toBe('FRONT-DESK-01');
+    expect(attachNamesMock).toHaveBeenCalledWith(ORG_ID, expect.any(Array));
   });
 
   it('returns an SLA dashboard summary', async () => {

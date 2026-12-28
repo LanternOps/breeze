@@ -31,6 +31,10 @@ type gdiThreadState struct {
 	inited        bool
 	ownerThreadID uint32
 
+	// region is the virtual-screen rectangle to capture, or empty for the
+	// primary screen (gdiCapturer.region). Set before the thread starts.
+	region image.Rectangle
+
 	// desktop is the HDESK this thread was moved onto, owned by us and closed
 	// once the thread has moved off it; 0 while the thread is still on the
 	// desktop it started on. originalDesktop is that starting desktop, from
@@ -76,6 +80,8 @@ func (s *gdiThreadState) capture() (*image.RGBA, error) {
 			memDC:    s.memDC,
 			width:    s.width,
 			height:   s.height,
+			srcX:     s.region.Min.X,
+			srcY:     s.region.Min.Y,
 		}, s.bits, img.Pix)
 		if err == nil {
 			return img, nil
@@ -188,10 +194,15 @@ func (s *gdiThreadState) logAttachFailure(err error, from, to string, tid uint32
 // ensureHandles creates or recreates the display DC, memory DC and DIB section
 // if needed.
 func (s *gdiThreadState) ensureHandles() error {
-	w, _, _ := procGetSystemMetrics.Call(smCxScreen)
-	h, _, _ := procGetSystemMetrics.Call(smCyScreen)
-	if w == 0 || h == 0 {
-		return fmt.Errorf("GetSystemMetrics returned zero dimensions")
+	var w, h uintptr
+	if !s.region.Empty() {
+		w, h = uintptr(s.region.Dx()), uintptr(s.region.Dy())
+	} else {
+		w, _, _ = procGetSystemMetrics.Call(smCxScreen)
+		h, _, _ = procGetSystemMetrics.Call(smCyScreen)
+		if w == 0 || h == 0 {
+			return fmt.Errorf("GetSystemMetrics returned zero dimensions")
+		}
 	}
 	// Round to even dimensions so the section, BitBlt, and frame all agree
 	// with the downstream H264 encoder's required even alignment. On displays

@@ -57,7 +57,8 @@
       "scope": "Ambito",
       "keepExisting": "Lascia vuoto per mantenere la credenziale memorizzata.",
       "required": "Inserisci le credenziali per il metodo di autenticazione scelto."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Solo questa organizzazione ({{name}})"
   },
   "detail": {
     "back": "Torna alle fonti di strumenti",
@@ -90,7 +91,10 @@
       "active": "Attiva",
       "error": "Errore",
       "disabled": "Disabilitata"
-    }
+    },
+    "refreshFailed": "Non è stato possibile rileggere questa fonte di strumenti. I dati mostrati potrebbero non essere aggiornati.",
+    "stillDiscovering": "Il rilevamento richiede più di un minuto e prosegue in background.",
+    "checkAgain": "Controlla di nuovo"
   },
   "tools": {
     "heading": "Strumenti rilevati",

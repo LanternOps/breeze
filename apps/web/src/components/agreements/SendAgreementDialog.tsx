@@ -6,9 +6,13 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
+import { listAllContracts } from '../../lib/listAllContracts';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { listContractTemplates, type ContractTemplateWithLatest } from '../../lib/api/contractTemplates';
-import { listContracts, getContract, type ContractSummary, type ContractDetail } from '../../lib/api/contracts';
+import { getContract, type ContractSummary, type ContractDetail } from '../../lib/api/contracts';
 import { AGREEMENT_REQUEST_DEFAULT_EXPIRY_DAYS, type AgreementRequestDefaultsDto } from '@breeze/shared';
 import {
   getAgreementRequestDefaults,
@@ -17,9 +21,12 @@ import {
   deleteAgreementRequest,
   previewAgreementRequest,
   sendAgreementRequest,
+  getAgreementRequest,
   AGREEMENT_EMAIL_REASONS,
   type AgreementEmailReason,
   type AgreementRequestPreview,
+  type AgreementRequestBucket,
+  type AgreementRequestRow,
   type SendAgreementRequestResult,
 } from '../../lib/api/agreementRequests';
 import SendAgreementPreview from './SendAgreementPreview';
@@ -69,7 +76,10 @@ interface Props {
   lockedOrgId?: string;
   /** Contract embed / contract workspace: the contract is fixed. */
   lockedContractId?: string;
-  onSent: () => void;
+  /** Sent, or no answer came to creating or discarding: the page closes
+   *  the dialog and reads its list of requests, which shows what is true. `view`:
+   *  the list that holds the request, when that is known; else the waiting ones. */
+  onSent: (view?: AgreementRequestBucket) => void;
 }
 
 const inputCls =
@@ -86,6 +96,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const [orgsFailed, setOrgsFailed] = useState(false);
   const [contractFailed, setContractFailed] = useState(false);
   const [contractsFailed, setContractsFailed] = useState(false);
+  const [contractsLoading, setContractsLoading] = useState(false);
   const [pickedOrgId, setPickedOrgId] = useState('');
   const [contractOrgId, setContractOrgId] = useState('');
   const [lockedContractName, setLockedContractName] = useState('');
@@ -107,6 +118,10 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  /** After a send without an answer: what the server said about this request when
+   *  it was read again. The draft id stays, so that another press of Send can only
+   *  concern the same request, which the server sends once. */
+  const [sendCheck, setSendCheck] = useState<'draft' | 'unknown' | null>(null);
 
   // The address last auto-filled from the org's billing contact, so a later org
   // change can replace it without ever clobbering something the tech typed.
@@ -130,7 +145,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     setRecipientsText(''); setCover(''); setExpiry(''); setLabel(''); setTouched(false);
     setDraftId(null); setPreview(null); setPreviewLoading(false); setPreviewError(null); setValues({});
     setLockedContractName(''); setOrgsFailed(false); setContractFailed(false); setContractsFailed(false);
-    setBusy(false);
+    setBusy(false); setSendCheck(null);
     prefilled.current = '';
   }, [open, lockedContractId]);
 
@@ -188,18 +203,23 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   }, [open, lockedContractId]);
 
   useEffect(() => {
-    if (!open || !orgId || lockedContractId) { setContracts([]); return; }
+    // Those of the organization before must not be offered while the new ones are read.
+    setContracts([]);
+    setContractsFailed(false);
+    const reading = Boolean(open && orgId && !lockedContractId);
+    setContractsLoading(reading);
+    if (!reading) return;
     let cancelled = false;
     void (async () => {
       try {
-        const res = await listContracts({ orgId });
-        if (res.status === 401) return UNAUTHORIZED();
-        const body = (await res.json().catch(() => null)) as { data?: ContractSummary[] } | null;
+        const list = await listAllContracts(orgId);
         if (cancelled) return;
-        setContractsFailed(!res.ok || !body);
-        setContracts(res.ok ? body?.data ?? [] : []);
-      } catch {
-        if (!cancelled) { setContracts([]); setContractsFailed(true); }
+        setContracts(list);
+      } catch (err) {
+        if ((err as { status?: number }).status === 401) return UNAUTHORIZED();
+        if (!cancelled) setContractsFailed(true);
+      } finally {
+        if (!cancelled) setContractsLoading(false);
       }
     })();
     return () => { cancelled = true; };
@@ -287,11 +307,10 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const ready = Boolean(orgId && templateId && !recipientsError && expiryOk);
   const orgName = orgs.find((o) => o.id === orgId)?.name ?? '';
 
-  /** Failure handler shared by every mutation: runAction already toasted an
-   *  ActionError; a non-ActionError is unexpected and gets one here. */
+  /** Failure handler shared by every mutation. True: no answer came, so the
+   *  result is not known. */
   const fail = useCallback((err: unknown, fallback: string) => {
-    if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-    if (!(err instanceof ActionError)) showToast({ type: 'error', message: fallback });
+    return reportActionError(err, fallback);
   }, []);
 
   const loadPreview = useCallback(async (id: string) => {
@@ -332,13 +351,15 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
           label: label.trim() || undefined,
         }),
         errorFallback: t('agreements.send.createError'),
-        parseSuccess: (data) => (data as { data: { id: string } }).data.id,
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: (data) => (requireApiAnswer(data) as { data: { id: string } }).data.id,
         onUnauthorized: UNAUTHORIZED,
       });
       setDraftId(id);
       await loadPreview(id);
     } catch (err) {
-      fail(err, t('agreements.send.createError'));
+      // A draft may exist now; a second press here would make another one.
+      if (fail(err, t('agreements.send.createError'))) onSent();
     } finally {
       setBusy(false);
     }
@@ -354,11 +375,40 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       await runAction({
         request: () => updateAgreementRequest(draftId, { variableValues: filled }),
         errorFallback: t('agreements.send.updateError'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       await loadPreview(draftId);
     } catch (err) {
-      fail(err, t('agreements.send.updateError'));
+      if (fail(err, t('agreements.send.updateError'))) await loadPreview(draftId);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Reads this one request after a send whose result is not known. */
+  const checkSent = async (id: string) => {
+    let request: Pick<AgreementRequestRow, 'status'> | undefined;
+    try {
+      const res = await getAgreementRequest(id);
+      if (res.status === 401) return UNAUTHORIZED();
+      if (res.ok) request = ((await res.json().catch(() => null)) as { data?: AgreementRequestRow } | null)?.data;
+    } catch (err) {
+      console.error('[SendAgreementDialog] reading the request again failed', err);
+    }
+    if (!request?.status) { setSendCheck('unknown'); return; }
+    if (request.status === 'draft') { setSendCheck('draft'); return; }
+    setDraftId(null);
+    showToast({ type: 'warning', message: t('agreements.send.check.sent') });
+    onSent(request.status === 'signed' ? 'signed' : ['sent', 'viewed'].includes(request.status) ? 'pending' : 'closed');
+  };
+
+  const checkAgain = async () => {
+    if (!draftId || busy) return;
+    setBusy(true);
+    try {
+      await checkSent(draftId);
     } finally {
       setBusy(false);
     }
@@ -371,7 +421,8 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       const result = await runAction<SendAgreementRequestResult>({
         request: () => sendAgreementRequest(draftId),
         errorFallback: t('agreements.send.sendError'),
-        parseSuccess: (data) => (data as { data: SendAgreementRequestResult }).data,
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: (data) => (requireApiAnswer(data) as { data: SendAgreementRequestResult }).data,
         onUnauthorized: UNAUTHORIZED,
       });
       setDraftId(null); // sent: nothing left to discard on close
@@ -389,7 +440,10 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       }
       onSent();
     } catch (err) {
-      fail(err, t('agreements.send.sendError'));
+      // It may have been sent: keep the draft and ask the server what became of it.
+      // The same when it refuses a second press: the first one may have worked.
+      const unknown = fail(err, t('agreements.send.sendError'));
+      if (unknown || (sendCheck && err instanceof ActionError && err.status !== 401)) await checkSent(draftId);
     } finally {
       setBusy(false);
     }
@@ -398,6 +452,8 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   /** Close; a draft that was created but never sent is deleted first. */
   const close = async () => {
     if (busy) return;
+    // It may have been sent, so it is not deleted; the list shows what it is.
+    if (sendCheck === 'unknown') { setDraftId(null); onSent(); return; }
     if (draftId) {
       setBusy(true);
       try {
@@ -406,11 +462,17 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
           errorFallback: t('agreements.send.discardError'),
           onUnauthorized: UNAUTHORIZED,
           // 404: the draft is already gone, which is what closing wanted.
-          suppressErrorToast: (status) => status === 404,
+          suppressErrorToast: (status, code, body) => status === 404 || isUnknownOutcome(status, code, body),
+          parseSuccess: requireApiAnswer,
         });
       } catch (err) {
         // 404 = already deleted elsewhere; closing wanted exactly that.
-        if (!(err instanceof ActionError && err.status === 404)) fail(err, t('agreements.send.discardError'));
+        // After an unanswered send a refusal may mean that it went out after all: show the list.
+        if (!(err instanceof ActionError && err.status === 404) && (fail(err, t('agreements.send.discardError')) || sendCheck)) {
+          setDraftId(null);
+          onSent();
+          return;
+        }
       } finally {
         setBusy(false);
       }
@@ -420,6 +482,13 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   };
 
   const step2 = draftId !== null;
+  const missing = step2
+    ? preview?.unresolved ?? []
+    : [
+        ...(orgId ? [] : [t('agreements.recordSigned.organization')]),
+        ...(templateId ? [] : [t('agreements.recordSigned.template')]),
+      ];
+  const missingId = missing.length > 0 ? 'agreements-send-missing' : undefined;
   const selectedTemplate = usable.find((tpl) => tpl.id === templateId);
 
   return (
@@ -486,11 +555,11 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
               <select
                 value={lockedContractId ?? contractId}
                 onChange={(e) => setContractId(e.target.value)}
-                disabled={busy || Boolean(lockedContractId)}
+                disabled={busy || contractsLoading || Boolean(lockedContractId)}
                 data-testid="agreements-send-contract"
                 className={inputCls}
               >
-                <option value="">{t('agreements.recordSigned.contractNone')}</option>
+                <option value="">{contractsLoading ? t('common:states.loading') : t('agreements.recordSigned.contractNone')}</option>
                 {lockedContractId && <option value={lockedContractId}>{lockedContractName || lockedContractId}</option>}
                 {contracts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
@@ -616,7 +685,32 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
           </div>
         )}
 
-        <div className="mt-6 flex justify-end gap-3">
+        {sendCheck && (
+          <div
+            role="status"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+            data-testid={sendCheck === 'draft' ? 'agreements-send-still-draft' : 'agreements-send-unknown'}
+          >
+            <p>{sendCheck === 'draft' ? t('agreements.send.check.stillDraft') : t('agreements.send.check.unknown')}</p>
+            {sendCheck === 'unknown' && (
+              <button
+                type="button"
+                onClick={() => void checkAgain()}
+                disabled={busy}
+                data-testid="agreements-send-check"
+                className="mt-2 rounded-md border bg-background px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+              >
+                {t('agreements.send.check.again')}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="mt-4">
+          <MissingFieldsHint id="agreements-send-missing" fields={missing} testId="agreements-send-missing" />
+        </div>
+
+        <div className="mt-4 flex justify-end gap-3">
           <button
             type="button"
             onClick={() => void close()}
@@ -631,6 +725,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
               type="button"
               onClick={() => void createDraft()}
               disabled={busy || !orgId || !templateId}
+              aria-describedby={missingId}
               data-testid="agreements-send-create"
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
@@ -641,6 +736,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
               type="button"
               onClick={() => void send()}
               disabled={busy || !preview || preview.unresolved.length > 0}
+              aria-describedby={missingId}
               data-testid="agreements-send-submit"
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >

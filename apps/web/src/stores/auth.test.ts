@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tokens, User } from './auth';
 import { applyResolvedLocalePreferences } from '@/lib/appearance';
+import { alertsListAddress, rememberAlertsList } from '../lib/alertsListAddress';
 import { entitlementsCache } from '../lib/entitlementsCache';
 import {
   apiAcceptInvite,
@@ -1181,7 +1182,7 @@ describe('auth store fetchWithAuth', () => {
     }
   });
 
-  // The detailed restore helper is what AuthOverlay / AuthGuard branch on, so
+  // The detailed restore helper is what AuthOverlay branches on, so
   // 'throttled' has to reach them distinctly from 'auth-failed' — collapsing
   // the two is what produced the bare, unexplained soft redirect to /login.
   it('surfaces a 429 as a distinct "throttled" outcome to restore callers', async () => {
@@ -3062,6 +3063,34 @@ describe('logout() and the remembered enrollment credentials (#10923)', () => {
     rememberCliToken('user-1', 'site-1', token);
     expect(readRememberedEnrollmentArtifacts('user-1', 'site-1').cli?.enrollmentSecret).toBeUndefined();
     sessionStorage.clear();
+  });
+});
+
+describe('the remembered address of the alerts list belongs to one user', () => {
+  const signIn = (id: string) => useAuthStore.setState({ user: { id } as User, isAuthenticated: true });
+
+  it('is gone after logout()', () => {
+    signIn('user-a');
+    rememberAlertsList('org-1', '#q=server');
+    expect(alertsListAddress('org-1')).toBe('/alerts#q=server');
+    useAuthStore.getState().logout();
+    signIn('user-a');
+    expect(alertsListAddress('org-1')).toBe('/alerts');
+  });
+
+  it('is not offered to the next user, also when the tab changed hands without logout()', () => {
+    signIn('user-a');
+    rememberAlertsList('org-1', '#q=server');
+    signIn('user-b');
+    expect(alertsListAddress('org-1')).toBe('/alerts');
+  });
+
+  it('is not kept while nobody is signed in', () => {
+    useAuthStore.getState().logout();
+    rememberAlertsList('org-1', '#q=server');
+    signIn('user-b');
+    expect(alertsListAddress('org-1')).toBe('/alerts');
+    useAuthStore.getState().logout();
   });
 });
 

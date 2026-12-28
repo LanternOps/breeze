@@ -8,6 +8,7 @@ const lineageRows = vi.hoisted(() => [] as Array<Array<{
   // deviceId/siteId so the resolver can fall back to it when the snapshot
   // has been retention-deleted (recovery_tokens/restore_jobs.snapshot_id are
   // ON DELETE SET NULL since 2026-10-15-140004). Unused by existing tests.
+  privateCheckpoint?: boolean;
   ownDeviceId?: string | null;
 }>>);
 
@@ -76,6 +77,16 @@ function queueLineage(...rows: Array<{ orgId?: string; deviceId: string | null; 
     lineageRows.push([{ orgId: row.orgId ?? ORG_ID, deviceId: row.deviceId, siteId: row.siteId }]);
   }
 }
+
+it.each(['snapshot', 'media_artifact', 'recovery_token'] as const)('refuses private %s after checking site access', async kind => {
+  const check = (siteId: string) => {
+    lineageRows.push([{ orgId: ORG_ID, deviceId: SOURCE_DEVICE, siteId, privateCheckpoint: true }]);
+    return authorizeResilienceResources({orgId: ORG_ID, principal: principal([SITE_A]),
+      refs: [{ ...sourceRef, kind }], operation: 'media'});
+  };
+  await expect(check(SITE_B)).rejects.toMatchObject({ status: 403 });
+  await expect(check(SITE_A)).rejects.toMatchObject({ status: 409, code: 'private_checkpoint' });
+});
 
 async function expectDenied(promise: Promise<unknown>, status: 403 | 404, code: string) {
   await expect(promise).rejects.toMatchObject({ status, code });

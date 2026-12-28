@@ -1,0 +1,129 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import InvoiceDetail from './InvoiceDetail';
+import type { InvoiceDetail as InvoiceDetailData } from './invoiceTypes';
+import { _resetShowMarginMemoryForTests } from './billingUi';
+import { fetchWithAuth } from '../../stores/auth';
+
+const authPerms = vi.hoisted(() => ({
+  permissions: [{ resource: '*', action: '*' }] as { resource: string; action: string }[],
+}));
+
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  // usePermissions() (billing-RBAC UI gating) reads grants off the store; grant
+  // the admin wildcard so every gated control renders and these tests exercise
+  // full functionality.
+  useAuthStore: Object.assign(
+    (selector: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) =>
+      selector({ user: { permissions: authPerms.permissions } }),
+    { getState: () => ({ tokens: null }) },
+  ),
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+const showToast = vi.fn();
+vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
+  ({ ok, status, statusText: ok ? 'OK' : 'ERR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+
+const lines: InvoiceDetailData['lines'] = [
+  {
+    id: 'l1', invoiceId: 'inv-1', sourceType: 'catalog', parentLineId: null, catalogItemId: 'c1',
+    name: null, description: 'Widget', quantity: '1.00', unitPrice: '120.00', costBasis: '80.00', revenueAllocation: '120.00',
+    taxable: true, customerVisible: true, lineTotal: '120.00', isUnapprovedTime: false, sortOrder: 0, deviceCount: 0,
+    workedMinutes: null,
+  },
+  {
+    id: 'l2', invoiceId: 'inv-1', sourceType: 'bundle', parentLineId: 'l1', catalogItemId: 'c2',
+    name: null, description: 'Hidden component', quantity: '1.00', unitPrice: '0.00', costBasis: '10.00', revenueAllocation: null,
+    taxable: false, customerVisible: false, lineTotal: '0.00', isUnapprovedTime: false, sortOrder: 0, deviceCount: 0,
+    workedMinutes: null,
+  },
+];
+
+const issued: InvoiceDetailData = {
+  autopay: null,
+  invoice: {
+    id: 'inv-1', invoiceNumber: 'INV-0007', orgId: 'org-1', siteId: null, status: 'sent',
+    currencyCode: 'USD', issueDate: '2026-06-01', dueDate: '2026-06-30', sentAt: null, subtotal: '120.00',
+    taxRate: '0.000', taxTotal: '0.00', total: '120.00', amountPaid: '0.00', balance: '120.00',
+    billToName: 'Acme', notes: null, termsAndConditions: null, sellerSnapshot: null, createdAt: '2026-06-01T00:00:00Z',
+  },
+  lines,
+};
+
+const contractInvoice: InvoiceDetailData = {
+  ...issued,
+  lines: [{ ...lines[0]!, sourceType: 'contract', catalogItemId: null }],
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  _resetShowMarginMemoryForTests();
+  fetchMock.mockImplementation(async (input: string) => (input.endsWith('/payments') ? json({ data: [] }) : json({ data: {} })));
+});
+
+describe('InvoiceDetail: what the void dialog promises', () => {
+  const openVoid = async () => {
+    fireEvent.click(await screen.findByTestId('invoice-void-open'));
+    return screen.findByTestId('invoice-void-dialog');
+  };
+
+  it('says of a contract invoice that the period stays billed and names Reissue', async () => {
+    render(<InvoiceDetail detail={contractInvoice} onChanged={vi.fn()} />);
+    const dialog = await openVoid();
+    expect(dialog).toHaveTextContent('billing period stays billed');
+    expect(dialog).toHaveTextContent('choose "Reissue as a new draft" below');
+    expect(dialog).not.toHaveTextContent('releases billed work so it can be re-invoiced');
+  });
+
+  it('keeps the words for an invoice without contract lines', async () => {
+    render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+    const dialog = await openVoid();
+    expect(dialog).toHaveTextContent('Voiding releases billed work so it can be re-invoiced.');
+    expect(dialog).not.toHaveTextContent('billing period');
+  });
+});
+
+describe('InvoiceDetail: the void window after a refusal', () => {
+  it('closes on Escape after the server refused (409)', async () => {
+    fetchMock.mockImplementation(async (input: string) => (input.endsWith('/void')
+      ? json({ error: 'Invoice has payments' }, false, 409)
+      : json({ data: [] })));
+    render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('invoice-void-open'));
+    fireEvent.change(await screen.findByTestId('invoice-void-reason'), { target: { value: 'wrong customer' } });
+    const submit = screen.getByTestId('invoice-void-submit');
+    // A browser takes the focus from a button that gets disabled; jsdom does not.
+    submit.focus();
+    submit.blur();
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('invoice-void-dialog')).not.toBeInTheDocument());
+  });
+});
+
+describe('InvoiceDetail: a payment amount the server would refuse', () => {
+  it.each(['0', '-5', '0.00', '10.005'])('refuses %s in the form', async (amount) => {
+    render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByTestId('invoice-payment-amount'), { target: { value: amount } });
+    expect(screen.getByTestId('invoice-payment-invalid-amount')).toHaveTextContent('Enter an amount greater than 0, with up to 2 decimals.');
+    expect(screen.getByTestId('invoice-payment-amount')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('invoice-payment-submit')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('invoice-payment-submit'));
+    expect(screen.queryByTestId('invoice-payment-confirm')).not.toBeInTheDocument();
+  });
+
+  it('takes a normal amount', async () => {
+    render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByTestId('invoice-payment-amount'), { target: { value: '19.99' } });
+    expect(screen.queryByTestId('invoice-payment-invalid-amount')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('invoice-payment-submit')).toBeEnabled());
+  });
+});

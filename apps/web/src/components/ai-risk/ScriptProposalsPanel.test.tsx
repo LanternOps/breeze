@@ -30,6 +30,12 @@ describe('ScriptProposalsPanel', () => {
     expect(screen.getByText(/no script proposals/i)).toBeTruthy();
   });
 
+  it('says so when the feature is off', () => {
+    render(<ScriptProposalsPanel data={null} loading={false} featureOff />);
+    expect(screen.getByText(/switched off on this server/i)).toBeTruthy();
+    expect(screen.queryByText(/no script proposals/i)).toBeNull();
+  });
+
   it('renders the unattended-runs and lane-state cards once the fields are present', () => {
     render(
       <ScriptProposalsPanel

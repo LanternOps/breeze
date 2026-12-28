@@ -157,6 +157,9 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // administer the partner".
   'routes/auth/cfAccessRedirectLogin.ts': 'writes the authenticating user\'s own session/login columns',
   'routes/auth/invite.ts': 'user invitation lifecycle; org/partner membership is gated by USERS_INVITE',
+  'services/userMoveToOrg.ts': 'the transaction behind routes/userMoveToOrg.ts (#12683 D6): one target\'s memberships, users row, refresh families and human API keys on the caller\'s own partner, never partner-wide config',
+  'routes/userMembers/invite.ts': 'member invite and resend, moved out of routes/users.ts (#12683): writes the invitee\'s users row and one partner_users or organization_users membership, never partner-wide config. Callers gate it: routes/users.ts (USERS_INVITE + requireMfa + the full-partner router gate at partner scope) and routes/orgUsers.ts (requireScope(partner) + requireFullPartnerMembership + USERS_INVITE + requireMfa, re-checked under lock)',
+  'routes/userMembers/manage.ts': 'member role change, removal and MFA reset, moved out of routes/users.ts (#12683): writes ONE target\'s membership row and account lifecycle state, never partner-wide config. Callers gate it as for routes/userMembers/invite.ts with USERS_WRITE/USERS_DELETE; every write also runs assertNoMembershipOutsideScope',
   'routes/auth/login.ts': 'writes last-login/lockout columns for the authenticating user',
   'routes/auth/mfa.ts': 'writes the acting user\'s own MFA enrolment',
   'routes/auth/passkeys.ts': 'writes the acting user\'s own passkey credentials',
@@ -176,6 +179,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'routes/agents/mtls.ts': 'agent enrolment touches organizations for cert/tenant bookkeeping, not partner config',
   'routes/partnerApi/provisioning.ts': 'service-principal org provisioning; authority comes from the principal\'s scopes',
   'services/aiToolsOrgs.ts': 'org CRUD tool; org-axis authority, no partner-owned row written',
+  'routes/orgSettingsSections.ts': 'writes the settings of the one organization named in the path, under the scope, permission, MFA and caller organization scope of the organization PATCH in orgs.ts; no partner-owned row written',
 
   // --- integrations / connections owned by the partner but gated elsewhere ---
   'routes/accounting/index.ts': 'QBO/Xero connection lifecycle is gated by its own admin permission set',
@@ -206,6 +210,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // MFA + a resource-bound ai_script_lane_grant step-up.
   'routes/ai/scriptPolicy.ts': 'org GRANT writes only (org_id always set); partner ceiling gated at routes/partnerAiScriptPolicy.ts — canManagePartnerWidePolicies on the PUT',
   'routes/ai/dataPolicy.ts': 'org override writes only (org_id always set); partner default gated at routes/partnerAiDataPolicy.ts — canManagePartnerWidePolicies on the PUT',
+  'services/softwareInventoryDefaultLists.ts': 'the Default Allowlist / Default Blocklist write (#7947): rows are selected and created with orgId = the one organization the caller resolved (resolveOrgId), never org_id NULL, so it can never create or modify a partner-wide row',
+  'services/softwareKeepRemoving.ts': 'keep removing / stop removing (#8959 W4a): writes only the Default Blocklist of the one organization the route resolved (resolveOrgId), selected and found or created with orgId = that organization through writeInventoryDefaultLists, never org_id NULL, so it can never create or modify a partner-wide row; the route applies canMutateOrgWideGovernance',
   'services/softwareInventoryPolicy.ts': 'software_policies/configurationPolicies writes here (lifted from routes/softwareInventory.ts) are always org-scoped — resolveOrgId always resolves a concrete org id, so these writes can never create or modify a partner-wide (org_id NULL) row; the site-restricted-user gap is closed separately by canMutateOrgWideGovernance in the route (an AI caller must apply the same gate)',
 
   // ==========================================================================
@@ -222,6 +228,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/abuseSignals/scriptContent.ts': 'abuse-sweep script-host cache, populated only by the system abuse pipeline',
   'services/partnerTrustFraudFlags.ts': 'system-only operator ledger of billing fraud flags (partner_billing_fraud_flags); written by the partner-trust-fraud-flags worker and the platform-admin restore route, never a tenant request',
   'services/inboundEmail/inboundEmailService.ts': 'inbound-mail worker queue state (jobs/inboundEmailWorker); no tenant caller',
+  'services/inboundEmail/intake.ts': 'accepted incoming mail that is not finished (mail webhook, mailbox poll, inbound worker); system-only table, no tenant caller',
   'services/llm/llmConfigResolver.ts': 'runtime resolver; only write is the system-context version-CASed credential-error stamp',
   'services/llm/researchEval/runCase.ts': 'dev-only research-eval fixture seeding of a disposable partner/org/agent on a LOCAL database; the CLI refuses unless DATABASE_URL is loopback, RESEARCH_EVAL_ALLOW_WRITES=1 and NODE_ENV != production; never reachable from a request',
   'services/partnerCreate.ts': 'new-partner bootstrap seeds first roles/user/org before any partner capability can exist',
@@ -250,6 +257,10 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/pendingEmail.ts': 'pending-email state and auth epochs for the acting user only',
   'services/recoveryCodeAuth.ts': 'atomically consumes one recovery code belonging to the authenticating user',
 
+  'routes/userDashboardGroups.ts':
+    "writes only the caller's OWN users row (id = auth.user.id in every UPDATE), one dashboard-preference key; never partner-wide config",
+  'routes/userListPreferences.ts':
+    "writes only the caller's OWN users row (id = auth.user.id in both UPDATEs), one display-preference key; never partner-wide config",
   // --- cross-user credential / account-lifecycle writes on `users` ----------
   // (RMM-QA-166.) Shape 4 again, but the write is per-USER, never partner-wide
   // configuration: these two services set only credential and account-lifecycle
@@ -371,6 +382,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/aiModels/gatewayConnections.ts': 'W06 (#7604) gateway connection + manual model writes: partner-axis registry writes pinned to input.partnerId from auth, reached only from routes/aiModels/connections.ts (BILLING_MANAGE + MFA + requirePartnerWide → canManagePartnerWidePolicies, shared.ts) and the env bootstrap (system scope, its own partner); never sets capabilities',
   'services/aiModels/envOpenAiBootstrapStore.ts': 'W06 (#7604) Task 15 env bootstrap: boot-time only (no route reaches it), system context under the partner registry lock, every write pinned to the partner id being bootstrapped from the partner list; creates/re-syncs the env-managed connection + its offering and re-points that partner\'s chat default once (MCP_LLM_PROVIDER=openai-compatible, refused on hosted)',
   'services/aiModels/contextWindowObservation.ts': 'W02 (#11396, spec §3.3): gateway-internal, best-effort write of ONLY the three context_window_observed* columns of the offering whose wire model the endpoint rejected, keyed by the (offeringId, partnerId) pinned on the dispatch grant by connectionFactory.openGatewayGrant from the resolved model — never request input. System context after runOutsideDbContext, atomic compare on id + partner_id + the connection\'s current config_version; never touches enablement, profile, override, prices or updated_at. No route reaches it',
+  'services/aiModels/tokenLimitFieldStore.ts': '#13800: gateway-internal, best-effort write of ONLY the two token_limit_field* columns of the offering matching the grant\'s own connection id and wire model (never request input). System context after runOutsideDbContext, compare on the connection\'s current config_version; never touches enablement, prices, capabilities or updated_at. No route reaches it',
   'services/aiModels/offeringVerificationStore.ts':'W06 (#7604) Task 12: worker-only writer of a gateway offering\'s verification record (capabilities), run by the ai-model-discovery verify-offering job under system scope for the job\'s (offeringId, partnerId); the route that queues it (routes/aiModels/offerings.ts /verify) is gated BILLING_MANAGE + MFA + requirePartnerWide. Never enables, never takes caller-supplied capabilities',
   'services/aiModels/connectionSettings.ts':'gated at routes/aiModels/connections.ts (BILLING_MANAGE + canManagePartnerWidePolicies + MFA); partner-axis, pinned to input.partnerId from auth',
   'services/automationRuntime.ts': 'manual trigger gated at routes/automations.ts; webhook path requires the provisioned automation secret',
@@ -437,7 +449,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/ticketMailbox/consentSessionService.ts': 'consent start gated in routes/tickets/mailboxConnect.ts; callback consumes its signed session',
   'services/ticketMailbox/markIngestedGmailHandled.ts': 'inbound worker only: records/clears the mark-handled failure code on the same connection generation that ingested the message; the setting itself is written only by the gated PATCH in routes/tickets/mailboxConnect.ts',
   'services/unifi/unifiConnectionService.ts': 'every /unifi route passes the global capability middleware in routes/unifi/index.ts',
-  'services/unifi/unifiKeyService.ts': 'only write is the #11808 D12 legacy-key reconcile in getSyncKeys; callers are the /unifi routes (global capability middleware in routes/unifi/index.ts), get_unifi_status (canManagePartnerWidePolicies in its handler) and the system-context sync worker',
+  'services/unifi/unifiKeyService.ts': 'key CRUD (#11808 W3) is called only by routes/unifi/keys.ts, mounted behind the global capability middleware in routes/unifi/index.ts; recordKeyResults is the system-context sync worker; get_unifi_status only reads (canManagePartnerWidePolicies in its handler)',
 
   // --- catalog/accounting data on their own permission sets (precedent:
   //     routes/softwareInstallMethods.ts + routes/accounting/index.ts above) --
@@ -445,6 +457,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/accounting/accountingTenantSelectionStore.ts': 'Xero W02 tenant selection: claims/deletes the partner\'s OWN pending_tenant accounting_connections row. Every caller route passes requireScope(partner,system) + requireAccountingPartnerAuthority (which calls canManagePartnerWidePolicies) + accounting:manage + MFA; the reaper runs in system context. Same recorded exemption as accountingConnectionService.ts',
   'services/accounting/accountingMappingService.ts': 'accounting_entity_mappings is integration external-ref data, not a partner-wide policy table; every write route in routes/accounting/index.ts passes requireScope(partner,system) + requireMfa() + requireMappingWrite (per-entity-type admin permission), and workers/erasure run under system context',
   'services/accounting/accountingInvoicePush.ts': 'same accounting_entity_mappings rows as accountingMappingService above, for the invoice entity type; the manual/bulk push routes pass requireScope(partner,system) + requireMfa() + INVOICES_WRITE, and the accounting-sync worker runs under system context',
+  'services/accounting/accountingInvoiceLink.ts': 'the "link this invoice" answer to the same rows (#15344), called by the push route only: requireScope(partner,system) + requireMfa() + accounting:manage + INVOICES_WRITE. Every read and write carries the partner id, and the row is locked and re-checked first',
+  'services/accounting/accountingInvoiceOutbox.ts': 'the invoice half of the same accounting_entity_mappings rows as accountingPaymentPush.ts below (#15344): what an issue or a void owes is written inside the invoiceService/quoteAcceptService transactions, which are already gated, and by the accounting-sync worker and its sweep under system context. The one call on a request path (oweInvoiceVoid after a manual push) sits behind the push route\'s requireScope(partner,system) + requireMfa() + INVOICES_WRITE. Every write carries the partner id',
   'services/accounting/accountingPaymentPull.ts': 'QBO-signed webhook / system-context CDC backstop writes payment mapping rows and invoice_payments; there is no tenant caller to gate — the connection is resolved by id or realm fingerprint and every write carries that connection\'s (integration_id, partner_id), enforced by the composite FK (mirrors the Stripe webhook precedent)',
   'services/accounting/accountingPaymentPush.ts': 'worker-driven outbound half of the same accounting_entity_mappings rows as accountingPaymentPull.ts above; there is no tenant caller to gate — the request helpers run inside invoiceService/stripeReconcile/stripeReversalState transactions that are already gated, the coordinator runs under system context from the accounting-sync worker, and every write carries the connection\'s (integration_id, partner_id) enforced by the composite FK',
   'services/catalogImageStorage.ts': 'catalog item images on the catalog permission set; partner-scope routes only',

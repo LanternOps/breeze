@@ -97,6 +97,12 @@ vi.mock('./releaseArtifactManifest', async (importOriginal) => {
       sha256: 'x',
       release: 'v0.119.0',
     })),
+    // installerBuilder verifies bytes hashed while streamed (#13938).
+    verifyHashedReleaseArtifact: vi.fn(async ({ assetName }: { assetName: string }) => ({
+      name: assetName,
+      sha256: 'x',
+      release: 'v0.119.0',
+    })),
   };
 });
 

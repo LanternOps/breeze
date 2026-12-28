@@ -62,6 +62,23 @@ beforeEach(() => {
   });
 });
 
+describe('aiStore refused session create', () => {
+  it('gives the first message back to the composer and shows the reason', async () => {
+    useAiStore.setState({ sessionId: null });
+    fetchMock.mockResolvedValue(json({ error: 'AI is not configured on this deployment', code: 'ai_not_configured' }, 503));
+
+    const sending = useAiStore.getState().sendMessage('Why is the server slow?');
+    // What the composer does right after it hands the message over.
+    useAiStore.getState().setComposerDraft('');
+    await sending;
+
+    const s = useAiStore.getState();
+    expect(s.composerDraft).toBe('Why is the server slow?');
+    expect(s.error).toBe('AI is not configured on this deployment');
+    expect(userBubbles()).toHaveLength(0);
+  });
+});
+
 describe('aiStore failure codes (#9428)', () => {
   it('a timed-out stream records code, detail and a retry target', async () => {
     await failWithTimeout('The gateway gave up.');

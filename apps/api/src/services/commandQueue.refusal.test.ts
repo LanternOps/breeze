@@ -57,6 +57,18 @@ describe.each(entryPoints)('$name refusal class (#8022)', ({ seam, call }) => {
     await expect(call()).resolves.toEqual({ error: 'TRUST_PROBATION', refusal: 'trust_denied', trust });
   });
 
+  // #13202: the patch job records the versions on its audit entry.
+  it('keeps the agent and minimum versions on a bitlocker_agent_too_old refusal', async () => {
+    vi.mocked(seam).mockResolvedValueOnce({
+      ok: false, code: 'bitlocker_agent_too_old', error: 'too old', agentVersion: '0.130.0', minAgentVersion: '0.140.0',
+    } as never);
+    await expect(call()).resolves.toEqual({
+      error: 'too old',
+      refusal: 'bitlocker_agent_too_old',
+      bitlockerAgent: { agentVersion: '0.130.0', minAgentVersion: '0.140.0' },
+    });
+  });
+
   it('classes a claim-time cancel as cancelled', async () => {
     const command = { id: 'cmd-1', status: 'cancelled' };
     vi.mocked(seam).mockResolvedValueOnce({
@@ -73,6 +85,19 @@ describe.each(entryPoints)('$name refusal class (#8022)', ({ seam, call }) => {
     const result = await call();
     expect(result.refusal).toBeUndefined();
     expect(result.error).toBeUndefined();
+  });
+});
+
+describe('#5137: whether the requester acts in their own session reaches the dispatch seam', () => {
+  it.each([true, false])('requesterSession %s, from both entry points', async (requesterSession) => {
+    const ok = { ok: true, command: { id: 'cmd-1' }, delivery: 'queued_offline', deliverBy: null } as never;
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce(ok);
+    vi.mocked(dispatchDeviceCommandWithSystemPrecheck).mockResolvedValueOnce(ok);
+    const options = { userId: 'u1', expectedOrgId: 'org-1', requesterSession, requesterScope: 'partner' as const };
+    await queueCommandForExecution('dev-1', 'rollback_patches', {}, options);
+    await queueCommandForExecutionWithSystemPrecheck('dev-1', 'rollback_patches', {}, options);
+    expect(vi.mocked(dispatchDeviceCommand).mock.lastCall![0]).toMatchObject({ requesterSession, requesterScope: 'partner' });
+    expect(vi.mocked(dispatchDeviceCommandWithSystemPrecheck).mock.lastCall![0]).toMatchObject({ requesterSession, requesterScope: 'partner' });
   });
 });
 

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import {
   Activity,
@@ -19,9 +20,13 @@ import GaugeWidget from './GaugeWidget';
 import QueryBuilder, { type QueryResult } from './QueryBuilder';
 import StorageRunway from './StorageRunway';
 import SLAComplianceCard, { type SlaExclusions } from './SLAComplianceCard';
+import SlaAgreementPicker, { type SlaAgreement } from './SlaAgreementPicker';
 import SLAEmptyState from './SLAEmptyState';
 import Sparkline from '../dashboard/Sparkline';
+import { metricHref } from '../dashboard/dashboardLinks';
+import { AccessDenied, ErrorState, loadErrorFromThrown, LoadErrorState, MissingValue, type LoadError } from '../shared/states';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError, throwIfNotOk } from '@/lib/httpError';
 import { FilterSelect } from '../shared/FilterSelect';
 import { cn, formatNumber } from '@/lib/utils';
 import { formatDate, formatTime } from '@/lib/dateTimeFormat';
@@ -38,6 +43,18 @@ const dashboardOptions = [
 /** Online devices the Query Builder covers; the page says so when it is hit. */
 const QUERY_DEVICE_LIMIT = 100;
 
+/** Agreements the SLA tab lists (the API's own page limit); it says when there are more. */
+const SLA_AGREEMENT_LIMIT = 100;
+
+/** Floors of the compliance gauge, the ones the dashboard's patch compliance tile uses. */
+const COMPLIANCE_FLOORS = { warning: 90, critical: 70 };
+
+/** The reads of this page, named as its error line names them. */
+const READ_SOURCES = ['metrics', 'analytics', 'performance', 'os', 'alerts', 'compliance', 'sla', 'devices'] as const;
+type ReadSource = (typeof READ_SOURCES)[number];
+
+const UNREAD: LoadError = { kind: 'error', retryable: true };
+
 const dateRanges = [
   { value: '24h', labelKey: 'analytics.analyticsPage.dateRanges.last24Hours' },
   { value: '7d', labelKey: 'analytics.analyticsPage.dateRanges.last7Days' },
@@ -47,8 +64,9 @@ const dateRanges = [
 
 type PerformancePoint = {
   timestamp: string;
-  cpu: number;
-  memory: number;
+  /** Null: nothing was measured at this time. */
+  cpu: number | null;
+  memory: number | null;
 };
 
 type OsDistributionPoint = {
@@ -56,24 +74,28 @@ type OsDistributionPoint = {
   value: number;
 };
 
-type AlertSeverityKey = 'critical' | 'high' | 'medium' | 'low' | 'acknowledged';
+type AlertSeverityKey = 'critical' | 'high' | 'medium' | 'low';
 
 type AlertRow = {
   severity: AlertSeverityKey;
   count: number;
 };
 
+/** A figure that is absent was not read: it is drawn as missing, never as 0. */
 type SummaryMetrics = {
-  uptime: number;
+  uptime?: number;
+  /** No enrolled device, so there is no uptime. The API answers 0 for that. */
+  nothingToMeasure?: boolean;
   uptimeChange?: number;
   uptimeChangeLabel?: string;
-  sessions: number;
+  sessions?: number;
   sessionsChange?: number;
   sessionsChangeLabel?: string;
 };
 
 type ComplianceStats = {
-  complianceRate: number;
+  /** Null when no rate was read. */
+  complianceRate: number | null;
   /** False when the response proves there is nothing to evaluate (zero checks). */
   hasChecks?: boolean;
   totalPolicies?: number;
@@ -156,8 +178,8 @@ export const normalizePerformanceData = (raw: unknown): PerformancePoint[] => {
         const item = getRecord(entry);
         const label = item.timestamp ?? item.time ?? item.label ?? item.bucket;
         const timestamp = label ? dayBucketLabel(String(label)) : String(index + 1);
-        const value = pickNumber(item.value, item.percent, item.usage, item[key]);
-        const existing = merged.get(timestamp) ?? { timestamp, cpu: 0, memory: 0 };
+        const value = pickOptionalNumber(item.value, item.percent, item.usage, item[key]) ?? null;
+        const existing = merged.get(timestamp) ?? { timestamp, cpu: null, memory: null };
         existing[key] = value;
         merged.set(timestamp, existing);
       });
@@ -184,15 +206,15 @@ export const normalizePerformanceData = (raw: unknown): PerformancePoint[] => {
     const timestamp = label ? dayBucketLabel(String(label)) : String(index + 1);
     const metrics = getRecord(item.metrics);
     const value = getRecord(item.value);
-    const cpu = pickNumber(
+    const cpu = pickOptionalNumber(
       item.cpu,
       item.cpuPercent,
       item.cpuUsage,
       metrics.cpu,
       metrics.cpuPercent,
       value.cpu
-    );
-    const memory = pickNumber(
+    ) ?? null;
+    const memory = pickOptionalNumber(
       item.memory,
       item.memoryPercent,
       item.ram,
@@ -200,7 +222,7 @@ export const normalizePerformanceData = (raw: unknown): PerformancePoint[] => {
       metrics.memory,
       metrics.ram,
       value.memory
-    );
+    ) ?? null;
     return { timestamp, cpu, memory };
   });
 };
@@ -238,34 +260,19 @@ const normalizeOsDistribution = (raw: unknown): OsDistributionPoint[] => {
     .filter(item => item.name);
 };
 
-const buildAlertStats = (raw: unknown) => {
+/**
+ * Open alerts (active and acknowledged) by severity: the set the dashboard
+ * counts under the same words. Null when the answer does not carry it.
+ */
+const readOpenAlertRows = (raw: unknown): AlertRow[] | null => {
   const record = getRecord(raw);
   const source = isRecord(record.data) ? record.data : record;
-  const bySeverity = getRecord(source.bySeverity);
-  const critical = pickNumber(source.critical, bySeverity.critical);
-  const high = pickNumber(source.high, bySeverity.high);
-  const medium = pickNumber(source.medium, bySeverity.medium);
-  const low = pickNumber(source.low, bySeverity.low);
-  const acknowledged = pickOptionalNumber(source.acknowledged, bySeverity.acknowledged);
-
-  const rows: AlertRow[] = [
-    { severity: 'critical', count: critical },
-    { severity: 'high', count: high },
-    { severity: 'medium', count: medium },
-    { severity: 'low', count: low }
-  ];
-
-  if (acknowledged !== undefined) {
-    rows.push({ severity: 'acknowledged', count: acknowledged });
-  }
-
-  return {
-    rows,
-    summary: {
-      critical,
-      warning: high + medium
-    }
-  };
+  if (!isRecord(source.openBySeverity)) return null;
+  const open = source.openBySeverity;
+  return (['critical', 'high', 'medium', 'low'] as const).map(severity => ({
+    severity,
+    count: pickNumber(open[severity])
+  }));
 };
 
 const normalizeComplianceStats = (raw: unknown): ComplianceStats => {
@@ -295,7 +302,7 @@ const normalizeComplianceStats = (raw: unknown): ComplianceStats => {
 
   return {
     hasChecks: hasOverview ? overviewTotal > 0 : undefined,
-    complianceRate: complianceRate ?? 0,
+    complianceRate: complianceRate ?? null,
     totalPolicies: pickOptionalNumber(source.totalPolicies, source.total, source.policyCount),
     enabledPolicies: pickOptionalNumber(source.enabledPolicies, source.enabled)
   };
@@ -344,10 +351,7 @@ const normalizeSlaExclusions = (complianceExclusions: unknown): SlaExclusions | 
 };
 
 const fetchJson = async (url: string) => {
-  const response = await fetchWithAuth(url);
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`);
-  }
+  const response = throwIfNotOk(await fetchWithAuth(url));
   const text = await response.text();
   if (!text) return null;
   try {
@@ -395,7 +399,7 @@ const fetchTrends = async (url: string): Promise<TrendsResult> => {
     if (response.status === 403 && getRecord(payload).code === SITE_SCOPED_TRENDS_CODE) {
       return { unavailable: true };
     }
-    throw new Error(`${response.status} ${response.statusText}`);
+    throw new HttpError(response.status, response.statusText);
   }
 
   if (parseFailed) {
@@ -411,13 +415,11 @@ interface AnalyticsPageProps {
   timezone?: string;
 }
 
-/** Fleet-wide roll-up shown in the KPI strip and the trend card. */
+/** Fleet-wide roll-up shown in the KPI strip and the trend card. Null: not read. */
 type FleetSummary = {
-  totalDevices: number;
-  onlineDevices: number;
-  offlineDevices: number;
-  criticalAlerts: number;
-  warningAlerts: number;
+  totalDevices: number | null;
+  onlineDevices: number | null;
+  offlineDevices: number | null;
   trendData: Array<{ timestamp: string; value: number }>;
   trendLabel: string;
 };
@@ -426,14 +428,13 @@ const SEVERITY_TONES: Record<AlertSeverityKey, string> = {
   critical: 'bg-destructive',
   high: 'bg-warning-strong',
   medium: 'bg-warning',
-  low: 'bg-info',
-  acknowledged: 'bg-chart-neutral'
+  low: 'bg-info'
 };
 
 type KpiTile = {
   key: string;
   label: string;
-  value: string;
+  value: ReactNode;
   icon: LucideIcon;
   iconTone: string;
   href?: string;
@@ -474,6 +475,7 @@ const isCompleteCustomRange = (start: string, end: string) => {
 };
 
 export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
+  usePageHistory();
   const { t } = useTranslation(['reports', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [selectedDashboard, setSelectedDashboard] = useState('operations');
@@ -483,10 +485,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
   const [appliedCustomRange, setAppliedCustomRange] = useState<CustomRange | null>(null);
-  const [summaryMetrics, setSummaryMetrics] = useState<SummaryMetrics>({
-    uptime: 0,
-    sessions: 0
-  });
+  const [summaryMetrics, setSummaryMetrics] = useState<SummaryMetrics>({});
   const [performanceData, setPerformanceData] = useState<PerformancePoint[]>([]);
   // True only for the documented site-scope denial: the performance card is
   // hidden instead of rendered empty, and the denial is not counted as a page
@@ -494,8 +493,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [performanceUnavailable, setPerformanceUnavailable] = useState(false);
   const [osDistribution, setOsDistribution] = useState<OsDistributionPoint[]>([]);
   const [alertRows, setAlertRows] = useState<AlertRow[]>([]);
-  const [alertsAvailable, setAlertsAvailable] = useState(false);
-  const [complianceStats, setComplianceStats] = useState<ComplianceStats>({ complianceRate: 0 });
+  const [complianceStats, setComplianceStats] = useState<ComplianceStats>({ complianceRate: null });
   // Bumped by the Refresh and Retry buttons so the Storage runway list reloads
   // with the page; it does not follow the date range (it is not a range read).
   const [runwayRefreshToken, setRunwayRefreshToken] = useState(0);
@@ -503,21 +501,30 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   // The SLA listing loaded and holds no definition (#9940) — distinct from a
   // load failure, which the error banner reports instead.
   const [slaEmpty, setSlaEmpty] = useState(false);
+  const [slaAgreements, setSlaAgreements] = useState<SlaAgreement[]>([]);
+  const [slaTotal, setSlaTotal] = useState(0);
+  const [selectedSlaId, setSelectedSlaId] = useState<string | null>(null);
+  // The choice outlives a refresh, so the loader reads it without depending on it.
+  const selectedSlaRef = useRef<string | null>(null);
+  // Only the newest read of an agreement's figure may draw.
+  const slaSeq = useRef(0);
+  const [slaLoading, setSlaLoading] = useState(false);
+  /** Why the chosen agreement has no figure; a listing that failed is in `readErrors`. */
+  const [slaFailure, setSlaFailure] = useState<LoadError | null>(null);
   const [fleetSummary, setFleetSummary] = useState<FleetSummary>({
-    totalDevices: 0,
-    onlineDevices: 0,
-    offlineDevices: 0,
-    criticalAlerts: 0,
-    warningAlerts: 0,
+    totalDevices: null,
+    onlineDevices: null,
+    offlineDevices: null,
     trendData: [],
     trendLabel: t('analytics.analyticsPage.trend.operationalHealth')
   });
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [readErrors, setReadErrors] = useState<Partial<Record<ReadSource, LoadError>>>({});
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [exploreOpen, setExploreOpen] = useState(false);
-  const [queryResult, setQueryResult] = useState<{ label: string; data: Array<{ timestamp: string; value: number }> } | null>(null);
+  const [queryResult, setQueryResult] = useState<{ label: string; data: Array<{ timestamp: string; value: number | null }> } | null>(null);
 
   // Selected view lives in the URL hash (repo convention for transient UI
   // state) so a view survives refresh and can be linked directly.
@@ -572,6 +579,39 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     setAppliedCustomRange({ start: customStartDate, end: customEndDate });
   }, [canApplyCustomRange, customStartDate, customEndDate]);
 
+  /** Reads one agreement's live figure; false when there is none to show. */
+  const loadSlaFigure = useCallback(async (agreement: SlaAgreement): Promise<boolean> => {
+    const seq = ++slaSeq.current;
+    selectedSlaRef.current = agreement.id;
+    setSelectedSlaId(agreement.id);
+    setSlaLoading(true);
+    // What the listing itself carried, kept when the live read fails.
+    let summary: SlaSummary | null = agreement.listed;
+    let failure = UNREAD;
+    try {
+      const compliance = getRecord(await fetchJson(`/analytics/sla/${agreement.id}/compliance`));
+      const uptime = pickOptionalNumber(compliance.liveUptime);
+      // `liveUptime: null` = the definition targets no device yet;
+      // still show its card rather than nothing (#9940).
+      if (uptime !== undefined || compliance.liveUptime === null) {
+        summary = {
+          uptime: uptime ?? null,
+          target: pickOptionalNumber(compliance.uptimeTarget, agreement.uptimeTarget) ?? summary?.target,
+          name: agreement.name,
+          exclusions: normalizeSlaExclusions(compliance.exclusions)
+        };
+      }
+    } catch (err) {
+      console.error('[analytics] the live figure of an agreement could not be read', err);
+      failure = loadErrorFromThrown(err) ?? UNREAD;
+    }
+    if (seq !== slaSeq.current) return true;
+    setSlaSummary(summary);
+    setSlaFailure(summary === null ? failure : null);
+    setSlaLoading(false);
+    return summary !== null;
+  }, []);
+
   const fetchAnalyticsData = useCallback(async () => {
     // Defensive: "custom" is only ever selected together with an applied
     // range (see changeDateRange). Never request without a window — the API
@@ -583,10 +623,15 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     }
     setError(undefined);
     setLoading(true);
-    setAlertsAvailable(false);
     setAlertRows([]);
 
-    const errors: string[] = [];
+    const errors: ReadSource[] = [];
+    const readFailed = (source: ReadSource, err: unknown) => {
+      errors.push(source);
+      const failure = loadErrorFromThrown(err) ?? UNREAD;
+      setReadErrors((prev) => ({ ...prev, [source]: failure }));
+    };
+    const readDone = (source: ReadSource) => setReadErrors((prev) => ({ ...prev, [source]: undefined }));
     const params = new URLSearchParams();
 
     if (dateRange === 'custom' && appliedCustomRange) {
@@ -601,7 +646,6 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
 
     let metricsRecord: Record<string, unknown> = {};
     let analyticsRecord: Record<string, unknown> = {};
-    let alertSummary = { critical: 0, warning: 0 };
 
     try {
       await Promise.all([
@@ -616,13 +660,19 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             metricsRecord = getRecord(dataPayload);
             const metrics = getRecord(metricsRecord.metrics);
 
+            const counted = getRecord(metricsRecord.devices);
+            const deviceTotal = pickOptionalNumber(counted.total);
+            const nothingToMeasure = deviceTotal !== undefined
+              && deviceTotal - (pickOptionalNumber(counted.pending) ?? 0) <= 0;
+
             setSummaryMetrics({
-              uptime: pickNumber(metricsRecord.uptime, metrics.uptime),
+              nothingToMeasure,
+              uptime: nothingToMeasure ? undefined : pickOptionalNumber(metricsRecord.uptime, metrics.uptime),
               uptimeChange: pickOptionalNumber(metricsRecord.uptimeChange, metrics.uptimeChange),
               uptimeChangeLabel: typeof metricsRecord.uptimeChangeLabel === 'string'
                 ? metricsRecord.uptimeChangeLabel
                 : undefined,
-              sessions: pickNumber(
+              sessions: pickOptionalNumber(
                 // `sessions` is the in-range count; `remoteSessions` is the live
                 // active count and only a fallback when `sessions` is absent.
                 metricsRecord.sessions,
@@ -635,9 +685,10 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
                 ? metricsRecord.sessionsChangeLabel
                 : undefined
             });
+            readDone('metrics');
           } catch (err) {
-            errors.push('metrics');
-            setSummaryMetrics({ uptime: 0, sessions: 0 });
+            readFailed('metrics', err);
+            setSummaryMetrics({});
           }
         })(),
         (async () => {
@@ -646,14 +697,16 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             const analyticsPayload = getRecord(analyticsData);
             const dataPayload = isRecord(analyticsPayload.data) ? analyticsPayload.data : analyticsPayload;
             analyticsRecord = getRecord(dataPayload);
+            readDone('analytics');
           } catch (err) {
-            errors.push('analytics');
+            readFailed('analytics', err);
             analyticsRecord = {};
           }
         })(),
         (async () => {
           try {
             const trends = await fetchTrends(withQuery('/metrics/trends'));
+            readDone('performance');
             if (trends.unavailable) {
               setPerformanceUnavailable(true);
               setPerformanceData([]);
@@ -662,7 +715,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             setPerformanceUnavailable(false);
             setPerformanceData(normalizePerformanceData(trends.data));
           } catch (err) {
-            errors.push('performance');
+            readFailed('performance', err);
             setPerformanceUnavailable(false);
             setPerformanceData([]);
           }
@@ -672,20 +725,21 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             const osData = await fetchJson(withQuery('/analytics/os-distribution'));
             const fallback = osData ?? await fetchJson(withQuery('/devices/stats'));
             setOsDistribution(normalizeOsDistribution(fallback));
+            readDone('os');
           } catch (err) {
-            errors.push('os');
+            readFailed('os', err);
             setOsDistribution([]);
           }
         })(),
         (async () => {
           try {
             const alertData = await fetchJson(withQuery('/alerts/summary'));
-            const { rows, summary } = buildAlertStats(alertData);
+            const rows = readOpenAlertRows(alertData);
+            if (rows === null) throw new Error('No open alert counts in the response');
             setAlertRows(rows);
-            setAlertsAvailable(true);
-            alertSummary = summary;
+            readDone('alerts');
           } catch (err) {
-            errors.push('alerts');
+            readFailed('alerts', err);
             setAlertRows([]);
           }
         })(),
@@ -696,53 +750,59 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               complianceData = await fetchJson(withQuery('/policies/compliance/summary'));
             }
             setComplianceStats(normalizeComplianceStats(complianceData));
+            readDone('compliance');
           } catch (err) {
-            errors.push('compliance');
-            setComplianceStats({ complianceRate: 0 });
+            readFailed('compliance', err);
+            setComplianceStats({ complianceRate: null });
           }
         })(),
         (async () => {
           try {
-            const slaData = await fetchJson(withQuery('/analytics/sla'));
-            let summary = normalizeSla(slaData);
+            const slaParams = new URLSearchParams(params);
+            slaParams.set('limit', String(SLA_AGREEMENT_LIMIT));
+            const slaData = await fetchJson(`/analytics/sla?${slaParams}`);
+            readDone('sla');
 
             // `/analytics/sla` lists SLA *definitions*; the measured numbers
-            // live one call deeper. Prefer live compliance for the first
-            // definition, falling back to whatever the listing carried.
+            // live one call deeper, for the one agreement on screen.
             const definitions = getRecord(slaData).data;
-            const definitionList = Array.isArray(definitions) ? definitions : null;
-            const firstDefinition = getRecord(definitionList?.[0]);
-            if (typeof firstDefinition.id === 'string') {
-              try {
-                const compliance = getRecord(await fetchJson(`/analytics/sla/${firstDefinition.id}/compliance`));
-                const uptime = pickOptionalNumber(compliance.liveUptime);
-                // `liveUptime: null` = the definition targets no device yet;
-                // still show its card rather than nothing (#9940).
-                if (uptime !== undefined || compliance.liveUptime === null) {
-                  summary = {
-                    uptime: uptime ?? null,
-                    target: pickOptionalNumber(compliance.uptimeTarget, firstDefinition.uptimeTarget) ?? summary?.target,
-                    name: typeof firstDefinition.name === 'string' ? firstDefinition.name : undefined,
-                    exclusions: normalizeSlaExclusions(compliance.exclusions)
-                  };
-                }
-              } catch {
-                // A definition exists but its numbers couldn't be fetched.
-                // When the listing itself carried a figure we keep showing it
-                // (the failure is reported just below otherwise).
-              }
+            const agreements = (Array.isArray(definitions) ? definitions : [])
+              .map(getRecord)
+              .filter((definition): definition is Record<string, unknown> & { id: string } => typeof definition.id === 'string')
+              .map((definition): SlaAgreement => ({
+                id: definition.id,
+                name: typeof definition.name === 'string' ? definition.name : undefined,
+                orgId: typeof definition.orgId === 'string' ? definition.orgId : undefined,
+                uptimeTarget: pickOptionalNumber(definition.uptimeTarget),
+                listed: normalizeSla(definition)
+              }));
+            setSlaAgreements(agreements);
+            setSlaTotal(Math.max(
+              pickOptionalNumber(getRecord(getRecord(slaData).pagination).total) ?? 0,
+              agreements.length
+            ));
+
+            const chosen = agreements.find(agreement => agreement.id === selectedSlaRef.current) ?? agreements[0];
+            setSlaEmpty(Array.isArray(definitions) && definitions.length === 0);
+            if (chosen) {
+              // A definition with no figure to show is a load failure, not the
+              // "no SLA configured" empty state: never render nothing silently.
+              if (!(await loadSlaFigure(chosen))) errors.push('sla');
+            } else {
+              slaSeq.current += 1;
+              setSlaSummary(normalizeSla(slaData));
+              setSlaLoading(false);
+              setSlaFailure(null);
             }
-
-            const empty = definitionList !== null && definitionList.length === 0 && summary === null;
-            // A definition with no figure to show is a load failure, not the
-            // "no SLA configured" empty state — never render nothing silently.
-            if (summary === null && definitionList !== null && definitionList.length > 0) errors.push('sla');
-
-            setSlaSummary(summary);
-            setSlaEmpty(empty);
           } catch (err) {
-            errors.push('sla');
+            readFailed('sla', err);
+            // A figure still being read is dropped, and with it its loading state.
+            slaSeq.current += 1;
+            setSlaLoading(false);
+            setSlaAgreements([]);
+            setSlaTotal(0);
             setSlaSummary(null);
+            setSlaFailure(null);
             setSlaEmpty(false);
           }
         })(),
@@ -759,10 +819,11 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
                 })
                 .filter(Boolean)
             );
-          } catch {
+            readDone('devices');
+          } catch (err) {
             // QueryBuilder treats an empty deviceIds as "no devices selected",
             // so a swallowed failure here would misdiagnose a live fleet.
-            errors.push('devices');
+            readFailed('devices', err);
             setDeviceIds([]);
           }
         })()
@@ -772,28 +833,26 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       const analyticsDevices = getRecord(analyticsRecord.devices);
       const metricsDevices = getRecord(metricsRecord.devices);
 
-      const totalDevices = pickNumber(
+      const totalDevices = pickOptionalNumber(
         analyticsDevices.total,
         metricsDevices.total,
         analyticsRecord.totalDevices,
         metricsRecord.totalDevices,
         businessMetrics.devices_total,
         businessMetrics.devices_active
-      );
-      const onlineDevices = pickNumber(
+      ) ?? null;
+      const onlineDevices = pickOptionalNumber(
         analyticsDevices.online,
         metricsDevices.online,
         analyticsRecord.onlineDevices,
         metricsRecord.onlineDevices,
         businessMetrics.devices_active
-      );
-      const offlineDevices = pickNumber(
-        analyticsDevices.offline,
-        metricsDevices.offline,
-        analyticsRecord.offlineDevices,
-        metricsRecord.offlineDevices,
-        Math.max(totalDevices - onlineDevices, 0)
-      );
+      ) ?? null;
+      // Status "offline" and nothing else, as the dashboard counts it. The
+      // summaries' own `offline` also counts devices in maintenance, and the
+      // rest after the online ones would count every other status.
+      const deviceStatuses = [analyticsDevices.byStatus, metricsDevices.byStatus].find(isRecord);
+      const offlineDevices = deviceStatuses ? pickNumber(deviceStatuses.offline) : null;
 
       const trendData = normalizeTrendData(
         analyticsRecord.trendData ??
@@ -807,8 +866,6 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         totalDevices,
         onlineDevices,
         offlineDevices,
-        criticalAlerts: alertSummary.critical,
-        warningAlerts: alertSummary.warning,
         trendData,
         trendLabel: typeof analyticsRecord.trendLabel === 'string'
           ? analyticsRecord.trendLabel
@@ -825,61 +882,78 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [dateRange, appliedCustomRange, stableT]);
+  }, [dateRange, appliedCustomRange, stableT, loadSlaFigure]);
 
   useEffect(() => {
     fetchAnalyticsData();
   }, [fetchAnalyticsData]);
 
-  const kpiTiles = useMemo<KpiTile[]>(() => [
-    {
-      key: 'uptime',
-      label: t('analytics.analyticsPage.widgets.uptime.label'),
-      value: formatPercent(summaryMetrics.uptime / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      icon: Activity,
-      iconTone: summaryMetrics.uptime >= 99 ? 'text-success' : summaryMetrics.uptime >= 95 ? 'text-warning-strong' : 'text-destructive',
-      change: summaryMetrics.uptimeChange,
-      changeLabel: summaryMetrics.uptimeChangeLabel
-    },
-    {
-      key: 'sessions',
-      label: t('analytics.analyticsPage.widgets.remoteSessions.label'),
-      value: formatNumber(summaryMetrics.sessions),
-      icon: Cast,
-      iconTone: 'text-muted-foreground',
-      href: '/remote',
-      change: summaryMetrics.sessionsChange,
-      changeLabel: summaryMetrics.sessionsChangeLabel
-    },
-    {
-      key: 'devices',
-      label: t('analytics.executiveSummary.totalDevices'),
-      value: formatNumber(fleetSummary.totalDevices),
-      icon: HardDrive,
-      iconTone: 'text-muted-foreground',
-      href: '/devices',
-      sub: `${formatNumber(fleetSummary.onlineDevices)} ${t('analytics.executiveSummary.online')}`,
-      subTone: 'success'
-    },
-    {
-      key: 'offline',
-      label: t('analytics.executiveSummary.offline'),
-      value: formatNumber(fleetSummary.offlineDevices),
-      icon: WifiOff,
-      iconTone: fleetSummary.offlineDevices > 0 ? 'text-warning-strong' : 'text-muted-foreground',
-      href: '/devices'
-    },
-    {
-      key: 'critical',
-      label: t('analytics.executiveSummary.critical'),
-      value: alertsAvailable ? formatNumber(fleetSummary.criticalAlerts) : '—',
-      icon: AlertTriangle,
-      iconTone: alertsAvailable && fleetSummary.criticalAlerts > 0 ? 'text-destructive' : 'text-muted-foreground',
-      href: alertsAvailable ? '/alerts' : undefined,
-      sub: alertsAvailable ? `${formatNumber(fleetSummary.warningAlerts)} ${t('analytics.executiveSummary.warnings')}` : undefined,
-      subTone: alertsAvailable && fleetSummary.warningAlerts > 0 ? 'warning' : 'muted'
-    }
-  ], [fleetSummary, summaryMetrics, alertsAvailable, t]);
+  const openCritical = alertRows.find(row => row.severity === 'critical')?.count;
+  const openHigh = alertRows.find(row => row.severity === 'high')?.count;
+
+  const kpiTiles = useMemo<KpiTile[]>(() => {
+    const missing = <MissingValue reason="notReported" hint={t('analytics.analyticsPage.valueNotLoaded')} />;
+    const figure = (value: number | null | undefined): ReactNode => (value == null ? missing : formatNumber(value));
+    const { uptime } = summaryMetrics;
+    const { totalDevices, onlineDevices, offlineDevices } = fleetSummary;
+    return [
+      {
+        key: 'uptime',
+        label: t('analytics.analyticsPage.widgets.uptime.label'),
+        value: uptime === undefined
+          ? summaryMetrics.nothingToMeasure
+            ? <MissingValue reason="notApplicable" hint={t('analytics.analyticsPage.nothingToMeasure')} />
+            : missing
+          : formatPercent(uptime / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        icon: Activity,
+        iconTone: uptime === undefined
+          ? 'text-muted-foreground'
+          : uptime >= 99 ? 'text-success' : uptime >= 95 ? 'text-warning-strong' : 'text-destructive',
+        change: summaryMetrics.uptimeChange,
+        changeLabel: summaryMetrics.uptimeChangeLabel
+      },
+      {
+        key: 'sessions',
+        label: t('analytics.analyticsPage.widgets.remoteSessions.label'),
+        value: figure(summaryMetrics.sessions),
+        icon: Cast,
+        iconTone: 'text-muted-foreground',
+        href: '/remote',
+        change: summaryMetrics.sessionsChange,
+        changeLabel: summaryMetrics.sessionsChangeLabel
+      },
+      {
+        key: 'devices',
+        label: t('analytics.executiveSummary.totalDevices'),
+        value: figure(totalDevices),
+        icon: HardDrive,
+        iconTone: 'text-muted-foreground',
+        href: metricHref('kpi.totalDevices') ?? undefined,
+        sub: onlineDevices === null ? undefined : `${formatNumber(onlineDevices)} ${t('analytics.executiveSummary.online')}`,
+        subTone: 'success'
+      },
+      {
+        key: 'offline',
+        label: t('analytics.executiveSummary.offline'),
+        value: figure(offlineDevices),
+        icon: WifiOff,
+        iconTone: offlineDevices ? 'text-warning-strong' : 'text-muted-foreground',
+        href: offlineDevices === null ? undefined : metricHref('fleet.legend.offline') ?? undefined
+      },
+      {
+        key: 'critical',
+        label: t('analytics.executiveSummary.critical'),
+        value: figure(openCritical),
+        icon: AlertTriangle,
+        iconTone: openCritical ? 'text-destructive' : 'text-muted-foreground',
+        href: openCritical === undefined ? undefined : metricHref('kpi.critical') ?? undefined,
+        sub: openHigh === undefined
+          ? undefined
+          : `${formatNumber(openHigh)} ${t('analytics.analyticsPage.alertSeverity.high')}`,
+        subTone: openHigh ? 'warning' : 'muted'
+      }
+    ];
+  }, [fleetSummary, summaryMetrics, openCritical, openHigh, t]);
 
   // Top slices by share; the rest collapse into "Other" so the palette never
   // has to repeat a color to cover a long tail of OS builds.
@@ -904,13 +978,25 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       data: data.map((point, index) => {
         const entry = getRecord(point);
         const timestamp = entry.timestamp ?? entry.time ?? entry.label ?? String(index + 1);
-        return { timestamp: String(timestamp), value: pickNumber(entry.value) };
+        return { timestamp: String(timestamp), value: pickOptionalNumber(entry.value) ?? null };
       })
     });
   }, []);
 
   const isInitialLoading = loading && !lastUpdated;
   const showPerformance = !performanceUnavailable;
+
+  const refreshAll = () => {
+    setRunwayRefreshToken((n) => n + 1);
+    void fetchAnalyticsData();
+  };
+
+  const failureOf = (source: ReadSource, title = t('analytics.chartWidget.readFailed')) => {
+    const failure = readErrors[source];
+    return failure && (
+      <LoadErrorState error={failure} title={title} onRetry={refreshAll} size="sm" testId={`analytics-${source}-error`} />
+    );
+  };
 
   const performanceCard = (
     <ChartWidget
@@ -924,6 +1010,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         { key: 'memory', label: t('analytics.analyticsPage.widgets.performance.memory'), color: 'hsl(var(--success))' }
       ]}
       height={240}
+      failure={failureOf('performance')}
     />
   );
 
@@ -937,6 +1024,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       nameKey="name"
       valueKey="value"
       height={180}
+      failure={failureOf('os')}
     />
   );
 
@@ -949,7 +1037,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           </a>
         </h3>
       </div>
-      {alertRows.length === 0 ? (
+      {failureOf('alerts') ?? (alertRows.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
           {t('analytics.chartWidget.noData')}
         </div>
@@ -978,7 +1066,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             ))}
           </ul>
         </>
-      )}
+      ))}
     </div>
   );
 
@@ -988,7 +1076,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         <h3 className="text-sm font-semibold">{fleetSummary.trendLabel}</h3>
         <p className="text-xs text-muted-foreground">{t('analytics.executiveSummary.weeklyTrend')}</p>
       </div>
-      {fleetSummary.trendData.length === 0 ? (
+      {failureOf('analytics') ?? (fleetSummary.trendData.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
           {t('analytics.chartWidget.noData')}
         </div>
@@ -1020,15 +1108,19 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             max={Math.max(...fleetSummary.trendData.map(point => point.value), 1)}
           />
         </div>
-      )}
+      ))}
     </div>
   );
 
   const complianceCard = (
     <GaugeWidget
       title={t('analytics.analyticsPage.widgets.complianceGauge.title')}
-      value={complianceStats.complianceRate}
+      value={complianceStats.complianceRate ?? 0}
+      failed={complianceStats.complianceRate === null && complianceStats.hasChecks !== false}
+      failure={failureOf('compliance', t('analytics.gaugeWidget.loadFailed'))}
       empty={complianceStats.hasChecks === false}
+      thresholds={COMPLIANCE_FLOORS}
+      lowerIsWorse
       description={complianceStats.totalPolicies !== undefined
         ? t('analytics.analyticsPage.widgets.complianceGauge.policiesEvaluated', {
           count: complianceStats.enabledPolicies ?? complianceStats.totalPolicies
@@ -1037,21 +1129,51 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     />
   );
 
-  const slaCard = slaSummary ? (
+  const chooseAgreement = (id: string) => {
+    const agreement = slaAgreements.find(entry => entry.id === id);
+    if (agreement) void loadSlaFigure(agreement);
+  };
+
+  const slaFigure = slaSummary ? (
     <SLAComplianceCard
       uptime={slaSummary.uptime}
       target={slaSummary.target}
       definitionName={slaSummary.name}
       exclusions={slaSummary.exclusions}
     />
-  ) : slaEmpty ? (
-    <SLAEmptyState onCreated={() => void fetchAnalyticsData()} />
+  ) : slaFailure?.kind === 'forbidden' ? (
+    <AccessDenied testId="analytics-sla-error" />
+  ) : slaFailure && selectedSlaId ? (
+    <ErrorState
+      title={t('analytics.slaAgreements.loadFailed')}
+      onRetry={() => chooseAgreement(selectedSlaId)}
+      busy={slaLoading}
+      testId="analytics-sla-error"
+    />
   ) : null;
 
-  const refreshAll = () => {
-    setRunwayRefreshToken((n) => n + 1);
-    void fetchAnalyticsData();
-  };
+  const slaCard = slaEmpty ? (
+    <SLAEmptyState onCreated={() => void fetchAnalyticsData()} />
+  ) : (
+    <div className="space-y-3">
+      {slaTotal > 1 && (
+        <SlaAgreementPicker
+          agreements={slaAgreements}
+          total={slaTotal}
+          selectedId={selectedSlaId}
+          onSelect={chooseAgreement}
+        />
+      )}
+      <div aria-busy={slaLoading} className={cn(slaLoading && 'opacity-60')}>{failureOf('sla') ?? slaFigure}</div>
+    </div>
+  );
+
+  const refused = READ_SOURCES.every((source) =>
+    readErrors[source]?.kind === 'forbidden' || (source === 'performance' && performanceUnavailable));
+  if (refused) return <AccessDenied testId="analytics-no-access" />;
+
+  const failures = [...Object.values(readErrors), slaFailure].filter((failure) => failure != null);
+  const canRetry = failures.length === 0 || failures.some((failure) => failure.retryable);
 
   return (
     <div className="space-y-6">
@@ -1160,14 +1282,16 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
           <p className="text-sm text-destructive">{error}</p>
-          <button
-            type="button"
-            onClick={refreshAll}
-            className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
-          >
-            <RefreshCw className="h-3 w-3" />
-            {t('analytics.analyticsPage.actions.retry')}
-          </button>
+          {canRetry && (
+            <button
+              type="button"
+              onClick={refreshAll}
+              className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {t('analytics.analyticsPage.actions.retry')}
+            </button>
+          )}
         </div>
       )}
 
@@ -1201,6 +1325,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               <TileTag
                 key={tile.key}
                 href={tile.href}
+                data-testid={`analytics-tile-${tile.key}`}
                 className={cn(
                   'rounded-lg border bg-card px-4 py-3',
                   tile.href && 'transition-colors hover:border-primary/40 hover:bg-muted/30'

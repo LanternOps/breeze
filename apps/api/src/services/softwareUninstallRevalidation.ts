@@ -1,0 +1,104 @@
+/**
+ * Delivery-time re-check of an automatic software policy uninstall.
+ *
+ * Such a command waits for an offline device up to the standard delivery window
+ * (days, #14640), and nobody asked for it by name: its only authority is the
+ * policy that queued it. Edits of the policy cancel what they disarm, but the
+ * device can also move to another group, site or policy, or no longer have the
+ * title. So the claim asks what the remediation worker asked, on live rows:
+ * does this policy still win the device, and does it still remove this title?
+ * The version counts only where a rule limits the title to some versions; an
+ * app that updated itself is otherwise still to be removed. If the answer is
+ * no, the command is cancelled, which settles the compliance row, and the next
+ * pass queues whatever still has to go.
+ *
+ * The device's inventory may itself be old when it reconnects, so this is as
+ * current as the last report.
+ *
+ * The claim asks once per policy, however many of its uninstalls wait
+ * (`policyRemovalsOnDevice`): a maintenance window holds them after this check,
+ * so it runs on every heartbeat of the window.
+ *
+ * Both claim legs can read the rows: the heartbeat claim runs in the agent's
+ * organization context with the device organization's partner as current
+ * partner, which admits partner-wide policies; the push leg is system scope.
+ * Any other context would read a partner-wide policy as absent, so it holds the
+ * row (throws) instead of cancelling it, as does a failed read.
+ */
+import { eq } from 'drizzle-orm';
+import { db, getCurrentDbAccessContext, withDbTransaction } from '../db';
+import { devices, organizations, softwarePolicies } from '../db/schema';
+import type {
+  CommandRevalidationCancel, CommandRevalidationReader, CommandRevalidationResult, CommandRevalidationRow, PolicyRemovals,
+} from './commandClaimEligibility';
+import { resolveSoftwarePolicyForDevice } from './featureConfigResolver';
+import {
+  evaluateSoftwarePolicyForDevice, matchArmedUninstallViolations, normalizeSoftwarePolicyRules, titleHasVersionRule,
+} from './softwarePolicyService';
+import { isAutomaticPolicyUninstall } from './softwareUninstallClaimHold';
+
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+
+const NO_LONGER_APPLIES = {
+  cancel: 'removal_no_longer_applies',
+  detail: {},
+  error: 'Uninstall cancelled: when the device was ready to receive it, its software policy no longer removed this application from the device, so nothing was sent.',
+} as const satisfies CommandRevalidationCancel;
+
+/** What the policy removes from the device now; null when it does not decide on the device, is inactive or is gone. */
+async function readPolicyRemovals(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+  policyId: string,
+): Promise<PolicyRemovals | null> {
+  const context = getCurrentDbAccessContext();
+  if (context?.scope !== 'system') {
+    const [owner] = await reader
+      .select({ partnerId: organizations.partnerId })
+      .from(devices)
+      .innerJoin(organizations, eq(organizations.id, devices.orgId))
+      .where(eq(devices.id, row.deviceId))
+      .limit(1);
+    if (!owner?.partnerId || context?.currentPartnerId !== owner.partnerId) {
+      throw new Error(`software_uninstall ${row.id}: the claim context cannot read the device partner's policies; not checking the policy`);
+    }
+  }
+  // The resolver reads the ambient `db`, not `reader`, so it needs its own savepoint on the claim's
+  // connection: a failed read then holds this row and does not fail the heartbeat.
+  return withDbTransaction(async () => {
+    if (await resolveSoftwarePolicyForDevice(row.deviceId) !== policyId) return null;
+    const [policy] = await db.select().from(softwarePolicies).where(eq(softwarePolicies.id, policyId)).limit(1);
+    if (!policy || policy.isActive !== true) return null;
+    const rules = normalizeSoftwarePolicyRules(policy.rules);
+    const { violations } = await evaluateSoftwarePolicyForDevice(policy, row.deviceId);
+    return {
+      titles: matchArmedUninstallViolations(policy, rules, violations)
+        .map((violation) => ({ name: text(violation.software?.name), version: text(violation.software?.version) })),
+      versionLimited: (name) => titleHasVersionRule(rules, { name }),
+    };
+  });
+}
+
+export async function automaticUninstallRefusal(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+): Promise<CommandRevalidationResult> {
+  if (!isAutomaticPolicyUninstall(row)) return null;
+  const payload = row.payload as Record<string, unknown>;
+  const policyId = typeof payload.policyId === 'string' ? payload.policyId : '';
+  const name = text(payload.name);
+  if (!policyId || !name) return NO_LONGER_APPLIES;
+
+  const shared = row.policyRemovalsOnDevice;
+  let reading = shared?.get(policyId);
+  if (!reading) {
+    reading = readPolicyRemovals(reader, row, policyId);
+    shared?.set(policyId, reading);
+  }
+  const removals = await reading;
+  if (!removals) return NO_LONGER_APPLIES;
+  const anyVersion = !removals.versionLimited(name);
+  return removals.titles.some((title) => title.name === name && (anyVersion || title.version === text(payload.version)))
+    ? null
+    : NO_LONGER_APPLIES;
+}

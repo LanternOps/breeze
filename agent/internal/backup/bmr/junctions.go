@@ -116,6 +116,8 @@ type junctionPlan struct {
 	skipped  int
 	failed   int
 	warnings junctionWarningList
+	// links says which junctions give way to their content (links.go).
+	links *recoveryLinks
 }
 
 // junctionWarningList names at most maxJunctionWarnings junctions and counts
@@ -284,6 +286,13 @@ func (jp *junctionPlan) install(ctx context.Context) junctionOutcome {
 			out.skipped += n
 			warnings.lines = append(warnings.lines, fmt.Sprintf("%d junction(s) not recreated: %v", n, ctx.Err()))
 			break
+		}
+		if jp.links.leftOutJunction(a) {
+			continue
+		}
+		if jp.links.keepsJunction(a) {
+			out.restored++
+			continue
 		}
 		if a.walkRelative != "" {
 			err := reparseWalkFn(a.walkBase, a.walkRelative)

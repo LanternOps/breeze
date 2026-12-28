@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { Counter, Gauge } from 'prom-client';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import type { AuditResult, RemediationTrigger } from '@breeze/shared';
 import { auditLogs } from '../db/schema';
 import { captureException } from './sentry';
 import { markRequestAuditWritten, runWithAuditRequestTracking } from './auditRequestTracking';
-import { isPgForeignKeyViolationCode, pgErrorCode } from '../utils/pgErrors';
+import { isPgForeignKeyViolationCode, isPgUniqueViolation, pgErrorCode } from '../utils/pgErrors';
 import { boundAuditLogFields } from './auditFieldBounds';
+import { rememberForCorrection, type FirstAttempt, type StoredAuditEntry } from './auditCorrections';
 import { metricsRegistry } from './metricsRegistry';
 
 export { AUDIT_FIELD_MAX_LENGTH, AUDIT_TRUNCATION_MARKER, boundAuditLogFields } from './auditFieldBounds';
@@ -51,7 +53,7 @@ export interface CreateAuditLogParams {
  * does a best-effort final drain bounded by a hard timeout.
  */
 interface RetryQueueItem {
-  entry: CreateAuditLogParams;
+  entry: StoredAuditEntry;
   attempts: number;
   nextAt: number;
   /** Approximate serialized size, charged against AUDIT_RETRY_QUEUE_MAX_BYTES. */
@@ -92,6 +94,14 @@ function isPermanentAuditWriteError(err: unknown): boolean {
   const code = pgErrorCode(err);
   if (typeof code !== 'string' || isPgForeignKeyViolationCode(code)) return false;
   return /^(22|23|42)[0-9A-Z]{3}$/.test(code);
+}
+
+/**
+ * The writer makes the id (#14783), so an attempt that landed but whose answer
+ * was lost shows up as a violation of the primary key on the next one.
+ */
+function isAlreadyStored(err: unknown): boolean {
+  return isPgUniqueViolation(err, 'audit_logs_pkey');
 }
 
 /**
@@ -141,7 +151,7 @@ function removeQueueItem(index: number): void {
  * decide how to react (synchronous `createAuditLog` propagates, async
  * `createAuditLogAsync` queues for retry).
  */
-async function persistAuditLog(params: CreateAuditLogParams): Promise<void> {
+async function persistAuditLog(params: StoredAuditEntry): Promise<void> {
   // Audit writes must run on a connection OUTSIDE the caller's request
   // transaction. Two reasons:
   //   1. System-scope semantics. Audits are written from both pre-auth paths
@@ -189,8 +199,31 @@ async function persistAuditLog(params: CreateAuditLogParams): Promise<void> {
  * wants to surface).
  */
 export async function createAuditLog(params: CreateAuditLogParams): Promise<void> {
-  await persistAuditLog(params);
+  const entry = { ...params, id: randomUUID() };
+  const recordedAt = new Date();
+  await persistAuditLog(entry);
   markRequestAuditWritten();
+  remember(entry, Promise.resolve('stored'), recordedAt);
+}
+
+/** The entry is written either way, so a failure to remember it must not reach the caller. */
+function remember(entry: StoredAuditEntry, first: Promise<FirstAttempt>, recordedAt?: Date): void {
+  try {
+    rememberForCorrection(entry, first, storeOrQueue, recordedAt);
+  } catch {
+    // Ids only: an error text can quote the entry.
+    console.error('[audit] an entry could not be remembered; it gets no correcting entry if its request fails:', { id: entry.id });
+  }
+}
+
+/** One attempt, then the retry queue. Never rejects; says what became of the entry. */
+export async function storeOrQueue(entry: StoredAuditEntry, queueShare: 'full' | 'half' = 'full'): Promise<FirstAttempt> {
+  try {
+    await persistAuditLog(entry);
+    return 'stored';
+  } catch (err) {
+    return isAlreadyStored(err) ? 'stored' : enqueueForRetry(entry, err, queueShare);
+  }
 }
 
 /**
@@ -208,14 +241,14 @@ export async function createAuditLogAsync(params: CreateAuditLogParams): Promise
   // Claim the request synchronously: fire-and-forget writes may still be
   // pending when the route returns. Failed writes are owned by the retry queue.
   markRequestAuditWritten();
-  try {
-    await persistAuditLog(params);
-  } catch (err) {
-    enqueueForRetry(params, err);
-  }
+  const entry = { ...params, id: randomUUID() };
+  const first = storeOrQueue(entry);
+  // If the open transaction does not save its changes, a second entry says so (#14783).
+  remember(entry, first);
+  await first;
 }
 
-function enqueueForRetry(entry: CreateAuditLogParams, err: unknown): void {
+function enqueueForRetry(entry: StoredAuditEntry, err: unknown, queueShare: 'full' | 'half'): 'queued' | 'dropped' {
   if (isPermanentAuditWriteError(err)) {
     // The same row would fail the same way on every attempt: drop it now
     // instead of holding it for three attempts.
@@ -227,13 +260,14 @@ function enqueueForRetry(entry: CreateAuditLogParams, err: unknown): void {
         droppedEntryLogFields(entry, err, 'permanent'),
       );
     }
-    return;
+    return 'dropped';
   }
 
   // Queue the bounded form, which is also what every retry will insert.
   const queued = boundAuditLogFields(entry);
   const bytes = estimateEntryBytes(queued);
-  if (RETRY_QUEUE.length >= MAX_QUEUE || queueStats.bytes + bytes > AUDIT_RETRY_QUEUE_MAX_BYTES) {
+  const share = queueShare === 'half' ? 0.5 : 1;
+  if (RETRY_QUEUE.length >= MAX_QUEUE * share || queueStats.bytes + bytes > AUDIT_RETRY_QUEUE_MAX_BYTES * share) {
     // Queue full (entries or bytes) — drop now and Sentry-capture so the
     // failure is visible. We don't await retries inline because that would
     // let a backpressured DB stall every caller.
@@ -245,7 +279,7 @@ function enqueueForRetry(entry: CreateAuditLogParams, err: unknown): void {
         droppedEntryLogFields(entry, err, 'queue_full'),
       );
     }
-    return;
+    return 'dropped';
   }
 
   queueStats.bytes += bytes;
@@ -258,6 +292,7 @@ function enqueueForRetry(entry: CreateAuditLogParams, err: unknown): void {
   if (process.env.NODE_ENV !== 'test') {
     console.error('[audit] write failed, queued for retry:', err);
   }
+  return 'queued';
 }
 
 /**
@@ -286,6 +321,11 @@ export async function drainAuditRetryQueue(
       removeQueueItem(i);
       stats.successful++;
     } catch (err) {
+      if (isAlreadyStored(err)) {
+        removeQueueItem(i);
+        stats.successful++;
+        continue;
+      }
       item.attempts++;
       if (isPermanentAuditWriteError(err)) {
         removeQueueItem(i);

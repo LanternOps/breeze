@@ -7,7 +7,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 DNS Security provides DNS-level threat prevention for your managed fleet by integrating with third-party DNS filtering providers and enforcing allowlist/blocklist policies. The system ingests DNS security events from connected providers, categorizes threats, logs blocked queries, and gives you aggregated statistics to understand threat exposure across your organization. Breeze integrates with an existing DNS filtering provider you already run or subscribe to -- it is not itself a DNS resolver.
 
-You manage DNS Security from the **DNS Security** page in the dashboard sidebar. The page has tabs for an overview, blocked-event feed, policy management, and provider integrations. The API endpoints below back the same workflows for scripts and automations.
+You manage DNS Security from the **Security → DNS Security** page in the left menu. The page has tabs for an overview, blocked-event feed, policy management, and provider integrations. The API endpoints below back the same workflows for scripts and automations.
 
 Integrations connect Breeze to your existing DNS filtering infrastructure. Each integration is scoped to an organization and stores encrypted API credentials for the target provider. Once connected, Breeze periodically syncs DNS security events from the provider and stores them in the `dns_security_events` table, where they can be queried, filtered, and analyzed. Policies define domain-level allowlists and blocklists that are pushed back to the provider through a sync pipeline.
 
@@ -172,7 +172,7 @@ The Umbrella activity feed also stops paging at 10,000 records per request windo
 
 By default Breeze stores only **blocked** and **redirected** queries. Those are the events it acts on: threat alerts, the events list, and device context. **Allowed** queries are usually about 99% of a provider's log (around a million rows a day for a busy tenant), and your provider already keeps them in its own reporting, so Breeze does not store them unless you ask it to.
 
-To store allowed queries for an integration, open **DNS Security → Integrations**, click the **Stored data** button (the clock icon) on its row, and turn on **Store allowed traffic**. Or call the API:
+To store allowed queries for an integration, open **Security → DNS Security → Integrations**, click the **Stored data** button (the clock icon) on its row, and turn on **Store allowed traffic**. Or call the API:
 
 ```bash
 PATCH /dns-security/integrations/:id
@@ -195,6 +195,8 @@ How each provider handles it:
 
 When no active integration in scope stores allowed traffic, `GET /dns-security/stats` returns `"allowedTraffic": "none"` with `allowedQueries` and `blockedRate` set to `null`, and the Overview tab shows **Not stored** instead of a zero. When only some integrations store it, the response says `"some"` and the counts are partial. The `get_dns_security` AI tool reports the same field with a short note.
 
+If the Overview tab cannot load the query counts or the top blocked domains, it names the part that failed, offers **Retry** and shows a dash for each number it could not read.
+
 The coverage follows the integrations' current setting, not the history of the rows in the window. After you turn **Store allowed traffic** off, allowed rows that are still stored no longer appear in the totals, which show **Not stored**. After you turn it on, the allowed count covers only the time since then.
 
 #### Removing allowed queries stored before this change
@@ -216,7 +218,7 @@ Add `AND integration_id = '<integration id>'` to the inner query to limit it to 
 
 A nightly job (22:18 UTC) deletes security events and daily statistics (aggregations) older than each integration's `config.retentionDays`. When an integration has no `retentionDays`, the deployment default applies: 90 days, or the value of `DNS_SECURITY_RETENTION_DAYS_DEFAULT`. Values are clamped to 1–365.
 
-To change the window on an existing integration, open **DNS Security → Integrations** and use the clock button on the integration's row, or call the API:
+To change the window on an existing integration, open **Security → DNS Security → Integrations** and use the clock button on the integration's row, or call the API:
 
 ```bash
 PATCH /dns-security/integrations/:id
@@ -469,7 +471,7 @@ Besides integrating with a provider's API, Breeze can install a vendor's DNS fil
 The client binaries are vendor GitHub release assets, pinned in Breeze by version and sha256. The agent verifies the sha256 when it downloads the file. Both packages need agent **0.125.0** or newer.
 
 <Steps>
-1. **Add the package to your catalog.** Go to **Software → Catalog → Built-in packages** and choose **Add to catalog** on the package's row. The package then leaves that list and appears as a card in your catalog, marked **Built-in**, with its required variable and uninstall command on the card's details. This needs full partner access (organization access "all"), the `devices.execute` permission and MFA. Organization-scoped users do not see the **Built-in packages** list; a partner adds the package.
+1. **Add the package to your catalog.** Go to **Fleet → Software → Catalog → Built-in packages** and choose **Add to catalog** on the package's row. The package then leaves that list and appears as a card in your catalog, marked **Built-in**, with its required variable and uninstall command on the card's details. This needs full partner access (organization access "all"), the `devices.execute` permission and MFA. Organization-scoped users do not see the **Built-in packages** list; a partner adds the package.
 2. **Set the tenant variable per organization.** Under **Settings → Variables**, set `controld_provisioning_code` (Control D) or `nextdns_profile_id` (NextDNS) to your `<provisioning-code>` or `<profile-id>`. These variables are non-secret by design, and secret variables are rejected.
 3. **Deploy.** Use a software deployment, or a partner-wide software policy with an allowlist rule so the client is installed and kept in place across organizations.
 </Steps>

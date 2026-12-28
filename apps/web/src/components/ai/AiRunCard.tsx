@@ -609,9 +609,10 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
         walked away needs to know the result exists and where it lives, rather
         than assuming the conversation simply never answered. `deliveredLive`
         is the SSE state, so this note never appears for a run the technician
-        watched land.
+        watched land. A card with a `pollPath` (the ticket panel) has no
+        conversation and no run-page link, so it carries no such note (#13384).
       */}
-      {runIsTerminal && !deliveredLive && (
+      {!pollPath && runIsTerminal && !deliveredLive && (
         <p data-testid="ai-run-card-offline-notice" className="mt-2 text-xs text-muted-foreground">
           {t('aiRunCard.resultOnRunPage')}
         </p>

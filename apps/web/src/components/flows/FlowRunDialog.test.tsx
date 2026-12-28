@@ -125,7 +125,7 @@ describe('FlowRunDialog', () => {
     render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={vi.fn()} />);
     await user.click(screen.getByTestId('flow-run-submit'));
     const el = await screen.findByTestId('flow-run-error-code-MFA_REQUIRED');
-    expect(el.textContent).toBe('Multi-factor authentication is required');
+    expect(el.textContent).toBe('Multi-factor authentication is required. Sign out and sign in again with your second factor.');
   });
 
   it('clears a previous code error on the next attempt', async () => {

@@ -414,7 +414,29 @@ describe('POST /configuration-policies/:id/copy on real Postgres (#12309, #11776
     const before = await read(sourceId);
     const after = await read(sameCopy.policyId);
     expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
-    for (const featureType of Object.keys(before)) expect(after[featureType], featureType).toEqual(before[featureType]);
+    // A copy is a new link, so its automation items get new keys (#9900 A1a): the copy starts its own
+    // run history. Everything else in the item is carried as it was.
+    const itemKeys = (link: { inlineSettings: unknown }) =>
+      ((link.inlineSettings as { items: Array<{ itemKey?: unknown }> }).items).map((item) => item.itemKey);
+    const withoutItemKeys = (link: { featurePolicyId: unknown; inlineSettings: unknown }) => ({
+      ...link,
+      inlineSettings: {
+        ...(link.inlineSettings as Record<string, unknown>),
+        items: (link.inlineSettings as { items: Array<Record<string, unknown>> }).items.map(({ itemKey: _key, ...item }) => item),
+      },
+    });
+    const sourceKeys = itemKeys(before.automation!);
+    const copyKeys = itemKeys(after.automation!);
+    expect(sourceKeys).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    expect(copyKeys).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    expect(copyKeys[0]).not.toBe(sourceKeys[0]);
+    for (const featureType of Object.keys(before)) {
+      if (featureType === 'automation') {
+        expect(withoutItemKeys(after[featureType]!), featureType).toEqual(withoutItemKeys(before[featureType]!));
+      } else {
+        expect(after[featureType], featureType).toEqual(before[featureType]);
+      }
+    }
 
     // Another organization: org A's script and Microsoft 365 tenant cannot be used there.
     const body = { name: 'Everything (Birch)', ownerScope: 'organization', orgId: f.orgB.id };

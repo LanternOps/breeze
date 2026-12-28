@@ -23,7 +23,15 @@ vi.mock('react-i18next', () => ({
 }));
 // "updated Xs ago" style strings are the spec's allowlisted exception.
 vi.mock('@/lib/formatTime', () => ({ formatTimeAgo: () => 'ago' }));
+vi.mock('@/lib/dateTimeFormat', async (orig) => ({
+  ...(await orig<typeof import('@/lib/dateTimeFormat')>()),
+  formatRelativeTime: () => 'ago',
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (fn: (s: { organizations: Array<{ id: string; name: string }> }) => unknown) =>
+    fn({ organizations: [{ id: 'org-x', name: 'Org X' }] }),
+}));
 
 const viewerRef = vi.hoisted(() => ({
   current: {
@@ -46,6 +54,8 @@ import KpiStrip from './KpiStrip';
 import PatchComplianceCard from './PatchComplianceCard';
 import SecurityPostureCard from './SecurityPostureCard';
 import VulnerabilitiesCard from './VulnerabilitiesCard';
+import DashboardGroupsCard from './DashboardGroupsCard';
+import type { DashboardGroup } from '@breeze/shared';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type {
   AlertRow,
@@ -71,7 +81,8 @@ const devices: DeviceStats = {
   logShippingFailingCount: 0,
 };
 const alertsSummary: AlertsSummary = {
-  bySeverity: { critical: 1, high: 2, medium: 4, low: 0, info: 0 },
+  bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 1, high: 2, medium: 4, low: 0, info: 0 },
   byStatus: { active: 7, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
   total: 7,
 };
@@ -126,6 +137,31 @@ const alertRows: AlertRow[] = [
   },
 ];
 
+const dashboardGroups: DashboardGroup[] = [
+  {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Site 2 laptops',
+    ownerScope: 'organization',
+    orgId: 'org-x',
+    siteId: null,
+    type: 'dynamic',
+    evaluation: { state: 'current', evaluatedAt: '2026-10-01T00:00:00Z', failedOrgs: 0, failedAt: null },
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    name: 'All servers',
+    ownerScope: 'partner',
+    orgId: null,
+    siteId: null,
+    type: 'static',
+    evaluation: null,
+  },
+];
+const dashboardGroupCounts: Record<string, number> = {
+  '11111111-1111-4111-8111-111111111111': 12,
+  '22222222-2222-4222-8222-222222222222': 40,
+};
+
 const noop = () => {};
 const cards: Array<[string, () => ReactElement]> = [
   [
@@ -140,15 +176,39 @@ const cards: Array<[string, () => ReactElement]> = [
       />
     ),
   ],
-  ['FleetStatusCard', () => <FleetStatusCard devices={loaded(devices)} offline={loaded(offlineRows)} />],
+  ['FleetStatusCard', () => <FleetStatusCard devices={loaded(devices)} offline={loaded(offlineRows)} alerts={loaded(alertsSummary)} />],
   ['SecurityPostureCard', () => <SecurityPostureCard security={loaded(security)} />],
   ['PatchComplianceCard', () => <PatchComplianceCard patch={loaded(patch)} />],
   ['VulnerabilitiesCard', () => <VulnerabilitiesCard vulns={loaded(vulns)} devices={loaded(devices)} />],
   [
+    'DashboardGroupsCard',
+    () => (
+      <DashboardGroupsCard
+        groups={loaded(dashboardGroups)}
+        counts={loaded(dashboardGroupCounts)}
+        currentOrgId={null}
+        onGroupsChanged={noop}
+        onRetry={noop}
+      />
+    ),
+  ],
+  [
+    'DashboardGroupsCard (one organization, others hidden)',
+    () => (
+      <DashboardGroupsCard
+        groups={loaded([...dashboardGroups, { ...dashboardGroups[0], id: '33333333-3333-4333-8333-333333333333', orgId: 'org-2' }])}
+        counts={loaded(dashboardGroupCounts)}
+        currentOrgId="org-x"
+        onGroupsChanged={noop}
+        onRetry={noop}
+      />
+    ),
+  ],
+  [
     'AlertsFeed',
     () => (
       <AlertsFeed
-        alerts={loaded(alertRows)}
+        alerts={loaded({ rows: alertRows, total: 41 })}
         summary={loaded(alertsSummary)}
         devices={loaded(devices)}
         showOrg

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   Package,
@@ -6,6 +6,7 @@ import {
   Rocket,
   Plus,
   Trash2,
+  Pencil,
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -15,16 +16,21 @@ import { useHashState } from "@/lib/useHashState";
 import { Dialog } from "../shared/Dialog";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { FilterSelect } from "../shared/FilterSelect";
+import { ListPager } from "../shared/list/ListPager";
+import { useKnownTotal } from "../shared/list/useKnownTotal";
+import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from "../shared/states";
 import DeploymentWizard from "./DeploymentWizard";
 import DeploymentList from "./DeploymentList";
+import DeploymentSummaryCards from "./DeploymentSummaryCards";
 import DeploymentProgress from "./DeploymentProgress";
+import FleetRequestView from "./fleetDeployment/FleetRequestView";
 import SoftwareVersionManager from "./SoftwareVersionManager";
 import AddPackageModal, { type CreatedPackage } from "./AddPackageModal";
+import EditPackageDialog, { isWebAddress } from "./EditPackageDialog";
 import {
   isIntegrationProvider,
   type IntegrationProvider,
 } from "./providerBranding";
-import { asList } from '@/lib/asList';
 import { useEdrReadiness } from "./useEdrReadiness";
 import BuiltinPackageDetail from "./BuiltinPackageDetail";
 import KeyedBuiltinDetail from "./KeyedBuiltinDetail";
@@ -39,6 +45,17 @@ import { useDefaultOwnerScope } from "../../hooks/useDefaultOwnerScope";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { replaceUrl } from '../../lib/replaceUrl';
+import { usePermissions } from "../../lib/permissions";
+import { parseDeployHash, takeSelection, type HandoffSelection } from "../../lib/selectionHandoff";
+import type { DeviceListQuery, ListPageSize } from "@breeze/shared";
+import { deviceActionFor } from "../devices/list/deviceActions";
+import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
+import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
+import { DEPLOYMENT_LIST_TAB, deploymentHash, fleetRequestHash, parseDeploymentsTarget, type DeploymentTarget } from "./deploymentLinks";
+import { showToast } from "../shared/Toast";
+import { applyOrgSwitch, consumeSwitchToast } from "../../lib/orgSwitch";
+import { useOrgStore } from "../../stores/orgStore";
+import type { MatchingResolution } from "../shared/list/types";
 type SoftwareItem = {
   id: string;
   /** Owning org for an org-scoped (non-built-in) package; unset for partner-scoped built-ins. */
@@ -47,7 +64,12 @@ type SoftwareItem = {
   vendor: string;
   category: string;
   description: string;
+  websiteUrl: string;
+  iconUrl: string;
+  isManaged: boolean;
   createdAt: string;
+  /** Belongs to an integration, also one that this page has no name for. */
+  ofIntegration: boolean;
   /** Set for built-in integration packages (e.g. Huntress, SentinelOne). */
   integrationProvider?: IntegrationProvider;
   /** #6958: set for Breeze-pinned built-ins (e.g. 'controld_windows'); immutable outside system scope. */
@@ -82,12 +104,27 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
 /**
  * Hash grammar for /software (URL state lives in the hash per repo convention):
  *   (empty) | #catalog     → Catalog tab (default)
- *   #deployments           → Deployments tab: summary cards + deployment list
- *   #deployment=<id>       → Deployments tab: a single deployment's progress
+ *   #deployments[&status=…][&type=…][&from=…][&to=…][&page=…]
+ *                          → Deployments tab: summary cards + deployment list, with
+ *                            the list's filters and page (`deploymentLinks.ts`)
+ *   #deployment=<id>[&org=<orgId>][&fleet-request=<id>]
+ *                          → Deployments tab: a single deployment's progress
+ *                            (`deploymentLinks.ts`); Back goes to the fleet
+ *                            request it was opened from
+ *   #fleet-request=<id>    → Deployments tab: one fleet request, per organization (#13183)
+ *   #deploy=@<nonce>       → consumed on arrival (#13852): the device list's
+ *                            selection, stored by `lib/selectionHandoff.ts`.
+ *                            Ticked ids open the deploy wizard with those
+ *                            devices pre-selected; "all matching" is resolved
+ *                            through /devices/query/targets and confirmed
+ *                            first. The hash is cleared via replaceState and
+ *                            the stored selection deleted.
  *   #deploy=<id>,<id>,...  → consumed on arrival (#2866): opens the deploy
  *                            wizard with those devices pre-selected, then the
- *                            hash is cleared via replaceState so a refresh
- *                            doesn't re-open the wizard.
+ *                            hash is cleared the same way (links written
+ *                            before the reference form; up to 200 ids).
+ *   #deploy=<id>&org=<org> → the same, from a device's record: switches the
+ *                            header to the device's organization first.
  *   #versions=<catalogId>  → consumed once the catalog has loaded (#6960):
  *                            opens that package on its Versions tab (the
  *                            Security Agents "upload the SentinelOne MSI" deep
@@ -95,29 +132,18 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  */
 type CatalogView =
   | { tab: "catalog"; source?: SourceFilter }
-  | { tab: "deployments"; deploymentId?: string };
+  | ({ tab: "deployments" } & Partial<DeploymentTarget>);
 
 /**
- * Where a library entry's install comes from, derived from fields the catalog
- * list already returns: winget / Homebrew from `methodKinds`, an uploaded or
- * URL-hosted installer from `versionCount`. An entry can have several.
- * Hash form: `#catalog&source=winget` (also accepted bare: `#source=winget`).
+ * Where a library entry's install comes from (`source` of GET /software/catalog):
+ * winget / Homebrew, or an uploaded or URL-hosted installer. An entry can have
+ * several. Hash form: `#catalog&source=winget` (also accepted bare: `#source=winget`).
  */
 const SOURCE_FILTERS = ["winget", "brew", "installer"] as const;
 type SourceFilter = (typeof SOURCE_FILTERS)[number];
 
 const isSourceFilter = (v: string): v is SourceFilter =>
   (SOURCE_FILTERS as readonly string[]).includes(v);
-
-function itemSources(item: SoftwareItem): Set<SourceFilter> {
-  const sources = new Set<SourceFilter>();
-  for (const kind of item.methodKinds ?? []) {
-    if (kind === "winget") sources.add("winget");
-    else if (kind.startsWith("homebrew")) sources.add("brew");
-  }
-  if ((item.versionCount ?? 0) > 0) sources.add("installer");
-  return sources;
-}
 
 const SOURCE_LABEL_KEYS: Record<SourceFilter, string> = {
   winget: "policies:software.softwareCatalog.sourceWinget",
@@ -135,20 +161,11 @@ function parseCatalogView(hash: string): CatalogView | undefined {
       ? { tab: "catalog", source }
       : { tab: "catalog" };
   }
-  if (hash === "deployments") return { tab: "deployments" };
-  if (hash.startsWith("deployment=")) {
-    const id = hash.slice("deployment=".length);
-    if (id) return { tab: "deployments", deploymentId: id };
-  }
+  if (tokens[0] === DEPLOYMENT_LIST_TAB) return { tab: "deployments" };
+  const target = parseDeploymentsTarget(hash);
+  if (target) return { tab: "deployments", ...target };
   return undefined;
 }
-/** Shape of GET /software/deployments/summary → data. */
-type DeploymentSummary = {
-  active: number;
-  scheduled: number;
-  completedLast7d: number;
-  failedLast7d: number;
-};
 const categoryStyles: Record<string, string> = {
   browser: "bg-blue-500/20 text-blue-700 border-blue-500/40",
   utility: "bg-amber-500/20 text-amber-700 border-amber-500/40",
@@ -165,9 +182,13 @@ function toSoftwareItem(item: Record<string, unknown>): SoftwareItem {
     orgId: item.orgId ? String(item.orgId) : undefined,
     name: String(item.name ?? ""),
     vendor: String(item.vendor ?? ""),
-    category: String(item.category ?? "utility"),
+    category: String(item.category ?? ""),
     description: String(item.description ?? ""),
+    websiteUrl: String(item.websiteUrl ?? ""),
+    iconUrl: String(item.iconUrl ?? ""),
+    isManaged: item.isManaged === true,
     createdAt: String(item.createdAt ?? ""),
+    ofIntegration: Boolean(item.integrationProvider),
     integrationProvider:
       item.integrationProvider === "huntress" ||
       item.integrationProvider === "sentinelone"
@@ -188,11 +209,45 @@ function toSoftwareItem(item: Record<string, unknown>): SoftwareItem {
   };
 }
 
+/** What an edit can change, taken from the saved row. */
+function editedFields(row: Record<string, unknown>) {
+  const { name, vendor, category, description, websiteUrl, iconUrl, isManaged } = toSoftwareItem(row);
+  return { name, vendor, category, description, websiteUrl, iconUrl, isManaged };
+}
+
+const SEARCH_DEBOUNCE_MS = 300;
+const LIBRARY_PAGE_SIZE: ListPageSize = 50;
+/** GET /software/catalog gives at most 100 rows. */
+const LIBRARY_PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
+/**
+ * What the page needs to know of the whole library, whatever page is on
+ * screen: the packages of the integrations, and every category.
+ */
+const LIBRARY_FACTS_URL = "/software/catalog?integrationsOnly=true&includeCategories=true&limit=100";
+
+type LibraryAnswer = { items: SoftwareItem[]; total: number; categories: string[] };
+
+async function readLibrary(url: string): Promise<LibraryAnswer> {
+  const body = await readBody<{ data?: unknown; pagination?: { total?: unknown }; categories?: unknown }>(
+    await fetchWithAuth(url),
+  );
+  if (!Array.isArray(body?.data)) throw new Error("software catalog: malformed response");
+  return {
+    items: body.data.map((item) => toSoftwareItem(item as Record<string, unknown>)),
+    total: Number(body.pagination?.total ?? body.data.length),
+    categories: Array.isArray(body.categories) ? body.categories.map(String) : [],
+  };
+}
+
 export default function SoftwareCatalog() {
   useTranslation("policies");
   useTranslation("policies");
+  const { t: tDevices } = useTranslation("devices");
+  const { can, permissions } = usePermissions();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const [query, setQuery] = useState("");
+  // The search that was sent: the typed text once typing pauses.
+  const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [selectedSoftware, setSelectedSoftware] = useState<SoftwareItem | null>(
     null,
@@ -202,7 +257,9 @@ export default function SoftwareCatalog() {
   const { isPartnerScope } = useDefaultOwnerScope();
   const [builtinRows, setBuiltinRows] = useState<BuiltinPackageRow[]>([]);
   const [showDeployWizard, setShowDeployWizard] = useState(false);
-  const [deployCatalogId, setDeployCatalogId] = useState<string | undefined>();
+  // The package whose Deploy was pressed, with its name as it was then: the
+  // list may show other packages by the time the wizard asks.
+  const [deployPackage, setDeployPackage] = useState<{ id: string; name: string } | undefined>();
   // Devices carried over from a device-list bulk selection (#2866); seeds the
   // wizard's target step when the modal was opened via #deploy=<ids>.
   const [deployDeviceIds, setDeployDeviceIds] = useState<
@@ -210,14 +267,6 @@ export default function SoftwareCatalog() {
   >();
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailTab, setDetailTab] = useState<"details" | "versions">("details");
-  const [catalogItems, setCatalogItems] = useState<SoftwareItem[]>([]);
-  // True once a catalog load returned every row. The built-in panel offers
-  // "connect Huntress" only for a provider known to be absent from the catalog,
-  // and the list endpoint pages (50 by default): on a truncated page the
-  // provider's package may simply not have been loaded.
-  const [catalogComplete, setCatalogComplete] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState<SoftwareItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   // Catalog vs. Deployments tab (+ selected deployment), driven by the URL
@@ -226,28 +275,39 @@ export default function SoftwareCatalog() {
     { tab: "catalog" },
     parseCatalogView,
   );
-  const [summary, setSummary] = useState<DeploymentSummary | null>(null);
-  const openDeploy = (catalogId?: string) => {
-    setDeployCatalogId(catalogId);
+  const openDeploy = (item?: SoftwareItem) => {
+    setDeployPackage(item && { id: item.id, name: item.name });
     setDeployDeviceIds(undefined);
     setShowDeployWizard(true);
   };
   const closeDeployWizard = () => {
     setShowDeployWizard(false);
-    setDeployCatalogId(undefined);
+    setDeployPackage(undefined);
     setDeployDeviceIds(undefined);
   };
   const selectTab = (next: "catalog" | "deployments") => {
     if (typeof window !== "undefined") window.location.hash = next;
     setView(next === "catalog" ? { tab: "catalog" } : { tab: "deployments" });
   };
-  const openDeploymentDetail = (id: string) => {
-    if (typeof window !== "undefined")
-      window.location.hash = `deployment=${id}`;
-    setView({ tab: "deployments", deploymentId: id });
+  // The list as it was left, with its filters and page: Back returns to it.
+  const listHash = useRef<string>(DEPLOYMENT_LIST_TAB);
+  const keepListHash = () => {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash.split("&")[0] === DEPLOYMENT_LIST_TAB) listHash.current = hash;
+  };
+  const openDeploymentDetail = (id: string, orgId?: string, fleetRequestId?: string) => {
+    const target = { deploymentId: id, orgId, fleetRequestId };
+    keepListHash();
+    if (typeof window !== "undefined") window.location.hash = deploymentHash(target);
+    setView({ tab: "deployments", ...target });
+  };
+  const openFleetRequest = (requestId: string) => {
+    keepListHash();
+    if (typeof window !== "undefined") window.location.hash = fleetRequestHash(requestId);
+    setView({ tab: "deployments", fleetRequestId: requestId });
   };
   const backToDeployments = () => {
-    if (typeof window !== "undefined") window.location.hash = "deployments";
+    if (typeof window !== "undefined") window.location.hash = listHash.current;
     setView({ tab: "deployments" });
   };
   // "View deployment" from the wizard's success card: close the modal and jump
@@ -256,32 +316,202 @@ export default function SoftwareCatalog() {
     closeDeployWizard();
     openDeploymentDetail(id);
   };
-  // #2866: consume a #deploy=<id>,<id>,... hash (bulk selection carried over
-  // from the devices pages) — open the wizard with those devices pre-selected,
-  // then clear the hash so a refresh doesn't re-open it.
+  const handleViewFleetRequest = (requestId: string) => {
+    closeDeployWizard();
+    openFleetRequest(requestId);
+  };
+  // The registry's Deploy software (#13852): the confirm's label and limits.
+  // The server checks the deploy itself; this page refuses a handed-over
+  // selection up front only once the account's permissions are known and do
+  // not include deploying, so a slow permissions read never drops it.
+  const deployAction = useMemo(
+    () => deviceActionFor("deploy-software", { t: tDevices, can: () => true }),
+    [tDevices],
+  );
+  const deployPermitted =
+    permissions === undefined || deviceActionFor("deploy-software", { t: tDevices, can }) !== null;
+  const openDeployForDevices = (ids: string[]) => {
+    setDeployPackage(undefined); // no package preselected — user picks first
+    setDeployDeviceIds(ids);
+    setShowDeployWizard(true);
+  };
+  // Devices of a link that names their organization, until the header stands on it.
+  const [orgDeploy, setOrgDeploy] = useState<{ ids: string[]; orgId: string } | null>(null);
+  // An "all matching" selection handed over by the device list, to resolve.
+  const [matchingHandoff, setMatchingHandoff] = useState<Extract<
+    HandoffSelection<DeviceListQuery>,
+    { mode: "matching" }
+  > | null>(null);
+  // Its resolution for deploy-software, waiting for the user's confirm.
+  const [matchingDeploy, setMatchingDeploy] = useState<MatchingResolution | null>(null);
+  // #2866 / #13852: consume a #deploy= hash (a selection carried over from
+  // the devices pages) and clear it so a refresh doesn't re-open the wizard.
   useEffect(() => {
     const consumeDeployHash = () => {
-      const raw = window.location.hash.replace(/^#/, "");
-      if (!raw.startsWith("deploy=")) return;
-      const ids = raw
-        .slice("deploy=".length)
-        .split(",")
-        .filter(Boolean);
+      if (!window.location.hash.replace(/^#/, "").startsWith("deploy=")) return;
+      const target = parseDeployHash(window.location.hash);
+      if (target?.kind === "ids" && target.orgId) {
+        setOrgDeploy({ ids: target.ids, orgId: target.orgId });
+        return;
+      }
       replaceUrl(window.location.pathname + window.location.search);
-      if (ids.length === 0) return;
-      setDeployCatalogId(undefined); // no package preselected — user picks first
-      setDeployDeviceIds(ids);
-      setShowDeployWizard(true);
+      if (!target) return;
+      if (target.kind === "ids") {
+        openDeployForDevices(target.ids);
+        return;
+      }
+      const selection = takeSelection<DeviceListQuery>(target.nonce);
+      if (!selection) {
+        showToast({ type: "warning", message: i18n.t("devices:deviceListV2.deploy.selectionGone") });
+        return;
+      }
+      if (selection.mode === "ids") {
+        if (selection.ids.length > 0) openDeployForDevices(selection.ids);
+        else showToast({ type: "warning", message: i18n.t("devices:deviceListV2.deploy.selectionGone") });
+        return;
+      }
+      setMatchingHandoff(selection);
     };
     consumeDeployHash();
     window.addEventListener("hashchange", consumeDeployHash);
     return () => window.removeEventListener("hashchange", consumeDeployHash);
   }, []);
+  // Resolve a handed-over "all matching" selection on the server, for
+  // deploy-software. A newer hand-off, or leaving the page, drops an older answer.
+  const resolveSeq = useRef(0);
+  useEffect(() => () => {
+    resolveSeq.current += 1;
+  }, []);
+  useEffect(() => {
+    if (!matchingHandoff) return;
+    setMatchingHandoff(null);
+    if (!deployPermitted || !deployAction) {
+      showToast({ type: "error", message: i18n.t("devices:deviceListV2.deploy.unavailable") });
+      return;
+    }
+    const seq = ++resolveSeq.current;
+    void resolveMatchingTargets(matchingHandoff.query, matchingHandoff.excluded, "deploy-software").then(
+      (resolution) => {
+        if (seq === resolveSeq.current) setMatchingDeploy(resolution);
+      },
+      (err: unknown) => {
+        console.error("[software] resolving the device selection for deploy failed", err);
+        if (seq !== resolveSeq.current) return;
+        showToast({
+          type: "error",
+          message:
+            err instanceof Error && err.message
+              ? err.message
+              : i18n.t("devices:deviceListV2.matching.requestFailed"),
+        });
+      },
+    );
+  }, [matchingHandoff, deployPermitted, deployAction]);
+  const sourceFilter = view.tab === "catalog" ? view.source : undefined;
+  useEffect(() => {
+    const typed = query.trim();
+    if (typed === search) return undefined;
+    const timer = setTimeout(() => setSearch(typed), typed ? SEARCH_DEBOUNCE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [query, search]);
+  const filters = {
+    ...(search ? { search } : {}),
+    ...(category !== "all" ? { category } : {}),
+    ...(sourceFilter ? { source: sourceFilter } : {}),
+  };
+  const [pageSize, setPageSize] = useState(LIBRARY_PAGE_SIZE);
+  // The page belongs to its filters: with others the list starts at page 1.
+  const pageKey = JSON.stringify([filters, pageSize]);
+  const [chosenPage, setChosenPage] = useState({ key: pageKey, page: 1 });
+  const page = chosenPage.key === pageKey ? chosenPage.page : 1;
+  const library = useRead(
+    `/software/catalog?${new URLSearchParams({ page: String(page), limit: String(pageSize), ...filters })}`,
+    readLibrary,
+  );
+  // The pager stays while a page is read and after that failed.
+  const libraryTotal = useKnownTotal(JSON.stringify(filters), library.data?.total ?? null);
+  const facts = useRead(LIBRARY_FACTS_URL, readLibrary);
+  const { reload: reloadLibrary } = library;
+  const { reload: reloadFacts } = facts;
+  const rereadLibrary = useCallback(() => {
+    reloadLibrary();
+    reloadFacts();
+  }, [reloadLibrary, reloadFacts]);
+  // Gone for the server; not shown until the list is read again.
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(new Set());
+  // Saved edits, shown over the list that was read before them until it is read again.
+  const [edits, setEdits] = useState<{ over: LibraryAnswer | null; byId: Record<string, ReturnType<typeof editedFields>> }>({
+    over: null,
+    byId: {},
+  });
+  const items = useMemo(
+    () => library.data?.items
+      .filter((item) => !deletedIds.has(item.id))
+      .map((item) => (edits.over === library.data && edits.byId[item.id] ? { ...item, ...edits.byId[item.id] } : item)) ?? null,
+    [library.data, deletedIds, edits],
+  );
+  const headerOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  const orgListSettled = useOrgStore((s) => s.organizationsLoaded || s.error !== null);
+  // The wizard reads and deploys in the header's organization, so a link that
+  // names the devices' own moves the header there first and says so.
+  useEffect(() => {
+    if (!orgDeploy) return;
+    const { ids, orgId } = orgDeploy;
+    const clearHash = () => replaceUrl(window.location.pathname + window.location.search);
+    if (orgId === headerOrgId) {
+      setOrgDeploy(null);
+      clearHash();
+      openDeployForDevices(ids);
+      return;
+    }
+    if (!orgListSettled) return; // can't tell yet whether the user can open that organization
+    setOrgDeploy(null);
+    const target = organizations.find((org) => org.id === orgId);
+    if (!target) {
+      clearHash();
+      showToast({ type: "warning", message: i18n.t("common:layout.org.toast.linkedOrgUnavailable") });
+      return;
+    }
+    // "Switch and stay": this address with its hash, so the page is not left.
+    const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    applyOrgSwitch(target.id, i18n.t("common:layout.org.toast.switched", { name: target.name }), here)
+      .catch((err: unknown) => {
+        // The header moved before the failure, so the wizard still works for the right organization.
+        consumeSwitchToast();
+        console.error("[software] organization switch for a deploy link failed", err);
+      })
+      .finally(() => {
+        clearHash();
+        rereadLibrary();
+        openDeployForDevices(ids);
+      });
+  }, [orgDeploy, headerOrgId, organizations, orgListSettled, rereadLibrary]);
+  const [editing, setEditing] = useState<SoftwareItem | null>(null);
+  // For the deploy wizard, which holds a list of its own.
+  const [changedPackage, setChangedPackage] = useState<{ id: string; name: string; vendor: string } | undefined>();
+  const canWrite = can("devices", "write");
+  const canDeploy = can("devices", "execute");
+  const editable = (item: SoftwareItem) =>
+    !item.ofIntegration && !isBuiltinItem(item) && canWrite;
+  // The server refuses it as well; only an explicit `false` blocks here.
+  const partnerWideBlocked = (item: SoftwareItem) => !item.orgId && canManagePartnerWide === false;
+  const handleEdited = (id: string, row: Record<string, unknown>) => {
+    const fields = editedFields(row);
+    const over = library.data;
+    setEdits((prev) => ({ over, byId: { ...(prev.over === over ? prev.byId : {}), [id]: fields } }));
+    setSelectedSoftware((prev) => (prev?.id === id ? { ...prev, ...fields } : prev));
+    setDeployPackage((prev) => (prev?.id === id ? { id, name: fields.name } : prev));
+    setChangedPackage({ id, name: fields.name, vendor: fields.vendor });
+    setEditing(null);
+    rereadLibrary();
+  };
+  const librarySettled = library.data !== null || library.error !== null;
   // #6960: consume #versions=<catalogId> once the catalog is loaded — open that
   // package on its Versions tab (an unknown id opens nothing), then clear the
   // hash so a refresh doesn't re-open it.
   useEffect(() => {
-    if (loading) return;
+    if (!librarySettled) return;
     const consumeVersionsHash = () => {
       const raw = window.location.hash.replace(/^#/, "");
       if (!raw.startsWith("versions=")) return;
@@ -291,7 +521,7 @@ export default function SoftwareCatalog() {
         setDetailTab("versions");
         setSelectedSoftware(item);
       };
-      const loaded = catalogItems.find((candidate) => candidate.id === id);
+      const loaded = items?.find((candidate) => candidate.id === id);
       if (loaded) {
         open(loaded);
         return;
@@ -315,82 +545,12 @@ export default function SoftwareCatalog() {
     consumeVersionsHash();
     window.addEventListener("hashchange", consumeVersionsHash);
     return () => window.removeEventListener("hashchange", consumeVersionsHash);
-  }, [loading, catalogItems]);
-  // Summary cards for the Deployments tab. Re-runs whenever the list view
-  // becomes active again (e.g. returning from a deployment's detail), so the
-  // counts stay fresh without a manual refresh control.
-  const deploymentsListActive =
-    view.tab === "deployments" && !view.deploymentId;
-  useEffect(() => {
-    if (!deploymentsListActive) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const response = await fetchWithAuth("/software/deployments/summary");
-        if (!response.ok) return;
-        const payload = await response.json();
-        const data = (payload?.data ?? payload) as Record<
-          string,
-          unknown
-        > | null;
-        if (cancelled || !data) return;
-        setSummary({
-          active: Number(data.active ?? 0),
-          scheduled: Number(data.scheduled ?? 0),
-          completedLast7d: Number(data.completedLast7d ?? 0),
-          failedLast7d: Number(data.failedLast7d ?? 0),
-        });
-      } catch {
-        // Non-fatal read: the cards simply don't render; the list below still
-        // loads (and surfaces its own errors).
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [deploymentsListActive]);
-  const fetchCatalog = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth("/software/catalog");
-      if (!response.ok)
-        throw new Error(
-          i18n.t(
-            "policies:software.softwareCatalog.failedToFetchSoftwareCatalog",
-          ),
-        );
-      const payload = await response.json();
-      const data = asList(payload);
-      if (Array.isArray(data)) {
-        setCatalogItems(data.map(toSoftwareItem));
-        const total = (payload as { pagination?: { total?: unknown } } | null)
-          ?.pagination?.total;
-        setCatalogComplete(typeof total !== "number" || total <= data.length);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load catalog");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    fetchCatalog();
-  }, [fetchCatalog]);
-  const categories = useMemo(() => {
-    const unique = new Set(catalogItems.map((item) => item.category));
-    return Array.from(unique);
-  }, [catalogItems]);
-  // Offer only sources that exist in the library; a hash-selected source with
-  // no entries stays selectable so the user can see why the list is empty.
-  const sourceFilter = view.tab === "catalog" ? view.source : undefined;
-  const availableSources = useMemo(() => {
-    const present = new Set<SourceFilter>();
-    for (const item of catalogItems)
-      for (const s of itemSources(item)) present.add(s);
-    if (sourceFilter) present.add(sourceFilter);
-    return SOURCE_FILTERS.filter((s) => present.has(s));
-  }, [catalogItems, sourceFilter]);
+  }, [librarySettled, items]);
+  // A chosen category stays on offer, so that the user can see why the list is empty.
+  const categories = useMemo(
+    () => Array.from(new Set([...(facts.data?.categories ?? []), ...(category === "all" ? [] : [category])])),
+    [facts.data, category],
+  );
   const selectSource = (next: string) => {
     const source = isSourceFilter(next) ? next : undefined;
     if (typeof window !== "undefined")
@@ -398,52 +558,46 @@ export default function SoftwareCatalog() {
     setView({ tab: "catalog", source });
   };
 
-  const filteredSoftware = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return catalogItems.filter((item) => {
-      const matchesQuery =
-        normalizedQuery.length === 0 ||
-        item.name.toLowerCase().includes(normalizedQuery) ||
-        item.vendor.toLowerCase().includes(normalizedQuery);
-      const matchesCategory =
-        category === "all" ? true : item.category === category;
-      const matchesSource = !sourceFilter || itemSources(item).has(sourceFilter);
-      return matchesQuery && matchesCategory && matchesSource;
-    });
-  }, [query, category, sourceFilter, catalogItems]);
+  const clearFilters = () => {
+    setQuery("");
+    setSearch("");
+    setCategory("all");
+    if (sourceFilter) selectSource("all");
+  };
   // Built-in EDR readiness: one fetch per present provider (there's one
   // integration per partner), shared by the cards and the detail panel.
+  const integrationItems = useMemo(
+    () => [...(facts.data?.items ?? []), ...(items ?? []), ...(selectedSoftware ? [selectedSoftware] : [])],
+    [facts.data, items, selectedSoftware],
+  );
   const builtinProviders = useMemo(
     () =>
       Array.from(
         new Set(
-          catalogItems
+          integrationItems
             .map((i) => i.integrationProvider)
             .filter(isIntegrationProvider),
         ),
       ),
-    [catalogItems],
+    [integrationItems],
   );
+  // The built-in panel offers "connect Huntress" only for a provider known to
+  // be absent from the library.
+  const integrationsKnown = facts.data !== null && facts.data.total <= facts.data.items.length;
   const s1VersionCount = useMemo(
     () =>
-      catalogItems.find((i) => i.integrationProvider === "sentinelone")
+      integrationItems.find((i) => i.integrationProvider === "sentinelone")
         ?.versionCount ?? 0,
-    [catalogItems],
+    [integrationItems],
   );
   const readinessMap = useEdrReadiness(builtinProviders, { s1VersionCount });
   const handleCreated = (pkg: CreatedPackage) => {
-    setCatalogItems((prev) => [
-      {
-        id: pkg.id,
-        name: pkg.name,
-        vendor: pkg.vendor,
-        category: pkg.category,
-        description: pkg.description,
-        createdAt: pkg.createdAt,
-        versionCount: pkg.versionCount,
-      },
-      ...prev,
-    ]);
+    // The package has its place in the order of the names, often on another
+    // page: search for it, so that it is on screen.
+    clearFilters();
+    setQuery(pkg.name);
+    setSearch(pkg.name.trim());
+    rereadLibrary();
     setShowAddModal(false);
   };
   const handleDeletePackage = async (item: SoftwareItem) => {
@@ -463,7 +617,8 @@ export default function SoftwareCatalog() {
         ),
         successMessage: `Deleted "${item.name}"`,
       });
-      setCatalogItems((prev) => prev.filter((i) => i.id !== item.id));
+      setDeletedIds((prev) => new Set(prev).add(item.id));
+      rereadLibrary();
       setConfirmDelete(null);
       setSelectedSoftware((prev) => (prev?.id === item.id ? null : prev));
     } catch (err) {
@@ -475,20 +630,6 @@ export default function SoftwareCatalog() {
       setDeleting(false);
     }
   };
-  // Only the Catalog tab depends on the catalog fetch — a deep link to
-  // #deployments must render immediately, not wait behind it.
-  if (loading && view.tab === "catalog") {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {i18n.t("policies:software.softwareCatalog.loadingSoftwareCatalog")}
-          </p>
-        </div>
-      </div>
-    );
-  }
   const tabs: {
     key: "catalog" | "deployments";
     label: string;
@@ -505,30 +646,6 @@ export default function SoftwareCatalog() {
       icon: Rocket,
     },
   ];
-  const summaryCards = summary
-    ? [
-        {
-          key: "active",
-          label: i18n.t("policies:software.deploymentList.inProgress"),
-          value: summary.active,
-        },
-        {
-          key: "scheduled",
-          label: i18n.t("policies:software.deploymentList.scheduled"),
-          value: summary.scheduled,
-        },
-        {
-          key: "completed-7d",
-          label: i18n.t("policies:software.softwareCatalog.summaryCompleted7d"),
-          value: summary.completedLast7d,
-        },
-        {
-          key: "failed-7d",
-          label: i18n.t("policies:software.softwareCatalog.summaryFailed7d"),
-          value: summary.failedLast7d,
-        },
-      ]
-    : [];
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -549,6 +666,7 @@ export default function SoftwareCatalog() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {canWrite && (
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
@@ -557,6 +675,8 @@ export default function SoftwareCatalog() {
             <Plus className="h-4 w-4" />
             {i18n.t("policies:software.softwareCatalog.addPackage")}
           </button>
+          )}
+          {canDeploy && (
           <button
             type="button"
             onClick={() => openDeploy(undefined)}
@@ -565,6 +685,7 @@ export default function SoftwareCatalog() {
             <Rocket className="h-4 w-4" />
             {i18n.t("policies:software.softwareCatalog.bulkDeploy")}
           </button>
+          )}
         </div>
       </div>
 
@@ -593,45 +714,26 @@ export default function SoftwareCatalog() {
         (view.deploymentId ? (
           <DeploymentProgress
             deploymentId={view.deploymentId}
+            orgId={view.orgId}
+            canDeploy={canDeploy}
+            onBack={() => (view.fleetRequestId ? openFleetRequest(view.fleetRequestId) : backToDeployments())}
+          />
+        ) : view.fleetRequestId ? (
+          <FleetRequestView
+            requestId={view.fleetRequestId}
             onBack={backToDeployments}
+            onSelectDeployment={(id, orgId) => openDeploymentDetail(id, orgId, view.fleetRequestId)}
           />
         ) : (
           <div className="space-y-6">
-            {summaryCards.length > 0 && (
-              <div
-                className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-                data-testid="deployment-summary-cards"
-              >
-                {summaryCards.map((card) => (
-                  <div
-                    key={card.key}
-                    data-testid={`deployment-summary-${card.key}`}
-                    className="rounded-lg border bg-card p-4 shadow-xs"
-                  >
-                    <p className="text-xs font-medium uppercase text-muted-foreground">
-                      {card.label}
-                    </p>
-                    <p className="mt-1 text-2xl font-semibold">{card.value}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-            <DeploymentList onSelectDeployment={openDeploymentDetail} />
+            <DeploymentSummaryCards />
+            <DeploymentList
+              onSelectDeployment={openDeploymentDetail}
+              onSelectFleetRequest={openFleetRequest}
+              canDeploy={canDeploy}
+            />
           </div>
         ))}
-
-      {view.tab === "catalog" && error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-          <button
-            type="button"
-            onClick={() => setError(undefined)}
-            className="ml-2 underline"
-          >
-            {i18n.t("policies:software.softwareCatalog.dismiss")}
-          </button>
-        </div>
-      )}
 
       {view.tab === "catalog" && (
       <>
@@ -645,6 +747,7 @@ export default function SoftwareCatalog() {
             )}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            aria-label={i18n.t("policies:software.softwareCatalog.searchSoftwareVendor")}
             className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -672,7 +775,7 @@ export default function SoftwareCatalog() {
           <option value="all">
             {i18n.t("policies:software.softwareCatalog.allSources")}
           </option>
-          {availableSources.map((s) => (
+          {SOURCE_FILTERS.map((s) => (
             <option key={s} value={s}>
               {i18n.t(/* i18n-dynamic */ SOURCE_LABEL_KEYS[s])}
             </option>
@@ -680,22 +783,45 @@ export default function SoftwareCatalog() {
         </FilterSelect>
       </div>
 
-      {filteredSoftware.length === 0 && !loading ? (
-        <div className="rounded-lg border bg-card p-12 text-center">
-          <Package className="mx-auto h-12 w-12 text-muted-foreground/50" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {catalogItems.length === 0
-              ? i18n.t(
-                  "policies:software.softwareCatalog.noSoftwarePackagesYetAddOneTo",
-                )
-              : i18n.t(
-                  "policies:software.softwareCatalog.noPackagesMatchYourSearch",
-                )}
-          </p>
+      {facts.error && (
+        <ErrorState
+          size="sm"
+          title={i18n.t("policies:software.softwareCatalog.categoriesNotLoaded")}
+          onRetry={facts.reload}
+          testId="software-library-categories-error"
+        />
+      )}
+
+      <StateRegion label={i18n.t("policies:software.softwareCatalog.softwareLibrary")}>
+      {library.error ? (
+        <ErrorState
+          title={i18n.t("policies:software.softwareCatalog.failedToFetchSoftwareCatalog")}
+          message={library.error.message}
+          onRetry={library.reload}
+          testId="software-library-error"
+        />
+      ) : !items || !library.data ? (
+        <LoadingState
+          layout="cards"
+          rows={6}
+          label={i18n.t("policies:software.softwareCatalog.loadingSoftwareCatalog")}
+          testId="software-library-loading"
+        />
+      ) : library.data.total === 0 ? (
+        <div className="rounded-lg border bg-card">
+          {Object.keys(filters).length > 0 ? (
+            <NoMatchState object={i18n.t('common:stateParts.objects.packages')} onClearFilters={clearFilters} testId="software-library-no-match" />
+          ) : (
+            <EmptyState
+              icon={<Package className="h-8 w-8" aria-hidden="true" />}
+              title={i18n.t("policies:software.softwareCatalog.noSoftwarePackagesYetAddOneTo")}
+              testId="software-library-empty"
+            />
+          )}
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {filteredSoftware.map((item) => (
+          {items.map((item) => (
             <div
               key={item.id}
               data-testid={`catalog-card-${item.id}`}
@@ -800,6 +926,23 @@ export default function SoftwareCatalog() {
                 ) : (
                   <span />
                 )}
+                <div className="flex shrink-0 items-center gap-2">
+                {editable(item) && !partnerWideBlocked(item) && (
+                  <button
+                    type="button"
+                    aria-label={i18n.t("policies:software.editPackageDialog.editNamed", { name: item.name })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setEditing(item);
+                    }}
+                    // The card opens the record on Enter and Space.
+                    onKeyDown={(event) => event.stopPropagation()}
+                    className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
+                  >
+                    {i18n.t("common:actions.edit")}
+                  </button>
+                )}
+                {canDeploy && (
                 <button
                   type="button"
                   disabled={needsInstallerUpload(item)}
@@ -816,27 +959,43 @@ export default function SoftwareCatalog() {
                   }
                   onClick={(event) => {
                     event.stopPropagation();
-                    openDeploy(item.id);
+                    openDeploy(item);
                   }}
                   className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {i18n.t("policies:software.softwareCatalog.deploy")}
                 </button>
+                )}
+                </div>
               </div>
             </div>
           ))}
         </div>
+      )}
+      </StateRegion>
+      {libraryTotal !== null && (libraryTotal > pageSize || page > 1 || pageSize !== LIBRARY_PAGE_SIZE) && (
+        <ListPager
+          page={page}
+          pageSize={pageSize}
+          pageSizes={LIBRARY_PAGE_SIZES}
+          total={libraryTotal}
+          pageRowCount={library.data?.items.length ?? 0}
+          busy={library.data === null && !library.error}
+          onPageChange={(next) => setChosenPage({ key: pageKey, page: next })}
+          onPageSizeChange={setPageSize}
+          testId="software-library-pager"
+        />
       )}
 
       {/* Built-ins still on offer sit below the partner's own packages, so
           they never push the library down as it grows. */}
       {isPartnerScope && (
         <BuiltinPackagesPanel
-          providersInCatalog={catalogComplete ? builtinProviders : undefined}
+          // Its route asks for both.
+          canAdd={canWrite && canDeploy}
+          providersInCatalog={integrationsKnown ? builtinProviders : undefined}
           onPackagesLoaded={setBuiltinRows}
-          onProvisioned={() => {
-            void fetchCatalog();
-          }}
+          onProvisioned={rereadLibrary}
         />
       )}
       </>
@@ -946,22 +1105,20 @@ export default function SoftwareCatalog() {
                 <BuiltinPackageDetail
                   provider={selectedSoftware.integrationProvider}
                   readiness={readinessMap[selectedSoftware.integrationProvider]}
-                  onDeploy={() => {
-                    const id = selectedSoftware.id;
+                  onDeploy={canDeploy ? () => {
                     setSelectedSoftware(null);
-                    openDeploy(id);
-                  }}
+                    openDeploy(selectedSoftware);
+                  } : undefined}
                 />
               ) : selectedSoftware.builtinPackageKey ? (
                 <KeyedBuiltinDetail
                   row={builtinRows.find(
                     (row) => row.key === selectedSoftware.builtinPackageKey,
                   )}
-                  onDeploy={() => {
-                    const id = selectedSoftware.id;
+                  onDeploy={canDeploy ? () => {
                     setSelectedSoftware(null);
-                    openDeploy(id);
-                  }}
+                    openDeploy(selectedSoftware);
+                  } : undefined}
                 />
               ) : (
                 <div>
@@ -970,7 +1127,35 @@ export default function SoftwareCatalog() {
                       {selectedSoftware.description}
                     </div>
                   )}
-                  <div className="mt-5 flex items-center justify-between">
+                  {isWebAddress(selectedSoftware.websiteUrl) && (
+                    <a
+                      href={selectedSoftware.websiteUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      data-testid="package-website"
+                      className="mt-3 inline-block break-all text-sm text-primary hover:underline"
+                    >
+                      {selectedSoftware.websiteUrl}
+                    </a>
+                  )}
+                  {editable(selectedSoftware) && partnerWideBlocked(selectedSoftware) && (
+                    <p className="mt-3 text-xs text-muted-foreground" data-testid="package-edit-blocked">
+                      {i18n.t("policies:software.softwareVersionManager.partnerWideRequiresFullAccess")}
+                    </p>
+                  )}
+                  <div className="mt-5 flex flex-wrap items-center gap-2">
+                    {editable(selectedSoftware) && !partnerWideBlocked(selectedSoftware) && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(selectedSoftware)}
+                        data-testid="package-edit"
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+                      >
+                        <Pencil className="h-4 w-4" />
+                        {i18n.t("common:actions.edit")}
+                      </button>
+                    )}
+                    {canWrite && (
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(selectedSoftware)}
@@ -979,17 +1164,19 @@ export default function SoftwareCatalog() {
                       <Trash2 className="h-4 w-4" />
                       {i18n.t("common:actions.delete")}
                     </button>
+                    )}
+                    {canDeploy && (
                     <button
                       type="button"
                       onClick={() => {
-                        const id = selectedSoftware.id;
                         setSelectedSoftware(null);
-                        openDeploy(id);
+                        openDeploy(selectedSoftware);
                       }}
-                      className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                      className="ml-auto inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                     >
                       {i18n.t("policies:software.softwareCatalog.deploy2")}
                     </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -999,6 +1186,7 @@ export default function SoftwareCatalog() {
                 catalogId={selectedSoftware.id}
                 embedded
                 builtinReadOnly={Boolean(selectedSoftware.builtinPackageKey)}
+                canWrite={canWrite}
                 ownerScope={selectedSoftware.orgId ? "organization" : "partner"}
                 canManagePartnerWide={canManagePartnerWide}
                 integrationProvider={selectedSoftware.integrationProvider}
@@ -1067,6 +1255,14 @@ export default function SoftwareCatalog() {
         onCreated={handleCreated}
       />
 
+      <EditPackageDialog
+        item={editing}
+        categories={categories}
+        onClose={() => setEditing(null)}
+        onSaved={handleEdited}
+        onStale={rereadLibrary}
+      />
+
       {showDeployWizard && (
         <Dialog
           open={showDeployWizard}
@@ -1079,7 +1275,7 @@ export default function SoftwareCatalog() {
         >
           <div className="flex items-center justify-between border-b px-6 py-4">
             <h2 id="deploy-wizard-title" className="text-lg font-semibold">
-              {deployCatalogId
+              {deployPackage
                 ? i18n.t("policies:software.softwareCatalog.deploySoftware")
                 : i18n.t(
                     "policies:software.softwareCatalog.bulkSoftwareDeployment",
@@ -1096,12 +1292,28 @@ export default function SoftwareCatalog() {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <DeploymentWizard
-              initialCatalogId={deployCatalogId}
+              initialCatalogId={deployPackage?.id}
+              initialCatalogName={deployPackage?.name}
               initialDeviceIds={deployDeviceIds}
+              changedPackage={changedPackage}
               onViewDeployment={handleViewDeployment}
+              onViewFleetRequest={handleViewFleetRequest}
             />
           </div>
         </Dialog>
+      )}
+      {matchingDeploy && deployAction && (
+        <MatchingConfirmDialog
+          action={deployAction}
+          resolution={matchingDeploy}
+          onClose={() => setMatchingDeploy(null)}
+          onConfirm={() => {
+            const ids = matchingDeploy.eligibleIds;
+            setMatchingDeploy(null);
+            openDeployForDevices(ids);
+          }}
+          testId="software-deploy-matching"
+        />
       )}
     </div>
   );

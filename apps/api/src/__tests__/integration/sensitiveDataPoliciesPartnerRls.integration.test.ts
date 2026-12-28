@@ -508,6 +508,7 @@ describe('schedulePolicyScans — partner-wide scan fan-out (#2131)', () => {
         payload: deviceCommands.payload,
         status: deviceCommands.status,
         createdBy: deviceCommands.createdBy,
+        authorizationSubject: deviceCommands.authorizationSubject,
         executedAt: deviceCommands.executedAt,
         completedAt: deviceCommands.completedAt,
         result: deviceCommands.result,
@@ -535,6 +536,9 @@ describe('schedulePolicyScans — partner-wide scan fan-out (#2131)', () => {
       },
       status: 'pending',
       createdBy: env.user.id,
+      // #5137: a scheduled scan names the policy's authority. That person did
+      // not ask for this scan, so the claim does not re-check them for it.
+      authorizationSubject: null,
       executedAt: null,
       completedAt: null,
       result: null,

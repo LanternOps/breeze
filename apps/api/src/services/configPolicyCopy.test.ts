@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   validateFeaturePolicyExists: vi.fn(),
   parentPolicyEnablesHpCmslCollection: vi.fn(),
   parentPolicyArmsOemUpdates: vi.fn(),
+  parentPolicyArmsPatchBitLocker: vi.fn(),
   parentPolicyArmsSecurityAgents: vi.fn(),
   parentPolicyCarriesPamLink: vi.fn(),
   parentPolicyRunsDeviceActingAutomation: vi.fn(),
@@ -60,6 +61,7 @@ vi.mock('./configurationPolicy', async (importOriginal) => {
     validateFeaturePolicyExists: m.validateFeaturePolicyExists,
     parentPolicyEnablesHpCmslCollection: m.parentPolicyEnablesHpCmslCollection,
     parentPolicyArmsOemUpdates: m.parentPolicyArmsOemUpdates,
+    parentPolicyArmsPatchBitLocker: m.parentPolicyArmsPatchBitLocker,
     parentPolicyArmsSecurityAgents: m.parentPolicyArmsSecurityAgents,
     parentPolicyCarriesPamLink: m.parentPolicyCarriesPamLink,
     parentPolicyRunsDeviceActingAutomation: m.parentPolicyRunsDeviceActingAutomation,
@@ -68,6 +70,21 @@ vi.mock('./configurationPolicy', async (importOriginal) => {
 });
 vi.mock('./configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: m.softwarePolicyExecutableRulesInForce,
+}));
+// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
+const { uninstalls } = vi.hoisted(() => ({
+  uninstalls: {
+    inForce: vi.fn(async (_id: string) => false),
+    policyLinks: vi.fn(async (_id: string) => false),
+    parentBrings: vi.fn(async (_id: string) => false),
+    listBrings: vi.fn(async (..._args: unknown[]) => false),
+  },
+}));
+vi.mock('./configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: uninstalls.inForce,
+  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
+  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
+  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
 }));
 vi.mock('../routes/patches/helpers', () => ({ resolvePartnerIdForOrg: m.resolvePartnerIdForOrg }));
 vi.mock('./monitors/monitorService', () => ({ getMonitorDefinition: m.getMonitorDefinition }));
@@ -174,6 +191,7 @@ beforeEach(() => {
   m.validateFeaturePolicyExists.mockResolvedValue({ valid: true });
   m.parentPolicyEnablesHpCmslCollection.mockResolvedValue(false);
   m.parentPolicyArmsOemUpdates.mockResolvedValue(false);
+  m.parentPolicyArmsPatchBitLocker.mockResolvedValue(false);
   m.parentPolicyArmsSecurityAgents.mockResolvedValue(false);
   m.parentPolicyCarriesPamLink.mockResolvedValue(false);
   m.parentPolicyRunsDeviceActingAutomation.mockResolvedValue(false);
@@ -650,6 +668,42 @@ describe('copyConfigPolicy', () => {
       expect(allowed).toMatchObject({ dryRun: false });
     });
 
+    it('a software policy that uninstalls by itself, carried or inherited from the parent, needs devices.execute, in both modes', async () => {
+      const EXECUTE = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] } as never;
+      const copy = (permissions: never, dryRun = false) => copyConfigPolicy(
+        partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun }, { permissions },
+      );
+      const carried = () => { setLinks([link('software_policy', SW)]); uninstalls.inForce.mockResolvedValue(true); };
+      const inherited = () => {
+        setLinks([]);
+        uninstalls.inForce.mockResolvedValue(false);
+        uninstalls.parentBrings.mockResolvedValue(true);
+        m.getConfigPolicy.mockImplementation(async (id: string) => {
+          if (id === SOURCE) return source({ parentPolicyId: PARENT });
+          if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+          return null;
+        });
+      };
+      try {
+        for (const arrange of [carried, inherited]) {
+          arrange();
+          for (const dryRun of [true, false]) {
+            const denied = await refusal(copy(WRITE_ONLY as never, dryRun));
+            expect(denied.status).toBe(403);
+            expect(denied.body).toMatchObject({ code: 'ARM_REMOVE_EXECUTE_DENIED' });
+          }
+          expect(m.createConfigPolicy).not.toHaveBeenCalled();
+          expect(await copy(EXECUTE)).toMatchObject({ dryRun: false });
+          m.createConfigPolicy.mockClear();
+        }
+        expect(uninstalls.inForce).toHaveBeenCalledWith(SW);
+        expect(uninstalls.parentBrings).toHaveBeenCalledWith(PARENT);
+      } finally {
+        uninstalls.inForce.mockReset().mockResolvedValue(false);
+        uninstalls.parentBrings.mockReset().mockResolvedValue(false);
+      }
+    });
+
     it('a copy that carries its own software policy link does not inherit the parent\'s, so the parent\'s rules need nothing', async () => {
       m.getConfigPolicy.mockImplementation(async (id: string) => {
         if (id === SOURCE) return source({ parentPolicyId: PARENT });
@@ -850,6 +904,62 @@ describe('copyConfigPolicy', () => {
       m.checkOemUpdatesLinkWrite.mockReturnValueOnce({ ok: false, refusal: { status: 400, body: { code: 'closed' } } });
       const closed = await copyConfigPolicy(partnerAuth(), SOURCE, { ...input, dryRun: true }, { permissions: ALL });
       expect(closed).toEqual({ dryRun: true, carried: [], dropped: [{ featureType: 'oem_updates', reason: 'settings_not_valid' }], notices: [] });
+    });
+
+    it('BitLocker suspension (#13202): a parent whose patch link has it on is gated like a create', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      m.parentPolicyArmsPatchBitLocker.mockResolvedValue(true);
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'patch_bitlocker_execute_required' });
+      expect(m.parentPolicyArmsPatchBitLocker).toHaveBeenCalledWith(PARENT);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const noMfa = await refusal(copyConfigPolicy(partnerAuth({ token: { scope: 'partner', mfa: false } }), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL }));
+      expect(noMfa.status).toBe(403);
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const allowed = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+      expect(allowed).toMatchObject({ dryRun: false, policyId: NEW_ID });
+    });
+
+    it('BitLocker suspension (#13202): a carried patch link with it on needs devices.execute, compared with the NEW parent\'s link', async () => {
+      const ON = { rebootPolicy: 'always', rebootSuspendBitLocker: true };
+      setLinks([link('patch', null, ON)]);
+      const input = { name: 'X', ownerScope: 'organization' as const, orgId: ORG_A };
+
+      for (const dryRun of [true, false]) {
+        const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { ...input, dryRun }, { permissions: WRITE_ONLY }));
+        expect(denied.status).toBe(403);
+        expect(denied.body).toMatchObject({ code: 'patch_bitlocker_execute_required' });
+      }
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      await copyConfigPolicy(partnerAuth(), SOURCE, input, { permissions: ALL });
+      expect(m.addFeatureLink.mock.calls[0]![1]).toBe('patch');
+      expect(m.addFeatureLink.mock.calls[0]![6]).toEqual({ patchBitLockerArmAuthorized: true });
+
+      // Under a new parent whose patch link already has it on, carrying it turns
+      // nothing on. (The parent door itself is left open here; the case above pins it.)
+      m.addFeatureLink.mockClear();
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source();
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [link('patch', null, ON)] };
+        return null;
+      });
+      const kept = await copyConfigPolicy(partnerAuth(), SOURCE, { ...input, parentPolicyId: PARENT }, { permissions: WRITE_ONLY });
+      expect(kept).toMatchObject({ dryRun: false, policyId: NEW_ID });
+      expect(m.addFeatureLink.mock.calls[0]![6]).toEqual({});
+
+      // A carried link with it off is never gated.
+      m.addFeatureLink.mockClear();
+      setLinks([link('patch', null, { ...ON, rebootSuspendBitLocker: false })]);
+      await copyConfigPolicy(partnerAuth(), SOURCE, input, { permissions: WRITE_ONLY });
+      expect(m.addFeatureLink.mock.calls[0]![6]).toEqual({});
     });
 
     it('security agents: a package missing from the catalog is left behind; an armed carry says so', async () => {

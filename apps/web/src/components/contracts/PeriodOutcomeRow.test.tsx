@@ -112,6 +112,23 @@ describe('PeriodOutcomeRow (#3205 W07)', () => {
     render(<table><tbody><tr><PeriodOutcomeRow contractId="c1" orgId="o1" period={period()} /></tr></tbody></table>);
     await userEvent.click(screen.getByTestId('period-outcome-toggle-p1'));
     await waitFor(() => expect(screen.getByTestId('period-outcome-error-p1')).toBeTruthy());
+    // What failed is this period's outcome, not a list of devices.
+    expect(screen.getByTestId('period-outcome-error-p1')).toHaveTextContent('Could not load the outcome of this period.');
+    expect(screen.getByTestId('period-outcome-error-p1')).not.toHaveTextContent('device list');
+  });
+
+  it('reads the outcome again on Retry, and when the period is opened again', async () => {
+    fetchSpy.mockRejectedValue(new Error('boom'));
+    render(<table><tbody><tr><PeriodOutcomeRow contractId="c1" orgId="o1" period={period()} /></tr></tbody></table>);
+    await userEvent.click(screen.getByTestId('period-outcome-toggle-p1'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await screen.findByTestId('period-outcome-error-p1');
+    await userEvent.click(screen.getByTestId('period-outcome-toggle-p1'));
+    fetchSpy.mockResolvedValue({ recorded: false, outcome: null });
+    await userEvent.click(screen.getByTestId('period-outcome-toggle-p1'));
+    expect(await screen.findByTestId('period-outcome-not-recorded-p1')).toBeTruthy();
+    expect(screen.queryByTestId('period-outcome-error-p1')).toBeNull();
   });
 
   it('preserves an unrelated hash segment already present when opening/closing', async () => {

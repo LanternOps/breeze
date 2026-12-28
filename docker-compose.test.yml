@@ -55,7 +55,9 @@ services:
     networks:
       - breeze-test-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U breeze_test -d breeze_test"]
+      # The image starts a temporary socket-only server during initialization.
+      # Wait for the TCP server the integration tests use.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U breeze_test -d breeze_test"]
       interval: 2s
       timeout: 5s
       retries: 10

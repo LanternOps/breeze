@@ -1162,7 +1162,7 @@ func normalizeDesktopKey(value any) (string, error) {
 	if key == "" {
 		return "", nil
 	}
-	key = strings.TrimSpace(key)
+	key = desktop.TrimKeyName(key)
 	if key == "" || len(key) > maxDesktopKeyBytes {
 		return "", fmt.Errorf("invalid key")
 	}

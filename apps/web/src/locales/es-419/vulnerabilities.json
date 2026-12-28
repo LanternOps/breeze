@@ -51,9 +51,9 @@
       "devices_other": "Dispositivos (hallazgos de {{count}})"
     },
     "selection": {
-      "selectAll": "Seleccionar todo",
-      "selectAllAria": "Seleccionar todos los hallazgos",
-      "deselectAllAria": "Deseleccionar todos los hallazgos",
+      "selectAll": "Seleccionar todos los abiertos",
+      "selectAllAria": "Seleccionar todos los hallazgos abiertos",
+      "deselectAllAria": "Deseleccionar todos los hallazgos abiertos",
       "selectFindingAria": "Seleccionar hallazgo en {{deviceName}}",
       "selected": "{{count}} seleccionado",
       "selected_one": "{{count}} seleccionado",
@@ -84,6 +84,43 @@
       "accepted": "aceptado",
       "mitigated": "mitigado",
       "patched": "parcheado"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "No se programó nada",
+    "scheduled_one": "{{count}} instalación programada para {{findings}}",
+    "scheduled_other": "{{count}} instalaciones programadas para {{findings}}",
+    "findings_one": "{{count}} hallazgo",
+    "findings_other": "{{count}} hallazgos",
+    "withQueued": "{{text}} ({{count}} ya en cola)",
+    "withSkipped": "{{text}}; {{count}} omitidos: {{reasons}}",
+    "installsWait": "Cada instalación espera en la pestaña Parches de su dispositivo.",
+    "openInstalls": "Abrir las instalaciones de este dispositivo",
+    "partialRemediate": "Se detuvo tras {{done}} de {{total}} hallazgos. Se programaron al menos {{scheduled}}; es posible que también algunos del lote fallido. Reintentar la selección no pone en cola una segunda instalación si ya hay una en cola.",
+    "partialAccepted": "Se detuvo tras {{done}} de {{total}} hallazgos. Se aceptaron al menos {{succeeded}}; el resto no se intentó. Vuelve a cargar la página antes de reintentar.",
+    "partialMitigated": "Se detuvo tras {{done}} de {{total}} hallazgos. Se mitigaron al menos {{succeeded}}; el resto no se intentó. Vuelve a cargar la página antes de reintentar.",
+    "accepted": "{{count}} aceptados",
+    "mitigated": "{{count}} mitigados",
+    "riskAccepted": "Riesgo aceptado",
+    "markedMitigated": "Marcado como mitigado",
+    "reopened": "Hallazgo reabierto",
+    "tooManyForTicket": "Selecciona como máximo {{limit}} hallazgos por ticket ({{count}} seleccionados). Se crea un ticket por organización, así que dividir la solicitud crearía duplicados.",
+    "ticketsCreated_one": "Ticket creado",
+    "ticketsCreated_other": "{{count}} tickets creados (uno por organización)",
+    "skipReasons": {
+      "not_found": "hallazgo no encontrado",
+      "device_not_found": "dispositivo no encontrado",
+      "site_access_denied": "sin acceso al sitio",
+      "org_access_denied": "sin acceso a la organización",
+      "not_open": "no es una vulnerabilidad abierta",
+      "no_available_patch": "sin parche disponible",
+      "patch_not_approved": "parche no aprobado",
+      "queue_failed": "no se pudo poner en cola la instalación",
+      "tenant_inactive": "la organización o el partner no está activo",
+      "restore_point_policy_failed": "no se pudo determinar la política de puntos de restauración del sistema",
+      "held_version": "versión retenida",
+      "ticket_create_failed": "no se pudo crear el ticket",
+      "unknown": "desconocido"
     }
   },
   "kevBadge": {
@@ -306,6 +343,8 @@
         "detail_one": "{{count}} hallazgo abierto clasificado como crítico",
         "detail_other": "{{count}} hallazgos abiertos calificados como críticos"
       },
+      "label": "Totales de vulnerabilidades",
+      "loadFailed": "No se pudieron cargar los totales de vulnerabilidades.",
       "kev": {
         "label": "exposición KEV",
         "detail": "{{count}} CVE explotados conocidos · {{deviceText}}",

@@ -1,432 +1,331 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  KeyRound,
-  Loader2,
-  Search,
-} from "lucide-react";
-import { formatNumber, friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
-import { fetchWithAuth } from "@/stores/auth";
+import { useCallback, useMemo, useState } from "react";
+import type { TFunction } from "i18next";
+import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
+import { CircleDashed, CircleHelp, KeyRound } from "lucide-react";
+import { formatNumber } from "@/lib/utils";
+import type { DeviceRow } from "../../lib/deviceList/types";
 import AccessDenied from "../shared/AccessDenied";
-import { FilterSelect } from "../shared/FilterSelect";
+import { ErrorState, StateRegion } from "../shared/states";
+import type { ListColumn } from "../shared/list/types";
+import PasswordPolicyDetailsDrawer from "./PasswordPolicyDetailsDrawer";
+import { passwordRuleLabel } from "./passwordPolicyLabels";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
-type PolicyCheck = {
-  rule: string;
-  key: string;
-  pass: boolean;
-  current?: string;
-  required?: string;
-};
-type PolicyDevice = {
-  deviceId: string;
-  deviceName: string;
-  os: string;
-  compliant: boolean;
-  checks: PolicyCheck[];
-  localAccounts: number;
-  adminAccounts: number;
-};
+import DeviceNotListedDrawer from "./DeviceNotListedDrawer";
+import { securityListHref } from "./securityListHref";
+import { useDeviceDetails } from "./useDeviceDetails";
+import {
+  Blank,
+  NotReported,
+  Pill,
+  SecurityDeviceList,
+  SummaryTiles,
+  osQuickFilters,
+  quickFilter,
+  securityFilterField,
+  securityReportFilterField,
+  securityStatusOf,
+  useSecuritySummary,
+  useListAccessDenied,
+} from "./securityDeviceList";
+import { NOT_REPORTED_CONDITION, percentOf, useSecurityTiles, type TileConditions } from "./securityTiles";
+
+type T = TFunction<"security">;
+
 type CommonFailure = {
   rule: string;
   count: number;
 };
-type Summary = {
-  total: number;
-  compliant: number;
-  nonCompliant: number;
-  compliancePercent: number;
-  commonFailures: CommonFailure[];
-};
-type Pagination = {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-};
+/** Preference key of the list. */
+export const PASSWORD_POLICY_LIST_ID = "security.password-policy";
+const LIST_TEST_ID = "password-policy-list";
+/** The endpoint's summary, read for the common failures panel only. */
+const FAILURES_PATH = "/security/password-policy?limit=1";
+
+function parseFailures(body: unknown): CommonFailure[] | null {
+  const summary = (body as { summary?: { commonFailures?: unknown } } | null)?.summary;
+  if (!summary) return null;
+  return Array.isArray(summary.commonFailures) ? (summary.commonFailures as CommonFailure[]) : [];
+}
+
+/** "Unknown": a report with no failed check, in which some setting was not read. */
+export const PASSWORD_UNKNOWN_CONDITION: FilterCondition = { field: "securityStatus.passwordPolicyCompliant", operator: "isNull", value: "" };
+
+/**
+ * The tiles (#13852), one counts request: the list's total and the conditions
+ * of the Compliant, Non-compliant, Unknown and Not reported quick filters,
+ * which add up to the total.
+ */
+export const PASSWORD_POLICY_TILES = {
+  total: null,
+  compliant: { field: "securityStatus.passwordPolicyCompliant", operator: "equals", value: true },
+  nonCompliant: { field: "securityStatus.passwordPolicyCompliant", operator: "equals", value: false },
+  unknown: PASSWORD_UNKNOWN_CONDITION,
+  notReported: NOT_REPORTED_CONDITION,
+} satisfies TileConditions<string>;
+
+export const PASSWORD_POLICY_DEFAULT_COLUMNS: readonly string[] = [
+  "hostname",
+  "os",
+  "passwordPolicyCompliant",
+  "localAccounts",
+  "adminAccounts",
+];
+
+/** The projection's compliance and account-count fields; "is empty" is Unknown. */
+export function passwordPolicyFilterFields(t: T): FilterFieldDefinition[] {
+  return [
+    securityFilterField("passwordPolicyCompliant", t("security:securityPasswordPolicyPage.compliance"), "nullableBoolean"),
+    securityFilterField("localAccounts", t("security:securityPasswordPolicyPage.localAccts"), "count"),
+    securityFilterField("adminAccounts", t("security:securityPasswordPolicyPage.adminAccts"), "count"),
+    securityReportFilterField(t),
+  ];
+}
+
+/** Compliance and the account counts, sorted on the server by the projection's keys. */
+export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
+  const count = (id: "localAccounts" | "adminAccounts", label: string, testPrefix: string): ListColumn<DeviceRow> => ({
+    id,
+    label,
+    sortKey: `securityStatus.${id}`,
+    card: "field",
+    align: "right",
+    testId: `device-col-${id}`,
+    exportProjection: { projection: 'securityStatus', field: id },
+    exportValue: (row) => securityStatusOf(row)?.[id] ?? null,
+    cell: (row) => {
+      const value = securityStatusOf(row)?.[id];
+      // A device with no security report has no count, never 0 (#13852).
+      if (typeof value !== "number") return <Blank testId={`${testPrefix}-${row.id}`} />;
+      return (
+        <span className="tabular-nums text-muted-foreground" data-testid={`${testPrefix}-${row.id}`}>
+          {formatNumber(value)}
+        </span>
+      );
+    },
+  });
+  return [
+    {
+      id: "passwordPolicyCompliant",
+      label: t("security:securityPasswordPolicyPage.status"),
+      sortKey: "securityStatus.passwordPolicyCompliant",
+      card: "subtitle",
+      testId: "device-col-passwordPolicyCompliant",
+      exportProjection: { projection: 'securityStatus', field: 'passwordPolicyCompliant' },
+      exportValue: (row) => {
+        const compliant = securityStatusOf(row)?.passwordPolicyCompliant;
+        return typeof compliant === "boolean" ? String(compliant) : null;
+      },
+      cell: (row) => {
+        const status = securityStatusOf(row);
+        const compliant = status?.passwordPolicyCompliant;
+        const testId = `password-compliant-${row.id}`;
+        // Without a measured failure a device is never "Non-compliant": a report
+        // with an unread setting is Unknown, no report is Not reported (#13852).
+        if (typeof compliant !== "boolean") {
+          if (!status) return <Blank testId={testId} />;
+          if (!status.reported) return <NotReported testId={testId} t={t} />;
+          return <Pill tone="slate" testId={testId}>{t("security:securityPasswordPolicyPage.unknown")}</Pill>;
+        }
+        return compliant ? (
+          <Pill tone="green" testId={testId}>{t("security:securityPasswordPolicyPage.compliant")}</Pill>
+        ) : (
+          <Pill tone="red" testId={testId}>{t("security:securityPasswordPolicyPage.nonCompliant")}</Pill>
+        );
+      },
+    },
+    count("localAccounts", t("security:securityPasswordPolicyPage.localAccts"), "password-local"),
+    count("adminAccounts", t("security:securityPasswordPolicyPage.adminAccts"), "password-admin"),
+  ];
+}
+
 export default function PasswordPolicyPage() {
   const { t } = useTranslation("security");
-  const [devices, setDevices] = useState<PolicyDevice[]>([]);
-  const [summary, setSummary] = useState<Summary>({
-    total: 0,
-    compliant: 0,
-    nonCompliant: 0,
-    compliancePercent: 0,
-    commonFailures: [],
-  });
-  const [pagination, setPagination] = useState<Pagination>({
-    page: 1,
-    limit: 50,
-    total: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [complianceFilter, setComplianceFilter] = useState("");
-  const [osFilter, setOsFilter] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const abortRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-  const fetchData = useCallback(
-    async (page = 1) => {
-      setError(undefined);
-      setErrorKind("none");
-      setLoading(true);
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        const params = new URLSearchParams({ page: String(page), limit: "50" });
-        if (debouncedSearch) params.set("search", debouncedSearch);
-        if (complianceFilter) params.set("compliance", complianceFilter);
-        if (osFilter) params.set("os", osFilter);
-        const res = await fetchWithAuth(`/security/password-policy?${params}`, {
-          signal: controller.signal,
-        });
-        // HttpError (not a bare Error) so a 403 survives the throw and the render
-        // can tell "you may not see this" from "this broke, try again" (#2472).
-        throwIfNotOk(res);
-        const json = await res.json();
-        if (!Array.isArray(json.data))
-          throw new Error(
-            t("securityPasswordPolicyPage.invalidResponseFromServer"),
-          );
-        setDevices(json.data);
-        if (json.pagination) setPagination(json.pagination);
-        if (json.summary) setSummary(json.summary);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error("[PasswordPolicyPage] fetch error:", err);
-        const kind = errorKindOf(err);
-        setErrorKind(kind);
-        // 'denied' renders AccessDenied, which supplies its own copy.
-        if (kind === "other") setError(friendlyFetchError(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [debouncedSearch, complianceFilter, osFilter],
+  const tiles = useSecurityTiles(PASSWORD_POLICY_TILES, "PasswordPolicyPage");
+  const { summary, errorKind, loading, reload: reloadTiles } = tiles;
+  // The panel is read apart from the tiles, and says its own failure.
+  const failures = useSecuritySummary(FAILURES_PATH, parseFailures, "PasswordPolicyPage.failures");
+  const reloadFailures = failures.reload;
+  const reload = useCallback(() => {
+    reloadTiles();
+    reloadFailures();
+  }, [reloadTiles, reloadFailures]);
+  const commonFailures = failures.summary ?? [];
+  const [listDenied, setListDenied] = useListAccessDenied();
+  const [listKey, setListKey] = useState(0);
+  const refresh = useCallback(() => {
+    reload();
+    setListKey((key) => key + 1);
+  }, [reload]);
+
+  const details = useDeviceDetails(t("securityPasswordPolicyPage.details"));
+  const pageActions = useMemo(() => [details.action], [details.action]);
+
+  const columns = useMemo(() => passwordPolicyColumns(t), [t]);
+  const filterFields = useMemo(() => passwordPolicyFilterFields(t), [t]);
+  const quickFilters = useMemo(
+    () => [
+      quickFilter("compliance-compliant", t("securityPasswordPolicyPage.compliant"), {
+        field: "securityStatus.passwordPolicyCompliant",
+        operator: "equals",
+        value: true,
+      }),
+      quickFilter("compliance-non-compliant", t("securityPasswordPolicyPage.nonCompliant"), {
+        field: "securityStatus.passwordPolicyCompliant",
+        operator: "equals",
+        value: false,
+      }),
+      {
+        ...quickFilter("compliance-unknown", t("securityPasswordPolicyPage.unknown"), PASSWORD_UNKNOWN_CONDITION),
+        activeLabel: t("securityPasswordPolicyPage.unknownFilterChip"),
+      },
+      ...osQuickFilters({
+        windows: t("securityPasswordPolicyPage.windows"),
+        macos: t("securityPasswordPolicyPage.macos"),
+        linux: t("securityPasswordPolicyPage.linux"),
+      }),
+    ],
+    [t],
   );
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
-  const toggleExpand = (id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-  if (loading && devices.length === 0) {
+  const header = (withRefresh: boolean) => (
+    <SecurityPageHeader
+      title={t("securityPasswordPolicyPage.passwordPolicy")}
+      subtitle={t("securityPasswordPolicyPage.passwordComplianceAcrossAllDevices")}
+      loading={withRefresh ? loading : undefined}
+      onRefresh={withRefresh ? refresh : undefined}
+    />
+  );
+
+  // A 403 is terminal for this user: stop before the summary tiles, whose zeros
+  // would tell someone who may not see the data that 0 devices are compliant. (#2472)
+  if (errorKind === "denied" || listDenied) {
     return (
       <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityPasswordPolicyPage.passwordPolicy")}
-          subtitle={t(
-            "securityPasswordPolicyPage.passwordComplianceAcrossAllDevices",
-          )}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
-  // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the summary tiles: falling through would paint the zeroed `summary`
-  // default and tell someone who may not see the data that 0 devices are
-  // compliant. Fabricated zeros are worse than an error. (#2472)
-  if (errorKind === "denied") {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityPasswordPolicyPage.passwordPolicy")}
-          subtitle={t(
-            "securityPasswordPolicyPage.passwordComplianceAcrossAllDevices",
-          )}
-        />
+        {header(false)}
         <AccessDenied testId="security-password-policy-denied" />
       </div>
     );
   }
-  // On a 500/network failure (errorKind "other") the summary is still the zeroed
-  // initial state — show an em dash instead of fabricated zeros. A genuinely
-  // empty 200 tenant keeps its real 0s. Mirrors AntivirusPage (#2485).
-  const hasData = errorKind !== "other";
-  const stat = (value: number) => (hasData ? formatNumber(value) : "—");
-  return (
-    <div className="space-y-6">
-      <SecurityPageHeader
-        title={t("securityPasswordPolicyPage.passwordPolicy")}
-        subtitle={t(
-          "securityPasswordPolicyPage.passwordComplianceAcrossAllDevices",
-        )}
-        loading={loading}
-        onRefresh={() => fetchData(pagination.page)}
-      />
 
-      <div className="grid gap-4 sm:grid-cols-4">
+  // A number that was read leads to its devices in the list below.
+  const listHref = (key: keyof typeof PASSWORD_POLICY_TILES) => (summary ? securityListHref("/security/password-policy", PASSWORD_POLICY_TILES[key]) : undefined);
+  // Until the tiles load, and after they fail, a tile shows an em dash,
+  // never a fabricated 0 (#2485).
+  const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
+  // Compliance of the devices that were measured: "Unknown" and "Not reported"
+  // stand beside it. With none measured there is no percentage to show.
+  const measured = summary ? summary.compliant + summary.nonCompliant : 0;
+  const compliancePercent = summary && measured > 0 ? percentOf(summary.compliant, measured) : null;
+  return (
+    <div className="space-y-6" data-testid="password-policy-page">
+      {header(true)}
+
+      <SummaryTiles label={t("securityPasswordPolicyPage.passwordPolicy")} read={tiles} testId="password-summary-error">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.totalDevices")}
-          value={stat(summary.total)}
+          testId="password-stat-total"
+          href={listHref("total")}
+          value={stat(summary?.total)}
         />
         <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.compliant")}
-          value={stat(summary.compliant)}
-          variant={hasData ? "success" : "default"}
+          testId="password-stat-compliant"
+          href={listHref("compliant")}
+          value={stat(summary?.compliant)}
+          variant={summary ? "success" : "default"}
         />
         <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.nonCompliant")}
-          value={stat(summary.nonCompliant)}
-          variant={hasData ? "danger" : "default"}
+          testId="password-stat-noncompliant"
+          href={listHref("nonCompliant")}
+          value={stat(summary?.nonCompliant)}
+          variant={summary ? "danger" : "default"}
+        />
+        <SecurityStatCard
+          icon={CircleHelp}
+          label={t("securityPasswordPolicyPage.unknown")}
+          testId="password-stat-unknown"
+          href={listHref("unknown")}
+          value={stat(summary?.unknown)}
+        />
+        <SecurityStatCard
+          icon={CircleDashed}
+          label={t("security:securityDeviceList.notReported")}
+          testId="password-stat-not-reported"
+          href={listHref("notReported")}
+          value={stat(summary?.notReported)}
         />
         <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.compliance")}
-          value={hasData ? `${summary.compliancePercent}%` : "—"}
-          variant={
-            hasData ? (summary.compliancePercent >= 90 ? "success" : "warning") : "default"
-          }
+          testId="password-stat-compliance"
+          value={compliancePercent !== null ? `${compliancePercent}%` : "—"}
+          variant={compliancePercent !== null ? (compliancePercent >= 90 ? "success" : "warning") : "default"}
         />
       </div>
+      </SummaryTiles>
 
-      {summary.commonFailures.length > 0 && (
+      {/* No failures: no panel. A read that failed is not that. */}
+      <StateRegion label={t("securityPasswordPolicyPage.commonFailures")} className="empty:hidden">
+      {failures.errorKind === "denied" ? (
+        <AccessDenied testId="password-common-failures-denied" message={t("securityPasswordPolicyPage.commonFailuresDenied")} />
+      ) : failures.errorKind === "other" ? (
         <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <p className="text-sm font-semibold mb-3">
-            {t("securityPasswordPolicyPage.commonFailures")}
-          </p>
+          <p className="text-sm font-semibold mb-3">{t("securityPasswordPolicyPage.commonFailures")}</p>
+          <ErrorState
+            size="sm"
+            title={t("securityPasswordPolicyPage.commonFailuresFailed")}
+            onRetry={failures.loading ? () => {} : reloadFailures}
+            testId="password-common-failures-error"
+          />
+        </div>
+      ) : commonFailures.length > 0 && (
+        <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="password-common-failures">
+          <p className="text-sm font-semibold mb-3">{t("securityPasswordPolicyPage.commonFailures")}</p>
           <div className="space-y-2">
-            {summary.commonFailures.map((f) => (
-              <div
-                key={f.rule}
-                className="flex items-center justify-between text-sm"
-              >
-                <span>{f.rule}</span>
-                <span className="font-medium text-red-600">
-                  {f.count} devices
-                </span>
+            {commonFailures.map((f) => (
+              <div key={f.rule} className="flex items-center justify-between text-sm">
+                <span>{passwordRuleLabel(f.rule, t)}</span>
+                <span className="font-medium text-destructive-ink">{t("securityPasswordPolicyPage.failingDevices", { count: f.count, countLabel: formatNumber(f.count) })}</span>
               </div>
             ))}
           </div>
         </div>
       )}
+      </StateRegion>
 
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
+      <SecurityDeviceList
+        listId={PASSWORD_POLICY_LIST_ID}
+        label={t("securityPasswordPolicyPage.passwordPolicy")}
+        columns={columns}
+        defaultColumns={PASSWORD_POLICY_DEFAULT_COLUMNS}
+        filterFields={filterFields}
+        quickFilters={quickFilters}
+        pageActions={pageActions}
+        refreshKey={listKey}
+        onDevicesChanged={reload}
+        onAccessDenied={setListDenied}
+        onRowsLoaded={details.onRowsLoaded}
+        emptyText={t("securityPasswordPolicyPage.noDevicesFound")}
+        testId={LIST_TEST_ID}
+      />
+
+      {details.row && (
+        <PasswordPolicyDetailsDrawer
+          deviceId={details.row.id}
+          deviceName={details.row.displayName || details.row.hostname}
+          checks={securityStatusOf(details.row)?.passwordPolicyChecks ?? []}
+          onClose={details.close}
+        />
       )}
-
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative w-full lg:w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            placeholder={t("securityPasswordPolicyPage.searchDevices")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-        </div>
-        <FilterSelect
-          label={t("securityPasswordPolicyPage.complianceFilterLabel")}
-          value={complianceFilter}
-          onChange={(e) => setComplianceFilter(e.target.value)}
-          className="h-10"
-        >
-          <option value="">{t("securityPasswordPolicyPage.all")}</option>
-          <option value="compliant">
-            {t("securityPasswordPolicyPage.compliant")}
-          </option>
-          <option value="non_compliant">
-            {t("securityPasswordPolicyPage.nonCompliant")}
-          </option>
-        </FilterSelect>
-        <FilterSelect
-          label={t("securityPasswordPolicyPage.osFilterLabel")}
-          value={osFilter}
-          onChange={(e) => setOsFilter(e.target.value)}
-          className="h-10"
-        >
-          <option value="">{t("securityPasswordPolicyPage.allOS")}</option>
-          <option value="windows">
-            {t("securityPasswordPolicyPage.windows")}
-          </option>
-          <option value="macos">{t("securityPasswordPolicyPage.macos")}</option>
-          <option value="linux">{t("securityPasswordPolicyPage.linux")}</option>
-        </FilterSelect>
-      </div>
-
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3 w-8" />
-              <th className="px-4 py-3">
-                {t("securityPasswordPolicyPage.device")}
-              </th>
-              <th className="px-4 py-3">
-                {t("securityPasswordPolicyPage.os")}
-              </th>
-              <th className="px-4 py-3">
-                {t("securityPasswordPolicyPage.status")}
-              </th>
-              <th className="px-4 py-3 text-center">
-                {t("securityPasswordPolicyPage.localAccts")}
-              </th>
-              <th className="px-4 py-3 text-center">
-                {t("securityPasswordPolicyPage.adminAccts")}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {devices.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={6}
-                  className="px-4 py-8 text-center text-sm text-muted-foreground"
-                >
-                  {t("securityPasswordPolicyPage.noDevicesFound")}
-                </td>
-              </tr>
-            ) : (
-              devices.map((d) => {
-                const isExpanded = expanded.has(d.deviceId);
-                return (
-                  <tr key={d.deviceId}>
-                    <td colSpan={6} className="p-0">
-                      <div
-                        className="flex cursor-pointer items-center transition hover:bg-muted/40"
-                        onClick={() => toggleExpand(d.deviceId)}
-                      >
-                        <div className="px-4 py-3 w-8">
-                          {isExpanded ? (
-                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                          )}
-                        </div>
-                        <div className="flex-1 px-4 py-3 text-sm font-medium">
-                          {d.deviceName}
-                        </div>
-                        <div className="px-4 py-3 text-sm capitalize text-muted-foreground">
-                          {d.os}
-                        </div>
-                        <div className="px-4 py-3">
-                          {d.compliant ? (
-                            <span className="inline-flex rounded-full border bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 border-emerald-500/30">
-                              {t("securityPasswordPolicyPage.compliant")}
-                            </span>
-                          ) : (
-                            <span className="inline-flex rounded-full border bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-700 border-red-500/30">
-                              {t("securityPasswordPolicyPage.nonCompliant")}
-                            </span>
-                          )}
-                        </div>
-                        <div className="px-4 py-3 text-center text-sm text-muted-foreground">
-                          {d.localAccounts}
-                        </div>
-                        <div className="px-4 py-3 text-center text-sm text-muted-foreground">
-                          {d.adminAccounts}
-                        </div>
-                      </div>
-                      {isExpanded && (
-                        <div className="border-t bg-muted/20 px-12 py-3">
-                          <table className="w-full text-sm">
-                            <thead>
-                              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                <th className="pb-2">
-                                  {t("securityPasswordPolicyPage.rule")}
-                                </th>
-                                <th className="pb-2">
-                                  {t("securityPasswordPolicyPage.result")}
-                                </th>
-                                <th className="pb-2">
-                                  {t("securityPasswordPolicyPage.current")}
-                                </th>
-                                <th className="pb-2">
-                                  {t("securityPasswordPolicyPage.required")}
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {d.checks.map((c) => (
-                                <tr key={c.key}>
-                                  <td className="py-1">{c.rule}</td>
-                                  <td className="py-1">
-                                    {c.pass ? (
-                                      <span className="text-emerald-600">
-                                        {t("securityPasswordPolicyPage.pass")}
-                                      </span>
-                                    ) : (
-                                      <span className="text-red-600">
-                                        {t("securityPasswordPolicyPage.fail")}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-1 text-muted-foreground">
-                                    {c.current ?? "-"}
-                                  </td>
-                                  <td className="py-1 text-muted-foreground">
-                                    {c.required ?? "-"}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t("securityPasswordPolicyPage.pageOf", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
-            })}
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => fetchData(pagination.page - 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityPasswordPolicyPage.previous")}
-            </button>
-            <button
-              type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => fetchData(pagination.page + 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityPasswordPolicyPage.next")}
-            </button>
-          </div>
-        </div>
+      {details.notListed && details.openId && (
+        <DeviceNotListedDrawer deviceId={details.openId} title={t("securityPasswordPolicyPage.details")} onClose={details.close} />
       )}
     </div>
   );

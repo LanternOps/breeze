@@ -375,17 +375,19 @@ describe('mergeTickets (#8972 W1, spec §3.3)', () => {
     const s = await seed();
     await getTestDb().execute(sql`
       UPDATE tickets SET status = 'pending', sla_paused_at = now() - interval '30 minutes', sla_paused_minutes = 10,
-                         sla_paused_business_minutes = 10
+                         sla_paused_business_minutes = 10,
+                         resolution_note = 'An earlier note', resolution_note_portal_visible = true
        WHERE id = ${s.src}::uuid`);
     await merge(s);
     const t = await one<Row>(sql`
       SELECT status::text, closed_at IS NOT NULL AS closed, closed_by, resolved_at IS NOT NULL AS resolved,
-             resolution_note, sla_paused_at, sla_paused_minutes, sla_paused_business_minutes,
+             resolution_note, resolution_note_portal_visible, sla_paused_at, sla_paused_minutes, sla_paused_business_minutes,
              merged_into_ticket_id, merged_at IS NOT NULL AS merged, merged_by_user_id
         FROM tickets WHERE id = ${s.src}::uuid`);
     const dstNumber = (await one<{ n: string }>(sql`SELECT internal_number AS n FROM tickets WHERE id = ${s.dst}::uuid`)).n;
     expect(t).toMatchObject({
       status: 'closed', closed: true, closed_by: s.user.id, resolved: true, resolution_note: `Merged into ${dstNumber}`,
+      resolution_note_portal_visible: false,
       sla_paused_at: null, merged_into_ticket_id: s.dst, merged: true, merged_by_user_id: s.user.id,
     });
     expect(t.sla_paused_minutes as number).toBeGreaterThanOrEqual(39);

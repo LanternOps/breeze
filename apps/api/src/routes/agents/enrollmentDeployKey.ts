@@ -113,9 +113,10 @@ import {
   DeployKeyParkedCapReachedError,
   ParkedCapReachedError,
 } from '../../services/unassignedPool/admission';
-import { disconnectAgentCredentialGeneration, publishAgentCredentialRevocation } from '../agentWs';
+import { disconnectGeneration } from '../../services/agentRouting';
 import { buildEnrollmentResponseBody } from './enrollmentResponse';
 import { issueMtlsCertForDevice } from './helpers';
+import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
 import {
   collidingDeviceColumns,
   findAuthenticatedCollider,
@@ -528,6 +529,16 @@ export async function enrollWithDeployKey(
       throw err;
     }
 
+    // #13430 — as on the org-key path (enrollment.ts): a fresh row, or an
+    // in-place re-enroll that set status back to `pending`, is evaluated
+    // against its org's dynamic groups now. Enqueue only, never awaited.
+    void requestDeviceGroupReevaluation({
+      deviceId: written.device.id,
+      orgId: pool.orgId,
+      eventType: 'device.created',
+      reason: 'device_enrolled',
+    });
+
     // Spec §10.4 / §13 decision 9: a pool-enrolled certificate lives no
     // longer than the device's parking window (measured from created_at,
     // which an in-place re-enrollment keeps). Parked renewal is refused
@@ -565,17 +576,11 @@ export async function enrollWithDeployKey(
 
   // After commit: sever the replaced install's sockets (in-place only).
   if (outcome.replacedAgentId) {
-    disconnectAgentCredentialGeneration(
+    disconnectGeneration(
       outcome.replacedAgentId,
       outcome.replacedCredentialHashes ?? [],
       'Agent credentials replaced by re-enrollment',
     );
-    if (outcome.replacedCredentialHashes?.length) {
-      void publishAgentCredentialRevocation({
-        agentId: outcome.replacedAgentId,
-        revokedTokenHashes: outcome.replacedCredentialHashes,
-      });
-    }
   }
 
   try {

@@ -265,7 +265,7 @@ describe('flow run AI tools (W04)', () => {
   });
 
   it('list_flow_runs passes the filter through', async () => {
-    vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0 });
+    vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null });
     expect(await callAs(userAuth, 'list_flow_runs', { flowId: FLOW_ID, status: 'running', limit: 5 })).toEqual({ runs: [], total: 0 });
     expect(listFlowRuns).toHaveBeenCalledWith(userAuth, { flowId: FLOW_ID, orgId: undefined, status: 'running', limit: 5 });
   });
@@ -323,7 +323,7 @@ describe('flow run AI tools (W04)', () => {
   it.each([['a site-limited user', siteLimited], ['a device-bound agent', deviceBound]])(
     'list_flow_runs for %s passes its auth to the service (summaries carry no bodies)',
     async (_label, who) => {
-      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0 });
+      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null });
       expect(await callAs(who, 'list_flow_runs', {})).toEqual({ runs: [], total: 0 });
       expect(listFlowRuns).toHaveBeenCalledWith(who, { flowId: undefined, orgId: undefined, status: undefined, limit: undefined });
     },
@@ -365,4 +365,29 @@ describe('run_flow tier (W04 Decision 11)', () => {
     expect(g.TOOL_PERMISSIONS.run_flow).toEqual({ resource: 'automations', action: 'write' });
     expect(g.TOOL_PERMISSIONS.get_flow_run).toEqual({ resource: 'automations', action: 'read' });
   }, 60_000);
+});
+
+describe('flow AI tools — document v2 (#13824)', () => {
+  beforeEach(() => { vi.stubEnv('FLOWS_ENABLED', 'true'); });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('draft_flow accepts triggers: the document reaches the save as it was sent', async () => {
+    const document = {
+      version: 2, name: 'Patch on arrival', quietPeriodMinutes: 30,
+      triggers: [{ kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' }],
+      steps: [{ id: 'a', tool: 'wait', input: { minutes: 1 } }],
+    };
+    vi.mocked(saveDraftFlow).mockReset().mockResolvedValue({ saved: true, flow: { id: FLOW_ID }, validation: { issues: [] } } as never);
+    expect(await call('draft_flow', { document })).toMatchObject({ saved: true });
+    expect(vi.mocked(saveDraftFlow).mock.calls[0]![1]).toMatchObject({ document });
+  });
+
+  it('the document schema tells the model about triggers and the quiet period', () => {
+    for (const name of ['draft_flow', 'validate_flow']) {
+      const props = tools().get(name)!.definition.input_schema.properties as Record<string, { description: string; properties: Record<string, { description: string }> }>;
+      expect(props.document!.description).toContain('version 2');
+      expect(props.document!.properties.triggers!.description).toContain("kind:'webhook'");
+      expect(props.document!.properties.quietPeriodMinutes!.description).toContain('default 60');
+    }
+  });
 });

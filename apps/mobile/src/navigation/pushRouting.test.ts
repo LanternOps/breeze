@@ -24,6 +24,20 @@ vi.mock('../services/api', () => ({ registerPushToken: vi.fn() }));
 import { resolvePushRoute, shouldHandleTap, shouldReplayResponse } from './pushRouting';
 
 describe('resolvePushRoute (#4336)', () => {
+  it('requester_reply routes with commentId and reply mode', () => {
+    const data = {
+      type: 'ticket', ticketId: 't1', reason: 'requester_reply',
+      body: 'private', text: 'private', message: 'private', preview: 'private',
+    };
+    const route = { kind: 'ticket', ticketId: 't1', composeMode: 'reply' };
+    expect(resolvePushRoute({ ...data, commentId: 'c1' })).toStrictEqual({ ...route, commentId: 'c1' });
+    expect(resolvePushRoute(data)).toStrictEqual(route);
+    expect(resolvePushRoute({ ...data, reason: 'assigned', commentId: 'c1' })).toStrictEqual({
+      kind: 'ticket', ticketId: 't1',
+    });
+    expect(resolvePushRoute({ type: 'ticket', ticketId: 't1' })).toBeNull();
+  });
+
   it('routes ticket data to TicketDetail', () => {
     expect(resolvePushRoute({ type: 'ticket', ticketId: 't-1', reason: 'assigned' })).toEqual({
       kind: 'ticket',

@@ -96,7 +96,8 @@ describe('PartnerBrandingTab — URL input', () => {
     expect(screen.getByText(/url not supported/i)).toBeInTheDocument();
   });
 
-  it('shows an error and does not call onChange for a blob URL', async () => {
+  // #13443: the refused draft reaches form state so the page's validity check blocks Save.
+  it('shows an error for a blob URL and hands the refused draft to the form', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
@@ -106,7 +107,7 @@ describe('PartnerBrandingTab — URL input', () => {
     await user.tab();
 
     expect(screen.getByText(/blob urls are temporary/i)).toBeInTheDocument();
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ logoUrl: 'blob:https://app.example.com/abc' }));
   });
 
   it('clears the error when user starts typing again', async () => {
@@ -325,14 +326,14 @@ describe('PartnerBrandingTab — low-resolution logo warning (#12041)', () => {
     expect(screen.queryByTestId('partner-branding-primary-color-error')).not.toBeInTheDocument();
   });
 
-  it('refuses an http logo URL on blur with the inline error and does not set it', async () => {
+  it('refuses an http logo URL on blur with the inline error and hands it to the form so Save is blocked (#13443)', async () => {
     const onChange = vi.fn();
     render(<PartnerBrandingTab data={{}} onChange={onChange} />);
     const input = screen.getByLabelText(/paste/i);
     fireEvent.change(input, { target: { value: 'http://insecure.example/logo.png' } });
     fireEvent.blur(input);
     expect(await screen.findByText(/URL not supported/i)).toBeInTheDocument();
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith({ logoUrl: 'http://insecure.example/logo.png' });
   });
 });
 

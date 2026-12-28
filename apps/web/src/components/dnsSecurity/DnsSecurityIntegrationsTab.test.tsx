@@ -637,7 +637,7 @@ describe('DnsSecurityIntegrationsTab', () => {
       await advance(10_000);
       await advance(20_000);
       expect(listCalls()).toBe(4);
-      expect(screen.getByRole('alert')).toHaveTextContent('Failed to load integrations (HTTP 503)');
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed to load integrations');
       expect(screen.getByText('Umbrella Prod')).toBeInTheDocument();
 
       await advance(300_000);

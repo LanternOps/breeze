@@ -15,6 +15,7 @@ import {
   Activity,
   Sparkles,
   BookOpen,
+  MessageSquareReply,
   Menu,
   LifeBuoy,
   CreditCard,
@@ -36,11 +37,14 @@ import {
 import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
+import { claimDock, releaseDock, useDockStore } from '../../stores/dockStore';
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useHelpStore } from '../../stores/helpStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '../../lib/navigation';
+import { confirmLeave, letLeaveExpire } from '../../lib/unsavedWork';
 import { useAvatarBlobUrl } from '../../lib/avatarBlobCache';
 import {
   readDensity,
@@ -113,6 +117,11 @@ export default function Header() {
   // that can only 403 for roles without it (UX only; the route re-checks).
   const { can } = usePermissions();
   const canUseAi = can('ai_sessions', 'use');
+  const replyOpen = useDockStore(s => s.active === 'ticketReply');
+  const carried = useTicketSessionStore(s => s.carried);
+  const claimed = useTicketSessionStore(s => s.claimed);
+  const unread = useTicketSessionStore(s => s.unread);
+  const pageTicketId = useTicketSessionStore(s => s.pageTicketId);
   const { isOpen: isHelpOpen, toggle: toggleHelp } = useHelpStore();
   const { isMobileMenuOpen, toggleMobileMenu } = useUiStore();
 
@@ -261,7 +270,7 @@ export default function Header() {
     return () => mq.removeEventListener('change', handler);
   }, [theme]);
 
-  const handleSignOut = async () => {
+  const signOut = async () => {
     if (user) setLogoutUser(user);
     setIsLoggingOut(true);
     setLogoutFailure(null);
@@ -352,6 +361,16 @@ export default function Header() {
       });
     }
     setIsLoggingOut(false);
+  };
+
+  const handleSignOut = async () => {
+    // Before the session ends: whoever stays with unsaved work can still save it.
+    if (!confirmLeave({ hold: true })) return;
+    try {
+      await signOut();
+    } finally {
+      letLeaveExpire();
+    }
   };
 
   // Get user initials for avatar
@@ -451,6 +470,32 @@ export default function Header() {
             <BookOpen className="h-5 w-5" />
             {isHelpOpen && (
               <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" />
+            )}
+          </button>
+        )}
+
+        {mounted && isAuthenticated && carried && (
+          <button
+            type="button"
+            data-testid="ticket-reply-toggle"
+            onClick={() => {
+              if (pageTicketId && pageTicketId !== carried.ticketId) {
+                void navigateTo('/tickets/' + encodeURIComponent(carried.ticketId));
+              } else if (replyOpen) releaseDock('ticketReply');
+              else claimDock('ticketReply');
+            }}
+            className="relative rounded-md p-2 hover:bg-muted transition-colors"
+            title={t('layout.header.ticketReply')}
+            aria-label={t('layout.header.ticketReply')}
+            aria-pressed={replyOpen}
+          >
+            <MessageSquareReply className="h-5 w-5" />
+            {claimed === carried.ticketId && (
+              <span data-testid="ticket-reply-live-dot" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-success" />
+            )}
+            {/* Both can show: a reply that arrives while live and another tool is open. */}
+            {unread > 0 && (
+              <span data-testid="ticket-reply-unread-dot" className="absolute bottom-1 right-1 h-2 w-2 rounded-full bg-primary" />
             )}
           </button>
         )}

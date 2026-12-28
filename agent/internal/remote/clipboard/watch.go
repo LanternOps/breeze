@@ -3,9 +3,13 @@ package clipboard
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/logging"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
+
+var clipboardLog = logging.L("clipboard")
 
 const defaultPollInterval = 500 * time.Millisecond
 
@@ -75,7 +79,7 @@ func (c *ClipboardSync) Watch() {
 	}
 
 	ticker := time.NewTicker(interval)
-	go func() {
+	go rtcguard.Func("clipboard watcher", func() {
 		defer ticker.Stop()
 		var st watchState
 		// The baseline is taken at once, so a copy chord in the first poll
@@ -98,7 +102,7 @@ func (c *ClipboardSync) Watch() {
 				return
 			}
 		}
-	}()
+	})()
 }
 
 // burstStep is one read of a copy chord's burst. It returns when to read
@@ -203,7 +207,7 @@ func (c *ClipboardSync) pollOnce(st *watchState) bool {
 	if err != nil {
 		// Only log when the error message changes to avoid spam.
 		if msg := err.Error(); msg != st.lastErrMsg {
-			log.Printf("[clipboard] failed to get content: %v", err)
+			clipboardLog.Warn("failed to get content", "error", msg)
 			st.lastErrMsg = msg
 		}
 		if !errors.Is(err, ErrNoSupportedFormat) {
@@ -256,7 +260,7 @@ func (c *ClipboardSync) pollOnce(st *watchState) bool {
 			return true
 		}
 		if err := c.Send(content); err != nil {
-			log.Printf("[clipboard] failed to send content: %v", err)
+			clipboardLog.Warn("failed to send content", "error", err.Error())
 			return retryLater()
 		}
 		return true
@@ -269,7 +273,7 @@ func (c *ClipboardSync) pollOnce(st *watchState) bool {
 		return false
 	}
 	if err := c.Send(content); err != nil {
-		log.Printf("[clipboard] failed to send content: %v", err)
+		clipboardLog.Warn("failed to send content", "error", err.Error())
 		return false
 	}
 	return true
@@ -295,7 +299,7 @@ func (c *ClipboardSync) sendChangeNotice(empty bool) bool {
 		return false
 	}
 	if err := c.sender.SendText(string(raw)); err != nil {
-		log.Printf("[clipboard] failed to send change notice: %v", err)
+		clipboardLog.Warn("failed to send change notice", "error", err.Error())
 		return false
 	}
 	return true

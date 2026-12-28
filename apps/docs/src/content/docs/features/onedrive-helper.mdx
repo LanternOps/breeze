@@ -14,7 +14,7 @@ OneDrive Helper is a **feature tab inside Configuration Policies** (feature key 
 ## Configure in a policy
 
 <Steps>
-1. Open **Configuration Policies**, create or edit a policy, and open the **OneDrive Helper** tab.
+1. Open **Fleet → Config Policies**, create or edit a policy, and open the **OneDrive Helper** tab.
 
 2. Set the base toggles (silent sign-in, Files On-Demand, Known Folder Move) described below.
 
@@ -68,6 +68,12 @@ Each mapped library row has:
 <Aside type="caution">
   A library with a targeting group but no group ID or group name is invalid and blocks **Save** until you fill it in. Entra (Graph) group targeting needs a group ID *or* a group name; Local / AD group targeting needs a group name.
 </Aside>
+
+### When libraries appear
+
+The agent writes a user's library entries within about a minute of that user signing in to Windows. OneDrive only acts on them once it is signed in to the work account, so the agent waits until OneDrive has been signed in for two minutes, then tells it to process the entries immediately. Libraries normally appear a few minutes after first sign-in.
+
+The agent does this once for a given set of libraries and account. A library the user cannot open in SharePoint, or one the user chose **Stop sync** on, is not retried; it stays listed under **Drift**.
 
 ---
 

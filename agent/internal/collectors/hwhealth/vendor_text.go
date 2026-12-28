@@ -29,8 +29,7 @@ func (s *cliSource) Detect(ctx context.Context) Availability {
 	if ctx.Err() != nil {
 		return Availability{}
 	}
-	path, ok := lookupTool(s.names, s.dirs)
-	return Availability{Path: path, Available: ok}
+	return lookupTool(s.names, s.dirs)
 }
 func (s *cliSource) Collect(ctx context.Context, a Availability) (Result, error) {
 	return collectCLI(ctx, s, a)
@@ -63,7 +62,11 @@ func collectCLI(ctx context.Context, s *cliSource, a Availability) (Result, erro
 				warnings = append(warnings, "empty output: "+strings.Join(args, " "))
 				continue
 			}
-			outputs = append(outputs, commandOutput{args: args, text: string(out.Stdout)})
+			// Windows builds of these tools write CRLF. The text parsers split on "\n" and anchor
+			// section headers with "$", so a trailing "\r" silently drops whole sections (omreport
+			// lost every virtual disk and battery on Windows). Normalize once, at capture.
+			text := strings.ReplaceAll(string(out.Stdout), "\r\n", "\n")
+			outputs = append(outputs, commandOutput{args: args, text: text})
 		}
 	}
 	execute(s.commands)
@@ -71,7 +74,7 @@ func collectCLI(ctx context.Context, s *cliSource, a Availability) (Result, erro
 		execute(s.expand(outputs))
 	}
 	if len(outputs) == 0 {
-		return Result{}, fmt.Errorf("%s: no usable command output", s.kind)
+		return Result{}, fmt.Errorf("%s: no usable command output: %s", s.kind, strings.Join(warnings, "; "))
 	}
 	result := s.parse(outputs)
 	result.Complete = result.Complete && complete

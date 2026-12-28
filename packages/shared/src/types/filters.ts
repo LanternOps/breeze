@@ -40,7 +40,7 @@ export type FilterOperator =
   | 'notWithinLast';
 
 /**
- * Field categories for organizing filterable attributes
+ * The device catalog's field categories. A list of another object names its own (`FilterFieldDefinition.category`).
  */
 export type FilterFieldCategory =
   | 'core'
@@ -51,7 +51,8 @@ export type FilterFieldCategory =
   | 'software'
   | 'hierarchy'
   | 'custom'
-  | 'computed';
+  | 'computed'
+  | 'patches'; // fields of the device list's `patch` projection, not in the catalog
 
 /**
  * Field data types that determine available operators
@@ -70,13 +71,30 @@ export type FilterFieldType =
  */
 export interface FilterFieldDefinition {
   key: string;
+  /**
+   * The catalog key this field stands for, when the list names it another way
+   * (`device.software.version` for `software.version`): its value editor, its
+   * starting value and its value labels are that field's.
+   */
+  baseKey?: string;
   label: string;
-  category: FilterFieldCategory;
+  /** Groups fields in a field picker: a `FilterFieldCategory`, or a name of the list's own. */
+  category: string;
+  /** The translated heading for `category`; the picker has its own for the device categories. */
+  categoryLabel?: string;
   type: FilterFieldType;
   operators: FilterOperator[];
   enumValues?: string[];
+  /** Display text per enum value, when the value is an id. */
+  enumLabels?: Record<string, string>;
   description?: string;
   computed?: boolean;
+  /**
+   * A row can have several values for the field (a script's operating systems):
+   * two choices on it are two conditions, not one choice. For a field of a
+   * list's own; the device catalog names its fields in `oneValueFields.ts`.
+   */
+  severalValues?: boolean;
 }
 
 /**
@@ -98,8 +116,10 @@ export type FilterValue =
   | Date
   | string[]
   | number[]
-  | { from: Date; to: Date } // for 'between' operator on a date/datetime field
-  | { from: number; to: number } // for 'between' operator on a number field
+  // for 'between': each end as sent (#14387). The request schema coerces
+  // nothing; the API stores a number column's ends as numbers and a date
+  // column's as the date text sent (a Date from an internal caller as its ISO text).
+  | { from: number | string | Date; to: number | string | Date }
   | { amount: number; unit: 'minutes' | 'hours' | 'days' | 'weeks' | 'months' } // for 'withinLast'
   | { name: string; version: string }; // for 'software.version'
 
@@ -146,6 +166,11 @@ export interface FilterPreviewResult {
   totalCount: number;
   devices: FilterPreviewDevice[];
   evaluatedAt: Date;
+  /** Present when the preview was asked for the owner of a target; see `DeviceTargetCount`. */
+  organizationCount?: number;
+  partial?: boolean;
+  /** Previewed as a run: the run refuses this rule and reaches no device. The fields it refuses, if that is why. */
+  runRefused?: { fields: string[] };
 }
 
 export interface FilterPreviewDevice {

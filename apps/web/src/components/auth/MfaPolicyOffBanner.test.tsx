@@ -75,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.localStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 describe('MfaPolicyOffBanner', () => {
@@ -90,6 +91,19 @@ describe('MfaPolicyOffBanner', () => {
       'href',
       '/settings/partner#security',
     );
+  });
+
+  it('on Partner settings itself, the button opens the Security tab', async () => {
+    window.history.replaceState({}, '', '/settings/partner#company');
+    fetchWithAuthMock.mockResolvedValueOnce(partnerResponse(false));
+    const heard = vi.fn();
+    window.addEventListener('hashchange', heard);
+    render(<MfaPolicyOffBanner placement="page" />);
+    // Claimed: left to the router, the address would change without a hashchange.
+    expect(fireEvent.click(await screen.findByRole('link'))).toBe(false);
+    await waitFor(() => expect(heard).toHaveBeenCalled());
+    expect(window.location.hash).toBe('#security');
+    window.removeEventListener('hashchange', heard);
   });
 
   it('renders when requireMfa is explicitly false', async () => {

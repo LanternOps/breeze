@@ -74,11 +74,11 @@ describe('ReportsList org visibility (multi-org report series W01)', () => {
   it('warns on a row whose latest scheduled run reached nobody, and only there', async () => {
     render(<ReportsList />);
 
-    const chip = await screen.findByTestId('report-no-recipients-rep-a');
+    const chip = await screen.findByTestId('report-delivery-rep-a');
     expect(chip).toHaveTextContent('No recipients');
     expect(chip).toHaveAttribute('data-delivery-status', 'no_recipients');
-    expect(screen.queryByTestId('report-no-recipients-rep-b')).toBeNull();
-    expect(screen.queryByTestId('report-no-recipients-rep-p')).toBeNull();
+    expect(screen.queryByTestId('report-delivery-rep-b')).toBeNull();
+    expect(screen.queryByTestId('report-delivery-rep-p')).toBeNull();
   });
 
   it('adds an Org column and a delivery warning to Recent Runs', async () => {

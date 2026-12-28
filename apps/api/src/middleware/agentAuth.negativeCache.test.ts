@@ -130,6 +130,15 @@ type TestContext = Context & {
 const VALID_TOKEN = 'brz_valid_token';
 const OTHER_TOKEN = 'brz_other_token';
 
+/**
+ * The device auth select ends `.limit(1).prepare(name).execute()` (#13884).
+ * The joined chain's `.limit()` returns no promise, so a lookup that skipped
+ * `.prepare` fails here instead of passing.
+ */
+function preparedLookup(rows: unknown[]) {
+  return { prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(rows) })) };
+}
+
 function buildSelectMock(result: unknown[]) {
   const terminal = {
     where: vi.fn().mockReturnValue({
@@ -138,7 +147,9 @@ function buildSelectMock(result: unknown[]) {
   };
   vi.mocked(db.select).mockReturnValue({
     from: vi.fn().mockReturnValue({
-      innerJoin: vi.fn().mockReturnValue(terminal),
+      innerJoin: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue(preparedLookup(result)) }),
+      }),
       ...terminal,
     }),
   } as any);

@@ -60,11 +60,11 @@ func RunRecoveryWithTokenContext(ctx context.Context, cfg RecoveryConfig) (*Reco
 		if result.Error == "" && runErr != nil {
 			result.Error = runErr.Error()
 		}
-		if completeErr := reportRecoveryCompletion(cfg.ServerURL, cfg.RecoveryToken, result); completeErr != nil {
+		if completeErr := reportRecoveryCompletion(ctx, cfg.ServerURL, cfg.RecoveryToken, result); completeErr != nil {
 			if runErr != nil {
 				return result, fmt.Errorf("%w; failed to report completion: %v", runErr, completeErr)
 			}
-			return result, fmt.Errorf("failed to report BMR completion: %w", completeErr)
+			return result, &CompletionReportError{Status: result.Status, Err: completeErr}
 		}
 		return result, runErr
 	}
@@ -423,39 +423,6 @@ func authenticateRecoverySessionRenewal(ctx context.Context, serverURL, token, s
 		return nil, err
 	}
 	return body, nil
-}
-
-func reportRecoveryCompletion(serverURL, token string, result *RecoveryResult) error {
-	payload, err := json.Marshal(map[string]any{
-		"token":  token,
-		"result": result,
-	})
-	if err != nil {
-		return fmt.Errorf("bmr: marshal completion request: %w", err)
-	}
-
-	req, err := http.NewRequest(http.MethodPost, buildBMRURL(serverURL, "/api/v1/backup/bmr/recover/complete"), bytes.NewReader(payload))
-	if err != nil {
-		return fmt.Errorf("bmr: create completion request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := newHTTPClient().Do(req)
-	if err != nil {
-		return fmt.Errorf("bmr: completion request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var body map[string]any
-		if err := json.NewDecoder(resp.Body).Decode(&body); err == nil {
-			if message, ok := body["error"].(string); ok && message != "" {
-				return fmt.Errorf("bmr: completion failed: %s", message)
-			}
-		}
-		return fmt.Errorf("bmr: completion failed with status %d", resp.StatusCode)
-	}
-	return nil
 }
 
 func buildBMRURL(serverURL, suffix string) string {

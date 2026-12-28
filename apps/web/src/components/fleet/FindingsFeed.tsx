@@ -1,60 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Info, Loader2, RefreshCw, Sparkles, XCircle, ChevronRight } from 'lucide-react';
+import { Info, Loader2, RefreshCw, Sparkles, ChevronRight } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
-import { listFindings } from '@/services/fleetFindings';
-import type {
-  FleetFinding, FleetFindingDetail, FleetFindingKind, FleetFindingSeverity, FleetFindingStatus,
-} from '@/services/fleetFindings';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import type { FleetFinding, FleetFindingDetail } from '@/services/fleetFindings';
 import {
-  FINDING_KINDS, FINDING_SEVERITIES, KIND_LABEL_KEYS, SEVERITY_ICONS, SEVERITY_ICON_CLASSES,
+  KIND_LABEL_KEYS, SEVERITY_ICONS, SEVERITY_ICON_CLASSES,
   SEVERITY_LABEL_KEYS, STATUS_CHIP_CLASSES, STATUS_LABEL_KEYS,
 } from './findingLabels';
 import FindingDrawer from './FindingDrawer';
-import { useStableT } from '@/lib/i18n/useStableT';
+import FindingFilterBar from './FindingFilterBar';
+import DismissFindingsDialog from './DismissFindingsDialog';
+import { dismissFindings, showDismissOutcome } from './dismissFindings';
+import {
+  ACTIVE_STATUSES, RESOLVED_WINDOW, findingFilterSupports, findingHashAcrossOrgSwitch, findingIdFromHash, findingListQuery,
+  hashWithFinding, hashWithoutFinding, withoutOrganization,
+} from './findingFilterQuery';
+import { useFindingsList } from './useFindingsList';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { EmptyState } from '../shared/EmptyState';
+import ReadFailed from '../shared/ReadFailed';
+import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import { BulkBar, gateBulkAction } from '../shared/list/BulkBar';
+import type { ObjectAction } from '../shared/list/types';
+import { useListFocus } from '../shared/list/useListFocus';
+import { useListSelection } from '../shared/list/useListSelection';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { StateRegion } from '../shared/states/StateRegion';
 
-/** The three mutually exclusive status views the feed offers. `active` is the
- *  default and matches the API's own default (open + acknowledged). */
-type StatusGroup = 'active' | 'dismissed' | 'resolved';
-
-const STATUS_GROUPS: Record<StatusGroup, FleetFindingStatus[]> = {
-  active: ['open', 'acknowledged'],
-  dismissed: ['dismissed'],
-  resolved: ['resolved'],
-};
-
-const PAGE_SIZE = 50;
-
-const STATUS_GROUP_LABEL_KEYS: Record<StatusGroup, string> = {
-  active: 'longTail.fleet.FindingsFeed.status.active',
-  dismissed: 'longTail.fleet.FindingsFeed.status.dismissed',
-  resolved: 'longTail.fleet.FindingsFeed.status.resolved',
-};
-
-// ─── Hash-backed selection ──────────────────────────────────────────────
-
-/** Parses the fragment into a finding id. `undefined` means "no selection",
- *  which `useHashState` maps back to the SSR-safe default (null). */
-function parseHashId(raw: string): string | null | undefined {
-  if (!raw) return undefined;
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-}
-
-/** Drop the fragment WITHOUT leaving a bare `#` behind (assigning `hash = ''`
- *  leaves one and re-fires hashchange). */
-function clearHash(): void {
-  if (typeof window === 'undefined') return;
-  replaceUrl(window.location.pathname + window.location.search);
-}
-
-// ─── Component ──────────────────────────────────────────────────────────
+const findingId = (finding: FleetFinding): string => finding.id;
+const isDismissable = (finding: FleetFinding): boolean => ACTIVE_STATUSES.includes(finding.status);
 
 interface FindingsFeedProps {
   /** Task 10 owns the remediation picker; the drawer only raises the intent. */
@@ -63,168 +45,265 @@ interface FindingsFeedProps {
 
 export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   const { t } = useTranslation('common');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
 
-  const [findings, setFindings] = useState<FleetFinding[]>([]);
-  const [total, setTotal] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  // The list follows the organization switcher (#13852). With one organization
+  // picked there, every request names it and the filter bar offers none; on
+  // "All organizations" the filter can name one. Nothing is requested until the
+  // switcher has resolved, so a cold load never shows every organization's
+  // findings and then narrows.
+  const orgScope = useOrgScope();
+  const scopeResolved = orgScope.status !== 'loading';
+  const switcherOrgId = orgScope.scope === 'org' ? orgScope.orgId : null;
 
-  const [orgId, setOrgId] = useState<string>('');
-  const [kind, setKind] = useState<FleetFindingKind | ''>('');
-  const [severity, setSeverity] = useState<FleetFindingSeverity | ''>('');
-  const [statusGroup, setStatusGroup] = useState<StatusGroup>('active');
-  const [reloadToken, setReloadToken] = useState(0);
+  // One rule for what the bar offers and what the list is asked for.
+  const byOrganization = switcherOrgId === null;
+  const supports = useMemo(() => findingFilterSupports(t, { byOrganization }), [t, byOrganization]);
+  const filterHash = useListFilterHash({ supports });
+  const { filter, held, setFilter, clearFilters } = filterHash;
 
-  // Org options accumulate across loads: once an org filter is applied the
-  // response only carries that org, so deriving the list from the CURRENT page
-  // alone would strand the user on their own selection with no way back.
-  const [orgOptions, setOrgOptions] = useState<Array<{ id: string; name: string }>>([]);
+  // The filter's organization goes with the organizations it was chosen among;
+  // the other conditions mean the same in each. The switcher itself remounts
+  // the page and takes the hash along; this is for a change without that.
+  useEffect(() => keepHashAcrossOrgSwitch(() => findingHashAcrossOrgSwitch(window.location.hash)), []);
+  const settledScope = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!scopeResolved) return;
+    const switched = settledScope.current !== undefined && settledScope.current !== switcherOrgId;
+    settledScope.current = switcherOrgId;
+    const kept = filter && withoutOrganization(filter);
+    if (switched && kept !== filter && JSON.stringify(kept) !== JSON.stringify(filter)) setFilter(kept);
+  }, [scopeResolved, switcherOrgId, filter, setFilter]);
+
+  const view = JSON.stringify([switcherOrgId, filter, filterHash.unreadableFilter ?? null]);
+  const query = findingListQuery(held ? null : filter, switcherOrgId);
+  const list = useFindingsList({ view, query, canRead: filterHash.ready && scopeResolved && !held });
+  const { applyChanges } = list;
+  const findings = held ? null : list.rows;
+
+  // ─── The open finding ───────────────────────────────────────────────────
 
   // Hash-derived, but adopted post-mount: reading the fragment in a useState
   // initializer is an SSR hydration mismatch (#2421). useHashState also owns
-  // the `hashchange` subscription for back/forward navigation.
-  const [selectedId, setSelectedId] = useHashState<string | null>(null, parseHashId);
+  // the `hashchange` subscription for back/forward navigation. The drawer reads
+  // the finding by its id, so one that the filter leaves out opens as well.
+  const [selectedId, setSelectedId] = useHashState<string | null>(null, findingIdFromHash);
+  // The organization of the open finding, learnt from the clicked row or from
+  // the drawer's loaded detail (a hash deep link carries only the id).
+  const [selectedOrg, setSelectedOrg] = useState<{ findingId: string; orgId: string } | null>(null);
 
-  // A monotonic request id so a slow earlier fetch can't overwrite a newer one.
-  const requestSeq = useRef(0);
-
-  // Full (re)load from the top of the result set — every filter change and
-  // every reload (refresh button, retry button, a lifecycle change that moves
-  // a finding out of the active filter) goes through here, which is what
-  // resets any pages accumulated via `loadMore` below.
-  useEffect(() => {
-    const seq = ++requestSeq.current;
-    let cancelled = false;
-    setIsLoading(true);
-    setIsLoadingMore(false);
-    setError(null);
-    setLoadMoreError(null);
-
-    listFindings({
-      orgId: orgId || undefined,
-      kind: kind || undefined,
-      severity: severity || undefined,
-      statuses: STATUS_GROUPS[statusGroup],
-      limit: PAGE_SIZE,
-      offset: 0,
-    })
-      .then((result) => {
-        if (cancelled || seq !== requestSeq.current) return;
-        setFindings(result.findings);
-        setTotal(result.total);
-        setOrgOptions((prev) => mergeOrgOptions(prev, result.findings));
-      })
-      .catch((err: unknown) => {
-        if (cancelled || seq !== requestSeq.current) return;
-        // Never fall back to an empty list — "we could not load" and "the fleet
-        // is clean" are opposite messages and must not be confused.
-        setFindings([]);
-        setTotal(0);
-        setError(
-          err instanceof Error && err.message
-            ? err.message
-            : stableT('longTail.fleet.FindingsFeed.errors.loadFailed')
-        );
-      })
-      .finally(() => {
-        if (cancelled || seq !== requestSeq.current) return;
-        setIsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId, kind, severity, statusGroup, reloadToken, stableT]);
-
-  // Appends the next page onto the current list. Uses the same monotonic
-  // `requestSeq` counter as the effect above, so a slow load-more that lands
-  // after the user has already changed a filter (which bumps the counter via
-  // a fresh full load) is discarded instead of corrupting the new view.
-  const loadMore = useCallback(() => {
-    const seq = ++requestSeq.current;
-    setIsLoadingMore(true);
-    setLoadMoreError(null);
-
-    listFindings({
-      orgId: orgId || undefined,
-      kind: kind || undefined,
-      severity: severity || undefined,
-      statuses: STATUS_GROUPS[statusGroup],
-      limit: PAGE_SIZE,
-      offset: findings.length,
-    })
-      .then((result) => {
-        if (seq !== requestSeq.current) return;
-        setFindings((prev) => [...prev, ...result.findings]);
-        setTotal(result.total);
-        setOrgOptions((prev) => mergeOrgOptions(prev, result.findings));
-      })
-      .catch((err: unknown) => {
-        if (seq !== requestSeq.current) return;
-        // Keep the rows already on screen — a failed next-page fetch is not
-        // "we could not load", it just means Load more can be retried.
-        setLoadMoreError(
-          err instanceof Error && err.message
-            ? err.message
-            : t('longTail.fleet.FindingsFeed.errors.loadFailed')
-        );
-      })
-      .finally(() => {
-        if (seq !== requestSeq.current) return;
-        setIsLoadingMore(false);
-      });
-  }, [orgId, kind, severity, statusGroup, findings.length, t]);
-
-  const selectFinding = useCallback((id: string) => {
-    setSelectedId(id);
-    window.location.hash = id;
-  }, []);
+  const selectFinding = useCallback((finding: FleetFinding) => {
+    setSelectedOrg({ findingId: finding.id, orgId: finding.orgId });
+    setSelectedId(finding.id);
+    window.location.hash = hashWithFinding(window.location.hash, finding.id);
+  }, [setSelectedId]);
 
   const closeDrawer = useCallback(() => {
     setSelectedId(null);
-    clearHash();
+    replaceUrl(window.location.pathname + window.location.search + hashWithoutFinding(window.location.hash));
+  }, [setSelectedId]);
+
+  const noteLoadedFinding = useCallback((detail: FleetFindingDetail) => {
+    setSelectedOrg({ findingId: detail.id, orgId: detail.orgId });
   }, []);
 
-  const applyStatusChange = useCallback((updated: FleetFinding) => {
-    if (!STATUS_GROUPS[statusGroup].includes(updated.status)) {
-      // The finding's new status (e.g. dismissed) no longer belongs in the
-      // active filter view — refetch from the top rather than patching it in
-      // place, so the row actually leaves the list and "Showing X of Y" stays
-      // accurate instead of showing a stale chip until a manual refresh. The
-      // drawer renders off `selectedId`, not `findings`, so it keeps working
-      // through the refetch even though it may still be open on this finding.
-      setReloadToken((n) => n + 1);
-      return;
-    }
-    setFindings((prev) => prev.map((f) => (f.id === updated.id ? { ...f, ...updated } : f)));
-  }, [statusGroup]);
+  // An open finding of another organization than the switcher's closes: on a
+  // switch, and when a detail still loading at the switch turns out to be
+  // another organization's. On "All organizations" every finding belongs.
+  const selectedFindingOrgId =
+    selectedId && selectedOrg?.findingId === selectedId ? selectedOrg.orgId : null;
+  useEffect(() => {
+    if (!switcherOrgId || !selectedFindingOrgId) return;
+    if (selectedFindingOrgId !== switcherOrgId) closeDrawer();
+  }, [switcherOrgId, selectedFindingOrgId, closeDrawer]);
 
-  const selectClasses =
-    'rounded-md border bg-background px-2 py-1.5 text-sm text-foreground ' +
-    'focus:outline-none focus:ring-2 focus:ring-ring';
+  const applyStatusChange = useCallback((updated: FleetFinding) => applyChanges([updated]), [applyChanges]);
 
-  const showEmpty = !isLoading && !error && findings.length === 0;
-  const hasMore = findings.length < total;
-  // "Fleet is clean" is only true when nothing is narrowing the view — an
-  // empty result under an active org/kind/severity/status filter just means
-  // the filters exclude everything, not that the fleet has no findings.
-  const hasActiveFilters =
-    orgId !== '' || kind !== '' || severity !== '' || statusGroup !== 'active';
+  // ─── Dismissing several ─────────────────────────────────────────────────
 
-  const orgSelectOptions = useMemo(
-    () => [...orgOptions].sort((a, b) => a.name.localeCompare(b.name)),
-    [orgOptions]
+  const { can } = usePermissions();
+  // The right that the drawer's Dismiss needs. A list of closed findings has nothing to dismiss.
+  const selectable = can('devices', 'write') && query.statuses.some((s) => ACTIVE_STATUSES.includes(s));
+  const isSelectable = useCallback(
+    (finding: FleetFinding) => isDismissable(finding) || { reason: t('fleetFindingFilters.dismiss.onlyActive') },
+    [t],
   );
+  // A ticked finding that left the list, or was closed while it stays in it, is unticked.
+  const dismissableIds = useMemo(() => (findings ? new Set(findings.filter(isDismissable).map(findingId)) : undefined), [findings]);
+  const selection = useListSelection<FleetFinding>({ getRowId: findingId, isSelectable, resetKey: view, presentIds: dismissableIds });
+  // Only what is on screen, as it is now: never a row as it was when it was ticked.
+  const ticked = selectable ? (findings ?? []).filter((f) => selection.isSelected(f.id)) : [];
+
+  const [question, setQuestion] = useState<{ view: string; findings: FleetFinding[] } | null>(null);
+  const [dismissing, setDismissing] = useState(false);
+  // The question is about the findings it was asked for: it goes when the list,
+  // or one of them, is not what it was.
+  const stands = question !== null && question.view === view && selectable &&
+    question.findings.every((asked) => ticked.some((f) => f.id === asked.id && isDismissable(f)));
+  if (question && !stands && !dismissing) setQuestion(null);
+  const asked = question !== null && (stands || (dismissing && question.view === view)) ? question : null;
+
+  const dismissAction: ObjectAction<FleetFinding, unknown> = {
+    id: 'dismiss',
+    label: t('fleetFindingFilters.dismiss.action'),
+    appliesTo: isSelectable,
+    surfaces: ['bulk'],
+    matching: false,
+    run: async () => setQuestion({ view, findings: ticked.filter(isDismissable) }),
+  };
+  const tickedRows = new Map(ticked.map((f) => [f.id, { row: f, facts: null }]));
+
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('longTail.fleet.FindingsFeed.title'));
+
+  // The button that opened the question goes with the ticks: focus stays in this part of the page.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (question || !answered.current) return;
+    answered.current = false;
+    if (!document.activeElement || document.activeElement === document.body) titleRef.current?.focus();
+  }, [question]);
+
+  const dismissAsked = async (note: string) => {
+    if (!question || dismissing) return;
+    setDismissing(true);
+    try {
+      const outcome = await dismissFindings(question.findings, note, t);
+      selection.untickRows(outcome.dismissed);
+      applyChanges(outcome.dismissed, { reread: outcome.failed.length > 0 });
+      showDismissOutcome(outcome, t);
+    } finally {
+      answered.current = true;
+      setDismissing(false);
+      setQuestion(null);
+    }
+  };
+
+  // ─── What the list shows ────────────────────────────────────────────────
+
+  // One organization in scope and no filter: the list is empty for that
+  // organization only, so the title must not speak for the whole fleet.
+  const scopedOrgName = orgScope.scope === 'org' ? orgScope.org?.name : undefined;
+  let cleanTitle: string;
+  if (switcherOrgId === null) cleanTitle = t('longTail.fleet.FindingsFeed.empty.title');
+  else if (scopedOrgName) cleanTitle = t('longTail.fleet.FindingsFeed.empty.orgTitle', { name: scopedOrgName });
+  else cleanTitle = t('longTail.fleet.FindingsFeed.empty.orgTitleNameless');
+
+  const loadedState = selection.pageState(findings ?? []);
+
+  let content;
+  if (held) {
+    content = <div className="p-4"><UnreadableFilterState onClear={clearFilters} testId="findings-held" /></div>;
+  } else if (findings === null && list.error) {
+    content = (
+      <div className="p-4">
+        <LoadErrorState error={list.error} onRetry={list.reload} title={t('longTail.fleet.FindingsFeed.errors.banner')} testId="findings-error" />
+      </div>
+    );
+  } else if (findings === null) {
+    content = <LoadingState layout="rows" columns={3} testId="findings-loading" />;
+  } else if (findings.length === 0) {
+    content = (
+      <div className="p-4">
+        {filter ? (
+          <NoMatchState object={t('fleetFindingFilters.object')} onClearFilters={clearFilters} variant="plain" testId="findings-no-match" />
+        ) : (
+          <EmptyState
+            icon={<Sparkles className="h-7 w-7 text-green-600 dark:text-green-400" />}
+            title={cleanTitle}
+            description={t('longTail.fleet.FindingsFeed.empty.bodyClean')}
+            variant="plain"
+            testId="findings-empty"
+          />
+        )}
+      </div>
+    );
+  } else {
+    content = (
+      <>
+        {selectable && (
+          <div className="flex items-center gap-3 border-b px-4 py-2">
+            <label className="flex items-center gap-3 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                ref={(el) => { if (el) el.indeterminate = loadedState === 'some'; }}
+                checked={loadedState === 'all'}
+                onChange={() => selection.togglePage(findings)}
+                data-testid="findings-select-loaded"
+                className="h-4 w-4 max-sm:h-5 max-sm:w-5"
+              />
+              {t('fleetFindingFilters.selectLoaded')}
+            </label>
+          </div>
+        )}
+        {ticked.length > 0 && (
+          <BulkBar
+            selectedLabel={t('list.selection.announceSelected', { count: ticked.length, formatted: formatNumber(ticked.length) })}
+            actions={[dismissAction]}
+            gateFor={(action) => gateBulkAction(action, { mode: 'ids', rows: tickedRows })}
+            onRun={(action) => action.run({ mode: 'ids', ids: ticked.map(findingId), facts: [] })}
+            onClear={selection.clear}
+            // One run at a time: the filter can change while one is on its way.
+            unavailable={dismissing ? t('states.processing') : null}
+            testId="findings-bulk"
+          />
+        )}
+        <ul className="divide-y">
+          {findings.map((f) => (
+            <li key={f.id} data-focus-row={f.id}>
+              <FindingRow
+                finding={f}
+                onSelect={selectFinding}
+                box={selectable ? {
+                  ticked: selection.isSelected(f.id),
+                  reason: selection.selectableReason(f),
+                  onToggle: (shiftKey) => selection.toggleRow(f, { shiftKey, pageRows: findings }),
+                } : null}
+              />
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-xs text-muted-foreground">
+          <span>
+            {t('longTail.fleet.FindingsFeed.showing', {
+              shown: formatNumber(findings.length),
+              total: formatNumber(list.total),
+            })}
+            {query.statuses.every((s) => s === 'resolved') && list.total >= RESOLVED_WINDOW && (
+              <span className="block" data-testid="findings-newest-only">
+                {t('fleetFindingFilters.newestOnly', { formatted: formatNumber(RESOLVED_WINDOW) })}
+              </span>
+            )}
+          </span>
+          {findings.length < list.total && (
+            <button
+              type="button"
+              onClick={list.loadMore}
+              // Not `disabled`, which would drop focus.
+              aria-disabled={list.loadingMore || list.reading || undefined}
+              data-testid="findings-load-more"
+              className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            >
+              {list.loadingMore && <Loader2 className="h-3 w-3 animate-spin" />}
+              {t('longTail.fleet.FindingsFeed.loadMore')}
+            </button>
+          )}
+        </div>
+        {list.loadMoreError && (
+          <p role="alert" className="border-t p-3 text-xs text-destructive" data-testid="findings-load-more-error">
+            {list.loadMoreError.message ?? t('longTail.fleet.FindingsFeed.errors.loadFailed')}
+          </p>
+        )}
+      </>
+    );
+  }
 
   return (
-    <div className="rounded-lg border bg-card shadow-xs" data-testid="findings-feed">
+    <div ref={focusRoot} className="rounded-lg border bg-card shadow-xs" data-testid="findings-feed">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <h2 ref={titleRef} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold focus:outline-none">
             <Sparkles className="h-5 w-5 text-primary" />
             {t('longTail.fleet.FindingsFeed.title')}
           </h2>
@@ -234,171 +313,50 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
         </div>
         <button
           type="button"
-          onClick={() => setReloadToken((n) => n + 1)}
+          onClick={list.reload}
           data-testid="findings-refresh"
           className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted"
         >
-          <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
+          <RefreshCw className={cn('h-4 w-4', list.reading && 'animate-spin')} />
           {t('actions.refresh')}
         </button>
       </div>
 
-      {/* Filter bar */}
-      <div className="flex flex-wrap items-center gap-2 border-b p-4">
-        <select
-          value={orgId}
-          onChange={(e) => setOrgId(e.target.value)}
-          data-testid="findings-filter-org"
-          aria-label={t('longTail.fleet.FindingsFeed.filters.orgLabel')}
-          className={selectClasses}
-        >
-          <option value="">{t('longTail.fleet.FindingsFeed.filters.allOrgs')}</option>
-          {orgSelectOptions.map((org) => (
-            <option key={org.id} value={org.id}>{org.name}</option>
-          ))}
-        </select>
-
-        <select
-          value={kind}
-          onChange={(e) => setKind(e.target.value as FleetFindingKind | '')}
-          data-testid="findings-filter-kind"
-          aria-label={t('longTail.fleet.FindingsFeed.filters.kindLabel')}
-          className={selectClasses}
-        >
-          <option value="">{t('longTail.fleet.FindingsFeed.filters.allKinds')}</option>
-          {FINDING_KINDS.map((k) => (
-            <option key={k} value={k}>{t(/* i18n-dynamic */ KIND_LABEL_KEYS[k])}</option>
-          ))}
-        </select>
-
-        <select
-          value={severity}
-          onChange={(e) => setSeverity(e.target.value as FleetFindingSeverity | '')}
-          data-testid="findings-filter-severity"
-          aria-label={t('longTail.fleet.FindingsFeed.filters.severityLabel')}
-          className={selectClasses}
-        >
-          <option value="">{t('longTail.fleet.FindingsFeed.filters.allSeverities')}</option>
-          {FINDING_SEVERITIES.map((s) => (
-            <option key={s} value={s}>{t(/* i18n-dynamic */ SEVERITY_LABEL_KEYS[s])}</option>
-          ))}
-        </select>
-
-        <div
-          className="ml-auto flex items-center gap-1 rounded-md border p-0.5"
-          data-testid="findings-filter-status"
-          role="group"
-          aria-label={t('longTail.fleet.FindingsFeed.filters.statusLabel')}
-        >
-          {(Object.keys(STATUS_GROUPS) as StatusGroup[]).map((group) => (
-            <button
-              key={group}
-              type="button"
-              onClick={() => setStatusGroup(group)}
-              data-testid={`findings-status-${group}`}
-              aria-pressed={statusGroup === group}
-              className={cn(
-                'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-                statusGroup === group
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-muted'
-              )}
-            >
-              {t(/* i18n-dynamic */ STATUS_GROUP_LABEL_KEYS[group])}
-            </button>
-          ))}
-        </div>
+      {/* Stays mounted and usable whatever becomes of the list under it. */}
+      <div className="flex border-b p-4">
+        <FindingFilterBar state={filterHash} supports={supports} byOrganization={byOrganization} />
       </div>
 
-      {/* Error — shown INSTEAD of the empty state so a failure never reads as
-          "fleet is clean". The filter bar above stays mounted and usable. */}
-      {error && (
-        <div
-          className="m-4 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
-          data-testid="findings-error"
-        >
-          <div className="flex flex-wrap items-center gap-2 text-destructive">
-            <XCircle className="h-4 w-4 shrink-0" />
-            <span className="text-sm font-medium">
-              {t('longTail.fleet.FindingsFeed.errors.banner')}
-            </span>
-            <button
-              type="button"
-              onClick={() => setReloadToken((n) => n + 1)}
-              data-testid="findings-retry"
-              className="ml-auto flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1 text-xs transition-colors hover:bg-destructive/10"
-            >
-              <RefreshCw className="h-3 w-3" />
-              {t('actions.retry')}
-            </button>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">{error}</p>
-        </div>
-      )}
-
-      {isLoading && !error && (
-        <div className="flex items-center justify-center p-10" data-testid="findings-loading">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      )}
-
-      {showEmpty && (
-        <div className="flex flex-col items-center gap-2 p-10 text-center" data-testid="findings-empty">
-          {hasActiveFilters ? (
-            <Info className="h-8 w-8 text-muted-foreground" />
-          ) : (
-            <Sparkles className="h-8 w-8 text-green-600 dark:text-green-400" />
-          )}
-          <p className="text-base font-medium">
-            {t(
-              /* i18n-dynamic */ hasActiveFilters
-                ? 'longTail.fleet.FindingsFeed.empty.noMatchesTitle'
-                : 'longTail.fleet.FindingsFeed.empty.title'
-            )}
-          </p>
-          <p className="text-sm text-muted-foreground">{t('longTail.fleet.FindingsFeed.empty.body')}</p>
-        </div>
-      )}
-
-      {!isLoading && !error && findings.length > 0 && (
-        <>
-          <ul className="divide-y">
-            {findings.map((f) => (
-              <li key={f.id}>
-                <FindingRow finding={f} onSelect={selectFinding} />
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-xs text-muted-foreground">
-            <span>
-              {t('longTail.fleet.FindingsFeed.showing', {
-                shown: formatNumber(findings.length),
-                total: formatNumber(total),
-              })}
-            </span>
-            {hasMore && (
-              <button
-                type="button"
-                onClick={loadMore}
-                disabled={isLoadingMore}
-                data-testid="findings-load-more"
-                className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isLoadingMore && <Loader2 className="h-3 w-3 animate-spin" />}
-                {t('longTail.fleet.FindingsFeed.loadMore')}
-              </button>
+      <span role="status" aria-live="polite" className="sr-only">{selection.announcement}</span>
+      <StateRegion label={t('longTail.fleet.FindingsFeed.title')} className={ticked.length > 0 ? 'pb-20 sm:pb-0' : undefined}>
+        {findings !== null && list.error && (
+          <div className="p-4 pb-0">
+            {list.error.retryable ? (
+              <ReadFailed
+                variant="warning"
+                message={t('stateParts.error.refreshFailed')}
+                onRetry={list.reload}
+                testId="findings-refresh-failed"
+                retryTestId="findings-refresh-failed-retry"
+              />
+            ) : (
+              <p role="alert" data-testid="findings-refresh-failed" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning">
+                {t('stateParts.error.refreshFailed')} {list.error.message}
+              </p>
             )}
           </div>
-          {loadMoreError && (
-            <div
-              className="flex items-center gap-2 border-t p-3 text-xs text-destructive"
-              data-testid="findings-load-more-error"
-            >
-              <XCircle className="h-3 w-3 shrink-0" />
-              <span>{loadMoreError}</span>
-            </div>
-          )}
-        </>
+        )}
+        {content}
+      </StateRegion>
+
+      {asked && (
+        <DismissFindingsDialog
+          count={asked.findings.length}
+          canNote={new Set(asked.findings.map((f) => f.orgId)).size === 1}
+          running={dismissing}
+          onConfirm={(note) => void dismissAsked(note)}
+          onClose={() => setQuestion(null)}
+        />
       )}
 
       {selectedId && (
@@ -407,6 +365,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
           onClose={closeDrawer}
           onStatusChange={applyStatusChange}
           onRemediate={onRemediate}
+          onLoaded={noteLoadedFinding}
         />
       )}
     </div>
@@ -415,66 +374,71 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
 
 // ─── Sub-components ─────────────────────────────────────────────────────
 
-function FindingRow({ finding, onSelect }: {
+function FindingRow({ finding, onSelect, box }: {
   finding: FleetFinding;
-  onSelect: (id: string) => void;
+  onSelect: (finding: FleetFinding) => void;
+  /** The row's checkbox; null for a person who cannot dismiss, or a list with nothing to dismiss. */
+  box: { ticked: boolean; reason: string | null; onToggle: (shiftKey: boolean) => void } | null;
 }) {
   const { t } = useTranslation('common');
   const SeverityIcon = SEVERITY_ICONS[finding.severity] ?? Info;
 
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(finding.id)}
-      data-testid={`finding-row-${finding.id}`}
-      className="flex w-full items-start gap-3 p-4 text-left transition-colors hover:bg-muted/50"
-    >
-      <SeverityIcon
-        className={cn('mt-0.5 h-5 w-5 shrink-0', SEVERITY_ICON_CLASSES[finding.severity])}
-        aria-label={t(/* i18n-dynamic */ SEVERITY_LABEL_KEYS[finding.severity])}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-medium">{finding.title}</span>
-          <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-            {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
-          </span>
-          {finding.orgName && (
-            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
-              {finding.orgName}
-            </span>
-          )}
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <span>
-            {t('longTail.fleet.FindingsFeed.deviceCount', { count: finding.deviceCount })}
-          </span>
-          <span>{formatRelativeTime(new Date(finding.lastSeenAt))}</span>
-        </div>
-      </div>
-      <span
-        className={cn(
-          'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
-          STATUS_CHIP_CLASSES[finding.status]
-        )}
+    <div className={cn('flex items-start', box?.ticked && 'bg-primary/5')}>
+      {box && (
+        <input
+          type="checkbox"
+          checked={box.ticked}
+          disabled={box.reason !== null}
+          title={box.reason ?? undefined}
+          // Controlled: the click handler owns the toggle so shiftKey is available.
+          onChange={() => {}}
+          onClick={(event) => box.onToggle(event.shiftKey)}
+          aria-label={t('list.selection.selectRow', { name: finding.title })}
+          data-testid={`finding-select-${finding.id}`}
+          className="ml-4 mt-4.5 h-4 w-4 shrink-0 disabled:opacity-50 max-sm:h-5 max-sm:w-5"
+        />
+      )}
+      <button
+        type="button"
+        onClick={() => onSelect(finding)}
+        data-focus-first=""
+        data-testid={`finding-row-${finding.id}`}
+        className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left transition-colors hover:bg-muted/50"
       >
-        {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
-      </span>
-      <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" />
-    </button>
+        <SeverityIcon
+          className={cn('mt-0.5 h-5 w-5 shrink-0', SEVERITY_ICON_CLASSES[finding.severity])}
+          aria-label={t(/* i18n-dynamic */ SEVERITY_LABEL_KEYS[finding.severity])}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium">{finding.title}</span>
+            <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+              {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
+            </span>
+            {finding.orgName && (
+              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
+                {finding.orgName}
+              </span>
+            )}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+            <span>
+              {t('longTail.fleet.FindingsFeed.deviceCount', { count: finding.deviceCount })}
+            </span>
+            <span>{formatRelativeTime(new Date(finding.lastSeenAt))}</span>
+          </div>
+        </div>
+        <span
+          className={cn(
+            'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
+            STATUS_CHIP_CLASSES[finding.status]
+          )}
+        >
+          {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
+        </span>
+        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" />
+      </button>
+    </div>
   );
-}
-
-function mergeOrgOptions(
-  previous: Array<{ id: string; name: string }>,
-  findings: FleetFinding[]
-): Array<{ id: string; name: string }> {
-  const byId = new Map(previous.map((o) => [o.id, o]));
-  let changed = false;
-  for (const f of findings) {
-    if (!f.orgName || byId.has(f.orgId)) continue;
-    byId.set(f.orgId, { id: f.orgId, name: f.orgName });
-    changed = true;
-  }
-  return changed ? [...byId.values()] : previous;
 }

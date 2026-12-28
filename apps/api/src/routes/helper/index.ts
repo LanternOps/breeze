@@ -46,7 +46,7 @@ import { getEffectiveAiBudget } from '../../services/effectiveSettings';
 import { getRedis, rateLimiter } from '../../services';
 import { settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
 import { helperRequestRoutes } from './requests';
-import { assistRequestsAvailability } from '../../services/assistRequests/availability';
+import { assistRequestsDiscovery } from '../../services/assistRequests/availability';
 import { helperOwnedSessionConditions } from '../../services/assistRequests/access';
 import { principalRateLimitSuffix } from '../../services/helperPrincipalTokens';
 import { allowAssistPrincipal, requireAssistPrincipal } from '../../middleware/helperPrincipalAuth';
@@ -74,6 +74,7 @@ import {
   releaseUnusedAiBudgetReservation,
   reserveAiBudget,
 } from '../../services/aiBudgetReservations';
+import { aiProcessPin } from '../../middleware/aiProcessPin';
 
 const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const HELPER_RATE_LIMIT = 30;
@@ -92,6 +93,8 @@ helperRoutes.use('/requests/*', allowAssistPrincipal);
 helperRoutes.use('/config', allowAssistPrincipal);
 helperRoutes.use('*', helperAuth);
 for (const path of personalPaths) helperRoutes.use(path, requireAssistPrincipal);
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+helperRoutes.use('/chat/*', aiProcessPin());
 
 helperRoutes.route('/requests', helperRequestRoutes);
 
@@ -162,6 +165,7 @@ function helperChatPrompt(
     hostname: device.hostname, deviceId: device.id, orgId: device.orgId, permissionLevel,
     osType: device.osType, osVersion: device.osVersion, agentVersion: device.agentVersion,
     hasClientTools, partnerName: c.get('helperPromptPartnerName'), requestsAvailable,
+    support: c.get('helperPromptSupport'),
   });
 }
 
@@ -786,7 +790,10 @@ helperRoutes.get('/config', async (c) => {
   }
   const capabilities: AssistCapabilitiesWire = {
     assistant: { state: assistantState },
-    requests: { state: assistRequestsAvailability(device, partnerId, settings, c.get('helperPrincipal')) },
+    // Assist sends the device credential on /config, so this answers from the
+    // device's per-person sign-in state too; the request routes still need
+    // the per-person credential (routes/helper/requests.ts).
+    requests: { state: assistRequestsDiscovery(device, partnerId, settings, c.get('helperPrincipal')) },
     firstTab: assistFirstTab(settings),
   };
 

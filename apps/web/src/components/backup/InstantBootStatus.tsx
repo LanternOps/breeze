@@ -18,12 +18,12 @@ type InstantBootStatusRow = {
   startedAt?: string | null;
 };
 
-const statusConfig: Record<InstantBootStatusRow['status'], { label: string; className: string; icon: typeof Loader2 }> = {
-  booting: { label: 'Booting', className: 'text-primary bg-primary/10', icon: Loader2 },
-  running: { label: 'Running', className: 'text-success bg-success/10', icon: Zap },
-  completed: { label: 'Completed', className: 'text-success bg-success/10', icon: Zap },
-  failed: { label: 'Failed', className: 'text-destructive bg-destructive/10', icon: AlertCircle },
-};
+const statusConfig = {
+  booting: { labelKey: 'instantBootStatus.booting', className: 'text-primary-ink bg-primary/10', icon: Loader2 },
+  running: { labelKey: 'hypervDashboard.running', className: 'text-success-ink bg-success/10', icon: Zap },
+  completed: { labelKey: 'vaultDashboard.state.completed', className: 'text-success-ink bg-success/10', icon: Zap },
+  failed: { labelKey: 'vaultDashboard.state.failed', className: 'text-destructive-ink bg-destructive/10', icon: AlertCircle },
+} as const satisfies Record<InstantBootStatusRow['status'], { labelKey: string; className: string; icon: typeof Loader2 }>;
 
 // Instant boot is a hidden feature in the feature maturity registry: the status
 // list (and its polling) mounts only while the server previews it.
@@ -80,7 +80,7 @@ function InstantBootStatusBody() {
 
   if (error) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
         {error}
       </div>
     );
@@ -122,7 +122,7 @@ function InstantBootStatusBody() {
                 )}
               >
                 <StatusIcon className={cn('h-3.5 w-3.5', boot.status === 'booting' && 'animate-spin')} />
-                {config.label}
+                {t(/* i18n-dynamic */ config.labelKey)}
               </span>
             </div>
 

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   MAX_READONLY_EVENT_LOG_LIMIT,
   MAX_READONLY_EVENT_LOG_PAGE,
+  READONLY_DEVICE_EVENT_LOG_LEVELS,
+  READONLY_DEVICE_EVENT_LOG_QUERY_LIMIT,
 } from '../aiChatEventLogsReadOnly';
 
 /**
@@ -17,6 +19,18 @@ import {
  *     (aiNoteWrites.ts), which apply with the switch on too; in a chat the
  *     switch only changes the audit method recorded. It still decides the note
  *     for device troubleshooting runs.
+ *
+ * And, only under a SECOND consent the grantor gives on top of that switch
+ * (`eventLogs`, pinned on the grant revision as `unattendedEventLogs`):
+ *
+ *   - `execute_command` `event_logs_query`, and `browse_device_event_log`
+ *     `query` / `get_event`, on a log in `UNATTENDED_EVENT_LOGS`; and a System
+ *     or Setup query with a filter: an XPath from the same grammar, a level, a
+ *     source or an event id. (A chat already reads those two card-free without
+ *     an XPath, aiChatEventLogsReadOnly.ts, and that rule comes first there.)
+ *
+ * The option defaults to off, so a caller that does not know about it, and a
+ * grant switched on before it existed, keep the first four and nothing more.
  *
  * Nothing here decides whether the switch is on. A non-null answer only means
  * "the switch would cover this call"; both gates (aiAgentSdk.ts, runLoop.ts)
@@ -42,9 +56,29 @@ import {
 export type WispUnattendedRead =
   | { kind: 'registry_read'; tool: 'registry_operations'; pinned: Readonly<Record<string, unknown>> }
   | { kind: 'security_event_query'; tool: 'execute_command'; pinned: Readonly<Record<string, unknown>> }
-  | { kind: 'device_context'; tool: 'set_device_context'; pinned: Readonly<Record<string, unknown>> };
+  | { kind: 'device_context'; tool: 'set_device_context'; pinned: Readonly<Record<string, unknown>> }
+  | { kind: 'event_log_query'; tool: 'execute_command' | 'browse_device_event_log'; pinned: Readonly<Record<string, unknown>> };
 
-const MAX_SECURITY_XPATH_LENGTH = 500;
+/**
+ * The event logs the second consent covers, by exact channel name. A name on
+ * this list is something the grantor was asked about, so adding one needs a new
+ * confirmation, not a new line here. The PowerShell logs stay off it: they
+ * record script text and command lines, which hold credentials.
+ */
+export const UNATTENDED_EVENT_LOGS: readonly string[] = [
+  'Application',
+  'Microsoft-Windows-WMI-Activity/Operational',
+  'Microsoft-Windows-Biometrics/Operational',
+  'Microsoft-Windows-HelloForBusiness/Operational',
+  'Microsoft-Windows-User Device Registration/Admin',
+  'Microsoft-Windows-AAD/Operational',
+  'Microsoft-Windows-Hyper-V-VMMS-Admin',
+  'Microsoft-Windows-Hyper-V-Worker-Admin',
+  'Microsoft-Windows-PrintService/Admin',
+  'Microsoft-Windows-TaskScheduler/Operational',
+];
+
+const MAX_EVENT_XPATH_LENGTH = 500;
 const MAX_XPATH_GROUP_DEPTH = 8;
 const NO_CONTROL_CHARACTERS = /^[^\u0000-\u001f\u007f]*$/;
 // Event provider names, as in aiChatEventLogsReadOnly.ts.
@@ -61,9 +95,15 @@ const registryReadShape = {
 const registryReadSchema = z.strictObject(registryReadShape)
   .refine((d) => d.action !== 'get_value' || !!d.valueName);
 
-const securityEventPayloadSchema = z.strictObject({
-  logName: z.string().refine((v) => v.toLowerCase() === 'security').transform(() => 'Security'),
-  query: z.string().max(MAX_SECURITY_XPATH_LENGTH).refine((v) => isAllowedSecurityXPath(v)).optional(),
+/** A log name matched whole, any case, to its canonical spelling. No trimming and no wildcard. */
+function oneOf(logs: readonly string[]) {
+  const canonical = new Map(logs.map((name) => [name.toLowerCase(), name]));
+  return z.string().max(256).refine((v) => canonical.has(v.toLowerCase())).transform((v) => canonical.get(v.toLowerCase())!);
+}
+
+const eventPayloadSchema = (logs: readonly string[]) => z.strictObject({
+  logName: oneOf(logs),
+  query: z.string().max(MAX_EVENT_XPATH_LENGTH).refine((v) => isAllowedEventXPath(v)).optional(),
   source: z.string().regex(SOURCE_PATTERN).optional(),
   level: z.union([
     z.enum(['critical', 'error', 'warning', 'information', 'info', 'verbose']),
@@ -77,9 +117,35 @@ const securityEventPayloadSchema = z.strictObject({
 const securityEventShape = {
   deviceId,
   commandType: z.literal('event_logs_query'),
-  payload: securityEventPayloadSchema,
+  payload: eventPayloadSchema(['Security']),
 };
 const securityEventSchema = z.strictObject(securityEventShape);
+
+const FILTERED_ONLY_LOGS: readonly string[] = ['System', 'Setup'];
+const eventLogQuerySchema = z.strictObject({
+  ...securityEventShape,
+  payload: eventPayloadSchema([...UNATTENDED_EVENT_LOGS, ...FILTERED_ONLY_LOGS])
+    .refine((d) => !FILTERED_ONLY_LOGS.includes(d.logName)
+      || d.query !== undefined || d.level !== undefined || d.source !== undefined || d.eventId !== undefined),
+});
+
+const browseQueryShape = {
+  action: z.literal('query'),
+  deviceId,
+  logName: oneOf(UNATTENDED_EVENT_LOGS),
+  level: z.enum(READONLY_DEVICE_EVENT_LOG_LEVELS).optional(),
+  source: z.string().regex(SOURCE_PATTERN).optional(),
+  eventId: z.number().int().min(0).max(0xffff).optional(),
+  page: z.number().int().min(1).max(MAX_READONLY_EVENT_LOG_PAGE).optional(),
+  limit: z.number().int().min(1).max(READONLY_DEVICE_EVENT_LOG_QUERY_LIMIT).optional(),
+};
+const browseEventShape = {
+  action: z.literal('get_event'),
+  deviceId,
+  logName: browseQueryShape.logName,
+  recordId: z.number().int().min(0),
+};
+const browseEventLogSchema = z.discriminatedUnion('action', [z.strictObject(browseQueryShape), z.strictObject(browseEventShape)]);
 
 const deviceContextShape = {
   deviceId,
@@ -95,6 +161,7 @@ export const WISP_UNATTENDED_READ_DECIDING_KEYS: Readonly<Record<string, readonl
   registry_operations: Object.keys(registryReadShape),
   execute_command: Object.keys(securityEventShape),
   set_device_context: Object.keys(deviceContextShape),
+  browse_device_event_log: [...new Set([...Object.keys(browseQueryShape), ...Object.keys(browseEventShape)])],
 };
 
 function deepFreeze<T>(value: T): T {
@@ -123,7 +190,7 @@ function pin(parsed: Record<string, unknown>): Readonly<Record<string, unknown>>
  *
  * Only the space character separates tokens.
  */
-function isAllowedSecurityXPath(query: string): boolean {
+function isAllowedEventXPath(query: string): boolean {
   const prefix = '*[System[';
   const suffix = ']]';
   if (!query.startsWith(prefix) || !query.endsWith(suffix)) return false;
@@ -175,21 +242,45 @@ function isAllowedSecurityXPath(query: string): boolean {
 }
 
 /**
- * The pinned call when `toolName` + `input` is one of the four reads, or `null`
- * (the call keeps whatever tier and card it already has) otherwise.
+ * The pinned call when `toolName` + `input` is one of the four reads, or, with
+ * `eventLogs` (the second consent), a read of a named event log; `null` (the
+ * call keeps whatever tier and card it already has) otherwise.
  */
-export function classifyWispUnattendedRead(toolName: string, input: unknown): WispUnattendedRead | null {
+export function classifyWispUnattendedRead(
+  toolName: string,
+  input: unknown,
+  opts: { eventLogs?: boolean } = {},
+): WispUnattendedRead | null {
   if (toolName === 'registry_operations') {
     const parsed = registryReadSchema.safeParse(input);
     return parsed.success ? Object.freeze({ kind: 'registry_read', tool: toolName, pinned: pin(parsed.data) }) : null;
   }
   if (toolName === 'execute_command') {
     const parsed = securityEventSchema.safeParse(input);
-    return parsed.success ? Object.freeze({ kind: 'security_event_query', tool: toolName, pinned: pin(parsed.data) }) : null;
+    if (parsed.success) return Object.freeze({ kind: 'security_event_query', tool: toolName, pinned: pin(parsed.data) });
+    const named = opts.eventLogs === true ? eventLogQuerySchema.safeParse(input) : null;
+    return named?.success ? Object.freeze({ kind: 'event_log_query', tool: toolName, pinned: pin(named.data) }) : null;
+  }
+  if (toolName === 'browse_device_event_log') {
+    const named = opts.eventLogs === true ? browseEventLogSchema.safeParse(input) : null;
+    return named?.success ? Object.freeze({ kind: 'event_log_query', tool: toolName, pinned: pin(named.data) }) : null;
   }
   if (toolName === 'set_device_context') {
     const parsed = deviceContextSchema.safeParse(input);
     return parsed.success ? Object.freeze({ kind: 'device_context', tool: toolName, pinned: pin(parsed.data) }) : null;
   }
   return null;
+}
+
+/**
+ * Whether a ceiling read just before the call runs still covers a read that was
+ * classified earlier. Both gates ask it, so a consent withdrawn in between
+ * applies to that very call.
+ */
+export function ceilingCoversUnattendedRead(
+  ceiling: { unattendedReads?: boolean; unattendedEventLogs?: boolean },
+  read: WispUnattendedRead,
+): boolean {
+  if (ceiling.unattendedReads !== true) return false;
+  return read.kind !== 'event_log_query' || ceiling.unattendedEventLogs === true;
 }

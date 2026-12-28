@@ -3,7 +3,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const { createAuditLogAsyncMock, drainAuditRetryQueueMock, getTrustedClientIpMock } = vi.hoisted(() => ({
+const { createAuditLogAsyncMock, drainAuditRetryQueueMock, getTrustedClientIpMock, waitForRunningCorrectionsMock } = vi.hoisted(() => ({
+  waitForRunningCorrectionsMock: vi.fn(async (_limitMs: number): Promise<void> => undefined),
   createAuditLogAsyncMock: vi.fn(async (_params: unknown): Promise<void> => undefined),
   drainAuditRetryQueueMock: vi.fn(async () => ({ attempted: 0, successful: 0, dropped: 0 })),
   getTrustedClientIpMock: vi.fn(() => '198.51.100.20'),
@@ -13,6 +14,7 @@ vi.mock('./auditService', () => ({
   createAuditLogAsync: createAuditLogAsyncMock,
   drainAuditRetryQueue: drainAuditRetryQueueMock,
 }));
+vi.mock('./auditCorrections', () => ({ waitForRunningCorrections: waitForRunningCorrectionsMock }));
 vi.mock('./clientIp', () => ({
   getTrustedClientIp: getTrustedClientIpMock,
   getTrustedClientIpOrUndefined: vi.fn(() => undefined),
@@ -553,6 +555,18 @@ describe('refusalAuditAggregator', () => {
       await drainAuditWritesForShutdown(5_000);
 
       expect(order).toEqual(['refusal-row', 'refusal-row', 'retry-drain']);
+    });
+
+    it('waits for running corrections before the drain, and leaves the drain half of the time (#14783)', async () => {
+      const order: string[] = [];
+      waitForRunningCorrectionsMock.mockImplementationOnce(async () => { order.push('corrections'); });
+      drainAuditRetryQueueMock.mockImplementationOnce(async () => {
+        order.push('retry-drain');
+        return { attempted: 0, successful: 0, dropped: 0 };
+      });
+      await drainAuditWritesForShutdown(5_000);
+      expect(order).toEqual(['corrections', 'retry-drain']);
+      expect(waitForRunningCorrectionsMock).toHaveBeenLastCalledWith(2_500);
     });
 
     it('waits for an interval flush that is still writing before it drains the audit retry queue', async () => {

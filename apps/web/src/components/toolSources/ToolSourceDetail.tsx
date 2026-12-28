@@ -8,7 +8,10 @@ import { showToast } from '../shared/Toast';
 import { runClientAction } from '../../lib/runClientAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { LoadingState } from '../shared/states/LoadingState';
 import {
   deleteToolSource,
   discoverToolSource,
@@ -23,6 +26,12 @@ import { ToolTestDrawer } from './ToolTestDrawer';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
+
+/** A finished discovery moves `lastDiscoveredAt`; a failed one only leaves the source in error. */
+function discoveryEnded(before: ToolSourceDto, now: ToolSourceDto): boolean {
+  return now.lastDiscoveredAt !== before.lastDiscoveredAt
+    || (now.status === 'error' && now.updatedAt !== before.updatedAt);
+}
 
 /**
  * One tool source: its connection facts, its discovered tools, and the
@@ -41,6 +50,11 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [testing, setTesting] = useState<ToolSourceToolDto | null>(null);
   const [discovering, setDiscovering] = useState(false);
+  // The page is loaded, but reading it again failed.
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  // The source as it was when a discovery started that has not ended within the poll.
+  const [pendingSince, setPendingSince] = useState<ToolSourceDto | null>(null);
+  const loadedOnce = useRef(false);
   // The re-discover poll below runs for up to a minute. Without this the loop
   // keeps setting state (and issuing requests) after the user has navigated
   // away — a leak whose only symptom in production is a React warning.
@@ -57,9 +71,15 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
       setSource(loadedSource);
       setTools(loadedTools);
       setLoadError(null);
+      setRefreshFailed(false);
+      loadedOnce.current = true;
       return loadedSource;
     } catch {
-      if (mounted.current) setLoadError(stableT('detail.loadFailed'));
+      // One failed read must not take away a page that is already there.
+      if (mounted.current) {
+        if (loadedOnce.current) setRefreshFailed(true);
+        else setLoadError(stableT('detail.loadFailed'));
+      }
       return null;
     }
   }, [sourceId, stableT]);
@@ -69,7 +89,9 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   }, [load]);
 
   const rediscover = async () => {
-    const before = source?.lastDiscoveredAt ?? null;
+    if (!source) return;
+    const before = source;
+    setPendingSince(null);
     try {
       const result = await runClientAction(() => discoverToolSource(fetchWithAuth, sourceId), {
         errorFallback: t('toasts.discoveryFailed'),
@@ -83,17 +105,20 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
       handleActionError(err, t('toasts.discoveryFailed'));
       return;
     }
-    // Poll for up to ~60s. Bounded on purpose: a source whose server is down
-    // never moves `lastDiscoveredAt`, and an unbounded poll would spin for the
-    // life of the tab.
+    // Poll for up to ~60s. Bounded on purpose: a job that never ends would
+    // otherwise keep the poll going for the life of the tab.
     setDiscovering(true);
+    let ended = false;
     for (let attempt = 0; attempt < 20; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 3000));
       if (!mounted.current) return;
       const refreshed = await load();
-      if (refreshed && refreshed.lastDiscoveredAt !== before) break;
+      ended = refreshed !== null && discoveryEnded(before, refreshed);
+      if (ended) break;
     }
-    if (mounted.current) setDiscovering(false);
+    if (!mounted.current) return;
+    setDiscovering(false);
+    if (!ended) setPendingSince(before);
   };
 
   const remove = async () => {
@@ -126,7 +151,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
     return <p data-testid="tool-source-detail-error" className="p-4 text-sm text-destructive">{loadError}</p>;
   }
 
-  if (!source) return <div className="p-4 text-sm text-muted-foreground">{t('detail.back')}</div>;
+  if (!source) return <LoadingState layout="record" testId="tool-source-detail-loading" />;
 
   return (
     <div className="space-y-4 p-4" data-testid="tool-source-detail">
@@ -135,10 +160,34 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
         {t('detail.back')}
       </a>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="space-y-2">
+        <PageHeader title={source.name} actions={(
+          <>
+            <button
+              type="button"
+              data-testid="tool-source-rediscover"
+              disabled={discovering}
+              className="flex h-9 items-center gap-1 rounded-md border px-3 text-sm disabled:opacity-50"
+              onClick={() => void rediscover()}
+            >
+              <RefreshCw className={discovering ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+              {discovering ? t('detail.discovering') : t('detail.rediscover')}
+            </button>
+            <button type="button" data-testid="tool-source-edit" className="h-9 rounded-md border px-3 text-sm" onClick={() => setEditing(true)}>
+              {t('detail.edit')}
+            </button>
+            <button
+              type="button"
+              data-testid="tool-source-delete"
+              className="h-9 rounded-md border border-destructive px-3 text-sm text-destructive"
+              onClick={() => setConfirmingDelete(true)}
+            >
+              {t('detail.delete')}
+            </button>
+          </>
+        )} />
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold">{source.name}</h1>
             <span className="font-mono text-xs text-muted-foreground">{source.slug}</span>
             <ScopeBadge orgId={source.orgId} partnerId={source.partnerId} isSystem={false} />
             <StatusChip status={source.status} lastError={source.lastError} />
@@ -158,30 +207,26 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
             <p data-testid="tool-source-last-error" className="text-sm text-destructive">{source.lastError}</p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-testid="tool-source-rediscover"
-            disabled={discovering}
-            className="flex h-9 items-center gap-1 rounded-md border px-3 text-sm disabled:opacity-50"
-            onClick={() => void rediscover()}
-          >
-            <RefreshCw className={discovering ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
-            {discovering ? t('detail.discovering') : t('detail.rediscover')}
+      </div>
+
+      {refreshFailed && (
+        <ReadFailed
+          variant="warning"
+          message={t('detail.refreshFailed')}
+          onRetry={() => load()}
+          testId="tool-source-refresh-failed"
+          retryTestId="tool-source-refresh-retry"
+        />
+      )}
+
+      {pendingSince && !discovering && !discoveryEnded(pendingSince, source) && (
+        <p role="status" data-testid="tool-source-still-discovering" className="rounded-md border bg-muted/40 p-3 text-sm">
+          {t('detail.stillDiscovering')}{' '}
+          <button type="button" data-testid="tool-source-check-again" className="font-medium text-primary hover:underline" onClick={() => void load()}>
+            {t('detail.checkAgain')}
           </button>
-          <button type="button" data-testid="tool-source-edit" className="h-9 rounded-md border px-3 text-sm" onClick={() => setEditing(true)}>
-            {t('detail.edit')}
-          </button>
-          <button
-            type="button"
-            data-testid="tool-source-delete"
-            className="h-9 rounded-md border border-destructive px-3 text-sm text-destructive"
-            onClick={() => setConfirmingDelete(true)}
-          >
-            {t('detail.delete')}
-          </button>
-        </div>
-      </header>
+        </p>
+      )}
 
       {warnings.length > 0 && (
         <section

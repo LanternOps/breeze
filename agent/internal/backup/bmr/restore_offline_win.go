@@ -40,7 +40,10 @@ func selectOfflineHives(root, stagingDir string) (warning string, err error) {
 	defer func() { _ = tree.Close() }()
 	var treeMissing []string
 	for _, h := range offlineRequiredHives {
-		_, statErr := securefs.StatFile(root, filepath.Join("Windows", "System32", "config", h))
+		info, statErr := securefs.StatFile(root, filepath.Join("Windows", "System32", "config", h))
+		if statErr == nil && !info.Mode().IsRegular() {
+			statErr = errors.New("not a regular file")
+		}
 		present, err := statErr == nil, statErr
 		if errors.Is(err, fs.ErrNotExist) {
 			err = nil

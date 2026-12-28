@@ -550,6 +550,25 @@ describe('tdSynnexDigitalBridge service', () => {
     expect(mocks.enrichDistributorListing).not.toHaveBeenCalled(); // aiCleanup unset → no AI
   });
 
+  it.each([
+    [false, undefined, false],
+    [true, undefined, true],
+    [false, true, true], // the caller's own answer wins
+  ])('auto-tax hardware %s, item taxable %s: stored as %s', async (autoTaxHardware, taxable, expected) => {
+    mocks.db.select.mockReturnValueOnce(selectChain([enabledRow])).mockReturnValueOnce(selectChain([{ autoTaxHardware }]));
+    mocks.createCatalogItem.mockResolvedValueOnce({ id: 'catalog-1' });
+    await importTdSynnexCatalogItem({
+      product: {
+        source: 'td_synnex_digital_bridge', sourceProductId: 'td-1', sku: 'SKU-1', manufacturerPartNumber: null,
+        vendor: null, name: 'Dock', description: null, cost: '100.00', currency: 'USD', availability: null,
+        warehouses: [], raw: {}, lastRefreshedAt: new Date().toISOString(),
+      },
+      item: { name: 'Dock', unitPrice: 125, ...(taxable === undefined ? {} : { taxable }) },
+    }, actor, dbCtx);
+    expect(mocks.createCatalogItem.mock.calls.at(-1)![0].taxable).toBe(expected);
+    mocks.db.select.mockReset();
+  });
+
   it('stores the cost as NULL (not partner currency) when the provider product has no currency (#3775 review #2)', async () => {
     mocks.db.select.mockReturnValueOnce(selectChain([enabledRow]));
     mocks.createCatalogItem.mockResolvedValueOnce({ id: 'catalog-1' });

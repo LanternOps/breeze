@@ -1128,4 +1128,14 @@ describe('ImpactPage — promotion-eligible tile', () => {
     await screen.findByTestId('ai-impact-tile-llm-cents');
     expect(screen.queryByTestId('ai-impact-tile-promote-eligible')).toBeNull();
   });
+
+  it('keeps the parts with a read of their own when the main report fails', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'boom' }, false, 500));
+    render(<ImpactPage />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-impact-error')).toBeInTheDocument());
+    for (const id of ['ai-impact-measured-band-stub', 'ai-impact-helpdesk-stub', 'ai-impact-wisp-trust-stub']) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
+  });
 });

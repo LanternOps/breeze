@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import type { RemediationApprovalRecord } from './types';
+import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
+import type { ElevationRequest, RemediationApprovalRecord } from './types';
 
 /**
  * What a remediation approval covers, as recorded when approval was
@@ -18,10 +19,13 @@ function displayValue(value: unknown): string {
 
 export default function RemediationApprovalSummary({
   record,
+  request,
   matchesCurrent = null,
   compact = false,
 }: {
   record: RemediationApprovalRecord;
+  /** The request the record belongs to: it carries the device's display name, which the record does not. */
+  request: Pick<ElevationRequest, 'deviceId' | 'deviceDisplayName'>;
   /** false when the request no longer matches what would run (known when the list was loaded). */
   matchesCurrent?: boolean | null;
   compact?: boolean;
@@ -42,6 +46,7 @@ export default function RemediationApprovalSummary({
     ? record.scriptName ?? record.scriptId ?? '—'
     : record.builtinAction ?? '—';
   const parametersText = JSON.stringify(record.parameters ?? {}, null, 2);
+  const displayName = request.deviceId === record.deviceId ? request.deviceDisplayName : null;
   const row = 'grid grid-cols-[auto_1fr] gap-x-2';
 
   return (
@@ -62,7 +67,7 @@ export default function RemediationApprovalSummary({
       )}
       <div className={row}>
         <span>{t('pamRemediationApproval.device', { defaultValue: 'Device' })}</span>
-        <span className="truncate text-foreground">{record.deviceHostname ?? record.deviceId}</span>
+        <span className="truncate text-foreground">{deviceLabelWithHostname(displayName, record.deviceHostname, record.deviceId)}</span>
       </div>
       <div className={row}>
         <span>

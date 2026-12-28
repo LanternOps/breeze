@@ -145,6 +145,18 @@ function wire() {
     if (url.startsWith('/billing/reporting-totals')) return rates();
     if (url.startsWith('/orgs/organizations')) return json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Globex' }] });
     if (url.startsWith('/orgs/sites')) return json({ data: [] });
+    // The strips above the lists: the server's totals per currency.
+    const totals = /^\/(invoices|quotes|contracts)\/totals/.exec(url);
+    if (totals) {
+      const amounts = [{ currencyCode: 'USD', amount: USD_AMOUNT }, ...(mode === 'mixed' ? [{ currencyCode: 'EUR', amount: EUR_AMOUNT }] : [])];
+      const n = amounts.length;
+      return json({ data: {
+        totalCount: n, fallbackCurrencyCode: 'USD', draftCount: 0,
+        openCount: n, overdueCount: 0, outstanding: amounts,
+        awaitingCount: n, outForSignature: amounts,
+        activeCount: n, excludedCount: 0, monthlyRecurring: amounts,
+      } });
+    }
     if (url.startsWith('/invoices')) {
       return json({ data: mode === 'mixed'
         ? [invoice('inv-1', 'USD', USD_AMOUNT), invoice('inv-2', 'EUR', EUR_AMOUNT)]

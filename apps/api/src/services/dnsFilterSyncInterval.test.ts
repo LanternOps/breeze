@@ -17,7 +17,11 @@ describe('syncIntervalMinutesFromConfig', () => {
     [30.6, 31],
     ['abc', 15],
     [undefined, 15],
-  ])('syncInterval %s -> %s', (syncInterval, expected) => {
+    ['30', 30],
+    [null, 5],
+    [{ minutes: 30 }, 15],
+    [{ toString: 1, valueOf: 1 }, 15],
+  ])('syncInterval %j -> %s', (syncInterval, expected) => {
     expect(syncIntervalMinutesFromConfig({ syncInterval } as never)).toBe(expected);
   });
 });

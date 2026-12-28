@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/aptenv"
+	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
@@ -99,11 +100,10 @@ func validateSoftwareName(name string) error {
 	return nil
 }
 
-// validWingetPackageIDPattern mirrors the agent's patching.validWingetPkgID and
-// the API's softwareActions packageId regex: a winget identifier such as
-// "Mozilla.Firefox". Empty is allowed (the field is optional).
-var validWingetPackageIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
-
+// validateSoftwarePackageID checks an optional winget identifier such as
+// "Mozilla.Firefox" or "Notepad++.Notepad++" against the same rule the
+// patching provider applies (patching.IsValidWingetPackageID), so the two
+// agent paths cannot drift. Empty is allowed (the field is optional).
 func validateSoftwarePackageID(packageID string) error {
 	trimmed := strings.TrimSpace(packageID)
 	if trimmed == "" {
@@ -112,7 +112,7 @@ func validateSoftwarePackageID(packageID string) error {
 	if len(trimmed) > 256 {
 		return fmt.Errorf("software packageId exceeds 256 characters")
 	}
-	if !validWingetPackageIDPattern.MatchString(trimmed) {
+	if !patching.IsValidWingetPackageID(trimmed) {
 		return fmt.Errorf("software packageId contains unsafe characters")
 	}
 	return nil

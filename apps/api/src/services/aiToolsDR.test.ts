@@ -13,6 +13,7 @@ vi.mock('../db', () => ({
   },
 }));
 
+import { DR_REHEARSAL_STEP_TYPES } from '@breeze/shared/constants';
 import { db } from '../db';
 import { drExecutions, drPlans } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
@@ -315,22 +316,21 @@ describe('aiToolsDR handlers', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
-    it('rejects a rebuildHostDeviceId the caller cannot reach', async () => {
-      // plan lookup → found; device lookup (verifyDeviceAccess) → nothing.
-      mockSelectSequence([[planRow], []]);
+    it('rejects a rebuildHostDeviceId that is not a device of the plan org', async () => {
+      // plan lookup → found; the plan-org device lookup finds only the group's device.
+      mockSelectSequence([[planRow], [{ id: DEVICE_ID, siteId: null }]]);
       const result = JSON.parse(await toolMap.get('manage_dr_plan')!.handler({
         action: 'add_group', planId: PLAN_ID, name: 'Tier 1', devices: [DEVICE_ID],
         restoreConfig: { commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId: HOST_ID },
       }, makeAuth()));
-      expect(result.error).toBe('Device not found or access denied');
+      expect(result.error).toBe('One or more devices do not belong to this organization');
       expect(db.insert).not.toHaveBeenCalled();
     });
 
     it('stores the normalised config (defaults applied) when the host is reachable', async () => {
       mockSelectSequence([
         [planRow],
-        [{ id: HOST_ID, orgId: ORG_ID, siteId: null, status: 'online', osType: 'linux' }],
-        [{ id: DEVICE_ID, siteId: null }], // group devices are all in the plan's org
+        [{ id: DEVICE_ID, siteId: null }, { id: HOST_ID, siteId: null }], // both are in the plan's org
         [{ id: PLAN_ID, orgId: ORG_ID }], // plan row lock
         [], // no pending or running execution
       ]);
@@ -563,6 +563,28 @@ describe('DR plan tools match the route', () => {
     ));
 
     expect(result.error).toBe('site_access_denied');
+  });
+
+  it('execute_dr_plan says which groups keep a plan from being rehearsed', async () => {
+    prepareHandlerMocks('execute_dr_plan');
+    vi.mocked(createDrExecutionAndEnqueue).mockReset();
+    vi.mocked(createDrExecutionAndEnqueue).mockRejectedValue(
+      new DrPlanDefinitionError('rehearsal_not_supported', { message: 'cannot be rehearsed: DB tier', groups: ['DB tier'] }),
+    );
+
+    const result = JSON.parse(await toolMap.get('execute_dr_plan')!.handler(
+      { planId: PLAN_ID, executionType: 'rehearsal' }, makeAuth(), approvedContext([]),
+    ));
+
+    expect(result).toEqual({
+      error: 'rehearsal_not_supported', message: 'cannot be rehearsed: DB tier', groups: ['DB tier'],
+    });
+  });
+
+  it('execute_dr_plan tells the model which step types a rehearsal runs', () => {
+    const { description } = toolMap.get('execute_dr_plan')!.definition;
+    for (const type of DR_REHEARSAL_STEP_TYPES) expect(description).toContain(type);
+    expect(description).toMatch(/refused/);
   });
 
   it('add_group refuses a device outside the plan org', async () => {

@@ -103,6 +103,11 @@ func newGatedProvider(base *providers.LocalProvider) *gatedProvider {
 	return &gatedProvider{LocalProvider: base, perKey: map[string]int{}, downloads: map[string]int{}}
 }
 
+// Keep the fixture's download hooks on the context-aware restore path.
+func (p *gatedProvider) DownloadContext(_ context.Context, remote, local string) error {
+	return p.Download(remote, local)
+}
+
 func (p *gatedProvider) Download(remotePath, localPath string) error {
 	p.mu.Lock()
 	p.active++

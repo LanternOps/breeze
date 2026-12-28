@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useHashTab } from '@/lib/useHashState';
@@ -14,6 +15,7 @@ type Tab = 'overview' | 'integrations' | 'policies' | 'events';
 const VALID_TABS: readonly Tab[] = ['overview', 'integrations', 'policies', 'events'];
 
 export default function DnsSecurityPage() {
+  usePageHistory();
   const { t } = useTranslation('security');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashTab<Tab>(VALID_TABS, 'overview');

@@ -69,4 +69,12 @@ describe('manage_policy_feature_link input in the generic tool audit row', () =>
     expect(fingerprint).not.toContain(createHash('sha256').update(JSON.stringify('net user svc value /add')).digest('hex'));
     expect(fingerprint).not.toBe(hmacFingerprint(JSON.stringify('net user svc value /add')));
   });
+
+  it('apply_script_code: the script text becomes its length and hash; the other fields stay', () => {
+    const input = { code: 'Get-Process; $adminPassword = "marker"', language: 'powershell' };
+    const out = summarizeToolInputForAudit('apply_script_code', input);
+    expect(out).toEqual({ language: 'powershell', code: { length: input.code.length, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) } });
+    expect(JSON.stringify(out)).not.toContain('marker');
+    expect(input.code).toContain('marker');
+  });
 });

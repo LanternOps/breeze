@@ -47,7 +47,13 @@ import {
 } from './combinePlan';
 import { reconcileSeries } from './reconcile';
 import type { SeriesTx } from './types';
-import { assertSeriesConfigOrgAgnostic, assertSeriesTypeSupported } from './validation';
+import { readSeriesPartnerGroupIds } from './partnerGroups';
+import {
+  assertSeriesConfigOrgAgnostic,
+  assertSeriesTypeSupported,
+  seriesConfigGroupIds,
+  type SeriesConfigOptions,
+} from './validation';
 
 /** W02's SeriesTx plus DISTINCT ON (loadStalledReportIds); `db` and every
  *  transaction handle have it. */
@@ -205,7 +211,8 @@ async function loadStalledReportIds(reportIds: readonly string[], tx: Tx): Promi
  * already have passed the partner-wide gate for `partnerId`.
  */
 export async function findCombineCandidates(partnerId: string, tx: Tx): Promise<CombineCandidateGroup[]> {
-  const groups = groupCombineRows(await loadCandidateRows(partnerId, tx));
+  const rows = await loadCandidateRows(partnerId, tx);
+  const groups = groupCombineRows(rows, await partnerGroupOptions(rows, partnerId, tx));
   if (groups.length === 0) return [];
   const groupedIds = groups.flatMap((g) => g.rows.map((k) => k.row.id));
   const linked = linkedReportIds(await loadDeliverableLinks(groupedIds, tx));
@@ -222,6 +229,17 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
   const sa = new Set(a);
   const sb = new Set(b);
   return sa.size === a.length && sb.size === b.length && sa.size === sb.size && [...sa].every((id) => sb.has(id));
+}
+
+/** #13138 ruling R1: the partner-wide groups of `partnerId` the rows' configs
+ *  name, so rows scoped to one of them can combine. */
+async function partnerGroupOptions(
+  rows: readonly CombineSourceRow[],
+  partnerId: string,
+  tx: Tx,
+): Promise<SeriesConfigOptions> {
+  const ids = rows.flatMap((row) => seriesConfigGroupIds(row.config));
+  return { partnerGroupIds: await readSeriesPartnerGroupIds(ids, partnerId, tx) };
 }
 
 const groupChanged = () => new CombineError('combine_group_changed', 409, { error: 'combine_group_changed' });
@@ -317,13 +335,14 @@ export async function combineIntoSeries(input: CombineInput, auth: CombineAuth, 
   const partnerId = auth.partnerId;
 
   const locked = await loadLockedGroupRows(partnerId, input.reportIds, tx);
-  const group = groupCombineRows(locked).find((g) => g.groupKey === input.groupKey);
+  const configOpts = await partnerGroupOptions(locked, partnerId, tx);
+  const group = groupCombineRows(locked, configOpts).find((g) => g.groupKey === input.groupKey);
   if (!group || !sameIdSet(group.rows.map((k) => k.row.id), input.reportIds)) throw groupChanged();
 
   assertSeriesTypeSupported(group.type);
   const links = await loadDeliverableLinks(input.reportIds, tx);
   const plan = planGroupAdoption(group, linkedReportIds(links));
-  assertSeriesConfigOrgAgnostic(plan.seriesConfig);
+  assertSeriesConfigOrgAgnostic(plan.seriesConfig, configOpts);
 
   // Same key and ids, different plan (a CC edit, or a run that changed which
   // row is adopted): not what the user approved. Checked before the CC

@@ -52,6 +52,45 @@ describe('InvoiceList — ledger foot', () => {
   });
 });
 
+describe('InvoiceList — invoices on which nothing is owed', () => {
+  const foot = () => screen.getByTestId('invoice-ledger-foot').textContent ?? '';
+
+  it.each(['draft', 'void', 'refunded'] as const)('a %s invoice adds nothing to the total outstanding', (status) => {
+    render(
+      <InvoiceList
+        invoices={[inv({ id: 'a', balance: '40.00' }), inv({ id: 'b', invoiceNumber: 'INV-2', status, balance: '100.00' })]}
+      />
+    );
+    expect(foot()).toContain('$40.00');
+  });
+
+  it.each(['sent', 'partially_paid', 'overdue'] as const)('a %s invoice counts', (status) => {
+    render(<InvoiceList invoices={[inv({ status, balance: '40.00' })]} />);
+    expect(foot()).toContain('Total outstanding');
+    expect(foot()).toContain('$40.00');
+  });
+
+  it('only a void invoice left reads "All settled"', () => {
+    render(<InvoiceList invoices={[inv({ status: 'void' })]} />);
+    expect(foot()).toContain('All settled');
+    expect(foot()).toContain('$0.00');
+  });
+
+  it('a void invoice in another currency does not take the total away', () => {
+    render(<InvoiceList invoices={[inv({ status: 'void', currencyCode: 'EUR' }), inv({ id: 'b', balance: '40.00' })]} />);
+    expect(foot()).toContain('$40.00');
+  });
+
+  it('a void invoice shows no open balance in its row, and is not called paid', () => {
+    render(<InvoiceList invoices={[inv({ status: 'void', total: '120.00', balance: '100.00' })]} />);
+    const row = screen.getByText('INV-1').closest('tr')!;
+    expect(row.textContent).not.toContain('$100.00');
+    expect(row.textContent).not.toMatch(/balance due|paid in full/);
+    expect(row.textContent).toContain('nothing owed');
+    expect(row.textContent).toContain('$120.00');
+  });
+});
+
 describe('InvoiceList — names', () => {
   it('leads with the derived title and trails the number; number leads when title is null', () => {
     render(

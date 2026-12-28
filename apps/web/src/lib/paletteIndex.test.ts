@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { navSections, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
-import { searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
-import type { NavGateContext } from './navGates';
+import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
+import { navItemHref, type NavGateContext } from './navGates';
 import { isHiddenFeatureKey } from '@breeze/shared';
 
 const allPerms = [{ resource: '*', action: '*' }] as unknown as NavGateContext['permissions'];
@@ -43,6 +43,25 @@ describe('searchNavPages: device groups answer to the retired saved-filter words
   );
 });
 
+describe('searchNavPages: views of a page that have an address of their own', () => {
+  it.each([
+    ['signed agreements', '/agreements/signed', 'agreements'],
+    ['currency mismatches', '/contracts#tab=currency-mismatches', 'contracts'],
+  ])('finds "%s" at %s, only for who may open the page', (query, href, resource) => {
+    expect(hrefs(query)).toContain(href);
+    const without = [{ resource: 'devices', action: 'read' }] as unknown as NavGateContext['permissions'];
+    expect(hrefs(query, ctx({ permissions: without })), resource).not.toContain(href);
+    expect(hrefs(query, ctx({ serviceManagementMode: 'external' }))).not.toContain(href);
+  });
+});
+
+describe('searchNavPages: autopay', () => {
+  it.each(['autopay', 'automatic payment', 'direct debit'])('finds the page for "%s" once autopay is known to be on', (query) => {
+    expect(hrefs(query, ctx({ autopayEnabled: true }))).toContain('/billing/autopay');
+    expect(hrefs(query)).not.toContain('/billing/autopay');
+  });
+});
+
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
     for (const item of topLevelNav.filter((i) => !i.requiresAutopay && !i.requiresPreAssignment)) {
@@ -80,11 +99,16 @@ describe('searchNavPages (#12210)', () => {
     for (const s of navSections) {
       for (const item of s.items.filter(
         // Hidden-feature entries are offered only when previewed (paletteIndex.maturity.test.ts).
-        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !i.hubGroup && !i.ticketType && !isHiddenFeatureKey(i.feature),
+        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !isHiddenFeatureKey(i.feature),
       )) {
-        expect(hrefs(item.name), `${s.id}/${item.name}`).toContain(item.href);
+        expect(hrefs(item.name), `${s.id}/${item.name}`).toContain(navItemHref(item, true));
       }
     }
+  });
+
+  it('still finds the Settings page, which sits at the foot of the menu', () => {
+    expect(hrefs('settings')).toContain('/settings');
+    expect(isNavEntryVisible('/settings', ctx())).toBe(true);
   });
 
   it.each([
@@ -94,6 +118,7 @@ describe('searchNavPages (#12210)', () => {
     ['automation', '/flows'],
     ['logs', '/logs'],
     ['snmp', '/monitoring'],
+    ['network monitoring', '/monitoring'],
   ])('synonym "%s" finds %s', (q, href) => {
     expect(hrefs(q)).toContain(href);
   });
@@ -143,5 +168,42 @@ describe('searchPartnerSettingsTabs (#12216)', () => {
 
   it('is hidden for org-scoped users (partner settings are partner-only)', () => {
     expect(tabHrefs('branding', ctx({ getScope: () => 'organization' }))).toEqual([]);
+  });
+});
+
+describe('isNavEntryVisible (#12752)', () => {
+  it('follows the entry permission and its section module', () => {
+    expect(isNavEntryVisible('/tickets', ctx())).toBe(true);
+    expect(isNavEntryVisible('/tickets', ctx({ permissions: [] }))).toBe(false);
+    expect(isNavEntryVisible('/tickets', ctx({ permissions: undefined }))).toBe(false);
+    expect(isNavEntryVisible('/tickets', ctx({ serviceManagementMode: 'external' }))).toBe(false);
+  });
+
+  it('is false for an href the nav does not have', () => {
+    expect(isNavEntryVisible('/no-such-page', ctx())).toBe(false);
+  });
+});
+
+describe('searchNavPages: AI pages without a sidebar entry of their own', () => {
+  it.each([
+    ['fix memory', '/ai-agents/fix-memory'],
+    ['fleet design', '/ai-agents/fleet-design'],
+  ])('finds "%s"', (query, href) => {
+    expect(hrefs(query)).toContain(href);
+    expect(hrefs(query, ctx({ permissions: [] }))).not.toContain(href);
+  });
+
+  it('finds the AI tasks only while the server has them on', () => {
+    expect(hrefs('ai tasks', ctx({ aiOperatorTasksEnabled: true }))).toContain('/operator');
+    expect(hrefs('ai tasks', ctx({ aiOperatorTasksEnabled: true, permissions: [] }))).not.toContain('/operator');
+    expect(hrefs('ai tasks')).not.toContain('/operator');
+  });
+
+  it.each([
+    ['runs', '/ai-agents/runs'],
+    ['impact', '/ai-agents/impact'],
+    ['breeze ai', '/ai/chat'],
+  ])('finds "%s"', (query, href) => {
+    expect(hrefs(query)).toContain(href);
   });
 });

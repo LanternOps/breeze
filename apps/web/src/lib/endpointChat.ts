@@ -1,9 +1,8 @@
 import {
-  agentSupportsEndpointChat,
   type EndpointChatDirection,
   type EndpointConversationStatus,
 } from '@breeze/shared';
-import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { runAction, type RunActionOptions } from './runAction';
 
 export type ChatStatus = EndpointConversationStatus;
@@ -12,6 +11,8 @@ export interface ChatConversation {
   id: string;
   orgId: string;
   deviceId: string;
+  /** Added to list results in W03-10 (#13966). Hide chats until the server confirms text exists. */
+  hasText?: boolean;
   status: ChatStatus;
   allowUserReply: boolean;
   targetUsername: string | null;
@@ -48,21 +49,6 @@ export interface ChatCloseResponse {
   alreadyClosed?: boolean;
   /** False when the agent could not be told, so the user's window may linger. */
   agentNotified?: boolean;
-}
-
-export type ChatCapability = { supported: true } | { supported: false; reason: 'platform' | 'agent_version' };
-
-/**
- * Chat needs the Assist helper in a Windows console session, and an agent that
- * understands chat commands (the same shared gate the API enforces).
- */
-export function deviceChatCapability(device: {
-  osType: 'windows' | 'macos' | 'linux' | string;
-  agentVersion: string | null | undefined;
-}): ChatCapability {
-  if (device.osType !== 'windows') return { supported: false, reason: 'platform' };
-  if (!agentSupportsEndpointChat(device.agentVersion)) return { supported: false, reason: 'agent_version' };
-  return { supported: true };
 }
 
 /** Newest `updatedAt ?? createdAt` over the messages, or undefined for none. */
@@ -106,16 +92,16 @@ export function mergeMessages(existing: ChatMessage[], incoming: ChatMessage[]):
 const BASE = '/endpoint-messages/conversations';
 
 /** GET /conversations?deviceId=: newest conversations for a device. */
-export async function listConversations(deviceId: string): Promise<ChatConversation[]> {
-  const response = await fetchWithAuth(`${BASE}?deviceId=${encodeURIComponent(deviceId)}`);
+export async function listConversations(deviceId: string, orgId?: string): Promise<ChatConversation[]> {
+  const response = await fetchForOrg(orgId, `${BASE}?deviceId=${encodeURIComponent(deviceId)}`);
   if (!response.ok) throw new Error(`chat_list_failed_${response.status}`);
   return ((await response.json()) as { conversations: ChatConversation[] }).conversations ?? [];
 }
 
 /** GET /conversations/:id?since=: the conversation plus messages created after `since`. */
-export async function getConversation(id: string, since?: string): Promise<ChatSnapshot> {
+export async function getConversation(id: string, since?: string, orgId?: string): Promise<ChatSnapshot> {
   const qs = since ? `?since=${encodeURIComponent(since)}` : '';
-  const response = await fetchWithAuth(`${BASE}/${encodeURIComponent(id)}${qs}`);
+  const response = await fetchForOrg(orgId, `${BASE}/${encodeURIComponent(id)}${qs}`);
   if (!response.ok) throw new ChatReadError(response.status);
   return (await response.json()) as ChatSnapshot;
 }
@@ -125,35 +111,17 @@ type MutationOptions<T> = Pick<
   'errorFallback' | 'friendly' | 'suppressErrorToast' | 'onUnauthorized' | 'successMessage'
 >;
 
-/**
- * POST /conversations. `conversationId` is client-generated: a retry with the
- * same id never opens a second chat.
- */
-export function openConversation(
-  input: { conversationId: string; deviceId: string; body: string },
-  opts: MutationOptions<ChatSnapshot>,
-): Promise<ChatSnapshot> {
-  return runAction<ChatSnapshot>({
-    ...opts,
-    request: () =>
-      fetchWithAuth(BASE, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      }),
-  });
-}
-
 /** POST /conversations/:id/messages. A retry with the same `messageId` is a no-op replay. */
 export function sendChatMessage(
   conversationId: string,
   input: { messageId: string; body: string },
   opts: MutationOptions<{ message: ChatMessage }>,
+  orgId?: string,
 ): Promise<{ message: ChatMessage }> {
   return runAction<{ message: ChatMessage }>({
     ...opts,
     request: () =>
-      fetchWithAuth(`${BASE}/${encodeURIComponent(conversationId)}/messages`, {
+      fetchForOrg(orgId, `${BASE}/${encodeURIComponent(conversationId)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
@@ -165,10 +133,11 @@ export function sendChatMessage(
 export function closeConversation(
   conversationId: string,
   opts: MutationOptions<ChatCloseResponse>,
+  orgId?: string,
 ): Promise<ChatCloseResponse> {
   return runAction<ChatCloseResponse>({
     ...opts,
-    request: () => fetchWithAuth(`${BASE}/${encodeURIComponent(conversationId)}/close`, { method: 'POST' }),
+    request: () => fetchForOrg(orgId, `${BASE}/${encodeURIComponent(conversationId)}/close`, { method: 'POST' }),
   });
 }
 

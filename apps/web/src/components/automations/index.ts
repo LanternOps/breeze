@@ -1,6 +1,6 @@
 // Automation components
 export { default as AutomationList } from './AutomationList';
-export type { Automation, AutomationRun, TriggerType, AutomationStatus } from './AutomationList';
+export type { Automation, TriggerType } from './AutomationList';
 
 export { default as AutomationForm } from './AutomationForm';
 export type { AutomationFormValues, ConditionFormValues, ActionFormValues } from './AutomationForm';

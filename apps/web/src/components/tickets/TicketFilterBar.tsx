@@ -1,0 +1,130 @@
+// The shared filter bar with what the ticket queue brings to it: the ticket's
+// own fields, with the names the page has read, and the list's sort and "Show merged".
+import '@/lib/i18n';
+import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
+import type { TicketConfig } from '../../lib/ticketConfigApi';
+import { FilterBar } from '../shared/filter/FilterBar';
+import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/filter/types';
+import { FilterSelect } from '../shared/FilterSelect';
+import { FilterToggle } from '../shared/FilterToggle';
+import type { TicketPriority } from './ticketConfig';
+import { ticketFilterFields, ticketQuickFilters } from './ticketFilterCatalog';
+import { tabSetsAssignee } from './ticketFilterQuery';
+import { SORT_OPTIONS, isTicketSort, type Tab, type TicketSort } from './ticketsPageHash';
+
+export interface TicketFilterBarProps {
+  state: FilterBarState;
+  /** The page's own rule for what the list can be asked for. */
+  supports: FilterSupports;
+  tab: Tab;
+  /** Every category that is known by name; one that is not active can only be named, not chosen. */
+  categories: ReadonlyArray<{ id: string; name: string; isActive?: boolean }>;
+  /** null: the user list cannot be read, so no assignee is offered. */
+  assignees: ReadonlyArray<{ id: string; name: string | null; email: string }> | null;
+  config: TicketConfig | null;
+  sort: TicketSort;
+  onSort(next: TicketSort): void;
+  showMerged: boolean;
+  onShowMerged(next: boolean): void;
+}
+
+type Named = { values: string[]; labels: Record<string, string> };
+const NAMED_FIELDS = ['category', 'assignee'];
+
+export default function TicketFilterBar({ state, supports, tab, categories, assignees, config, sort, onSort, showMerged, onShowMerged }: TicketFilterBarProps) {
+  const { t } = useTranslation('tickets');
+  const names = useMemo<Record<string, Named>>(() => ({
+    category: {
+      values: categories.filter((c) => c.isActive !== false).map((c) => c.id),
+      labels: Object.fromEntries(categories.map((c) => [c.id, c.name])),
+    },
+    assignee: {
+      values: (assignees ?? []).map((u) => u.id),
+      labels: Object.fromEntries((assignees ?? []).map((u) => [u.id, u.name || u.email])),
+    },
+  }), [categories, assignees]);
+  const fields = useMemo(() => ticketFilterFields(t).map((field) => {
+    // A partner names its priorities itself.
+    if (field.key === 'priority') {
+      const own = (v: string) => config?.priorities[v as TicketPriority]?.label ?? field.enumLabels![v]!;
+      return { ...field, enumLabels: Object.fromEntries(field.enumValues!.map((v) => [v, own(v)])) };
+    }
+    const named = names[field.key];
+    return named ? { ...field, enumLabels: { ...field.enumLabels, ...named.labels } } : field;
+  }), [t, config, names]);
+  const quickFilters = useMemo(() => ticketQuickFilters(t), [t]);
+  const hiddenFields = useMemo(() => [
+    ...(names.category!.values.length === 0 ? ['category'] : []),
+    ...(names.assignee!.values.length === 0 || tabSetsAssignee(tab) ? ['assignee'] : []),
+  ], [names, tab]);
+
+  const describe = useCallback<NonNullable<FilterBarProps['describe']>>(
+    (field, { value }) =>
+      NAMED_FIELDS.includes(field.key) && !Object.hasOwn(names[field.key]!.labels, String(value))
+        ? t('ticketFilters.nameNotKnown', { field: field.label })
+        : undefined,
+    [names, t],
+  );
+  const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
+    (field, condition, onChange) => {
+      const named = Object.hasOwn(names, field.key) ? names[field.key]! : null;
+      if (!named) return undefined;
+      const value = String(condition.value ?? '');
+      const { [value]: held } = named.labels;
+      return (
+        <FilterSelect
+          label={field.label}
+          value={value}
+          onChange={(e) => onChange({ ...condition, operator: 'equals', value: e.target.value })}
+          data-testid={`tickets-filter-${field.key}`}
+          className="w-full"
+        >
+          {/* What the condition holds is shown as it is, also when it is no choice. */}
+          {!named.values.includes(value) && (
+            <option value={value} disabled>{value === '' ? t('common:filters.value.selectValue') : held ?? t('ticketFilters.nameNotKnown', { field: field.label })}</option>
+          )}
+          {named.values.map((id) => <option key={id} value={id}>{named.labels[id]}</option>)}
+        </FilterSelect>
+      );
+    },
+    [names, t],
+  );
+
+  return (
+    <FilterBar
+      state={state}
+      fields={fields}
+      quickFilters={quickFilters}
+      hiddenFields={hiddenFields}
+      supports={supports}
+      // The page waits after the last key itself: nothing may be selected meanwhile.
+      search={{ scope: t('ticketsPage.searchPlaceholder'), wait: false }}
+      // The endpoint takes one flat list of conditions.
+      advanced={false}
+      describe={describe}
+      conditionEditor={conditionEditor}
+      end={
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <FilterSelect
+            label={t('ticketsPage.sortTickets')}
+            value={sort}
+            onChange={(e) => { if (isTicketSort(e.target.value)) onSort(e.target.value); }}
+            data-testid="ticket-sort"
+            // py-1 + leading-tight: the forms plugin's own padding would clip the text at this height.
+            className={cn('h-8 max-w-[180px] px-2 py-1 leading-tight', sort === 'triage' && 'text-muted-foreground')}
+          >
+            {SORT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{t(/* i18n-dynamic */ `ticketsPage.sort.${o.labelKey}`)}</option>
+            ))}
+          </FilterSelect>
+          {/* Adds rows, so it is no filter. */}
+          <FilterToggle label={t('ticketsPage.showMerged')} checked={showMerged} onChange={onShowMerged} data-testid="ticket-list-show-merged" />
+        </div>
+      }
+      testId="tickets-filter-bar"
+      testIds={(part) => (part === 'search' ? 'tickets-search-input' : undefined)}
+    />
+  );
+}

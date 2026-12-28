@@ -94,6 +94,19 @@ describe('startRebuildEngineVmRestore — host/platform matching (W06d)', () => 
     mocks.update.mockReset();
   });
 
+  it('refuses a checkpoint with a valid disk layout and positive bare-metal verdict before looking up the host', async () => {
+    mocks.select.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, deviceId: DEVICE_ID, layoutManifest: { platform: 'linux', disks: [] },
+      bareMetalRestorable: true, coverageKind: 'seed_checkpoint',
+    }])).mockReturnValueOnce(hostRow('linux'));
+    mockRowsAndQueue();
+    expect(await startRebuildEngineVmRestore(input)).toMatchObject({
+      ok: false, status: 409, error: 'checkpoint_selective_only',
+    });
+    expect(mocks.select).toHaveBeenCalledTimes(1);
+    expect(mocks.createBareMetalRecovery).not.toHaveBeenCalled();
+  });
+
   // R31
   it('refuses with rebuild_host_unsupported when host osType does not match the snapshot platform', async () => {
     mocks.select

@@ -1,17 +1,21 @@
+import { neverAutoPrepare } from '../db/autoPrepare';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { runAfterDbContextExit, type db } from '../db';
+import { runAfterDbContextExit, runOnDbTransaction, type db } from '../db';
 import { deviceCommands } from '../db/schema';
 import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
 import { isolationUpgradeFloorRefusal } from './networkIsolation/upgradeFloor';
 import { agentOsFloorRefusal, commandOsFloorComponent } from './agentOsFloorCommands';
+import { type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
 import type { OsFloorHoldReason } from './agentOsFloor';
 import {
   commandStoredAsCancelled,
   propagateCancelledDeviceCommands,
+  propagateNarrowedDeviceCommand,
   type DeviceCommandCancelSubject,
 } from './commandCancelPropagation';
 import { createAuditLogAsync } from './auditService';
+import { CommandTypes } from './commandTypes';
 import {
   createDeviceExecuteBatchGate,
   TrustDeniedError,
@@ -20,12 +24,24 @@ import {
 import type { PartnerTrustState } from '../db/schema/orgs';
 import { captureException } from './sentry';
 import { callerVerificationEnabled, callerVerificationWorkstationEnabled } from '../config/env';
+import { commandsWithLiveVerification } from './callerVerification/commandEligibility';
 import { DRAIN_CLAIM_TYPE_ALLOWLIST } from './drainClaimAllowlist';
 import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { ALL_PATCHES_LEFT_OUT_BY_DECISION } from './patchDecisionLeftOut';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
-import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_CLAIM_CANCEL_REASON } from './restartSuspendFence';
+import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
+import type { UserPermissions } from './permissions';
+import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
+import { threatRestoreDeliveryCancel, THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON } from './threatActions';
+import {
+  AUTHORIZATION_REVOKED_REASON,
+  loadSubjectAuthorities,
+  readCommandAuthorizationSubject,
+  subjectStillAuthorized,
+  type SubjectAuthorities,
+} from './commandAuthorizationSubject';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -40,9 +56,22 @@ export type ClaimCancelReason =
   | 'device_lifecycle'
   | 'trust_denied'
   | 'requester_inactive'
+  /**
+   * #5137: the person who queued the row no longer holds the permission it was
+   * queued on, for the device's organization and site
+   * (services/commandAuthorizationSubject.ts). Types with their own requester
+   * re-check say `scope_changed` for the same thing.
+   */
+  | typeof AUTHORIZATION_REVOKED_REASON
   | 'submitter_org_erased'
   /** A per-type revalidation found the authority the row was issued under gone. */
   | 'scope_changed'
+  /**
+   * #15470: a CIS fix has no active approver who holds devices:execute for the
+   * device, its organization and its site
+   * (services/deviceActionCommandRevalidation.ts).
+   */
+  | 'approver_not_authorized'
   /**
    * #12493: a queued install from a job that names its patches (the AI
    * `manage_patches` install) has at least one patch that is no longer
@@ -52,11 +81,47 @@ export type ClaimCancelReason =
    */
   | 'requested_patches_no_longer_eligible'
   /**
-   * #12321: the row carries the server-only BitLocker-suspend key, which no
-   * rule may yet put on a command (services/restartSuspendFence.ts). Covers a
-   * row queued before the write-time fence was deployed.
+   * #14133: a queued install names a winget package that has gained a held
+   * version since the command was built, and that version is not in the
+   * entry's `heldVersions` (nor confirmed on the command). Delivery cannot
+   * rewrite a queued payload, so the command is cancelled and the next install
+   * is built with the current list (services/installPatchesRevalidation.ts).
+   */
+  | 'held_versions_changed'
+  /**
+   * Every patch of a queued install (from a job that does not name its patches)
+   * was declined or deferred after it was queued, so nothing is left to install
+   * (services/installPatchesRevalidation.ts). Some of them: the install is
+   * delivered without those ({@link CommandRevalidationNarrowed}).
+   */
+  | typeof ALL_PATCHES_LEFT_OUT_BY_DECISION
+  /**
+   * An automatic software policy uninstall that the policy would not queue
+   * now: it no longer applies to the device or no longer removes the title, or
+   * the device no longer reports that version
+   * (services/softwareUninstallRevalidation.ts).
+   */
+  | 'removal_no_longer_applies'
+  /**
+   * #12321: the row carries the server-only BitLocker-suspend key without the
+   * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
+   * device no longer Windows (services/restartSuspendFence.ts). Covers a row
+   * queued before the write-time fence was deployed.
    */
   | 'restart_suspend_not_allowed'
+  /**
+   * #13202: a restart the server marked to suspend BitLocker, for a device
+   * whose current agent cannot (downgraded since it was queued).
+   */
+  | 'restart_suspend_agent_too_old'
+  /**
+   * #14375: a queued `lock` for a device whose CURRENT OS or agent no longer
+   * passes the lock rule (rolled back below the minimum, or now macOS) since
+   * it was queued (services/deviceLock.ts `lockDeliveryCancel`).
+   */
+  | typeof LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON
+  /** The restore of a quarantined file, for an agent below the version it needs (services/threatActions.ts). */
+  | typeof THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON
   | 'isolation_episode_mismatch'
   | 'network-isolation-version-floor'
   /**
@@ -65,6 +130,15 @@ export type ClaimCancelReason =
    * has a floor). Terminal: the device stays on its installed agent.
    */
   | OsFloorHoldReason
+  /** The verification a `caller_verify` row was queued for is not `pending` any more, or is gone. */
+  | 'caller_verification_ended'
+  /**
+   * A restore command of a DR rehearsal whose step type has no rehearsal form
+   * (services/drRehearsalDelivery.ts). The run fails with it.
+   */
+  | typeof REHEARSAL_NOT_SUPPORTED
+  /** A restore command of a DR run that a person stopped (same module). */
+  | typeof DR_RUN_STOPPED
   /** The row carries its own absolute expiry and it has passed. */
   | 'expired'
   /** A type that REQUIRES revalidation had none registered — fail closed. */
@@ -95,7 +169,12 @@ export type ClaimHoldReason =
    * (it arrived after that read, its arm changed hands, or the type's preparer
    * threw — logged there). The next claim prepares it.
    */
-  | 'revalidation_unprepared';
+  | 'revalidation_unprepared'
+  /**
+   * #15086: an older command of its group may still be on its way to the agent
+   * (services/commandOlderInFlight.ts). Only a claim asks for it, never a reconcile re-send.
+   */
+  | 'behind_older_command';
 
 /**
  * The device facts claim-time eligibility needs. Deliberately NOT carrying a
@@ -118,6 +197,14 @@ export type ClaimEligibilityDevice = {
    * install's work.
    */
   installIncarnation: number;
+  /**
+   * `devices.os_type` and `devices.agent_version` (#13202). Required for the
+   * same reason: a restart the server marked to suspend BitLocker is delivered
+   * only to a Windows device whose CURRENT agent can do it, so a claim path
+   * that forgot to read them must not compile.
+   */
+  osType: string;
+  agentVersion: string | null;
 };
 
 export type ClaimCandidate = {
@@ -136,6 +223,19 @@ export type ClaimCandidate = {
    * column's Drizzle type is; it is narrowed at the one place it is read.
    */
   payload: unknown;
+  /**
+   * `device_commands.bitlocker_suspend` (#13202): the server's restart decision
+   * put the BitLocker-suspend key on this row. A row carrying the key without
+   * it is cancelled.
+   */
+  bitlockerSuspend: boolean;
+  /**
+   * `device_commands.authorization_subject` (#5137): who asked, and the
+   * permission the command needs, re-checked below. NULL = none. Required for
+   * the same reason as `installIncarnation` on the device: a claim path that
+   * forgot to read it must not compile.
+   */
+  authorizationSubject: unknown;
 };
 
 /**
@@ -146,7 +246,11 @@ export type ClaimCancellation = {
   id: string;
   reason: ClaimCancelReason;
   detail?: Readonly<Record<string, unknown>>;
+  /** A sentence for the command history, written as `result.error` (#14375 lock, threat restore). */
+  error?: string;
   recordReasonOnOwner?: true;
+  /** What the claim left out before it cancelled the rest ({@link CommandRevalidationCancel}). */
+  narrowedPayload?: Readonly<Record<string, unknown>>;
 };
 
 export type ClaimPartition = {
@@ -154,6 +258,12 @@ export type ClaimPartition = {
   cancelled: ClaimCancellation[];
   held: Array<{ id: string; reason: ClaimHoldReason }>;
 };
+
+/** Which of the rows that may be delivered must wait behind an older command (`holdBehindOlder` in commandOlderInFlight.ts). */
+export type HoldBehindOlder = (
+  claimable: readonly ClaimCandidate[],
+  cancelled: readonly ClaimCancellation[],
+) => Promise<ReadonlySet<string>>;
 
 /**
  * Disruptive power-state changes. Claimed alone and only when nothing else is
@@ -240,9 +350,19 @@ const NON_DELIVERABLE_LIFECYCLE: ReadonlySet<string> = new Set(['decommissioned'
 /**
  * Per-type "hold" predicates: `true` = leave the row `pending` this heartbeat
  * and re-evaluate on the next one. W3 registers `install_patches` here so an
- * install is not delivered inside an active `suppressPatching` window.
+ * install is not delivered inside an active `suppressPatching` window;
+ * `software_uninstall` holds only automatic policy uninstalls inside a
+ * `suppressAutomations` window (#8959 W2), which is why a hold sees the row
+ * (payload source, requester) and not only the device.
  */
-export type TypeHold = (deviceId: string) => Promise<boolean>;
+export type TypeHoldRow = {
+  id: string;
+  deviceId: string;
+  type: string;
+  payload: unknown;
+  createdBy: string | null;
+};
+export type TypeHold = (row: TypeHoldRow) => Promise<boolean>;
 
 export const typeHolds: Record<string, TypeHold> = {};
 
@@ -277,7 +397,19 @@ export type CommandRevalidationRow = {
   /** Optional so revalidations that don't need requester identity (e.g. the
    * existing network_diagnostic one) aren't forced to plumb it through. */
   createdBy?: string | null;
+  /**
+   * What each requester holds on the device, by user id, shared by the rows of
+   * one claim batch so a requester is read once (scriptCommandRevalidation.ts).
+   * Never outlives the batch. Absent: the row reads for itself.
+   */
+  requestersOnDevice?: Map<string, Promise<RequesterOnDevice | null>>;
+  /** What each software policy removes from the device, by policy id, shared the same way (softwareUninstallRevalidation.ts). */
+  policyRemovalsOnDevice?: Map<string, Promise<PolicyRemovals | null>>;
 };
+/** The titles (trimmed, lower case) a policy removes from a device now, and whether a rule limits a title to some versions. */
+export type PolicyRemovals = { titles: ReadonlyArray<{ name: string; version: string }>; versionLimited: (name: string) => boolean };
+/** `permissions` null: no membership to judge the requester on. */
+export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
 
 /**
  * The holds a revalidation may answer with. Deliberately narrower than
@@ -295,23 +427,37 @@ export type CommandRevalidationHold = { readonly hold: RevalidationHoldReason };
  *  - `recordReasonOnOwner` also writes the reason on the owning record where
  *    the type has one (an install's `patch_job_results` rows), instead of the
  *    generic `cancelled` every other claim cancel leaves there.
+ *  - `narrowedPayload` is stored before the cancel, when the revalidation had
+ *    already left a part of the command out for a reason of its own.
  */
 export type CommandRevalidationCancel = {
   readonly cancel: ClaimCancelReason;
   readonly detail: Readonly<Record<string, unknown>>;
   readonly recordReasonOnOwner?: true;
+  readonly narrowedPayload?: Readonly<Record<string, unknown>>;
+  /** What a person reads as the command's error; the reason code when absent. */
+  readonly error?: string;
 };
+/**
+ * Deliver the command with this payload instead of the stored one: a part of it
+ * may not go out any more, the rest must. {@link partitionClaimable} stores it in
+ * the claim's own transaction, before the row is delivered, so the agent, a later
+ * claim of a row that was given back, and every reader of the finished command see
+ * the same payload; and it records on the owning rows what was left out.
+ */
+export type CommandRevalidationNarrowed = { readonly narrowedPayload: Readonly<Record<string, unknown>> };
 export type CommandRevalidationResult =
   | ClaimCancelReason
   | CommandRevalidationHold
   | CommandRevalidationCancel
+  | CommandRevalidationNarrowed
   | null;
 
 /**
  * Re-derive a queued command's authority from live rows. Returns `null` to
- * deliver, the cancel reason that terminalises the row, or a hold. A
- * revalidation must never write: cancellation is the caller's, inside its own
- * claim transaction. `execute` / `transaction` are there only for savepointed
+ * deliver, the cancel reason that terminalises the row, a hold, or the narrower
+ * payload to deliver. A revalidation must never write: cancelling and storing a
+ * payload are the caller's, inside its own claim transaction. `execute` / `transaction` are there only for savepointed
  * reads through SECURITY DEFINER resolvers on the claim's own connection (the
  * agent's org-scoped context cannot see partner-level rows, and escalating to a
  * system context would borrow a second pooled connection — #1105).
@@ -388,14 +534,26 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
+  // #14375: queued on devices:execute like reboot; re-checked the same way.
+  'lock',
   'execute_containment',
   'software_install',
   'software_uninstall',
   'software_update',
   'restart_service',
+  // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
+  'repair_package',
+  'verify_packages',
+  // #15470: a CIS fix waits for its device for days (deviceActionCommandRevalidation.ts).
+  'apply_cis_remediation',
 ]);
 
-/** Audit action of a claim-time cancel of a type registered with {@link auditClaimCancels}. */
+const NO_SUBJECT = { kind: 'none' } as const;
+
+/**
+ * Audit action of a claim-time cancel of a type registered with
+ * {@link auditClaimCancels}, or of any type for `authorization_revoked`.
+ */
 export const CLAIM_CANCEL_AUDIT_ACTION = 'device_command.claim_cancelled';
 const ZERO_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -533,7 +691,9 @@ export async function prepareCommandRevalidations(
   const types = Object.keys(commandRevalidationPreparers).filter((type) => !allowlist || allowlist.includes(type));
   if (types.length === 0) return NO_PREPARATION;
 
-  const rows: CommandRevalidationRow[] = await reader
+  // #13913: never automatically prepared. `status` is bound, and only a
+  // custom plan can prove the pending-only partial index usable for it.
+  const rows: CommandRevalidationRow[] = await neverAutoPrepare(reader
     .select({
       id: deviceCommands.id,
       type: deviceCommands.type,
@@ -555,7 +715,7 @@ export async function prepareCommandRevalidations(
       ),
     )
     .orderBy(deviceCommands.createdAt)
-    .limit(PREPARE_ROW_LIMIT);
+    .limit(PREPARE_ROW_LIMIT));
   if (rows.length === 0) return NO_PREPARATION;
 
   const prepared = new Map<string, unknown>();
@@ -593,7 +753,7 @@ function needsIsolationRevalidation(row: CommandRevalidationRow): boolean {
 
 /** Built-in revalidations that read the database, so they run in a savepoint. */
 function needsBuiltInRevalidation(row: CommandRevalidationRow): boolean {
-  return needsIsolationRevalidation(row) || commandOsFloorComponent(row.type) !== null;
+  return needsIsolationRevalidation(row) || commandOsFloorComponent(row.type) !== null || needsDrRunCheck(row);
 }
 
 /**
@@ -625,6 +785,8 @@ export async function revalidateCommandForDelivery(
     const refusal = await agentOsFloorRefusal(reader, row);
     if (refusal) return refusal;
   }
+  const drRunRefusal = await drRunDeliveryRefusal(reader, row);
+  if (drRunRefusal) return drRunRefusal;
   const revalidate = commandRevalidations[row.type];
   if (!revalidate) {
     return REVALIDATION_REQUIRED_TYPES.has(row.type) ? 'authority_unavailable' : null;
@@ -672,7 +834,7 @@ export function __resetEligibilityFaultThrottleForTests(): void {
  * has not migrated) leaves the claim transaction usable and the caller can
  * hold the row instead of aborting the whole heartbeat.
  */
-async function resolveRequesterActive(tx: Tx, userId: string, orgId: string): Promise<boolean> {
+export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId: string, orgId: string): Promise<boolean> {
   return tx.transaction(async (sp) => {
     const rows = (await sp.execute(
       sql`SELECT public.breeze_command_requester_is_active(${userId}::uuid, ${orgId}::uuid) AS active`,
@@ -727,12 +889,15 @@ async function readOrgTrustSnapshot(tx: Tx, orgId: string): Promise<DeviceExecut
  * radius is one command inside the same partner.
  *
  * `held` rows are left `pending` and untouched; `cancelled` rows are terminal
- * with their payload erased.
+ * with their payload erased. A `claimable` row carries the payload to deliver,
+ * which a revalidation may have narrowed.
  *
- * NOT re-checked in v1 (OD-4, deferred to W6 behind #3985): full rehydration of
- * the requester's current org/site/action permissions, and script edit/delete
- * (the payload is an immutable snapshot — editing a script must never
- * substitute the code a queued run will execute).
+ * The requester's CURRENT permission, org and site are re-checked for a row that
+ * carries a captured requester (#5137, commandAuthorizationSubject.ts) and for
+ * the types with their own requester re-check.
+ *
+ * NOT re-checked: script edit/delete (the payload is an immutable snapshot —
+ * editing a script must never substitute the code a queued run will execute).
  */
 export async function partitionClaimable(
   tx: Tx,
@@ -740,12 +905,35 @@ export async function partitionClaimable(
   rows: ClaimCandidate[],
   // `prepared`: what `prepareCommandRevalidations` resolved before the caller
   // locked these rows (#7268). Omitted, every prepared type's row is held.
-  opts: { inFlight?: number; prepared?: CommandRevalidationPreparation } = {},
+  // `holdBehindOlder`: the order rule, for a claim that has rows it applies to.
+  opts: { inFlight?: number; prepared?: CommandRevalidationPreparation; holdBehindOlder?: HoldBehindOlder } = {},
 ): Promise<ClaimPartition> {
   const claimable: ClaimCandidate[] = [];
   const cancelled: ClaimCancellation[] = [];
   const held: Array<{ id: string; reason: ClaimHoldReason }> = [];
+  // Payloads a revalidation narrowed, stored below for the rows that do go out.
+  const narrowed = new Map<string, Readonly<Record<string, unknown>>>();
   const requesterActive = new Map<string, boolean | 'error'>();
+  // One read per batch for every captured requester in it, made by the first
+  // row that needs it and shared with its outcome, a failure included. No
+  // captured requester, no statement.
+  let subjectAuthorities: Promise<SubjectAuthorities> | undefined;
+  const readSubjectAuthorities = () => (subjectAuthorities ??= loadSubjectAuthorities(
+    tx,
+    device.id,
+    rows.flatMap((r) => {
+      const reading = readCommandAuthorizationSubject(r.authorizationSubject);
+      return reading.kind === 'subject' ? [reading.subject.userId] : [];
+    }),
+  ));
+  // The same for the verifications of the batch's caller_verify rows.
+  let liveVerifications: ReturnType<typeof commandsWithLiveVerification> | undefined;
+  const readLiveVerifications = () => (liveVerifications ??= commandsWithLiveVerification(
+    tx,
+    rows.flatMap((r) => (r.type === 'caller_verify' ? [r.id] : [])),
+  ));
+  const requestersOnDevice: NonNullable<CommandRevalidationRow['requestersOnDevice']> = new Map();
+  const policyRemovalsOnDevice: NonNullable<CommandRevalidationRow['policyRemovalsOnDevice']> = new Map();
   // One trust read per batch, on this transaction, and only if some row is
   // actually gated — never a nested connection per row.
   const assertTrusted = createDeviceExecuteBatchGate(device.id, () => readOrgTrustSnapshot(tx, device.orgId));
@@ -763,10 +951,15 @@ export async function partitionClaimable(
     }
 
     // #12321: ahead of the drain and teardown exemptions, so no command type
-    // can carry the server-only BitLocker-suspend key to an agent.
+    // can carry the server-only BitLocker-suspend key to an agent. #13202: the
+    // one exception is a restart the server marked, for a Windows device whose
+    // current agent can suspend; it then goes through every check below.
     if (payloadCarriesRestartSuspendKey(row.payload)) {
-      cancelled.push({ id: row.id, reason: RESTART_SUSPEND_CLAIM_CANCEL_REASON });
-      continue;
+      const refusal = restartSuspendClaimRefusal(device, row);
+      if (refusal) {
+        cancelled.push({ id: row.id, reason: refusal });
+        continue;
+      }
     }
 
     // Checked FIRST among the rest, ahead of every other cancel: see DRAIN_EXEMPT_TYPES above.
@@ -885,6 +1078,38 @@ export async function partitionClaimable(
       }
     }
 
+    // #5137: does the person who queued this still hold the permission it was
+    // queued on? Same fail-closed contract as the checks above: an answer we
+    // could not get, or a subject we cannot read, holds the row for the next
+    // claim. It never delivers it and never cancels it.
+    const reading = teardown ? NO_SUBJECT : readCommandAuthorizationSubject(row.authorizationSubject);
+    if (reading.kind !== 'none') {
+      let authorized: boolean;
+      try {
+        if (reading.kind === 'unreadable') throw new Error('unreadable device_commands.authorization_subject');
+        authorized = subjectStillAuthorized(await readSubjectAuthorities(), reading.subject);
+      } catch (e) {
+        console.error(
+          '[commandClaimEligibility] requester permission check failed; holding the command rather than delivering or cancelling it',
+          {
+            commandId: row.id,
+            deviceId: device.id,
+            type: row.type,
+            error: e instanceof Error ? e.message : String(e),
+          },
+        );
+        if (shouldReportEligibilityFault(device.id, Date.now())) {
+          captureException(e instanceof Error ? e : new Error(String(e)));
+        }
+        held.push({ id: row.id, reason: 'eligibility_check_failed' });
+        continue;
+      }
+      if (!authorized) {
+        cancelled.push({ id: row.id, reason: AUTHORIZATION_REVOKED_REASON });
+        continue;
+      }
+    }
+
     // Delivery-time authority re-derivation (M1 Task 15). Runs after the
     // tenant/trust checks and before the hold: a row whose issuing authority is
     // gone is terminal, not deferrable.
@@ -901,6 +1126,8 @@ export async function partitionClaimable(
       deviceId: device.id,
       payload: row.payload,
       createdBy: row.createdBy,
+      requestersOnDevice,
+      policyRemovalsOnDevice,
     };
     let revalidation: CommandRevalidationResult;
     try {
@@ -934,15 +1161,42 @@ export async function partitionClaimable(
           reason: revalidation.cancel,
           detail: revalidation.detail,
           ...(revalidation.recordReasonOnOwner ? { recordReasonOnOwner: true as const } : {}),
+          ...(revalidation.narrowedPayload ? { narrowedPayload: revalidation.narrowedPayload } : {}),
+          ...(revalidation.error ? { error: revalidation.error } : {}),
         });
-      } else {
-        held.push({ id: row.id, reason: revalidation.hold });
+        continue;
       }
-      continue;
-    }
-    if (revalidation) {
+      if ('hold' in revalidation) {
+        held.push({ id: row.id, reason: revalidation.hold });
+        continue;
+      }
+      // Still to pass the checks below; a held row keeps its payload.
+      narrowed.set(row.id, revalidation.narrowedPayload);
+    } else if (revalidation) {
       cancelled.push({ id: row.id, reason: revalidation });
       continue;
+    }
+
+    // #14375: a lock is checked again on the device's CURRENT OS and agent
+    // version, with the rule and minimum used when it was queued (the same
+    // delivery-time pattern as the BitLocker-suspend agent check above). An
+    // agent rolled back below the minimum could report a lock it did not make.
+    if (row.type === 'lock') {
+      const lockCancel = lockDeliveryCancel(device);
+      if (lockCancel) {
+        cancelled.push({ id: row.id, reason: lockCancel.reason, detail: lockCancel.detail, error: lockCancel.error });
+        continue;
+      }
+    }
+
+    // The same for the restore of a quarantined file: the version rule of
+    // admission, on the agent the device runs now.
+    if (row.type === CommandTypes.SECURITY_THREAT_RESTORE) {
+      const restoreCancel = threatRestoreDeliveryCancel(device);
+      if (restoreCancel) {
+        cancelled.push({ id: row.id, ...restoreCancel });
+        continue;
+      }
     }
 
     // Workstation prompts created before the tier went dark (or while the
@@ -953,13 +1207,83 @@ export async function partitionClaimable(
       continue;
     }
 
+    // It is delivered only for a verification that is still pending.
+    if (row.type === 'caller_verify') {
+      let live: boolean;
+      try {
+        live = (await readLiveVerifications()).has(row.id);
+      } catch (e) {
+        // Same fail-closed contract as the checks above; the read had its own savepoint.
+        console.error(
+          '[commandClaimEligibility] caller verification check failed; holding the command rather than delivering or cancelling it',
+          { commandId: row.id, deviceId: device.id, type: row.type, error: e instanceof Error ? e.message : String(e) },
+        );
+        if (shouldReportEligibilityFault(device.id, Date.now())) {
+          captureException(e instanceof Error ? e : new Error(String(e)));
+        }
+        held.push({ id: row.id, reason: 'eligibility_check_failed' });
+        continue;
+      }
+      if (!live) {
+        cancelled.push({ id: row.id, reason: 'caller_verification_ended' });
+        continue;
+      }
+    }
+
     const hold = typeHolds[row.type];
-    if (hold && (await hold(device.id))) {
-      held.push({ id: row.id, reason: 'held_maintenance_suppression' });
-      continue;
+    if (hold) {
+      let holdIt: boolean;
+      try {
+        // A hold reads the maintenance window through the ambient `db`, so it
+        // runs in its own savepoint with the ambient executor rebound to that
+        // savepoint (`runOnDbTransaction`). A callback that ignored `sp` would
+        // leave its statements on the outer scope, where postgres.js rethrows
+        // a caught failure when the claim transaction ends. Every claim path
+        // holds a context (system on push, poll and drain; organization on the
+        // heartbeat), which `runOnDbTransaction` asserts.
+        holdIt = await tx.transaction((sp) => runOnDbTransaction(sp, () => hold({
+          id: row.id,
+          deviceId: device.id,
+          type: row.type,
+          payload: row.payload,
+          createdBy: row.createdBy,
+        })));
+      } catch (e) {
+        // Same fail-closed contract as the trust, requester and revalidation
+        // checks above: never deliver past an unresolved hold, never cancel on
+        // a fault, and never let one fault 500 the heartbeat.
+        console.error(
+          '[commandClaimEligibility] claim-time hold failed; holding the command rather than delivering or cancelling it',
+          {
+            commandId: row.id,
+            deviceId: device.id,
+            type: row.type,
+            error: e instanceof Error ? e.message : String(e),
+          },
+        );
+        if (shouldReportEligibilityFault(device.id, Date.now())) {
+          captureException(e instanceof Error ? e : new Error(String(e)));
+        }
+        held.push({ id: row.id, reason: 'eligibility_check_failed' });
+        continue;
+      }
+      if (holdIt) {
+        held.push({ id: row.id, reason: 'held_maintenance_suppression' });
+        continue;
+      }
     }
 
     claimable.push(row);
+  }
+
+  // Before the barrier: a command that waits does not go out, so it must not
+  // keep a restart waiting.
+  if (opts.holdBehindOlder) {
+    const waiting = await opts.holdBehindOlder(claimable, cancelled);
+    if (waiting.size > 0) {
+      held.push(...claimable.filter(({ id }) => waiting.has(id)).map(({ id }) => ({ id, reason: 'behind_older_command' as const })));
+      claimable.splice(0, claimable.length, ...claimable.filter(({ id }) => !waiting.has(id)));
+    }
   }
 
   // Power-state barrier. Runs over the SURVIVORS only, so a reboot that was
@@ -977,12 +1301,39 @@ export async function partitionClaimable(
     }
   }
 
+  // Only now is it known which rows go out. The caller holds their row locks, so
+  // the other delivery leg reads either the stored payload or this one.
+  for (const row of [...claimable]) {
+    const payload = narrowed.get(row.id);
+    if (!payload) continue;
+    const [stored] = await tx
+      .update(deviceCommands)
+      .set({ payload })
+      .where(and(eq(deviceCommands.id, row.id), eq(deviceCommands.status, 'pending')))
+      .returning({ id: deviceCommands.id });
+    if (!stored) {
+      // No longer `pending`, so it is not ours to deliver, least of all whole.
+      claimable.splice(claimable.findIndex(({ id }) => id === row.id), 1);
+      held.push({ id: row.id, reason: 'eligibility_check_failed' });
+      continue;
+    }
+    claimable[claimable.findIndex(({ id }) => id === row.id)] = { ...row, payload };
+    await propagateNarrowedDeviceCommand({ type: row.type, deviceId: device.id, payload, completedAt: new Date(), executor: tx });
+  }
+
   if (cancelled.length > 0) {
     const completedAt = new Date();
     const byId = new Map(rows.map((r) => [r.id, r]));
     const flipped: DeviceCommandCancelSubject[] = [];
     const auditSubjects: ClaimCancelAuditSubject[] = [];
     for (const c of cancelled) {
+      if (c.narrowedPayload) {
+        // First, so that the erasure below still decides what a terminal row keeps.
+        await tx
+          .update(deviceCommands)
+          .set({ payload: c.narrowedPayload })
+          .where(and(eq(deviceCommands.id, c.id), eq(deviceCommands.status, 'pending')));
+      }
       const [updated] = await tx
         .update(deviceCommands)
         .set({
@@ -993,6 +1344,7 @@ export async function partitionClaimable(
             reason: c.reason,
             cancelledBy: 'claim_eligibility',
             ...(c.detail ? { detail: c.detail } : {}),
+            ...(c.error ? { error: c.error } : {}),
           },
           ...terminalPayloadErasureSet(),
         })
@@ -1007,11 +1359,13 @@ export async function partitionClaimable(
       if (!updated) continue;
       const source = byId.get(c.id);
       if (!source) continue;
+      const cancelledPayload = c.narrowedPayload ?? source.payload;
       const payload =
-        source.payload && typeof source.payload === 'object' && !Array.isArray(source.payload)
-          ? (source.payload as Record<string, unknown>)
+        cancelledPayload && typeof cancelledPayload === 'object' && !Array.isArray(cancelledPayload)
+          ? (cancelledPayload as Record<string, unknown>)
           : null;
-      const audited = claimCancelAuditTypes.has(source.type);
+      // A revoked requester is audited and named whatever the type.
+      const audited = claimCancelAuditTypes.has(source.type) || c.reason === AUTHORIZATION_REVOKED_REASON;
       flipped.push({
         id: c.id,
         type: source.type,
@@ -1020,6 +1374,7 @@ export async function partitionClaimable(
         // patch result rows; every other claim cancel keeps the generic one.
         ...(c.recordReasonOnOwner ? { patchCancelReason: c.reason } : {}),
         ...(audited ? { claimCancelReason: c.reason } : {}),
+        ...(c.error ? { sentence: c.error } : {}),
       });
       if (audited) {
         auditSubjects.push({

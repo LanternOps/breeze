@@ -63,7 +63,6 @@ import { PERMISSIONS } from '../../services/permissions';
 import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import {
-  assignUserToOrganization,
   assignUserToPartner,
   createOrganization,
   createPartner,
@@ -129,9 +128,9 @@ async function accessTokenFor(
     sub: user.id,
     email: user.email,
     roleId,
-    orgId,
+    orgId: null,
     partnerId,
-    scope: 'organization',
+    scope: 'partner',
     // approving a high-risk intent needs the session MFA claim
     mfa: true,
     aep: 1,
@@ -157,9 +156,8 @@ interface Scenario {
  * partner-scope requester (holds `tickets:write` + `organizations:write` via a
  * partner role — what `manage_tickets.move_org` and its route require, needed for
  * both the create-path and the release worker's requester-RBAC
- * revalidation), and an ORG-scoped admin of orgA holding `approvals:decide`
- * (the four_eyes approver — deliberately a DIFFERENT axis from the
- * requester, same as the sibling suite's two-admin pattern).
+ * revalidation), and a second partner user holding `approvals:decide` who
+ * reaches both organizations (the four_eyes approver of a move).
  *
  * `orgAccess` on the requester's partner membership is the parameter under
  * test: 'all' lets the widening apply (scenario a); 'selected' covering only
@@ -189,14 +187,14 @@ async function seedScenario(orgAccess: 'all' | 'selected'): Promise<Scenario> {
       .where(eq(partnerUsers.id, assignment.id));
   }
 
-  const approverRole = await createRole({ scope: 'organization', orgId: orgA.id });
+  const approverRole = await createRole({ scope: 'partner', partnerId: partner.id });
   await grantRolePermissions(approverRole.id, [PERMISSIONS.APPROVALS_DECIDE]);
   const approver = await createUser({
     partnerId: partner.id,
-    orgId: orgA.id,
+    orgId: null,
     email: `approver-${randomUUID()}@moveOrg4650.test`,
   });
-  await assignUserToOrganization(approver.id, orgA.id, approverRole.id);
+  await assignUserToPartner(approver.id, partner.id, approverRole.id, 'all');
 
   const unique = uid();
   const [ticket] = await getTestDb()
@@ -449,14 +447,14 @@ async function seedAgentScenario(): Promise<AgentScenario> {
   const orgA = await createOrganization({ partnerId: partner.id });
   const orgB = await createOrganization({ partnerId: partner.id });
 
-  const approverRole = await createRole({ scope: 'organization', orgId: orgA.id });
+  const approverRole = await createRole({ scope: 'partner', partnerId: partner.id });
   await grantRolePermissions(approverRole.id, [PERMISSIONS.APPROVALS_DECIDE]);
   const approver = await createUser({
     partnerId: partner.id,
-    orgId: orgA.id,
+    orgId: null,
     email: `agent-approver-${randomUUID()}@moveOrg4650.test`,
   });
-  await assignUserToOrganization(approver.id, orgA.id, approverRole.id);
+  await assignUserToPartner(approver.id, partner.id, approverRole.id, 'all');
 
   const unique = uid();
   const [ticket] = await getTestDb()
@@ -532,6 +530,7 @@ async function seedAgentScenario(): Promise<AgentScenario> {
 async function createAgentMoveOrgIntent(
   s: AgentScenario,
   targetOrgId: string,
+  status: 'pending_approval' | 'cancelled' = 'pending_approval',
 ): Promise<{ intentId: string; approvalRequestIds: string[] }> {
   const auth = buildAgentAuthContext(
     { id: s.agentId, orgId: null, partnerId: s.partnerId, name: 'Test Ticket Agent', kind: 'helpdesk' },
@@ -544,7 +543,7 @@ async function createAgentMoveOrgIntent(
     source: 'ai_agent',
     scope: { ticketId: s.ticketId },
   });
-  expect(snapshot.status).toBe('pending_approval');
+  expect(snapshot.status).toBe(status);
   return { intentId: snapshot.id, approvalRequestIds: snapshot.approvalRequestIds };
 }
 
@@ -598,24 +597,19 @@ describe('#4650 move_org action-intent release (agent-owned): real-Postgres end-
       const s = await seedAgentScenario();
       const otherPartner = await createPartner();
       const orgC = await createOrganization({ partnerId: otherPartner.id });
-      const { intentId } = await createAgentMoveOrgIntent(s, orgC.id);
+      // Nobody reaches both organizations, so nobody is asked.
+      const { intentId } = await createAgentMoveOrgIntent(s, orgC.id, 'cancelled');
+      expect(await readIntent(intentId)).toMatchObject({ status: 'cancelled', errorCode: 'no_eligible_approvers' });
 
-      const approvalRowId = await soleApprovalRowFor(intentId);
-      const res = await approveViaRoute(s.approver, s.orgAId, s.partnerId, s.approverRoleId, approvalRowId);
-      expect(res.status).toBe(200);
-
-      const approvedIntent = await readIntent(intentId);
-      const auth = await buildAuthContextForIntent(approvedIntent as ActionIntent);
-
+      // Had an earlier version filed and approved it, the rebuilt access would still not include the target.
+      const auth = await buildAuthContextForIntent(await readIntent(intentId) as ActionIntent);
       expect(auth).not.toBeNull();
       expect(auth!.accessibleOrgIds).toEqual([s.orgAId]);
       expect(auth!.canAccessOrg(orgC.id)).toBe(false);
 
       await releaseApprovedIntent(intentId);
-      expect(await readIntent(intentId)).toMatchObject({ status: 'failed', errorCode: 'tool_returned_error' });
       expect(await readTicketOrgId(s.ticketId)).toBe(s.orgAId);
       expect(await getTestDb().select().from(ticketComments).where(eq(ticketComments.ticketId, s.ticketId))).toEqual([]);
-
     },
   );
 });

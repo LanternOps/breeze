@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, History } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -199,6 +199,7 @@ function ChangeCell({
 export default function DeviceChangeHistoryTab({
   deviceId,
 }: DeviceChangeHistoryTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<ChangeItem[]>([]);

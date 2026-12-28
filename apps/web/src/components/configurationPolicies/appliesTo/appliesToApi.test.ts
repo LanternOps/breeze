@@ -247,3 +247,51 @@ describe('client', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(`/configuration-policies/${POLICY}/reach`);
   });
 });
+
+describe('assignment notice for a group whose definition needs fixing', () => {
+  const BROKEN = {
+    code: 'broken_group',
+    groupId: '55555555-5555-4555-8555-555555555555',
+    groupName: 'Lab',
+    reason: 'cycle',
+    causeGroupId: '55555555-5555-4555-8555-555555555555',
+    restrictOnly: ['containment'],
+    helperCeiling: false,
+    notApplied: ['automation'],
+    message: 'English broken text',
+  };
+
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+  });
+
+  it('is worded from its parts, with the reason, the fix and the features', () => {
+    const [text] = parseWarnings({ warningDetails: [BROKEN] });
+    expect(text).toContain('Lab');
+    expect(text).toContain('Remove one of the references');
+    expect(text).toContain('Containment');
+    expect(text).toContain("The policy's other features still apply");
+    expect(text).not.toContain('English broken text');
+  });
+
+  it('stays neutral when the notice names no deciding group', () => {
+    const { causeGroupId: _cause, ...hidden } = BROKEN;
+    const [text] = parseWarnings({ warningDetails: [{ ...hidden, reason: 'unavailable' }] });
+    expect(text).toContain('This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.');
+    expect(text).toContain('Lab');
+    expect(text).not.toContain('undefined');
+    expect(text).not.toContain('English broken text');
+  });
+
+  it('is shown beside the reported-field notice when an answer has both', () => {
+    const texts = parseWarnings({ warningDetails: [DETAIL, BROKEN] });
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain('Kiosks');
+    expect(texts[1]).toContain('Lab');
+  });
+
+  it('keeps the server text of a notice it cannot word', () => {
+    expect(parseWarnings({ warningDetails: [DETAIL, { code: 'later_kind', message: 'Server words' }] })[1]).toBe('Server words');
+    expect(parseWarnings({ warningDetails: [{ ...BROKEN, reason: 'later_reason' }] })).toEqual(['English broken text']);
+  });
+});

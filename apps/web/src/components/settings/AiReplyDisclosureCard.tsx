@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { useUnsavedForm } from './unsavedForms';
 import '@/lib/i18n';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -38,13 +39,17 @@ export default function AiReplyDisclosureCard() {
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState('');
+  const [savedLine, setSavedLine] = useState('');
   const [invalid, setInvalid] = useState(false);
+  useUnsavedForm(draft.trim() !== savedLine);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(false);
     try {
-      setDraft((await fetchAiReplyLine()) ?? '');
+      const line = (await fetchAiReplyLine()) ?? '';
+      setDraft(line);
+      setSavedLine(line.trim());
     } catch {
       setError(true);
     }
@@ -75,6 +80,7 @@ export default function AiReplyDisclosureCard() {
         onUnauthorized: UNAUTHORIZED,
       });
       setDraft(value);
+      setSavedLine(value);
     } catch (err) {
       handleActionError(err, saveError);
     } finally {
