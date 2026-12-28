@@ -16,8 +16,8 @@ const labelled = (values: readonly string[], label: (value: string) => string) =
   enumLabels: Object.fromEntries(values.map((v) => [v, label(v)])),
 });
 
-/** A well-formed id, so that the bar can ask whether a device may be chosen before one is. */
-const SOME_DEVICE = '00000000-0000-4000-8000-000000000000';
+/** A well-formed id, so that the bar can ask whether a device or an organization may be chosen before one is. */
+const SOME_ID = '00000000-0000-4000-8000-000000000000';
 
 /** What an alert itself can be filtered by. */
 export function alertFilterFields(t: T): FilterFieldDefinition[] {
@@ -25,10 +25,11 @@ export function alertFilterFields(t: T): FilterFieldDefinition[] {
   return [
     { ...own, key: 'status', label: t('alerts:alertList.status'), type: 'enum', operators: ['equals', 'in'], ...labelled(statusOrder, (v) => statusLabel(t, v)) },
     { ...own, key: 'severity', label: t('alerts:alertList.severity'), type: 'enum', operators: ['equals', 'in'], ...labelled(severityOrder, (v) => severityLabel(t, v)) },
+    { ...own, key: 'orgId', label: t('common:labels.organization'), type: 'string', operators: ['equals'], ...labelled([SOME_ID], () => t('common:labels.organization')) },
     { ...own, key: 'triggeredAt', label: t('alerts:alertList.triggered'), type: 'datetime', operators: ['withinLast'] },
     // Hidden is the only choice the list has, so this is no yes/no field.
     { ...own, key: 'aiNoise', label: t('alerts:alertFilters.fields.aiNoise'), type: 'enum', operators: ['equals'], ...labelled(['false'], () => t('alerts:alertFilters.aiNoiseHidden')) },
-    { ...own, key: 'deviceId', label: t('alerts:alertList.device'), type: 'string', operators: ['equals'], ...labelled([SOME_DEVICE], () => t('alerts:alertList.device')) },
+    { ...own, key: 'deviceId', label: t('alerts:alertList.device'), type: 'string', operators: ['equals'], ...labelled([SOME_ID], () => t('alerts:alertList.device')) },
   ];
 }
 

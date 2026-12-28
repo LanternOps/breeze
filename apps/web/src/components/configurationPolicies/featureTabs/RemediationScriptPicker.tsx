@@ -83,10 +83,10 @@ export default function RemediationScriptPicker({
       const transformedScripts: ScriptRow[] = scriptList.map(
         (s: Record<string, unknown>) => ({
           id: s.id as string,
-          name: (s.name ?? "Unnamed Script") as string,
+          name: (s.name ?? i18n.t("policies:configurationPolicies.featureTabs.automationTab.unnamedScript")) as string,
           description: s.description as string | undefined,
           language: (s.language ?? "bash") as ScriptLanguage,
-          category: (s.category ?? "General") as string,
+          category: (s.category ?? i18n.t("policies:configurationPolicies.featureTabs.automationTab.general")) as string,
           osTypes: (s.osTypes ?? s.os_types ?? ["macos", "linux"]) as OSType[],
         }),
       );
@@ -101,7 +101,7 @@ export default function RemediationScriptPicker({
         );
         return;
       }
-      setError(err instanceof Error ? err.message : "Failed to load scripts");
+      setError(err instanceof Error ? err.message : i18n.t("policies:configurationPolicies.featureTabs.remediationScriptPicker.failedToFetchScripts"));
     } finally {
       setLoading(false);
     }

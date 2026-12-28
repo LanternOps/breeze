@@ -612,8 +612,6 @@
       "subtitle": "Bu kuruluşa ait runbook'lar, taban çizgileri, politikalar ve teslimat kanıtları.",
       "empty": "Henüz belge yok. Kitaplığı başlatmak için bir runbook, taban çizgisi veya imzalı bir politika yükleyin.",
       "emptyPortalHint": "Müşteriniz, portalda Görünür olarak işaretlenen belgeleri görür. İmzalı bir teklif veya sözleşme ile bir güvenlik taban çizgisi iyi ilk belgelerdir.",
-      "emptyFiltered": "Bu kategoride belge yok.",
-      "loadFailed": "Belgeler yüklenemedi.",
       "upload": "Belge yükle",
       "uploading": "Yükleniyor…",
       "replace": "Değiştir",
@@ -682,8 +680,7 @@
         "category": "Kategori",
         "size": "Boyut",
         "uploaded": "Yükleme tarihi",
-        "portal": "Müşteri portalı",
-        "actions": "İşlemler"
+        "portal": "Müşteri portalı"
       },
       "badge": {
         "superseded": "Önceki sürüm",
@@ -718,11 +715,9 @@
     "partnerScopeHint": "Tek bir iş ortağının kuruluşları gösteriliyor; aşağıdaki toplamlar yalnızca bu iş ortağına aittir",
     "title": "Kuruluşlar",
     "description": "Her müşteri, hâlâ neye ihtiyacı olduğu ve neyin açık olduğu.",
-    "loading": "Kuruluşlar yükleniyor…",
     "actions": {
       "addOrganization": "Kuruluş ekle",
       "tryAgain": "Tekrar deneyin",
-      "clearFilters": "Filtreleri temizle",
       "openRecord": "Kaydı aç",
       "contact": "{{name}} ile iletişime geç",
       "newTicket": "Yeni bilet",
@@ -733,21 +728,17 @@
       "restore": "Geri yükle",
       "restoring": "Geri yükleniyor…"
     },
-    "rowMenu": { "label": "{{name}} için işlemler" },
     "search": { "label": "Kuruluş, kişi ve e-posta ara" },
-    "lens": { "label": "Görünüm", "setup": "Kurulum", "account": "Hesap", "both": "Her ikisi" },
     "filters": {
-      "label": "Filtrele",
-      "all": "Tümü",
       "setupIncomplete": "Kurulum tamamlanmadı",
       "accountMissing": "Hesap verileri eksik",
       "openTickets": "Açık biletler",
       "trial": "Deneme",
       "archived": "Arşivlenenler",
-      "unlinked": "Bağlı olmayan"
+      "unlinked": "Bağlı olmayan",
+      "notHere": "Kuruluşlar listesi buna göre filtrelenemez"
     },
-    "sort": { "label": "Sırala", "manual": "Elle sıralama", "name": "A'dan Z'ye", "tickets": "Açık biletler" },
-    "columns": { "organization": "Kuruluş", "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "actions": "Satır işlemleri", "integrations": "Entegrasyonlar" },
+    "columns": { "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "integrations": "Entegrasyonlar", "order": "Sıra", "name": "Kuruluş", "status": "Durum", "devices": "Cihazlar", "sites": "Siteler", "contact": "Birincil kişi" },
     "band": {
       "label": "Kuruluş hazırlığı",
       "all": "Kuruluşlar",
@@ -781,7 +772,6 @@
       "complete": "Tamam",
       "notApplicable": "Uygulanamaz",
       "unavailable": "Kullanılamıyor",
-      "stillNeeded": "Hâlâ gerekli",
       "link": "{{orgName}} için {{chip}}",
       "noActiveContract": "Etkin sözleşme yok",
       "noBackup": "Yedekleme yapılandırılmamış"
@@ -842,25 +832,21 @@
     },
     "reorder": {
       "handle": "{{name}} sırasını değiştir",
-      "hint": "Bu kuruluşu taşımak için yukarı ve aşağı ok tuşlarını kullanın.",
+      "hint": "Bu kuruluşu taşımak için yukarı ve aşağı ok tuşlarını kullanın; sonraki veya önceki sayfaya da taşıyabilirsiniz.",
       "dragToReorder": "Yeniden sıralamak için sürükleyin",
-      "moved": "{{name}}, {{total}} kuruluş içinde {{position}}. sıraya taşındı"
+      "moved": "{{name}}, {{total}} kuruluş içinde {{position}}. sıraya taşındı",
+      "notSaved": "{{name}} taşınmadı: yeni sıralama kaydedilmedi."
     },
     "footer": {
       "summary": "{{organizations}} etkin kuruluş · {{devices}} cihaz",
       "summaryWithTickets": "{{organizations}} etkin kuruluş · {{devices}} cihaz · {{tickets}} açık bilet",
-      "manualHint": "Elle sıralama: bir satırı sürükleyin veya tutamacında ok tuşlarını kullanın."
+      "manualHint": "Elle sıralama: bir satırı kendi sayfası içinde sürükleyin veya tutamacında ok tuşlarını kullanın; başka bir sayfaya da böyle geçirebilirsiniz."
     },
     "empty": {
       "title": "Henüz kuruluş yok",
-      "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin.",
-      "noMatches": "Aramanızla veya filtrenizle eşleşen kuruluş yok.",
-      "noCheckedMatches": "Denetlenen kuruluşların hiçbiri eşleşmiyor."
+      "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin."
     },
     "archived": {
-      "loading": "Arşivlenen kuruluşlar yükleniyor…",
-      "empty": "Arşivlenmiş kuruluş yok.",
-      "noMatches": "Aramanızla eşleşen arşivlenmiş kuruluş yok.",
       "truncatedNote": "İlk {{count}} arşivlenmiş kuruluş gösteriliyor. Listeyi daraltmak için arama yapın.",
       "fetchError": "Arşivlenen kuruluşlar yüklenemedi"
     },
@@ -889,7 +875,8 @@
     "unchecked": {
       "title_one": "{{count}} kuruluş denetlenemedi",
       "title_other": "{{count}} kuruluş denetlenemedi",
-      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar."
+      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar.",
+      "object": "denetlenen kuruluşlar"
     },
     "mergeNotice": {
       "dismiss": "Kapat",

@@ -3,10 +3,18 @@
     "live": {
       "label": "Wird live aktualisiert"
     },
+    "organization": {
+      "refused": "Diese Organisation kann nicht angezeigt werden.",
+      "showAll": "Alle Organisationen anzeigen",
+      "otherInLink": "Dieser Link gehört zu {{linked}}, in der Kopfzeile ist aber {{current}} ausgewählt. Sie sehen {{current}}.",
+      "unknownInLink": "Dieser Link gehört zu einer Organisation, die Sie nicht sehen können. Sie sehen {{current}}, die in der Kopfzeile ausgewählte Organisation.",
+      "switchTo": "Zu {{name}} wechseln",
+      "stay": "Bei {{name}} bleiben"
+    },
     "list": {
       "clearFilters": "Filter zurücksetzen",
       "emptyDescription": "Läufe, die durch Warnungen, Zeitpläne, Tickets und manuelle Aktionen ausgelöst werden, werden hier angezeigt, sobald ein Agent sie ausführt.",
-      "emptyFilteredDescription": "Keine Läufe entsprechen diesen Filtern. Versuchen Sie einen anderen Agenten oder Status.",
+      "emptyFilteredDescription": "Keine Läufe entsprechen diesen Filtern. Ändern Sie die Filter oder setzen Sie sie zurück.",
       "emptyConfigureLink": "KI-Agenten konfigurieren",
       "columns": {
         "started": "Gestartet",
@@ -2939,6 +2947,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Tools der Stufe 2 werden automatisch mit Audit-Protokollierung ausgeführt. Werkzeuge der Stufe 3 sind weiterhin genehmigungspflichtig.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Wie ein Aktionsplan, plus Live-Screenshots zwischen den Schritten und eine dauerhafte Stopp-Schaltfläche.",
     "untitled": "Ohne Titel",
+    "titleWithheld": "Titel nicht angezeigt",
+    "personUnknown": "Name nicht verfügbar",
+    "peopleLoadFailed": "Die Namen der Benutzer konnten nicht geladen werden.",
     "billedToPartnerKey": "Abrechnung über Ihren Schlüssel — die KI-Nutzung läuft über Ihr eigenes Anthropic-Konto, nicht über Breeze-KI-Guthaben",
     "billedToPartnerKeyViaEndpoint": "Abrechnung über Ihren Schlüssel via {{name}}: die KI-Nutzung läuft über Ihr eigenes Anthropic-Konto, nicht über Breeze-KI-Guthaben",
     "creditsRemaining": "Verbleibendes Breeze-KI-Guthaben",
@@ -2963,6 +2974,8 @@
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
     "noFlaggedSessions": "Keine markierten KI-Sitzungen",
     "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
+    "loadOlder": "Ältere laden",
+    "olderLoadFailed": "Die älteren Unterhaltungen konnten nicht geladen werden.",
     "sessionStatus": {
       "active": "Aktiv",
       "closed": "Geschlossen",
@@ -7751,6 +7764,14 @@
       "notSet": "Nicht festgelegt",
       "ticketsFor": "Tickets für {{orgName}}",
       "ticketsForOrg": "Tickets der Organisation",
+      "openDeviceTickets": "Offene Tickets zu Geräten dieses Standorts",
+      "noOpenTickets": "Keine offenen Tickets",
+      "noMonitoredAssets": "Keine überwachten Assets",
+      "noPrinters": "Keine Drucker",
+      "noBaselines": "Keine Baselines",
+      "unacknowledgedChanges": "Unbestätigte Netzwerkänderungen",
+      "noUnacknowledgedChanges": "Keine unbestätigten Änderungen",
+      "noSoftware": "Keine Software gefunden",
       "couldNotLoad": "Konnte nicht geladen werden",
       "noOpenAlerts": "Keine offenen Alarme",
       "noNetworkAssets": "Keine Netzwerk-Assets",
@@ -9339,9 +9360,8 @@
       "users": "Techniker"
     },
     "empty": "Hier gibt es noch keine Gedächtniseinträge.",
-    "loading": "Gedächtnis wird geladen…",
     "loadFailed": "Das Gedächtnis konnte nicht geladen werden.",
-    "retry": "Erneut versuchen",
+    "truncated": "Nur die {{count}} zuletzt aktualisierten Einträge werden aufgeführt.",
     "columns": {
       "subject": "Betreff",
       "type": "Typ",
@@ -9371,6 +9391,10 @@
     },
     "confirm": "Bestätigen",
     "retract": "Widerrufen",
+    "retractConfirm": {
+      "title": "Diesen Eintrag widerrufen?",
+      "message": "Wisp verwendet „{{subject}}“ ab sofort nicht mehr. Das lässt sich hier nicht rückgängig machen: Ein widerrufener Eintrag kann nicht wieder bestätigt werden."
+    },
     "confirmed": "Eintrag bestätigt.",
     "retracted": "Eintrag widerrufen.",
     "confirmFailed": "Der Eintrag konnte nicht bestätigt werden.",
@@ -9378,10 +9402,48 @@
     "fromConversation": "Aus Unterhaltung",
     "pickOrg": "Kunden auswählen",
     "pickUser": "Techniker auswählen",
+    "pickedUnavailable": "Nicht verfügbar",
+    "technician": "Techniker:",
     "pickPrompt": "Wählen Sie oben eine Option, um das Gedächtnis zu sehen.",
+    "ownerOnly": "Nur die Person selbst kann ihre Einträge bestätigen oder widerrufen.",
     "showContent": "Inhalt anzeigen",
-    "subjectFallback": "Dauerhafte Anweisung",
     "hideContent": "Inhalt ausblenden",
+    "noDetails": "Es gibt nichts weiter anzuzeigen.",
+    "deviceGone": "Das Gerät ist nicht mehr verfügbar.",
+    "field": {
+      "text": "Wortlaut",
+      "said": "Was gesagt wurde",
+      "summary": "Zusammenfassung",
+      "outcome": "Ergebnis",
+      "severity": "Schweregrad",
+      "resolvedBy": "Gelöst von",
+      "condition": "Gilt, wenn",
+      "until": "Gültig bis",
+      "effect": "Regel",
+      "verb": "Aktion",
+      "targetLabels": "Geräte",
+      "evidence": "Zugehörige Datensätze",
+      "useful": "Hilfreich",
+      "note": "Notiz"
+    },
+    "effectValue": {
+      "deny": "Darf nicht geschehen",
+      "prefer": "Bevorzugt",
+      "require": "Erforderlich"
+    },
+    "verbValue": {
+      "reboot": "Neustart",
+      "shutdown": "Herunterfahren",
+      "run_script": "Skriptausführung",
+      "patch_install": "Patch-Installation",
+      "any_change": "Jede Änderung"
+    },
+    "severityValue": {
+      "info": "Zur Information",
+      "low": "Niedrig",
+      "medium": "Mittel",
+      "high": "Hoch"
+    },
     "conversationUnavailable": "Diese Unterhaltung ist nicht mehr verfügbar.",
     "usersLoadFailed": "Techniker konnten nicht geladen werden."
   },

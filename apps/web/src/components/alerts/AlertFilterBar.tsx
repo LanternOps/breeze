@@ -67,6 +67,11 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
     enabled: canReadDevices,
   });
   const orgs = useOrgStore((s) => s.organizations);
+  const orgsRead = useOrgStore((s) => s.organizationsLoaded);
+  const orgsFailed = useOrgStore((s) => Boolean(s.organizationsFailure));
+  /** Only a list that was read can say that it does not hold the organization. */
+  const orgLabel = useCallback((id: string) => orgs?.find((org) => org.id === id)?.name
+    ?? (orgsRead ? id : orgsFailed ? t('alertFilters.orgsFailed') : t('common:states.loading')), [t, orgs, orgsRead, orgsFailed]);
   const { sites, orgNameOf, failed: sitesFailed, retry: retrySites } = useAlertSites(canReadDevices);
   const groups = menuState.status === 'ready' ? menuState.groups : undefined;
   const { softwareOptions, onSoftwareSearch } = useSoftwareNameOptions();
@@ -79,6 +84,10 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
 
   const describe = useCallback<NonNullable<FilterBarProps['describe']>>(
     (field, condition) => {
+      if (field.key === 'orgId') {
+        const id = String(condition.value);
+        return summarizeCondition(field, condition, { orgs: [{ id, name: orgLabel(id) }] });
+      }
       if (field.key === 'deviceId') {
         const device = devices.find((d) => d.id === condition.value);
         if (!device) return undefined;
@@ -91,10 +100,16 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
         ? summarizeCondition(base, condition, { orgs, sites, groups })
         : undefined;
     },
-    [t, canReadDevices, devices, orgNameOf, orgs, sites, groups],
+    [t, canReadDevices, devices, orgNameOf, orgLabel, orgs, sites, groups],
   );
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) => {
+      if (field.key === 'orgId') {
+        // The endpoint takes one, so this is a choice of one, not the multi-select of the device's organization.
+        const byName = [...(orgs ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+        const choice = { ...field, key: 'alertOrg', type: 'enum' as const, enumValues: byName.map((org) => org.id), enumLabels: Object.fromEntries(byName.map((org) => [org.id, org.name])) };
+        return <FilterValueEditor field={choice} condition={condition} onChange={onChange} orgs={[]} />;
+      }
       if (!canReadDevices) return undefined;
       const sitesNotice = sitesFailed && (
         <div role="alert" data-testid="alert-sites-failed" className="flex items-center justify-between gap-2 text-xs">
@@ -161,7 +176,11 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
   const fields = useMemo(() => alertFilterFields(t), [t]);
   const quickFilters = useMemo(() => alertQuickFilters(t), [t]);
   const deviceFields = useMemo(() => alertDeviceFields(t, catalog), [t, catalog]);
-  const hiddenFields = useMemo(() => (hidden ? ['deviceId', ...deviceFields.map((f) => f.key)] : undefined), [hidden, deviceFields]);
+  // Among the alerts of one organization there is none to choose.
+  const hiddenFields = useMemo(
+    () => [...(orgId ? ['orgId'] : []), ...(hidden ? ['deviceId', ...deviceFields.map((f) => f.key)] : [])],
+    [orgId, hidden, deviceFields],
+  );
   const defaultStatus = t('alertFilters.defaultStatus');
   const choosesStatus = alertConditionsOf(filter).some((c) => c.field === 'status');
 

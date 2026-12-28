@@ -80,7 +80,7 @@ const noop = () => {};
 
 function renderEditor() {
   return render(
-    <RuleSetEditor setId={current.id} tab="rules" onTabChange={noop} onChanged={noop} onDeleted={noop} />,
+    <RuleSetEditor setId={current.id} tab="rules" onTabChange={noop} onImported={() => {}} onChanged={noop} onDeleted={noop} />,
   );
 }
 
@@ -205,6 +205,13 @@ describe('RuleSetEditor publish outcome (W04-3, Review Focus #1)', () => {
     expect(screen.queryByTestId('rule-set-tab-import')).toBeNull();
     fireEvent.click(screen.getByTestId('rule-view-r1'));
     expect(screen.getByTestId('rule-source-r1').textContent).toContain('condition: true');
+  });
+
+  it('says beside the switch what auto-quarantine does', async () => {
+    renderEditor();
+    await settle();
+    expect(screen.getByText(/Move matching files to quarantine on every device/)).toBeInTheDocument();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toHaveAccessibleDescription(/Move matching files to quarantine/);
   });
 
   it('a 403 AUTO_QUARANTINE_EXECUTE_REQUIRED toggle shows the friendly copy', async () => {

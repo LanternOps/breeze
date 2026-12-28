@@ -4,8 +4,10 @@ import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { ScopeBadge } from '../../shared/ScopeBadge';
 import { EmptyState } from '../../shared/EmptyState';
+import { NoMatchState } from '../../shared/states/NoMatchState';
 import { ActionError } from '../../../lib/runAction';
 import type { ChannelChoice } from './useDeliveryResource';
+import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
 import { useRecordForm } from './useDeliveryHash';
 import EscalationPolicyDrawer, { type EscalationDrawerValues } from './EscalationPolicyDrawer';
@@ -32,6 +34,7 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
   const [deleting, setDeleting] = useState<EditableEscalationPolicy | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const search = useDeliverySearch('policyq', policies, (policy) => [policy.name]);
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setSaving(true); setError(undefined);
@@ -57,6 +60,7 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
       {form.missing && !creating && <LinkFailed testId="escalation-link-failed" message={t('deliveryPage.escalation.linkFailed')} />}
+      <DeliverySearch state={search} scope={t('deliveryPage.search.policies')} testId="escalation-search" />
       {policies.length === 0 ? (
         <EmptyState
           size="sm"
@@ -69,9 +73,11 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
             </button>
           )}
         />
+      ) : search.shown.length === 0 ? (
+        <NoMatchState size="sm" object={t('deliveryPage.search.policyObjects')} onClearFilters={() => search.setSearch('')} testId="escalation-no-match" />
       ) : (
         <ul className="space-y-2">
-          {policies.map((p) => (
+          {search.shown.map((p) => (
             <li key={p.id} data-testid={`escalation-row-${p.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">

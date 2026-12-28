@@ -3,10 +3,18 @@
     "live": {
       "label": "Aggiornamento in tempo reale"
     },
+    "organization": {
+      "refused": "Questa organizzazione non può essere mostrata.",
+      "showAll": "Mostra tutte le organizzazioni",
+      "otherInLink": "Questo link riguarda {{linked}}, ma nell'intestazione è selezionata {{current}}. Stai vedendo {{current}}.",
+      "unknownInLink": "Questo link riguarda un'organizzazione che non puoi vedere. Stai vedendo {{current}}, selezionata nell'intestazione.",
+      "switchTo": "Passa a {{name}}",
+      "stay": "Resta su {{name}}"
+    },
     "list": {
       "clearFilters": "Cancella filtri",
       "emptyDescription": "Le esecuzioni attivate da avvisi, pianificazioni, ticket e azioni manuali appariranno qui una volta che un agente le avrà eseguite.",
-      "emptyFilteredDescription": "Nessuna esecuzione corrisponde a questi filtri. Prova un agente o uno stato diverso.",
+      "emptyFilteredDescription": "Nessuna esecuzione corrisponde a questi filtri. Modifica o cancella i filtri.",
       "emptyConfigureLink": "Configura agenti IA",
       "columns": {
         "started": "Avviato",
@@ -2939,6 +2947,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Gli strumenti Tier 2 vengono eseguiti automaticamente con registrazione di audit. Gli strumenti Tier 3 richiedono ancora approvazione.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Come Piano d'azione, più screenshot live tra i passaggi e un pulsante Interrompi persistente.",
     "untitled": "Senza titolo",
+    "titleWithheld": "Titolo non mostrato",
+    "personUnknown": "Nome non disponibile",
+    "peopleLoadFailed": "Impossibile caricare i nomi degli utenti.",
     "billedToPartnerKey": "Addebitato sulla tua chiave: l'utilizzo dell'IA va sul tuo account Anthropic, non sui crediti IA di Breeze",
     "billedToPartnerKeyViaEndpoint": "Addebitato sulla tua chiave tramite {{name}}: l'utilizzo dell'IA va sul tuo account Anthropic, non sui crediti IA di Breeze",
     "creditsRemaining": "Crediti IA Breeze rimanenti",
@@ -2963,6 +2974,8 @@
     "selectOrgForSessions": "Le sessioni sono elencate per una sola organizzazione alla volta. I dati qui sopra le comprendono tutte.",
     "noFlaggedSessions": "Nessuna sessione IA segnalata",
     "sessionsTruncated": "Sono elencate solo le {{count}} conversazioni più recenti.",
+    "loadOlder": "Carica le precedenti",
+    "olderLoadFailed": "Impossibile caricare le conversazioni precedenti.",
     "sessionStatus": {
       "active": "Attiva",
       "closed": "Chiusa",
@@ -7807,6 +7820,14 @@
       "notSet": "Non impostato",
       "ticketsFor": "Ticket di {{orgName}}",
       "ticketsForOrg": "Ticket dell'organizzazione",
+      "openDeviceTickets": "Ticket aperti sui dispositivi di questa sede",
+      "noOpenTickets": "Nessun ticket aperto",
+      "noMonitoredAssets": "Nessun asset monitorato",
+      "noPrinters": "Nessuna stampante",
+      "noBaselines": "Nessuna baseline",
+      "unacknowledgedChanges": "Modifiche di rete non confermate",
+      "noUnacknowledgedChanges": "Nessuna modifica non confermata",
+      "noSoftware": "Nessun software trovato",
       "couldNotLoad": "Impossibile caricare",
       "noOpenAlerts": "Nessun avviso aperto",
       "noNetworkAssets": "Nessun asset di rete",
@@ -9339,9 +9360,8 @@
       "users": "Tecnici"
     },
     "empty": "Nessun blocco di memoria per ora.",
-    "loading": "Caricamento della memoria…",
     "loadFailed": "Impossibile caricare la memoria.",
-    "retry": "Riprova",
+    "truncated": "Sono elencate solo le {{count}} memorie aggiornate più di recente.",
     "columns": {
       "subject": "Oggetto",
       "type": "Tipo",
@@ -9371,6 +9391,10 @@
     },
     "confirm": "Conferma",
     "retract": "Ritira",
+    "retractConfirm": {
+      "title": "Ritirare questa memoria?",
+      "message": "Wisp smette subito di usare “{{subject}}”. Qui l’operazione non si può annullare: una memoria ritirata non può essere confermata di nuovo."
+    },
     "confirmed": "Memoria confermata.",
     "retracted": "Memoria ritirata.",
     "confirmFailed": "Impossibile confermare la memoria.",
@@ -9378,10 +9402,48 @@
     "fromConversation": "Dalla conversazione",
     "pickOrg": "Seleziona un cliente",
     "pickUser": "Seleziona un tecnico",
+    "pickedUnavailable": "Non disponibile",
+    "technician": "Tecnico:",
     "pickPrompt": "Scegli un’opzione sopra per vedere la sua memoria.",
+    "ownerOnly": "Solo la persona può confermare o ritirare le proprie memorie.",
     "showContent": "Mostra contenuto",
-    "subjectFallback": "Istruzione permanente",
     "hideContent": "Nascondi contenuto",
+    "noDetails": "Non c’è altro da mostrare.",
+    "deviceGone": "Il dispositivo non è più disponibile.",
+    "field": {
+      "text": "Testo",
+      "said": "Cosa è stato detto",
+      "summary": "Riepilogo",
+      "outcome": "Esito",
+      "severity": "Gravità",
+      "resolvedBy": "Risolto da",
+      "condition": "Si applica quando",
+      "until": "Valido fino al",
+      "effect": "Regola",
+      "verb": "Azione",
+      "targetLabels": "Dispositivi",
+      "evidence": "Record correlati",
+      "useful": "Utile",
+      "note": "Nota"
+    },
+    "effectValue": {
+      "deny": "Non deve avvenire",
+      "prefer": "Preferito",
+      "require": "Obbligatorio"
+    },
+    "verbValue": {
+      "reboot": "Riavvio",
+      "shutdown": "Spegnimento",
+      "run_script": "Esecuzione di uno script",
+      "patch_install": "Installazione di patch",
+      "any_change": "Qualsiasi modifica"
+    },
+    "severityValue": {
+      "info": "Informativa",
+      "low": "Bassa",
+      "medium": "Media",
+      "high": "Alta"
+    },
     "conversationUnavailable": "Questa conversazione non è più disponibile.",
     "usersLoadFailed": "Impossibile caricare i tecnici."
   },

@@ -26,6 +26,7 @@ describe('printersHash', () => {
       period: 'last30',
       from: null,
       to: null,
+      sort: null,
     });
   });
 

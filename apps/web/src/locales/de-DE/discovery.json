@@ -20,10 +20,10 @@
     "loadingDetails": "Details zum Netzwerk-Asset werden geladen…",
     "networkDetailsTitle": "Netzwerkdetails",
     "noOpenPorts": "Keine offenen Ports erkannt.",
-    "noSnmpData": "Es wurden keine SNMP-Daten erfasst – das Gerät hat möglicherweise nicht reagiert oder SNMP wurde nicht geprüft. Überprüfen Sie, ob die SNMP-Methode aktiviert ist und der Community-String im Erkennungsprofil festgelegt ist.",
+    "noSnmpData": "Es wurden keine SNMP-Daten erfasst – das Asset hat möglicherweise nicht reagiert oder SNMP wurde nicht geprüft. Überprüfen Sie, ob die SNMP-Methode aktiviert ist und der Community-String im Erkennungsprofil festgelegt ist.",
     "openPorts": "Offene Ports",
     "proxy": {
-      "manageOnDevicePage": "Proxy-Zugriff auf der Netzwerkgeräteseite verwalten",
+      "manageOnDevicePage": "Proxy-Zugriff auf der Seite des Netzwerk-Assets verwalten",
       "title": "Proxy-Zugriff"
     },
     "snmpDataTitle": "SNMP Daten",
@@ -256,15 +256,15 @@
     },
     "siteJumpOffs": {
       "networkMap": "Netzwerkkarte",
-      "networkAssets": "Netzwerkgeräte"
+      "networkAssets": "Netzwerk-Assets"
     }
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Geänderte Geräte",
-      "alertOnDisappeared": "Verschwundene Geräte",
-      "alertOnNew": "Neue Geräte",
-      "description": "Alarmierung, wenn in diesem Subnetz neue oder geänderte Geräte erkannt werden.",
+      "alertOnChanged": "Geänderte Assets",
+      "alertOnDisappeared": "Verschwundene Assets",
+      "alertOnNew": "Neue Assets",
+      "description": "Alarmierung, wenn in diesem Subnetz neue oder geänderte Assets erkannt werden.",
       "enable": "Aktivieren Sie Netzwerkwarnungen",
       "title": "Netzwerkwarnung"
     },
@@ -449,10 +449,10 @@
       "viewChanges": "Änderungen anzeigen"
     },
     "alertLabels": {
-      "changed": "Gerät geändert",
-      "disappeared": "Gerät ist verschwunden",
-      "newDevice": "Neues Gerät",
-      "rogue": "Schurkengerät"
+      "changed": "Asset geändert",
+      "disappeared": "Asset ist verschwunden",
+      "newDevice": "Neues Asset",
+      "rogue": "Nicht autorisiertes Asset"
     },
     "alertNames": {
       "changed": "geändert",
@@ -462,7 +462,7 @@
     },
     "alertsSummary": "Warnungen: {{alerts}}",
     "columns": {
-      "knownDevices": "Bekannte Geräte",
+      "knownDevices": "Bekannte Assets",
       "lastScan": "Letzter Scan",
       "schedule": "Zeitplan",
       "subnet": "Subnetz"
@@ -553,7 +553,7 @@
     },
     "linkManagedDeviceTitle": "Verwaltetes Gerät verknüpfen",
     "noNotes": "Keine Notizen aufgezeichnet.",
-    "noStates": "Über dieses Gerät wurde weder vor noch nach der Änderung etwas aufgezeichnet.",
+    "noStates": "Über dieses Asset wurde weder vor noch nach der Änderung etwas aufgezeichnet.",
     "notLinked": "Nicht verlinkt",
     "notesTitle": "Notizen",
     "options": {
@@ -611,7 +611,7 @@
       "enableAlerting": "Aktivieren Sie die Benachrichtigung",
       "filtered": "Keine Änderungsereignisse entsprechen den ausgewählten Filtern.",
       "noEventsTitle": "Es wurden noch keine Änderungsereignisse erfasst.",
-      "noProfilesDescription": "Netzwerkänderungsereignisse werden durch Erkennungsprofile erstellt. Erstellen Sie ein Profil und aktivieren Sie die Benachrichtigung, um neue, geänderte oder verschwundene Geräte aufzuzeichnen.",
+      "noProfilesDescription": "Netzwerkänderungsereignisse werden durch Erkennungsprofile erstellt. Erstellen Sie ein Profil und aktivieren Sie die Benachrichtigung, um neue, geänderte oder verschwundene Assets aufzuzeichnen.",
       "noProfilesTitle": "Richten Sie ein Netzwerkerkennungsprofil ein, um mit der Verfolgung von Änderungen zu beginnen.",
       "profileAlertingDisabled": "Discovery-Scans auf „{{profile}}“ zeichnen Änderungen erst auf, wenn die Benachrichtigung für dieses Profil aktiviert ist.",
       "enableAlertingSuffix": "in den Profileinstellungen (Registerkarte „Profile“), um mit der Verfolgung von Netzwerkänderungen zu beginnen.",
@@ -668,7 +668,7 @@
     "type": {
       "device_changed": "Geändert",
       "device_disappeared": "Verschwunden",
-      "new_device": "Neues Gerät",
+      "new_device": "Neues Asset",
       "rogue_device": "Schurke"
     }
   },
@@ -755,11 +755,11 @@
     "throughAgent": "Über Agent",
     "connect": "Verbinden",
     "allowSelfSigned": "Selbstsigniertes Zertifikat zulassen (üblich für Drucker, iLO/IPMI, Switches)",
-    "discoveredThisAsset": "hat dieses Gerät entdeckt",
+    "discoveredThisAsset": "hat dieses Asset entdeckt",
     "pickAgentHint": "Wählen Sie einen Agenten im selben Netzwerk wie {{ip}}.",
     "scheme": "Protokoll",
     "allowSelfSignedHint": "Überspringt die Zertifikatsprüfung nur für diese Sitzung.",
-    "throughAgentHelp": "Der Datenverkehr zu diesem Gerät wird über den ausgewählten Breeze-Agenten weitergeleitet, der sich im selben Netzwerk befinden muss."
+    "throughAgentHelp": "Der Datenverkehr zu diesem Asset wird über den ausgewählten Breeze-Agenten weitergeleitet, der sich im selben Netzwerk befinden muss."
   },
   "assetTypes": {
     "workstation": "Arbeitsplatz",

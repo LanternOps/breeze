@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { DeviceMenuOnDemand } from '../../devices/DeviceMenu';
 import { EntityLink } from '../../shared/EntityLink';
 import { showToast } from '../../shared/Toast';
 import ReadFailed from '../../shared/ReadFailed';
@@ -223,7 +224,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
                 <th className="py-2 pr-3">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.columns.reasons')}</th>
                 <th className="py-2 pr-3">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.columns.hardware')}</th>
                 <th className="py-2 pr-3">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.columns.lastAttempt')}</th>
-                <th className="py-2 pr-3">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.columns.actions')}</th>
+                <th className="sticky right-0 bg-background py-2 pl-3">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.columns.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -258,7 +259,8 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
                         </span>
                       )}
                     </td>
-                    <td className="space-x-2 py-2 pr-3">
+                    <td className="sticky right-0 bg-background py-2 pl-3">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                       {!readOnly && row.testWakeAllowed && (
                         <button
                           type="button"
@@ -281,6 +283,15 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
                           {t('configurationPolicies.featureTabs.wakeOnLanTab.panel.allowAgain')}
                         </button>
                       )}
+                      <DeviceMenuOnDemand
+                        deviceId={row.deviceId}
+                        name={row.hostname}
+                        testId={`wake-device-menu-${row.deviceId}`}
+                        nameOrganization
+                        // An action such as Wake changes what this row says; a device that is gone leaves the list.
+                        onRead={(device, _asked, _before, acted) => { if (!device || acted) void loadRef.current(); }}
+                      />
+                      </div>
                     </td>
                   </tr>
                 );

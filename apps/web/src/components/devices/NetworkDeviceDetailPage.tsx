@@ -13,6 +13,7 @@ import { ApprovalBanner } from './networkDevice/ApprovalBanner';
 import { resolveAssetTimezone } from './networkDevice/reachabilityCopy';
 import { useNetworkAssetMutations } from './networkDevice/settings/useNetworkAssetMutations';
 import { useHashState } from '@/lib/useHashState';
+import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { Activity, LayoutGrid, Network } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
@@ -42,7 +43,7 @@ import { OpenPortsSection } from './networkDevice/OpenPortsSection';
 import { SnmpSection } from './networkDevice/SnmpSection';
 
 import { NetworkAssetSettingsModal } from './networkDevice/settings/NetworkAssetSettingsModal';
-import { buildDetailHash, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
+import { buildDetailHash, detailHashParams, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
 import { usePageItemName } from '../layout/usePageItemName';
 
 const NOT_CHECKED = findWebPages(null);
@@ -62,6 +63,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     fetchAsset,
     devices,
     devicesError,
+    moreAgents,
     fetchDevices,
   } = useNetworkAsset(assetId);
 
@@ -87,8 +89,25 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     (h) => parseDetailHash(h).settings,
   );
 
+  // What the history charts keep behind `&` goes along to every address of this
+  // page. The map's tab has an address form of its own, so there it waits here.
+  const hashParams = useRef('');
+  useEffect(() => {
+    const keep = () => {
+      const { hash } = window.location;
+      if (parseDetailHash(hash).tab !== 'topology') hashParams.current = detailHashParams(hash);
+    };
+    keep();
+    // The charts write in place, which is no `hashchange`; Back and Forward are one.
+    window.addEventListener(URL_CHANGE_EVENT, keep);
+    window.addEventListener('hashchange', keep);
+    return () => {
+      window.removeEventListener(URL_CHANGE_EVENT, keep);
+      window.removeEventListener('hashchange', keep);
+    };
+  }, []);
   const goTo = useCallback((tab: Tab, section: SettingsSection | null) => {
-    window.location.hash = buildDetailHash(tab, section);
+    window.location.hash = buildDetailHash(tab, section) + (tab === 'topology' ? '' : hashParams.current);
     setActiveTab(tab);
     setSettingsSection(section);
   }, [setActiveTab, setSettingsSection]);
@@ -265,6 +284,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         timezone={resolveAssetTimezone(extras.siteTimezone)}
         nicVendor={extras.nicVendor ?? null}
         displayName={displayName}
+        siteId={extras.siteId ?? null}
         siteName={extras.siteName ?? null}
         typeMeta={typeMeta}
         typeLabel={typeLabel}
@@ -277,6 +297,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         devices={devices}
         devicesError={devicesError}
         onRetryDevices={fetchDevices}
+        moreAgents={moreAgents}
         onAnnounce={announce}
         onOpenSettings={() => openSettings('identity')}
       />
@@ -399,6 +420,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
               devices={devices}
               devicesError={devicesError}
               onRetryDevices={fetchDevices}
+              moreAgents={moreAgents}
               onAnnounce={announce}
               expanded={portsExpanded}
               onToggle={() => setPortsExpanded((expanded) => !expanded)}
