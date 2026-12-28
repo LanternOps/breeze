@@ -43,7 +43,7 @@
     "not_responding": "Ne répond pas",
     "unverified": "Non vérifié",
     "sources": {
-      "network_check": "contrôle réseau",
+      "network_check": "vérification réseau",
       "probe": "vérifier maintenant",
       "scan": "analyse",
       "unifi": "contrôleur UniFi",

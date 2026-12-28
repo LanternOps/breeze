@@ -53,7 +53,7 @@
   "approval": {
     "pending": "Pendente",
     "approved": "Aprovado",
-    "dismissed": "Descartado"
+    "dismissed": "Dispensado"
   },
   "monitoring": {
     "active": "Ativo",
@@ -86,7 +86,7 @@
   "tiles": {
     "pending": "Pendentes",
     "approved": "Aprovados",
-    "dismissed": "Descartados",
+    "dismissed": "Dispensados",
     "pendingOfType": "Pendentes: {{type}}",
     "configured": "Monitorados",
     "active": "Ativos",
@@ -96,24 +96,24 @@
   },
   "actions": {
     "approve": "Aprovar",
-    "dismiss": "Descartar",
+    "dismiss": "Dispensar",
     "overCap": "Escolha no máximo {{count}} ativos",
-    "oneCustomer": "Descarte os ativos de uma organização por vez",
+    "oneCustomer": "Dispense os ativos de uma organização por vez",
     "confirmTitle": "Aprovar os ativos de várias organizações?",
     "confirmLine": "{{organization}}: {{count}}",
     "confirmNote": "Todos são aprovados, ou nenhum.",
     "approved_one": "{{count}} ativo aprovado",
     "approved_other": "{{count}} ativos aprovados",
-    "dismissed_one": "{{count}} ativo descartado",
-    "dismissed_other": "{{count}} ativos descartados",
+    "dismissed_one": "{{count}} ativo dispensado",
+    "dismissed_other": "{{count}} ativos dispensados",
     "approvedSome": "{{changed}} de {{total}} ativos aprovados. Os demais não foram alterados.",
-    "dismissedSome": "{{changed}} de {{total}} ativos descartados. Os demais não foram alterados.",
+    "dismissedSome": "{{changed}} de {{total}} ativos dispensados. Os demais não foram alterados.",
     "approvedUncounted": "Os ativos selecionados foram aprovados",
-    "dismissedUncounted": "Os ativos selecionados foram descartados",
+    "dismissedUncounted": "Os ativos selecionados foram dispensados",
     "approveFailed": "Não foi possível aprovar os ativos selecionados",
-    "dismissFailed": "Não foi possível descartar os ativos selecionados",
+    "dismissFailed": "Não foi possível dispensar os ativos selecionados",
     "approveUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram aprovados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
-    "dismissUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram descartados. A lista está sendo lida novamente: confira-a antes de tentar de novo."
+    "dismissUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram dispensados. A lista está sendo lida novamente: confira-a antes de tentar de novo."
   },
   "pages": {
     "chooseOrgForTab": "Escolha uma organização para ver esta aba",

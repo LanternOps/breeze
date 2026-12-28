@@ -31,7 +31,7 @@
     "nameInOrg": "{{name}}, {{organization}}",
     "neverSeen": "Hiç görülmedi. Eklenme: {{when}}",
     "never": "Hiçbir zaman",
-    "checksOf": "{{active}}/{{total}} etkin",
+    "checksOf": "{{active}}/{{total}} aktif",
     "snmpLine": "SNMP {{version}}, {{interval}} aralıkla",
     "lastPoll": "Son sorgulama: {{when}}",
     "historyMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tarihi bilinmiyor",
@@ -56,7 +56,7 @@
     "dismissed": "Yok sayıldı"
   },
   "monitoring": {
-    "active": "Etkin",
+    "active": "Aktif",
     "paused": "Duraklatıldı",
     "none": "İzlenmiyor"
   },
@@ -89,7 +89,7 @@
     "dismissed": "Yok sayıldı",
     "pendingOfType": "Beklemede: {{type}}",
     "configured": "İzlenen",
-    "active": "Etkin",
+    "active": "Aktif",
     "paused": "Duraklatıldı",
     "attention": "Veri toplama ilgi gerektiriyor",
     "unknownCount": "Sayı yüklenemedi"

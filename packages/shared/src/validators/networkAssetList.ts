@@ -66,8 +66,12 @@ export const NETWORK_ASSET_FILTER_RULES: Readonly<Record<NetworkAssetFilterField
 const UNREADABLE_TEXT = /[\u0000\p{Surrogate}]/u;
 const id = z.string().guid();
 const network = z.union([z.literal(['none', 'outside']), z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
-/** A day, or a day and a time with or without a zone. The database knows no year 0 and no offset of 16 hours. */
-const INSTANT = /^(?!0000)(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)?)?$/;
+/**
+ * A day, or a day and a time in UTC, as the filter bar holds it. Another offset
+ * is refused: `last_seen_at` has no zone, so the database would read past it
+ * and answer for another time. The database knows no year 0.
+ */
+const INSTANT = /^(?!0000)(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?Z?)?$/;
 const DAYS_PER: Readonly<Record<string, number>> = { minutes: 1 / 1440, hours: 1 / 24, days: 1, weeks: 7, months: 30 };
 /** The longest "within the last": a hundred years. Far longer and the start lies before any date the database knows. */
 const MAX_WINDOW_DAYS = 36_500;
@@ -98,7 +102,7 @@ function valueProblem(rule: NetworkAssetFilterRule, operator: FilterOperator, va
     case 'network':
       return network.safeParse(value).success ? null : 'takes an IP range or address, "none" or "outside"';
     case 'time':
-      if (operator === 'before' || operator === 'after') return isInstant(value) ? null : 'takes a date';
+      if (operator === 'before' || operator === 'after') return isInstant(value) ? null : 'takes a date, or a date and time in UTC';
       return isWindow(value) ? null : 'takes an amount above 0 and a unit (minutes, hours, days, weeks or months), up to 100 years';
     case 'yesNo':
       return typeof value === 'boolean' ? null : 'takes true or false';
