@@ -415,6 +415,16 @@
     "title": "Crea ticket",
     "orgsLoadFailed": "Impossibile caricare le organizzazioni.",
     "selectOrganization": "Seleziona organizzazione",
+    "orgChange": {
+      "title": "Cambiare l’organizzazione in {{org}}?",
+      "titleNone": "Rimuovere l’organizzazione?",
+      "message": "Verrà cancellato ciò che appartiene all’organizzazione attuale: {{items}}. Il resto del ticket rimane.",
+      "device": "dispositivo {{name}}",
+      "requester": "richiedente {{name}}",
+      "form": "modulo {{name}} con le sue risposte",
+      "confirm": "Cambia organizzazione",
+      "keep": "Mantieni organizzazione"
+    },
     "subject": "Oggetto",
     "requesterOptional": "Richiedente (facoltativo)",
     "defaultYou": "Predefinito (tu)",
@@ -423,6 +433,9 @@
     "emailOptional": "Email (facoltativa)",
     "requesterEmail": "Email richiedente",
     "deviceOptional": "Dispositivo (facoltativo)",
+    "deviceChecking": "Il dispositivo è ancora in fase di verifica.",
+    "deviceUnread": "Impossibile verificare il dispositivo scelto. Riprova oppure rimuovi il dispositivo.",
+    "removeDevice": "Rimuovi dispositivo",
     "category": "Categoria",
     "categoriesFailed": "Impossibile caricare le categorie.",
     "priority": "Priorità",
@@ -433,6 +446,14 @@
     "startFromForm": "Inizia da un modulo (facoltativo)",
     "formsFailed": "Impossibile caricare i moduli di raccolta.",
     "blankTicketOption": "Ticket vuoto",
+    "answerErrors": {
+      "required": "Questo campo è obbligatorio.",
+      "tooLong": "Al massimo {{max}} caratteri.",
+      "number": "Inserisci un numero.",
+      "date": "Inserisci una data.",
+      "choice": "Scegli una delle opzioni.",
+      "form": "Alcune risposte non sono valide. Controlla il modulo e riprova."
+    },
     "priorityOptions": {
       "low": "Bassa",
       "normal": "Normale",

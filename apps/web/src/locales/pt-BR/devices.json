@@ -4037,6 +4037,19 @@
     "disconnectedNotShadowable": "Sessões desconectadas não podem ser visualizadas — nenhuma área de trabalho ativa para capturar",
     "cancel": "Cancelar"
   },
+  "deviceOptionPicker": {
+    "search": "Buscar dispositivos",
+    "loading": "Carregando dispositivos…",
+    "stale": "Atualizando a lista de dispositivos. Até terminar, os nomes exibidos estão desatualizados.",
+    "failed": "Não foi possível carregar os dispositivos.",
+    "unresolved_one": "Um dispositivo selecionado não foi encontrado no seu escopo de acesso.",
+    "unresolved_other": "{{count}} dispositivos selecionados não foram encontrados no seu escopo de acesso.",
+    "truncated": "É preciso carregar mais dispositivos antes de enviar esta seleção completa.",
+    "empty": "Nenhum dispositivo encontrado.",
+    "choices": "Dispositivos disponíveis",
+    "loadMore": "Carregar mais",
+    "selectAll": "Selecionar tudo"
+  },
   "possibleReplacementBanner": {
     "decommissionFailed": "Falha ao remover o dispositivo antigo",
     "decommissionOldDevice": "Remover dispositivo antigo",

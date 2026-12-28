@@ -415,6 +415,16 @@
     "title": "Ticket erstellen",
     "orgsLoadFailed": "Die Organisationen konnten nicht geladen werden.",
     "selectOrganization": "Organisation auswählen",
+    "orgChange": {
+      "title": "Organisation zu {{org}} ändern?",
+      "titleNone": "Organisation entfernen?",
+      "message": "Dabei wird geleert, was zur jetzigen Organisation gehört: {{items}}. Der Rest des Tickets bleibt erhalten.",
+      "device": "Gerät {{name}}",
+      "requester": "Anforderer {{name}}",
+      "form": "Formular {{name}} mit seinen Antworten",
+      "confirm": "Organisation ändern",
+      "keep": "Organisation behalten"
+    },
     "subject": "Betreff",
     "requesterOptional": "Anforderer (optional)",
     "defaultYou": "Standard (Sie)",
@@ -423,6 +433,9 @@
     "emailOptional": "E-Mail (optional)",
     "requesterEmail": "E-Mail des Antragstellers",
     "deviceOptional": "Gerät (optional)",
+    "deviceChecking": "Das Gerät wird noch geprüft.",
+    "deviceUnread": "Das gewählte Gerät konnte nicht geprüft werden. Versuchen Sie es erneut oder entfernen Sie das Gerät.",
+    "removeDevice": "Gerät entfernen",
     "category": "Kategorie",
     "categoriesFailed": "Die Kategorien konnten nicht geladen werden.",
     "priority": "Priorität",
@@ -433,6 +446,14 @@
     "startFromForm": "Beginnen Sie mit einem Formular (optional)",
     "formsFailed": "Die Aufnahmeformulare konnten nicht geladen werden.",
     "blankTicketOption": "Leeres Ticket",
+    "answerErrors": {
+      "required": "Dieses Feld ist erforderlich.",
+      "tooLong": "Höchstens {{max}} Zeichen.",
+      "number": "Geben Sie eine Zahl ein.",
+      "date": "Geben Sie ein Datum ein.",
+      "choice": "Wählen Sie eine der Optionen.",
+      "form": "Einige Antworten sind ungültig. Prüfen Sie das Formular und versuchen Sie es erneut."
+    },
     "priorityOptions": {
       "low": "Niedrig",
       "normal": "Normal",

@@ -415,6 +415,16 @@
     "title": "Crear ticket",
     "orgsLoadFailed": "Las organizaciones no pudieron cargarse.",
     "selectOrganization": "Seleccionar organización",
+    "orgChange": {
+      "title": "¿Cambiar la organización a {{org}}?",
+      "titleNone": "¿Quitar la organización?",
+      "message": "Esto borra lo que pertenece a la organización actual: {{items}}. El resto del ticket se conserva.",
+      "device": "dispositivo {{name}}",
+      "requester": "solicitante {{name}}",
+      "form": "formulario {{name}} con sus respuestas",
+      "confirm": "Cambiar organización",
+      "keep": "Mantener organización"
+    },
     "subject": "Asunto",
     "requesterOptional": "Solicitante (opcional)",
     "defaultYou": "Predeterminado (usuario actual)",
@@ -423,6 +433,9 @@
     "emailOptional": "Correo electrónico (opcional)",
     "requesterEmail": "Correo electrónico del solicitante",
     "deviceOptional": "Dispositivo (opcional)",
+    "deviceChecking": "El dispositivo todavía se está comprobando.",
+    "deviceUnread": "No se pudo comprobar el dispositivo elegido. Reintente o quite el dispositivo.",
+    "removeDevice": "Quitar dispositivo",
     "category": "Categoría",
     "categoriesFailed": "No se pudieron cargar las categorías.",
     "priority": "Prioridad",
@@ -433,6 +446,14 @@
     "startFromForm": "Comenzar desde un formulario (opcional)",
     "formsFailed": "No se pudieron cargar los formularios de admisión.",
     "blankTicketOption": "Ticket en blanco",
+    "answerErrors": {
+      "required": "Este campo es obligatorio.",
+      "tooLong": "{{max}} caracteres como máximo.",
+      "number": "Introduzca un número.",
+      "date": "Introduzca una fecha.",
+      "choice": "Elija una de las opciones.",
+      "form": "Algunas respuestas no son válidas. Revise el formulario e inténtelo de nuevo."
+    },
     "priorityOptions": {
       "low": "Bajo",
       "normal": "Normal",

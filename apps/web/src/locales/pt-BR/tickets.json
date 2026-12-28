@@ -415,6 +415,16 @@
     "title": "Criar chamado",
     "orgsLoadFailed": "Falha ao carregar organizações.",
     "selectOrganization": "Selecionar organização",
+    "orgChange": {
+      "title": "Mudar a organização para {{org}}?",
+      "titleNone": "Remover a organização?",
+      "message": "Isto apaga o que pertence à organização atual: {{items}}. O restante do chamado é mantido.",
+      "device": "dispositivo {{name}}",
+      "requester": "solicitante {{name}}",
+      "form": "formulário {{name}} com as respostas",
+      "confirm": "Mudar organização",
+      "keep": "Manter organização"
+    },
     "subject": "Assunto",
     "requesterOptional": "Solicitante (opcional)",
     "defaultYou": "Padrão (você)",
@@ -423,6 +433,9 @@
     "emailOptional": "E-mail (opcional)",
     "requesterEmail": "E-mail do solicitante",
     "deviceOptional": "Dispositivo (opcional)",
+    "deviceChecking": "O dispositivo ainda está sendo verificado.",
+    "deviceUnread": "Não foi possível verificar o dispositivo escolhido. Tente novamente ou remova o dispositivo.",
+    "removeDevice": "Remover dispositivo",
     "category": "Categoria",
     "categoriesFailed": "Não foi possível carregar as categorias.",
     "priority": "Prioridade",
@@ -433,6 +446,14 @@
     "startFromForm": "Começar a partir de um formulário (opcional)",
     "formsFailed": "Não foi possível carregar os formulários de abertura.",
     "blankTicketOption": "Chamado em branco",
+    "answerErrors": {
+      "required": "Este campo é obrigatório.",
+      "tooLong": "No máximo {{max}} caracteres.",
+      "number": "Insira um número.",
+      "date": "Insira uma data.",
+      "choice": "Escolha uma das opções.",
+      "form": "Algumas respostas não são válidas. Verifique o formulário e tente novamente."
+    },
     "priorityOptions": {
       "low": "Baixa",
       "normal": "Normal",

@@ -415,6 +415,16 @@
     "title": "Créer un billet",
     "orgsLoadFailed": "Impossible de charger les organisations.",
     "selectOrganization": "Sélectionner une organisation",
+    "orgChange": {
+      "title": "Changer l’organisation pour {{org}}?",
+      "titleNone": "Retirer l’organisation?",
+      "message": "Cela efface ce qui appartient à l’organisation actuelle : {{items}}. Le reste du billet est conservé.",
+      "device": "appareil {{name}}",
+      "requester": "demandeur {{name}}",
+      "form": "formulaire {{name}} avec ses réponses",
+      "confirm": "Changer d’organisation",
+      "keep": "Garder l’organisation"
+    },
     "subject": "Sujet",
     "requesterOptional": "Demandeur (optionnel)",
     "defaultYou": "Par défaut (vous)",
@@ -423,6 +433,9 @@
     "emailOptional": "Courriel (optionnel)",
     "requesterEmail": "Courriel du demandeur",
     "deviceOptional": "Appareil (optionnel)",
+    "deviceChecking": "L’appareil est encore en cours de vérification.",
+    "deviceUnread": "Impossible de vérifier l’appareil choisi. Réessayez ou retirez l’appareil.",
+    "removeDevice": "Retirer l’appareil",
     "category": "Catégorie",
     "categoriesFailed": "Impossible de charger les catégories.",
     "priority": "Priorité",
@@ -433,6 +446,14 @@
     "startFromForm": "Commencez par un formulaire (optionnel)",
     "formsFailed": "Impossible de charger les formulaires d’admission.",
     "blankTicketOption": "Billet vierge",
+    "answerErrors": {
+      "required": "Ce champ est obligatoire.",
+      "tooLong": "{{max}} caractères au maximum.",
+      "number": "Entrez un nombre.",
+      "date": "Entrez une date.",
+      "choice": "Choisissez une des options.",
+      "form": "Certaines réponses ne sont pas valides. Vérifiez le formulaire et réessayez."
+    },
     "priorityOptions": {
       "low": "Faible",
       "normal": "Normal",

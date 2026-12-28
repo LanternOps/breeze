@@ -415,6 +415,16 @@
     "title": "Bilet oluştur",
     "orgsLoadFailed": "Kuruluşlar yüklenemedi.",
     "selectOrganization": "Kuruluşu seçin",
+    "orgChange": {
+      "title": "Kuruluş {{org}} olarak değiştirilsin mi?",
+      "titleNone": "Kuruluş kaldırılsın mı?",
+      "message": "Mevcut kuruluşa ait olanlar temizlenir: {{items}}. Biletin geri kalanı korunur.",
+      "device": "{{name}} cihazı",
+      "requester": "istek sahibi {{name}}",
+      "form": "{{name}} formu ve yanıtları",
+      "confirm": "Kuruluşu değiştir",
+      "keep": "Kuruluşu koru"
+    },
     "subject": "Konu",
     "requesterOptional": "İstek Sahibi (isteğe bağlı)",
     "defaultYou": "Varsayılan (siz)",
@@ -423,6 +433,9 @@
     "emailOptional": "E-posta (isteğe bağlı)",
     "requesterEmail": "Talep sahibinin e-postası",
     "deviceOptional": "Cihaz (isteğe bağlı)",
+    "deviceChecking": "Cihaz hâlâ denetleniyor.",
+    "deviceUnread": "Seçilen cihaz denetlenemedi. Tekrar deneyin veya cihazı kaldırın.",
+    "removeDevice": "Cihazı kaldır",
     "category": "Kategori",
     "categoriesFailed": "Kategoriler yüklenemedi.",
     "priority": "Öncelik",
@@ -433,6 +446,14 @@
     "startFromForm": "Bir formdan başlayın (isteğe bağlı)",
     "formsFailed": "Başvuru formları yüklenemedi.",
     "blankTicketOption": "Boş bilet",
+    "answerErrors": {
+      "required": "Bu alan zorunludur.",
+      "tooLong": "En fazla {{max}} karakter.",
+      "number": "Bir sayı girin.",
+      "date": "Bir tarih girin.",
+      "choice": "Seçeneklerden birini seçin.",
+      "form": "Bazı yanıtlar geçerli değil. Formu denetleyip tekrar deneyin."
+    },
     "priorityOptions": {
       "low": "Düşük",
       "normal": "Normal",

@@ -415,6 +415,16 @@
     "title": "Create ticket",
     "orgsLoadFailed": "Organizations failed to load.",
     "selectOrganization": "Select organization",
+    "orgChange": {
+      "title": "Change the organization to {{org}}?",
+      "titleNone": "Clear the organization?",
+      "message": "This clears what belongs to the current organization: {{items}}. The rest of the ticket stays.",
+      "device": "device {{name}}",
+      "requester": "requester {{name}}",
+      "form": "form {{name}} with its answers",
+      "confirm": "Change organization",
+      "keep": "Keep organization"
+    },
     "subject": "Subject",
     "requesterOptional": "Requester (optional)",
     "defaultYou": "Default (you)",
@@ -423,6 +433,9 @@
     "emailOptional": "Email (optional)",
     "requesterEmail": "Requester email",
     "deviceOptional": "Device (optional)",
+    "deviceChecking": "The device is still being checked.",
+    "deviceUnread": "The chosen device could not be checked. Retry, or remove the device.",
+    "removeDevice": "Remove device",
     "category": "Category",
     "categoriesFailed": "Categories could not be loaded.",
     "priority": "Priority",
@@ -433,6 +446,14 @@
     "startFromForm": "Start from a form (optional)",
     "formsFailed": "Intake forms could not be loaded.",
     "blankTicketOption": "Blank ticket",
+    "answerErrors": {
+      "required": "This field is required.",
+      "tooLong": "At most {{max}} characters.",
+      "number": "Enter a number.",
+      "date": "Enter a date.",
+      "choice": "Choose one of the options.",
+      "form": "Some answers are not valid. Check the form and try again."
+    },
     "priorityOptions": {
       "low": "Low",
       "normal": "Normal",

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CreateTicketPage from './CreateTicketPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n, loadLocale } from '../../lib/i18n';
+import { confirmLeave } from '../../lib/unsavedWork';
 import type { OrgScopeState } from '../../hooks/useOrgScope';
 
 vi.mock('../../stores/auth', () => ({
@@ -83,6 +85,16 @@ function mockOptionsApi() {
   });
 }
 
+const readDevices = () => fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?'));
+/** The device the ticket will carry, '' for none. */
+const chosenDevice = () => screen.queryByTestId('create-ticket-device-name')?.getAttribute('data-device-id') ?? '';
+const pickDevice = async (name: string) => {
+  fireEvent.click(screen.getByTestId('create-ticket-device-open'));
+  fireEvent.click(await screen.findByRole('radio', { name: new RegExp(name) }));
+};
+const chooseOrg = (id: string) => fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: id } });
+const confirmOrgChange = () => fireEvent.click(screen.getByTestId('create-ticket-org-change-confirm'));
+
 describe('CreateTicketPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -157,7 +169,8 @@ describe('CreateTicketPage', () => {
     manual();
     expect(checkbox()).not.toBeChecked();
     fireEvent.click(checkbox());
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    chooseOrg('org-b');
+    confirmOrgChange();
     manual();
     expect(checkbox()).not.toBeChecked();
     expect(checkbox()).toBeDisabled();
@@ -211,9 +224,9 @@ describe('CreateTicketPage', () => {
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
       expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b');
-      expect(screen.getByTestId('create-ticket-device-input')).toHaveDisplayValue('DESK-9');
+      expect(screen.getByTestId('create-ticket-device-name')).toHaveTextContent('DESK-9');
       expect(await submittedBody()).toMatchObject({ orgId: 'org-b', deviceId: DEVICE });
     });
 
@@ -222,7 +235,7 @@ describe('CreateTicketPage', () => {
       mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-b', org: null, error: null });
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
     });
 
     it('ignores a device of another organization and leaves the form usable', async () => {
@@ -233,7 +246,7 @@ describe('CreateTicketPage', () => {
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
         String(url).includes('orgId=org-a') && String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
       const body = await submittedBody();
-      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+      expect(chosenDevice()).toBe('');
       expect(body.orgId).toBe('org-a');
       expect(body).not.toHaveProperty('deviceId');
     });
@@ -242,7 +255,7 @@ describe('CreateTicketPage', () => {
       window.history.replaceState(null, '', '#orgId=org-b&deviceId=not-a-device');
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
-      await screen.findByRole('option', { name: 'PC-1' });
+      await waitFor(() => expect(readDevices()).toBe(true));
       const body = await submittedBody();
       expect(body).not.toHaveProperty('deviceId');
       expect(fetchMock.mock.calls.some(([url]) => String(url).includes('includeIds'))).toBe(false);
@@ -252,9 +265,10 @@ describe('CreateTicketPage', () => {
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(''));
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
+      chooseOrg('org-a');
+      confirmOrgChange();
+      await waitFor(() => expect(chosenDevice()).toBe(''));
       const body = await submittedBody();
       expect(body.orgId).toBe('org-a');
       expect(body).not.toHaveProperty('deviceId');
@@ -264,12 +278,12 @@ describe('CreateTicketPage', () => {
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
       const other = '00000000-0000-4000-8000-0000000000ff';
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${other}`);
       act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(other))).toBe(true));
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(''));
+      await waitFor(() => expect(chosenDevice()).toBe(''));
       expect(await submittedBody()).not.toHaveProperty('deviceId');
     });
 
@@ -285,10 +299,10 @@ describe('CreateTicketPage', () => {
       });
       render(<CreateTicketPage />);
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
-      expect(screen.getByTestId('create-ticket-device-input')).toBeDisabled();
+      expect(screen.getByTestId('create-ticket-device-open')).toBeDisabled();
       release();
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
-      expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled();
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
+      expect(screen.getByTestId('create-ticket-device-open')).not.toBeDisabled();
     });
 
     it('gives up the linked device when the device options fail, so the form is not left locked', async () => {
@@ -300,9 +314,9 @@ describe('CreateTicketPage', () => {
         : base(input, init)));
       render(<CreateTicketPage />);
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled());
-      await screen.findByRole('option', { name: 'PC-1' });
-      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-open')).not.toBeDisabled());
+      await waitFor(() => expect(readDevices()).toBe(true));
+      expect(chosenDevice()).toBe('');
       expect(await submittedBody()).not.toHaveProperty('deviceId');
     });
 
@@ -310,7 +324,7 @@ describe('CreateTicketPage', () => {
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE.toUpperCase()}`);
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
       expect(await submittedBody()).toMatchObject({ deviceId: DEVICE });
     });
 
@@ -325,8 +339,8 @@ describe('CreateTicketPage', () => {
       fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: org } });
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
         String(url).includes(`orgId=${org}`) && String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled());
-      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(expected ?? '');
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-open')).not.toBeDisabled());
+      expect(chosenDevice()).toBe(expected ?? '');
       expect((await submittedBody()).deviceId).toBe(expected);
     });
 
@@ -348,23 +362,23 @@ describe('CreateTicketPage', () => {
       });
       window.history.replaceState(null, '', '#orgId=org-a');
       render(<CreateTicketPage />);
-      await screen.findByRole('option', { name: 'A-PC' });
+      await waitFor(() => expect(readDevices()).toBe(true));
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
       act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('orgId=org-b'))).toBe(true));
       // While org-b's options are still on the way, org-a's device must not be selected.
-      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+      expect(chosenDevice()).toBe('');
       releaseOrgB();
       expect((await submittedBody()).deviceId).toBeUndefined();
-      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+      expect(chosenDevice()).toBe('');
     });
 
     it('lets the user clear the prefilled device', async () => {
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
-      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
-      fireEvent.change(screen.getByTestId('create-ticket-device-input'), { target: { value: '' } });
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
+      fireEvent.click(screen.getByTestId('create-ticket-device-clear'));
       expect(await submittedBody()).not.toHaveProperty('deviceId');
     });
 
@@ -378,7 +392,7 @@ describe('CreateTicketPage', () => {
       const body = await submittedBody();
       expect(body.orgId).toBe('org-a');
       expect(body).not.toHaveProperty('deviceId');
-      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+      expect(chosenDevice()).toBe('');
     });
   });
 
@@ -408,7 +422,7 @@ describe('CreateTicketPage', () => {
     await screen.findByRole('option', { name: 'Org B' });
 
     expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('');
-    expect(screen.getByTestId('create-ticket-device-input')).toBeDisabled();
+    expect(screen.getByTestId('create-ticket-device-open')).toBeDisabled();
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/tickets/requesters?'))).toBe(false);
   });
 
@@ -440,7 +454,7 @@ describe('CreateTicketPage', () => {
     const { rerender } = render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org B' });
     fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
-    await screen.findByText('PC-1');
+    await waitFor(() => expect(readDevices()).toBe(true));
     await screen.findByTestId('create-ticket-form-picker');
     if (!choice) fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: '' } });
 
@@ -527,17 +541,17 @@ describe('CreateTicketPage', () => {
     render(<CreateTicketPage />);
     await screen.findByTestId('create-ticket-form');
 
-    expect(screen.getByTestId('create-ticket-device-input')).toBeDisabled();
+    expect(screen.getByTestId('create-ticket-device-open')).toBeDisabled();
 
     fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
 
-    await screen.findByText('PC-1');
+    await waitFor(() => expect(readDevices()).toBe(true));
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?') && String(url).includes('orgId=org-a'))).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => /^\/devices(?:\?|$)/.test(String(url)))).toBe(false);
-    expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled();
+    expect(screen.getByTestId('create-ticket-device-open')).not.toBeDisabled();
 
-    fireEvent.change(screen.getByTestId('create-ticket-device-input'), { target: { value: 'dev-1' } });
-    expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('dev-1');
+    await pickDevice('PC-1');
+    expect(chosenDevice()).toBe('dev-1');
   });
 
   it('resets the selected device when switching organizations (no cross-org deviceId in the payload)', async () => {
@@ -546,15 +560,16 @@ describe('CreateTicketPage', () => {
     await screen.findByTestId('create-ticket-form');
 
     fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
-    await screen.findByText('PC-1');
-    fireEvent.change(screen.getByTestId('create-ticket-device-input'), { target: { value: 'dev-1' } });
-    expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('dev-1');
+    await waitFor(() => expect(readDevices()).toBe(true));
+    await pickDevice('PC-1');
+    expect(chosenDevice()).toBe('dev-1');
 
-    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    chooseOrg('org-b');
+    confirmOrgChange();
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?') && String(url).includes('orgId=org-b'))).toBe(true);
     });
-    expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+    expect(chosenDevice()).toBe('');
 
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Subj' } });
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
@@ -642,7 +657,8 @@ describe('CreateTicketPage', () => {
       fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: 'pu-1' } });
       expect(screen.getByTestId('create-ticket-requester-input')).toHaveValue('pu-1');
 
-      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+      chooseOrg('org-b');
+      confirmOrgChange();
       await waitFor(() => {
         expect(fetchMock).toHaveBeenCalledWith('/tickets/requesters?orgId=org-b');
       });
@@ -740,7 +756,7 @@ describe('CreateTicketPage', () => {
       expect(screen.queryByTestId('create-ticket-org-input')).toBeNull();
 
       // Device list fetched for org-1 automatically
-      await screen.findByText('PC-1');
+      await waitFor(() => expect(readDevices()).toBe(true));
       expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?') && String(url).includes('orgId=org-1'))).toBe(true);
 
       // No /orgs/organizations call
@@ -971,6 +987,176 @@ describe('CreateTicketPage', () => {
       expect(await screen.findByText(/Intake forms could not be loaded\. You don't have permission/)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
       await submitStillWorks();
+    });
+  });
+
+  describe('changing the organization', () => {
+    async function openForOrgA() {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org B' });
+      chooseOrg('org-a');
+      await screen.findByRole('option', { name: 'Jane Doe (jane@example.com)' });
+      await screen.findByTestId('create-ticket-form-picker');
+    }
+
+    it('says what it clears and keeps everything until it is confirmed', async () => {
+      await openForOrgA();
+      await pickDevice('PC-1');
+      fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: 'pu-1' } });
+      fireEvent.change(screen.getByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
+      fireEvent.change(screen.getByTestId('ticket-form-field-affected_user'), { target: { value: 'jdoe' } });
+      chooseOrg('org-b');
+      const question = screen.getByTestId('create-ticket-org-change');
+      expect(question).toHaveTextContent('Change the organization to Org B?');
+      expect(question).toHaveTextContent('device PC-1');
+      expect(question).toHaveTextContent('requester Jane Doe');
+      expect(question).toHaveTextContent('form New user onboarding');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Keep organization' }));
+      expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a');
+      expect(chosenDevice()).toBe('dev-1');
+      expect(screen.getByTestId('create-ticket-requester-input')).toHaveValue('pu-1');
+      expect(screen.getByTestId('ticket-form-field-affected_user')).toHaveValue('jdoe');
+
+      chooseOrg('org-b');
+      confirmOrgChange();
+      expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b');
+      expect(chosenDevice()).toBe('');
+      expect(screen.getByTestId('create-ticket-requester-input')).toHaveValue('');
+      expect(screen.queryByTestId('ticket-form-field-affected_user')).toBeNull();
+    });
+
+    it('names a requester that was typed by hand', async () => {
+      await openForOrgA();
+      fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
+      fireEvent.change(screen.getByTestId('create-ticket-requester-name-input'), { target: { value: 'Walk-in User' } });
+      chooseOrg('org-b');
+      expect(screen.getByTestId('create-ticket-org-change')).toHaveTextContent('requester Walk-in User');
+      expect(screen.getByTestId('create-ticket-requester-name-input')).toHaveValue('Walk-in User');
+    });
+
+    it('does not ask when nothing would be cleared', async () => {
+      await openForOrgA();
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+      chooseOrg('org-b');
+      expect(screen.queryByTestId('create-ticket-org-change')).toBeNull();
+      expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b');
+      expect(screen.getByTestId('create-ticket-subject-input')).toHaveValue('Printer down');
+    });
+  });
+
+  describe('leaving with a ticket that is not created yet', () => {
+    const question = 'You have unsaved changes. Leave this page and discard them?';
+    let confirm: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { confirm = vi.spyOn(window, 'confirm').mockReturnValue(false) as never; });
+    afterEach(() => confirm.mockRestore());
+
+    it('asks when Cancel would lose typed text, and stays', async () => {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      fireEvent.change(screen.getByTestId('create-ticket-description-input'), { target: { value: 'It smokes' } });
+      expect(fireEvent.click(screen.getByTestId('create-ticket-cancel'))).toBe(false);
+      expect(confirm).toHaveBeenCalledWith(question);
+      expect(screen.getByTestId('create-ticket-description-input')).toHaveValue('It smokes');
+    });
+
+    it('does not ask on a form that only holds what its link filled in', async () => {
+      window.history.replaceState(null, '', '#orgId=org-a');
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a'));
+      screen.getByTestId('create-ticket-cancel').addEventListener('click', (e) => e.preventDefault());
+      fireEvent.click(screen.getByTestId('create-ticket-cancel'));
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('opens the created ticket without asking', async () => {
+      mockOptionsApi();
+      const allowed: boolean[] = [];
+      navigateTo.mockImplementation(() => { allowed.push(confirmLeave()); });
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      chooseOrg('org-a');
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+      fireEvent.click(screen.getByTestId('create-ticket-submit'));
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-2026-0009'));
+      expect(allowed).toEqual([true]);
+      expect(confirm).not.toHaveBeenCalled();
+      navigateTo.mockReset();
+    });
+  });
+
+  describe('why the ticket cannot be created yet', () => {
+    const reason = () => {
+      const id = screen.getByTestId('create-ticket-submit').getAttribute('aria-describedby');
+      return id ? document.getElementById(id)?.textContent ?? '' : '';
+    };
+
+    it('names the fields that are missing, then nothing', async () => {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      expect(reason()).toBe('Still needed: Organization and Subject');
+      chooseOrg('org-a');
+      expect(reason()).toBe('Still needed: Subject');
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer' } });
+      expect(screen.getByTestId('create-ticket-submit')).toBeEnabled();
+      expect(reason()).toBe('');
+    });
+
+    it('a device list that cannot be read does not hold a ticket without a device', async () => {
+      mockOptionsApi();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/devices/options?')
+        ? makeJsonResponse({ error: 'unavailable' }, false, 503) : base(input, init)));
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      chooseOrg('org-a');
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer' } });
+      fireEvent.click(screen.getByTestId('create-ticket-submit'));
+      await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    });
+
+    it('says that the linked device is still being checked', async () => {
+      const device = '00000000-0000-4000-8000-00000000000d';
+      window.history.replaceState(null, '', `#orgId=org-a&deviceId=${device}`);
+      mockOptionsApi();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => (String(input).includes('includeIds=') ? new Promise(() => {}) : base(input, init)));
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a'));
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer' } });
+      expect(screen.getByTestId('create-ticket-submit')).toBeDisabled();
+      expect(reason()).toBe('The device is still being checked.');
+    });
+  });
+
+  describe('in another language', () => {
+    beforeEach(async () => { await loadLocale('de-DE'); await i18n.changeLanguage('de-DE'); });
+    afterEach(async () => { await i18n.changeLanguage('en'); });
+
+    it('says what is wrong with an answer in the language of the page', async () => {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      chooseOrg('org-a');
+      fireEvent.change(await screen.findByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
+      fireEvent.click(screen.getByTestId('create-ticket-submit'));
+      expect(await screen.findByTestId('ticket-form-field-error-affected_user')).toHaveTextContent('Dieses Feld ist erforderlich.');
+      fireEvent.change(screen.getByTestId('ticket-form-field-affected_user'), { target: { value: 'x'.repeat(1001) } });
+      fireEvent.click(screen.getByTestId('create-ticket-submit'));
+      expect(screen.getByTestId('ticket-form-field-error-affected_user')).toHaveTextContent('Höchstens 1.000 Zeichen.');
+    });
+
+    it('offers the devices in the language of the page', async () => {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      chooseOrg('org-a');
+      fireEvent.click(screen.getByTestId('create-ticket-device-open'));
+      expect(await screen.findByRole('searchbox', { name: 'Geräte suchen' })).toBeInTheDocument();
     });
   });
 });
