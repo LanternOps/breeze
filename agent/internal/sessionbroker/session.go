@@ -516,6 +516,19 @@ func (s *Session) SendNotify(id, msgType string, payload any) error {
 	return s.conn.SendTyped(id, msgType, payload)
 }
 
+// HasPendingCommand reports whether a caller still waits for an answer from
+// this helper.
+func (s *Session) HasPendingCommand() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.pending {
+		if !p.discard {
+			return true
+		}
+	}
+	return false
+}
+
 // HandleResponse routes a received envelope to the pending command channel.
 // Returns true if the message was matched to a pending command.
 func (s *Session) HandleResponse(env *ipc.Envelope) bool {

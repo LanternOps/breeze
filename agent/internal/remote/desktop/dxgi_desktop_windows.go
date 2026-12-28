@@ -383,9 +383,9 @@ func (c *dxgiCapturer) tryLeaveGDIFallbackLocked(now time.Time) bool {
 		return false
 	}
 	if err := c.startDXGILocked(); err != nil {
-		warn := c.dxgiRetry.failed(now, gen)
+		warn := c.dxgiRetry.failed(now, gen, c.lastDuplication)
 		if c.lastDuplication != duplicationOK &&
-			captureHealth.noteDuplicationFailed(c, c.config.DisplayIndex, c.lastDuplication, c.dxgiRetry.failures) {
+			captureHealth.noteDuplicationFailed(c, c.config.DisplayIndex, c.lastDuplication, c.dxgiRetry.held) {
 			return false // the leak Warn replaces the streak Warn
 		}
 		if warn {
@@ -402,8 +402,8 @@ func (c *dxgiCapturer) tryLeaveGDIFallbackLocked(now time.Time) bool {
 	if n := c.dxgiRetry.reset(); n > 0 {
 		slog.Info("DXGI capture recovered from GDI fallback", "display", c.config.DisplayIndex, "failedAttempts", n)
 	}
-	// The D3D11 device is new: captureLoopTicker binds the encoder to it when it
-	// hands over to the DXGI loop. That is no desktop switch, which would
+	// The D3D11 device is new: captureLoopDXGI binds the encoder to it when it
+	// takes over. That is no desktop switch, which would
 	// release held input (notePictureOriginLocked).
 	return true
 }

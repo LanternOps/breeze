@@ -86,13 +86,15 @@ func (h *Heartbeat) handleHelperRecycleRequest(session *sessionbroker.Session, e
 var (
 	errHelperRecycleNoAnswer      = errors.New("helper did not answer the replacement request")
 	errHelperRecycleStartInFlight = errors.New("a desktop start is in flight")
+	errHelperRecycleCommandWaits  = errors.New("a command waits for the helper")
 )
 
 // prepareHelperRecycle asks the helper to stop taking work. Anything but an
 // explicit Ready means it must not be ended.
 //
 // A start that began while the helper was being asked is checked for again
-// afterwards: it may be waiting in the helper's held intake.
+// afterwards, and so is any other command: it may be waiting in the helper's
+// held intake, which the helper lifts by itself when it is not ended.
 func prepareHelperRecycle(session *sessionbroker.Session) error {
 	if desktopStartInFlight() {
 		return errHelperRecycleStartInFlight
@@ -113,6 +115,9 @@ func prepareHelperRecycle(session *sessionbroker.Session) error {
 	}
 	if desktopStartInFlight() {
 		return errHelperRecycleStartInFlight
+	}
+	if session.HasPendingCommand() {
+		return errHelperRecycleCommandWaits
 	}
 	return nil
 }

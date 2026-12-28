@@ -110,6 +110,28 @@ func TestCaptureHealthReleaseGeneration(t *testing.T) {
 	}
 }
 
+// Only answers of E_INVALIDARG in a row count towards a leak; the retry pacing
+// counts every failure.
+func TestDXGIRetryCountsHeldFailuresInARow(t *testing.T) {
+	var r dxgiRetry
+	now := time.Unix(1000, 0)
+	for i, step := range []struct {
+		class duplicationErrorClass
+		held  int
+	}{
+		{duplicationHeldByProcess, 1},
+		{duplicationOK, 0}, // the device could not be created
+		{duplicationFailedOther, 0},
+		{duplicationHeldByProcess, 1},
+		{duplicationHeldByProcess, 2},
+	} {
+		r.failed(now, 0, step.class)
+		if r.held != step.held || r.failures != i+1 {
+			t.Errorf("after failure %d: held = %d of %d, want %d of %d", i+1, r.held, r.failures, step.held, i+1)
+		}
+	}
+}
+
 func TestDXGIRetryBackoff(t *testing.T) {
 	now := time.Unix(1000, 0)
 	var r dxgiRetry
@@ -121,7 +143,7 @@ func TestDXGIRetryBackoff(t *testing.T) {
 	for range 120 {
 		if r.due(now, 0) {
 			attempts++
-			if r.failed(now, 0) {
+			if r.failed(now, 0, duplicationHeldByProcess) {
 				warns++
 			}
 		}
@@ -150,7 +172,7 @@ func TestDXGIRetryBackoff(t *testing.T) {
 	// Something in this process released a duplication: retry at once.
 	r = dxgiRetry{}
 	for range 20 {
-		r.failed(now, 7)
+		r.failed(now, 7, duplicationHeldByProcess)
 	}
 	if r.due(now, 7) {
 		t.Error("due immediately after a failure")
@@ -168,7 +190,7 @@ func TestDXGIRetryBackoff(t *testing.T) {
 	}
 	warned := false
 	for range dxgiRetryFastAttempts {
-		warned = r.failed(now, 8) || warned
+		warned = r.failed(now, 8, duplicationHeldByProcess) || warned
 	}
 	if !warned {
 		t.Error("a new streak did not warn")

@@ -108,6 +108,32 @@ func TestHelperRecycleRequestWaitsForAStartInFlight(t *testing.T) {
 	}
 }
 
+// A command that was sent to the helper after it stopped taking work would be
+// lost with the process.
+func TestHelperRecycleRequestWaitsForAPendingCommand(t *testing.T) {
+	lc := &fakeLifecycle{mode: "always-on"}
+	h := &Heartbeat{helperLifecycle: lc}
+	session, prepares := recycleProbe(t, ipc.HelperRoleSystem, &ipc.HelperRecyclePrepareResult{Ready: true})
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		_, _ = session.SendCommand("shot", ipc.TypeCommand, struct{}{}, time.Second)
+	}()
+	deadline := time.Now().Add(time.Second)
+	for !session.HasPendingCommand() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	h.handleHelperRecycleRequest(session, recycleRequest(t, "leaked"))
+	if prepares() != 1 || len(lc.recycles()) != 0 {
+		t.Fatalf("prepares=%d recycled=%v with a command waiting", prepares(), lc.recycles())
+	}
+	<-sent
+	h.handleHelperRecycleRequest(session, recycleRequest(t, "leaked"))
+	if len(lc.recycles()) != 1 {
+		t.Fatalf("recycled=%v once nothing waited, want one", lc.recycles())
+	}
+}
+
 func TestHelperRecycleRequestWithoutALifecycleManager(t *testing.T) {
 	h := &Heartbeat{}
 	session, prepares := recycleProbe(t, ipc.HelperRoleSystem, &ipc.HelperRecyclePrepareResult{Ready: true})

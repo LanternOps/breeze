@@ -53,7 +53,7 @@ type duplicationFailure struct {
 	Class          duplicationErrorClass
 	EverDuplicated bool // this process has duplicated this output before
 	OtherHolders   int  // live capturers in this process that own the output
-	Streak         int  // consecutive failures the reporter has seen
+	Streak         int  // consecutive failures of this class the reporter has seen
 }
 
 // duplicationLeaked decides that a duplication of this output is alive in this
@@ -230,6 +230,7 @@ func SessionTeardownInProgress() bool { return captureHealth.teardownInProgress(
 // each attempt creates and destroys a D3D11 device.
 type dxgiRetry struct {
 	failures    int
+	held        int // how many of the latest failures in a row were duplicationHeldByProcess
 	lastAttempt time.Time
 	lastGen     uint64
 }
@@ -261,8 +262,13 @@ func (r *dxgiRetry) due(now time.Time, releaseGen uint64) bool {
 
 // failed records a failed attempt and reports whether to log it at Warn: once
 // per streak, when it is persistent enough to start backing off.
-func (r *dxgiRetry) failed(now time.Time, releaseGen uint64) (warn bool) {
+func (r *dxgiRetry) failed(now time.Time, releaseGen uint64, class duplicationErrorClass) (warn bool) {
 	r.failures++
+	if class == duplicationHeldByProcess {
+		r.held++
+	} else {
+		r.held = 0
+	}
 	r.lastAttempt = now
 	r.lastGen = releaseGen
 	return r.failures == dxgiRetryFastAttempts

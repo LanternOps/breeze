@@ -27,6 +27,9 @@ import (
 // Bounds on the two halves of a stop. Vars so tests can shrink them. Together
 // they must stay under the shortest desktop_stop IPC wait (5s, the macOS
 // handoff; the service waits 10s), or the stop is reported as failed anyway.
+// Cleanup may also use what the loops left of theirs: with an input thread that
+// hangs, releasing held input gives up after two waits of safeInputCloseTimeout,
+// and only then is the local input block released.
 var (
 	sessionLoopExitBound = 3 * time.Second
 	sessionCleanupBound  = 1500 * time.Millisecond
@@ -162,6 +165,7 @@ func (s *Session) teardown() {
 		}
 	})()
 
+	deadline := time.Now().Add(sessionLoopExitBound + sessionCleanupBound)
 	timer := time.NewTimer(sessionLoopExitBound)
 	defer timer.Stop()
 	for _, done := range []<-chan struct{}{peerDone, loopsDone} {
@@ -177,7 +181,7 @@ func (s *Session) teardown() {
 			slog.Warn("Desktop session stop: peer connection close is stuck; continuing",
 				"session", s.id, "waited", sessionLoopExitBound.String())
 		}
-		s.cleanupBounded(health, true)
+		s.cleanupBounded(health, true, deadline)
 		return
 	}
 
@@ -186,7 +190,7 @@ func (s *Session) teardown() {
 		"session", s.id, "stuck", stuck, "waited", sessionLoopExitBound.String())
 	health.noteAbandoned(s, stuck)
 	holdTeardown(health, loopsDone)
-	s.cleanupBounded(health, false)
+	s.cleanupBounded(health, false, deadline)
 	go rtcguard.Func("late pipeline release", func() {
 		defer s.recoverTeardownPanic("late pipeline release")
 		<-loopsDone
@@ -198,10 +202,11 @@ func (s *Session) teardown() {
 	})()
 }
 
-// cleanupBounded runs doCleanup off this goroutine and waits at most
-// sessionCleanupBound for it. A cleanup that is stuck before the pipeline is
+// cleanupBounded runs doCleanup off this goroutine and waits for it until
+// deadline, but at least sessionCleanupBound. A cleanup that is stuck before the pipeline is
 // released leaves the process holding it.
-func (s *Session) cleanupBounded(health *captureProcessHealth, releasePipeline bool) {
+func (s *Session) cleanupBounded(health *captureProcessHealth, releasePipeline bool, deadline time.Time) {
+	bound := max(time.Until(deadline), sessionCleanupBound)
 	done := make(chan struct{})
 	go rtcguard.Func("session cleanup", func() {
 		defer close(done)
@@ -209,7 +214,7 @@ func (s *Session) cleanupBounded(health *captureProcessHealth, releasePipeline b
 		s.cleanup(releasePipeline)
 	})()
 
-	timer := time.NewTimer(sessionCleanupBound)
+	timer := time.NewTimer(bound)
 	defer timer.Stop()
 	select {
 	case <-done:
@@ -226,7 +231,7 @@ func (s *Session) cleanupBounded(health *captureProcessHealth, releasePipeline b
 
 	stage := s.currentCleanupStage()
 	slog.Warn("Desktop session cleanup is stuck; reporting the session stopped without it",
-		"session", s.id, "stuck", stage, "waited", sessionCleanupBound.String())
+		"session", s.id, "stuck", stage, "waited", bound.Round(time.Millisecond).String())
 	if !releasePipeline || s.pipelineReleased.Load() {
 		return
 	}
