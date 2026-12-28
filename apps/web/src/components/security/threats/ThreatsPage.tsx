@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useEffect, useLayoutEffect, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShieldAlert } from 'lucide-react';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
@@ -36,8 +36,11 @@ export function ThreatsPage(): JSX.Element {
   const { t } = useTranslation('threats');
   // This hook subscribes before the list below exists, so on every change of
   // the hash an old address is rewritten before the list reads it.
+  // On Back the address is already another page's while this one is still there.
+  const page = useRef<string | null>(null);
   useHashState<null>(null, () => {
-    rewriteOldAddress();
+    page.current ??= window.location.pathname;
+    if (window.location.pathname === page.current) rewriteOldAddress();
     return null;
   });
   const [ready, setReady] = useState(false);

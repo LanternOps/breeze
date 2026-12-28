@@ -65,6 +65,8 @@ function barState(api: ListToolbarApi): FilterBarState & { impliesOpen: boolean 
       const entries = entriesOf(next);
       const rest = entries.filter((c) => !same(c, OPEN_CONDITION));
       if (impliesOpen) return api.setFilter(rest.length < entries.length || namesState(next) ? and(rest) : and([...rest, ALL_CONDITION]), opts);
+      // A link can have written it out: taken out again, it leaves every state here too.
+      if (entriesOf(api.filter).some((c) => same(c, OPEN_CONDITION)) && !namesState(next)) return api.setFilter(and([...entries, ALL_CONDITION]), opts);
       // Written out it says the same, unless a stored word stands beside it.
       return api.setFilter(rest.some(isOn('status')) ? next : and(rest), opts);
     },
@@ -79,12 +81,14 @@ interface FindingToolbarProps {
   orgId: string | undefined;
   deviceId: string | undefined;
   presetChip: { label: string } | undefined;
+  /** Moves the focus into the list: the button that was pressed goes with what it did. */
+  keepFocus(): void;
   /** The organization that the header stands on, null for all; a change takes the filter's organization out. */
   switcherOrgId: string | null;
   testId: string;
 }
 
-function FindingToolbar({ api, supports, answer, orgId, deviceId, presetChip, switcherOrgId, testId }: FindingToolbarProps) {
+function FindingToolbar({ api, supports, answer, orgId, deviceId, presetChip, keepFocus, switcherOrgId, testId }: FindingToolbarProps) {
   const { t } = useTranslation('threats');
   const state = barState(api);
   const { filter, setFilter } = api;
@@ -157,7 +161,10 @@ function FindingToolbar({ api, supports, answer, orgId, deviceId, presetChip, sw
       end={state.impliesOpen && (
         <button
           type="button"
-          onClick={() => setFilter(and([...entriesOf(filter), ALL_CONDITION]))}
+          onClick={() => {
+            setFilter(and([...entriesOf(filter), ALL_CONDITION]));
+            keepFocus();
+          }}
           className="min-h-6 whitespace-nowrap text-xs font-medium text-primary underline-offset-2 hover:underline max-sm:min-h-10"
           data-testid={`${testId}-show-all-states`}
         >
@@ -241,10 +248,12 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
   const list = useRef<ListToolbarApi | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const sources = answer?.sources ?? [];
+  const region = useRef<HTMLDivElement>(null);
+  const keepFocus = () => region.current?.focus({ preventScroll: true });
 
   if (!settled) return <LoadingState layout="rows" columns={DEFAULT_FINDING_COLUMNS.length} testId={`${testId}-settling`} />;
   return (
-    <div className="space-y-3">
+    <div ref={region} tabIndex={-1} role="group" aria-label={t('threats:title')} className="space-y-3 focus:outline-none">
       {answer && !forbidden && (
         <FindingSourceNotes
           sources={sources}
@@ -252,6 +261,7 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
           onShowDisconnected={() => {
             const now = list.current;
             now?.setFilter(and([...entriesOf(now.filter).filter((c) => !isOn('disconnected')(c)), { field: 'disconnected', operator: 'equals', value: true }]));
+            keepFocus();
           }}
         />
       )}
@@ -282,6 +292,7 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
               orgId={orgId}
               deviceId={deviceId}
               presetChip={presetChip}
+              keepFocus={keepFocus}
               switcherOrgId={scope.orgId}
               testId={testId}
             />

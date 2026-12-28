@@ -14,6 +14,7 @@
   "lookedAtList": "Quellen: {{sources}}.",
   "partial": "Breeze erhält nur einen Teil der Bedrohungen von {{source}}.",
   "connectionUnknown": "Sie können nicht sehen, ob {{source}} verbunden ist.",
+  "syncUnknown": "Sie können nicht sehen, ob Breeze alles von {{source}} gelesen hat.",
   "notKnown": "Es ist nicht bekannt, welche Quellen diese Liste geprüft hat. Bedrohungen können fehlen.",
   "onlyBreeze": "Keine andere Quelle ist verbunden.",
   "openIntegrations": "Integrationen öffnen"

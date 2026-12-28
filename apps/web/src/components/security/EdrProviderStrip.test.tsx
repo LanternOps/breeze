@@ -69,6 +69,12 @@ describe('a card for every provider', () => {
     expect(facts(await card())).toMatchObject({ Unhealthy: '5', 'Customers with an old sync': '2' });
   });
 
+  it('customers whose first sync is still to come', async () => {
+    routes['/edr/status'] = () => answer(status([provider({ tenantsPending: 3 })], true));
+    render(<EdrSummaryPanel />);
+    expect(facts(await card())).toMatchObject({ 'Customers waiting for a first sync': '3' });
+  });
+
   it('failed sync', async () => {
     routes['/edr/status'] = () => answer(status([provider({ connectionStatus: 'error', tenantsFailed: 1 })], true));
     render(<EdrSummaryPanel />);

@@ -19,6 +19,7 @@ function ProviderCard({ provider: p }: { provider: EdrStatusProviderSummary }) {
   if (p.tenantsUnmapped !== undefined) facts.push({ label: t('unmapped'), value: formatNumber(p.tenantsUnmapped), warn: p.tenantsUnmapped > 0 });
   if (p.tenantsStale) facts.push({ label: t('stale'), value: formatNumber(p.tenantsStale), warn: true });
   if (p.tenantsFailed) facts.push({ label: t('failed'), value: formatNumber(p.tenantsFailed), warn: true });
+  if (p.tenantsPending) facts.push({ label: t('pending'), value: formatNumber(p.tenantsPending), warn: true });
   if (connected || p.lastDetectionSyncAt) facts.push({ label: t('lastSync'), value: formatDateTime(p.lastDetectionSyncAt, { fallback: t('never') }) });
 
   return (

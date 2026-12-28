@@ -14,6 +14,7 @@
   "lookedAtList": "Kaynaklar: {{sources}}.",
   "partial": "Breeze, {{source}} tehditlerinin yalnızca bir kısmını alıyor.",
   "connectionUnknown": "{{source}} kaynağının bağlı olup olmadığını göremezsiniz.",
+  "syncUnknown": "Breeze'in {{source}} kaynağındaki her şeyi okuyup okumadığını göremezsiniz.",
   "notKnown": "Bu listenin hangi kaynaklara baktığı bilinmiyor, bu yüzden tehditler eksik olabilir.",
   "onlyBreeze": "Başka bağlı kaynak yok.",
   "openIntegrations": "Entegrasyonları aç"

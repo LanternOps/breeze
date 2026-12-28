@@ -5,6 +5,7 @@
   "unmapped": "Eşlemesi olmayan müşteriler",
   "stale": "Eşitlemesi eski olan müşteriler",
   "failed": "Eşitlemesi başarısız olan müşteriler",
+  "pending": "İlk eşitlemesi bekleyen müşteriler",
   "lastSync": "Son eşitleme",
   "never": "Hiçbir zaman",
   "connection": {

@@ -70,6 +70,14 @@ describe('an old address on the page', () => {
     expect(window.location.hash).not.toMatch(/[#&]filters=/);
   });
 
+  it('leaves the address of the page before alone, on Back while this one is still there', async () => {
+    render(<ThreatsPage />);
+    await loaded();
+    window.history.replaceState(null, '', `/devices${old}`);
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(window.location.pathname + window.location.hash).toBe(`/devices${old}`);
+  });
+
   it('leaves a new one as it is', async () => {
     window.history.replaceState(null, '', `${PATH}#findings.filters=${encodeURIComponent(encodeListFilter(filterOf({ severity: ['high'] }))!)}`);
     render(<ThreatsPage />);

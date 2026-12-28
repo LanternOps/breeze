@@ -14,6 +14,7 @@
   "lookedAtList": "Fontes: {{sources}}.",
   "partial": "O Breeze recebe apenas parte das ameaças de {{source}}.",
   "connectionUnknown": "Você não pode ver se {{source}} está conectado.",
+  "syncUnknown": "Você não pode ver se o Breeze leu tudo de {{source}}.",
   "notKnown": "Não se sabe quais fontes esta lista consultou, então podem faltar ameaças.",
   "onlyBreeze": "Nenhuma outra fonte está conectada.",
   "openIntegrations": "Abrir Integrações"

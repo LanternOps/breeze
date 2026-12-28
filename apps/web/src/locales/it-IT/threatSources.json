@@ -14,6 +14,7 @@
   "lookedAtList": "Origini: {{sources}}.",
   "partial": "Breeze riceve solo una parte delle minacce di {{source}}.",
   "connectionUnknown": "Non puoi vedere se {{source}} è connesso.",
+  "syncUnknown": "Non puoi vedere se Breeze ha letto tutto da {{source}}.",
   "notKnown": "Non si sa quali origini questo elenco abbia controllato, quindi possono mancare minacce.",
   "onlyBreeze": "Nessun’altra origine è connessa.",
   "openIntegrations": "Apri Integrazioni"

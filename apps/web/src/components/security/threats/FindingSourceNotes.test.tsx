@@ -125,6 +125,12 @@ it('one the viewer may not see: an empty list says so', () => {
   expect(screen.queryByRole('link')).toBeNull();
 });
 
+it('one whose sync the viewer may not see: an empty list says so, and not that all is well', () => {
+  empty([BREEZE, source('huntress', unread)]);
+  expect(title()).toBe('No open threats to show');
+  expect(description()).toBe('Sources: Breeze scans, Huntress. You cannot see whether Breeze has read everything from Huntress.');
+});
+
 it('sources empty: an empty list says that it does not know', () => {
   empty([]);
   expect(title()).toBe('No open threats to show');

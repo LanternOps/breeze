@@ -5,6 +5,7 @@
   "unmapped": "Kunden ohne Zuordnung",
   "stale": "Kunden mit alter Synchronisierung",
   "failed": "Kunden mit fehlgeschlagener Synchronisierung",
+  "pending": "Kunden, deren erste Synchronisierung aussteht",
   "lastSync": "Letzte Synchronisierung",
   "never": "Nie",
   "connection": {

@@ -91,6 +91,8 @@ export function FindingsEmpty({ sources, filtered, onClearFilters }: FindingsEmp
     const source = findingSourceLabel(note.source);
     return [
       note.connected === null ? t('threatSources:connectionUnknown', { source }) : behind(note, t),
+      // A sync that the viewer is not told of may be an old one. Breeze's own scans have none.
+      note.source !== 'breeze' && note.connected && (note.stale === null || (note.partial === null && !note.stale)) ? t('threatSources:syncUnknown', { source }) : null,
       note.connected !== false && note.partial ? t('threatSources:partial', { source }) : null,
       leftOut(note, t),
     ].filter((reason) => reason !== null);

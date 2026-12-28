@@ -5,6 +5,7 @@
   "unmapped": "Customers without a mapping",
   "stale": "Customers with an old sync",
   "failed": "Customers with a failed sync",
+  "pending": "Customers waiting for a first sync",
   "lastSync": "Last sync",
   "never": "Never",
   "connection": {

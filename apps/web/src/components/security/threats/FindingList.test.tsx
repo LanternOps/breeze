@@ -302,6 +302,24 @@ describe('states', () => {
     await waitFor(() => expect(last().get('state')).toBe(ALL_STATES.join(',')));
   });
 
+  it('turning Open off does so too when a link wrote it into the filter', async () => {
+    window.location.hash = listHash({ state: [...DEFAULT_FINDING_STATES] });
+    show();
+    await loaded();
+    fireEvent.click(chip('open'));
+    await waitFor(() => expect(last().get('state')).toBe(ALL_STATES.join(',')));
+  });
+
+  it('the focus stays in the list when the button that was pressed goes', async () => {
+    show();
+    await loaded();
+    const button = screen.getByTestId('findings-show-all-states');
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Threats' }));
+  });
+
   it('a stored word of the source stands alone: Open is not on beside it', async () => {
     window.location.hash = listHash({ status: ['allowed'] });
     show();

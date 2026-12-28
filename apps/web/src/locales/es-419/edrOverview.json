@@ -5,6 +5,7 @@
   "unmapped": "Clientes sin asignar",
   "stale": "Clientes con sincronización antigua",
   "failed": "Clientes con sincronización fallida",
+  "pending": "Clientes a la espera de la primera sincronización",
   "lastSync": "Última sincronización",
   "never": "Nunca",
   "connection": {
