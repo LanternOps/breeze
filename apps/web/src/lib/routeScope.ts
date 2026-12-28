@@ -80,9 +80,6 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // monitoring page is fleet-state; it must sit above the /monitoring catch-all.
   { pattern: /^\/monitoring\/printers$/, kind: 'org-or-all' },
   { pattern: /^\/monitoring(\/.*)?$/, kind: 'org-required' },
-  // AI operator recipe library + task list (#6171 R1b): needs one org. Exact
-  // match only — /operator/tasks/:id (org-or-all, #5205 W07) is registered below.
-  { pattern: /^\/operator\/?$/, kind: 'org-required' },
   // Their APIs 400 without an org (backup dashboard, C2C connections/jobs,
   // DR plans) — the pages render OrgRequiredState in fleet view.
   { pattern: /^\/backup(\/.*)?$/, kind: 'org-required' },
@@ -118,6 +115,9 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // All-organizations view) — org-required is the closest existing kind to
   // "meaningless without one org", same posture as discovery/monitoring.
   { pattern: /^\/ai-agents\/fleet-design$/, kind: 'org-required' },
+  // AI operator task list + recipe library (#6171 R1b): the tasks of every org,
+  // or of the selected one. The Library tab needs one org and says so itself.
+  { pattern: /^\/operator$/, kind: 'org-or-all' },
   // Operator task detail (#5205 W07): a task belongs to one org, resolved by
   // the API from the task id, so the page works under any org context.
   { pattern: /^\/operator\/tasks\/[^/]+$/, kind: 'org-or-all' },

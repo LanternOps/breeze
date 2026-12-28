@@ -3426,6 +3426,13 @@
       "confirmBody": "Zurückgezogene Schritte werden nicht mehr vorgeschlagen und verschwinden aus dieser Liste."
     },
     "empty": "Noch keine Fixes gespeichert. Fixes erscheinen hier, nachdem sie ausgeführt und ihr Ergebnis beobachtet wurde.",
+    "sort": {
+      "reading": "Alle Fixes werden zum Sortieren gelesen…",
+      "off": "Ohne Sortierung anzeigen",
+      "partial": "Nur {{shown}} von {{total}} Fixes wurden gelesen und sortiert. Filtern Sie die Liste, um die übrigen zu sortieren.",
+      "failed": "Es konnten nicht alle Fixes gelesen werden, daher sind sie nicht sortiert.",
+      "changed": "Die Liste hat sich beim Lesen geändert, daher kann ein Fix fehlen."
+    },
     "loadMore": "Mehr laden",
     "never": "Nie",
     "retry": "Erneut versuchen",

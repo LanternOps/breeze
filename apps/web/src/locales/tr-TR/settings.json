@@ -3,10 +3,18 @@
     "live": {
       "label": "Canlı güncelleniyor"
     },
+    "organization": {
+      "refused": "Bu kuruluş gösterilemiyor.",
+      "showAll": "Tüm kuruluşları göster",
+      "otherInLink": "Bu bağlantı {{linked}} için, ancak üst bilgide {{current}} seçili. {{current}} kuruluşunu görüyorsunuz.",
+      "unknownInLink": "Bu bağlantı göremediğiniz bir kuruluş için. Üst bilgide seçili olan {{current}} kuruluşunu görüyorsunuz.",
+      "switchTo": "{{name}} kuruluşuna geç",
+      "stay": "{{name}} kuruluşunda kal"
+    },
     "list": {
       "clearFilters": "Filtreleri temizle",
       "emptyDescription": "Uyarılar, zamanlamalar, biletler ve manuel eylemler tarafından tetiklenen çalıştırmalar, bir aracı bunları yürüttüğünde burada görünecektir.",
-      "emptyFilteredDescription": "Bu filtrelere uyan çalıştırma yok. Farklı bir aracı veya durum deneyin.",
+      "emptyFilteredDescription": "Bu filtrelere uyan çalıştırma yok. Filtreleri değiştirin veya temizleyin.",
       "emptyConfigureLink": "AI aracılarını yapılandır",
       "columns": {
         "started": "Başlatıldı",
