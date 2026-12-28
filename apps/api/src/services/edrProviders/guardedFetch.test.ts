@@ -5,6 +5,7 @@ vi.mock('../urlSafety', () => ({ safeFetch }));
 
 import { checkTenantHost, createGuardedFetch, hostAllowed, validateVendorUrl } from './guardedFetch';
 import { EMSISOFT_HOST_ALLOWLIST } from './emsisoft/client';
+import { SOPHOS_HOST_ALLOWLIST, SOPHOS_TENANT_ORIGIN } from './sophos/client';
 
 const GZ = ['.gravityzone.bitdefender.com'];
 
@@ -107,6 +108,40 @@ describe('Emsisoft host allowlist (exact host, no leading dot)', () => {
     ['emsisoft.com', false],
   ])('hostAllowed(%s) -> %s', (host, ok) => {
     expect(hostAllowed(host, EMSISOFT_HOST_ALLOWLIST)).toBe(ok);
+  });
+});
+
+describe('Sophos hosts (#8169)', () => {
+  it.each([
+    ['id.sophos.com', true],
+    ['xid.sophos.com', false],
+    ['api.central.sophos.com', true],
+    ['api-eu01.central.sophos.com', true],
+    ['central.sophos.com', false],
+    ['api-eu01.central.sophos.com.evil.test', false],
+    ['sophos.com', false],
+  ])('hostAllowed(%s) -> %s', (host, ok) => {
+    expect(hostAllowed(host, SOPHOS_HOST_ALLOWLIST)).toBe(ok);
+  });
+
+  it.each([
+    ['https://api-us03.central.sophos.com', true],
+    ['https://api-eu01.central.sophos.com', true],
+    ['https://api.central.sophos.com', false],
+    ['https://id.sophos.com', false],
+    ['https://api-eu01.central.sophos.com/', false],
+    ['https://api-eu01.central.sophos.com/endpoint', false],
+    ['http://api-eu01.central.sophos.com', false],
+    ['https://API-EU01.central.sophos.com', false],
+    ['HTTPS://api-eu01.central.sophos.com', false],
+    ['https://api-eu01.central.sophos.com:8443', false],
+    ['https://api-eu01.central.sophos.com.evil.test', false],
+    ['https://evil.test/https://api-eu01.central.sophos.com', false],
+    [`https://user${'@'}api-eu01.central.sophos.com`, false],
+    ['https://api-eu01.central.sophos.com\n', false],
+    ['https://192.0.2.1', false],
+  ])('SOPHOS_TENANT_ORIGIN %j -> %s', (origin, ok) => {
+    expect(SOPHOS_TENANT_ORIGIN.test(origin)).toBe(ok);
   });
 });
 

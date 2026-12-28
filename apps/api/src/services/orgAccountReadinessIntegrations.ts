@@ -436,6 +436,7 @@ export async function loadEdr(partnerId: string, orgIds: readonly string[]): Pro
       eq(edrTenants.partnerId, partnerId),
       inArray(edrTenants.orgId, [...orgIds]),
       isNull(edrTenants.vendorMissingSince),
+      isNull(edrTenants.vendorInactiveStatus),
     ));
   const byConnection = new Map(connections.map((c) => [c.id, c]));
   const perOrg = new Map<string, { states: OrgIntegration[]; providers: Set<string> }>();

@@ -104,6 +104,7 @@ async function loadVerdicts(
           inArray(edrTenants.orgId, [...new Set(orgIds)]),
           eq(edrConnections.provider, provider),
           isNull(edrTenants.vendorMissingSince),
+          isNull(edrTenants.vendorInactiveStatus),
         )),
     ),
   )) as Array<Omit<CandidateRow, 'hasMaterial' | 'sealedMaterial'> & { installerHasMaterial: boolean; sealedMaterial?: string | null }>;

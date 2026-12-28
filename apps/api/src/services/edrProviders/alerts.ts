@@ -551,6 +551,7 @@ export const defaultStaleTenantDeps: StaleTenantDeps = {
         eq(edrConnections.isActive, true),
         isNotNull(edrTenants.orgId),
         isNull(edrTenants.vendorMissingSince),
+        isNull(edrTenants.vendorInactiveStatus), // not synced on purpose
       ));
     return rows as StaleTenantRow[];
   }, 'edrProviderAlerts.staleTenants'),

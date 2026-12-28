@@ -138,6 +138,7 @@ export const EDR_TENANT_PUBLIC_SELECT = {
   openDetectionCount: edrTenants.openDetectionCount,
   lastSeenAt: edrTenants.lastSeenAt,
   vendorMissingSince: edrTenants.vendorMissingSince,
+  vendorInactiveStatus: edrTenants.vendorInactiveStatus,
   lastInventorySyncAt: edrTenants.lastInventorySyncAt,
   lastInventorySyncStatus: edrTenants.lastInventorySyncStatus,
   lastInventorySyncError: edrTenants.lastInventorySyncError,

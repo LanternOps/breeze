@@ -1,0 +1,8 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000a1",
+  "idType": "tenant",
+  "apiHosts": {
+    "global": "https://api.central.sophos.com",
+    "dataRegion": "https://api-eu01.central.sophos.com"
+  }
+}

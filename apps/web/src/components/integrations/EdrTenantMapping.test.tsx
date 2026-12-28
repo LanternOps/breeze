@@ -114,6 +114,19 @@ describe("EdrTenantMapping", () => {
     expect(screen.getByTestId("edr-mapping-summary").textContent).toContain("12");
   });
 
+  it.each([["suspended", "Suspended at the vendor"], ["cancelled", "Cancelled at the vendor"]])("shows a %s tenant as such", async (status, label) => {
+    route([tenant({ vendorInactiveStatus: status })]);
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
+    expect((await screen.findByTestId("edr-tenant-inactive-ten-1")).textContent).toContain(label);
+  });
+
+  it("shows no such marker for a tenant the vendor serves", async () => {
+    route([tenant()]);
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
+    await screen.findByTestId("edr-tenant-row-ten-1");
+    expect(screen.queryByTestId("edr-tenant-inactive-ten-1")).toBeNull();
+  });
+
   describe("installer status (#8170)", () => {
     const statusOf = async (o: Record<string, unknown>) => {
       route([tenant(o)]);

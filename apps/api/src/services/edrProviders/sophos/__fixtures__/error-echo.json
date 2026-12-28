@@ -1,0 +1,6 @@
+{
+  "error": "Forbidden",
+  "message": "token eyJ.fake.token secret fake-client-secret-0000 tenant 00000000-0000-4000-8000-0000000000a1",
+  "correlationId": "00000000-0000-0000-0000-000000000000",
+  "requestId": "00000000-0000-0000-0000-000000000000"
+}

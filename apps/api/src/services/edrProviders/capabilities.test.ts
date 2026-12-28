@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { capabilitySnapshot } from './capabilities';
 import { bitdefenderAdapter } from './bitdefender/adapter';
 import { emsisoftAdapter } from './emsisoft/adapter';
+import { sophosAdapter } from './sophos/adapter';
 
 describe('capabilitySnapshot', () => {
   it('is the adapter capability keys plus the key-specific degradation notes from the last test', () => {
@@ -25,5 +26,11 @@ describe('capabilitySnapshot', () => {
 
   it('emsisoft: partner tenants, polled detections, no installer, no actions in PR-A', () => {
     expect(capabilitySnapshot(emsisoftAdapter, [])).toEqual(['tenants:partner', 'detections:poll', 'installer:none']);
+  });
+
+  it('sophos: partner tenants, polled detections, no installer, endpoint actions (#8169)', () => {
+    expect(capabilitySnapshot(sophosAdapter, [])).toEqual([
+      'tenants:partner', 'detections:poll', 'installer:none', 'action:isolate', 'action:unisolate', 'action:scan',
+    ]);
   });
 });

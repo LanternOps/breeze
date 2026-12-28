@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type {
   EdrActionKey, EdrDetectionStatus, EdrEndpointHealth, EdrEndpointType, EdrInstallerFetchErrorCode,
-  EdrIsolationState, EdrOsPlatform, EdrSeverity, EdrVendorKind,
+  EdrIsolationState, EdrOsPlatform, EdrSeverity, EdrTenantInactiveStatus, EdrVendorKind,
 } from '@breeze/shared';
 import type { EdrProviderKey } from './registry';
 
@@ -71,6 +71,11 @@ export interface EdrCapabilities {
 export interface VendorEdrTenant {
   vendorTenantId: string; name: string; parentId: string | null;
   tenantType: string | null; externalCode: string | null; apiHost: string | null;
+  /**
+   * Opt-in. Set when the vendor lists the tenant but no longer serves it: the sync makes no call for
+   * it, does not count it as failed, and leaves its stored data as it is. Absent = served.
+   */
+  inactive?: EdrTenantInactiveStatus;
 }
 export type VendorEdrTenantRef = Pick<VendorEdrTenant, 'vendorTenantId' | 'apiHost'>;
 

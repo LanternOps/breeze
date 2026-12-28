@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "name": "Example Customer A",
+      "showAs": "Example Customer A",
+      "dataGeography": "IE",
+      "dataRegion": "eu01",
+      "billingType": "trial",
+      "partner": {
+        "id": "00000000-0000-4000-8000-000000000001"
+      },
+      "apiHost": "https://api-eu01.central.sophos.com",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "name": "Example Customer B",
+      "dataGeography": "US",
+      "dataRegion": "us03",
+      "billingType": "usage",
+      "partner": {
+        "id": "00000000-0000-4000-8000-000000000001"
+      },
+      "apiHost": "https://api-us03.central.sophos.com",
+      "status": "active"
+    }
+  ],
+  "pages": {
+    "current": 1,
+    "size": 100,
+    "total": 1,
+    "items": 2,
+    "maxSize": 100
+  }
+}

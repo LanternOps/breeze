@@ -163,6 +163,14 @@ export default function EdrTenantMapping({
                               {t("edrProviders.missingSince", { date: formatDate(row.vendorMissingSince) })}
                             </div>
                           )}
+                          {row.vendorInactiveStatus && (
+                            <div
+                              data-testid={`edr-tenant-inactive-${row.id}`}
+                              className="mt-1 text-xs text-amber-700"
+                            >
+                              {t(/* i18n-dynamic */ `edrProviders.inactiveStatus.${row.vendorInactiveStatus}`)}
+                            </div>
+                          )}
                           {row.installerFetchError ? (
                             <div
                               data-testid={`edr-tenant-installer-status-${row.id}`}

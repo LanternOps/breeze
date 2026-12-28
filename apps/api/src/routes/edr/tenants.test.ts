@@ -193,6 +193,16 @@ describe('EDR tenant routes', () => {
       expect(body.summary).toEqual({ tenants: 1, unmappedTenants: 1, unmappedEndpointCount: 7 });
     });
 
+    it('the unmapped summary leaves out a tenant suspended at the vendor', async () => {
+      dbState.tenantRows = [
+        { id: TENANT_ID, orgId: null, endpointCount: 7, vendorMissingSince: null, vendorInactiveStatus: null },
+        { id: TENANT_ID, orgId: null, endpointCount: 5, vendorMissingSince: null, vendorInactiveStatus: 'suspended' },
+      ];
+      const body = await (await app.request(`/edr/connections/${CONNECTION_ID}/tenants`)).json();
+      expect(body.summary).toEqual({ tenants: 2, unmappedTenants: 1, unmappedEndpointCount: 7 });
+      expect(body.data[1].vendorInactiveStatus).toBe('suspended');
+    });
+
     it('a selected-org partner user can read; an org token cannot', async () => {
       authState.partnerOrgAccess = 'selected';
       expect((await app.request(`/edr/connections/${CONNECTION_ID}/tenants`)).status).toBe(200);

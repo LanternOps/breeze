@@ -37,7 +37,7 @@ const addConnection = async (partnerId: string, o: { isActive?: boolean; status?
   return row!.id;
 };
 
-const addTenant = async (connectionId: string, partnerId: string, orgId: string, o: { vendorMissingSince?: Date } = {}) => {
+const addTenant = async (connectionId: string, partnerId: string, orgId: string, o: { vendorMissingSince?: Date; vendorInactiveStatus?: 'suspended' } = {}) => {
   const [row] = await db.insert(edrTenants).values({
     connectionId,
     partnerId,
@@ -47,6 +47,7 @@ const addTenant = async (connectionId: string, partnerId: string, orgId: string,
     vendorTenantType: 'company',
     mappingSource: 'manual',
     vendorMissingSince: o.vendorMissingSince ?? null,
+    vendorInactiveStatus: o.vendorInactiveStatus ?? null,
   }).returning({ id: edrTenants.id });
   return row!.id;
 };
@@ -90,6 +91,9 @@ describe('installer tenant selection', () => {
       const missing = await newOrg(partner);
       await sealFor(await addTenant(connection, partner.id, missing, { vendorMissingSince: NOW }));
 
+      const suspended = await newOrg(partner);
+      await sealFor(await addTenant(connection, partner.id, suspended, { vendorInactiveStatus: 'suspended' }));
+
       const noMaterial = await newOrg(partner);
       await addTenant(connection, partner.id, noMaterial);
 
@@ -99,11 +103,11 @@ describe('installer tenant selection', () => {
       const otherProvider = await newOrg(partner);
       await sealFor(await addTenant(await addConnection(partner.id, { provider: 'emsisoft' }), partner.id, otherProvider));
 
-      return { ok, okTenant, ambiguous, unmapped, reauth, disabled, missing, noMaterial, expiring, otherProvider };
+      return { ok, okTenant, ambiguous, unmapped, reauth, disabled, missing, suspended, noMaterial, expiring, otherProvider };
     });
 
     const orgIds = [
-      ids.ok, ids.ambiguous, ids.unmapped, ids.reauth, ids.disabled, ids.missing, ids.noMaterial, ids.expiring, ids.otherProvider,
+      ids.ok, ids.ambiguous, ids.unmapped, ids.reauth, ids.disabled, ids.missing, ids.suspended, ids.noMaterial, ids.expiring, ids.otherProvider,
     ];
     const selections = await loadInstallerTenantSelections('bitdefender', orgIds, NOW);
 
@@ -113,6 +117,7 @@ describe('installer tenant selection', () => {
     expect(selections.get(ids.reauth)).toEqual({ kind: 'inactive' });
     expect(selections.get(ids.disabled)).toEqual({ kind: 'inactive' });
     expect(selections.get(ids.missing)).toEqual({ kind: 'not_mapped' });
+    expect(selections.get(ids.suspended)).toEqual({ kind: 'not_mapped' });
     expect(selections.get(ids.noMaterial)).toEqual({ kind: 'material_missing' });
     expect(selections.get(ids.expiring)).toEqual({ kind: 'material_expired' });
     expect(selections.get(ids.otherProvider)).toEqual({ kind: 'not_mapped' });
@@ -173,6 +178,7 @@ describe('installer tenant selection', () => {
 
     await expect(insert('bitdefender')).resolves.toHaveLength(1);
     await expect(insert('emsisoft')).resolves.toHaveLength(1);
+    await expect(insert('sophos')).resolves.toHaveLength(1);
     const error = await insert('not-a-provider').then(() => null, (e: unknown) => e) as { code?: string; cause?: { code?: string } } | null;
     expect(error?.cause?.code ?? error?.code).toBe('23514');
   });

@@ -58,6 +58,24 @@ describe('buildEdrStatusSummary — coverage disclosure (D6)', () => {
     ['errored connection', { connections: [{ id: 'c1', provider: 'bitdefender', status: 'error', lastDetectionSyncAt: minutesAgo(5), detectionIntervalMinutes: 15 }] }, /error state/],
     ['connection with no mapped tenant', { tenants: [{ connectionId: 'c1', orgId: null, lastDetectionSyncAt: null, lastDetectionSyncStatus: null }] }, /no vendor tenant mapped/],
   ];
+  it('a mapped tenant suspended at the vendor is named once, not also as stale, failed, pending or missing a mapping', () => {
+    const inactive = { connectionId: 'c1', orgId: ORG, lastDetectionSyncAt: minutesAgo(9999), lastDetectionSyncStatus: 'error', inactive: true } as const;
+    for (const lastDetectionSyncAt of [inactive.lastDetectionSyncAt, null]) {
+      const s = buildEdrStatusSummary(partnerInput({ tenants: [{ ...inactive, lastDetectionSyncAt }] }));
+      expect(s.coverage).toMatchObject({ partial: true, orgsWithEdr: 0, notes: ['1 mapped EDR tenant(s) are suspended or cancelled at the vendor; their data is no longer updated.'] });
+      expect(s.providers[0]).toMatchObject({ tenantsMapped: 1, tenantsStale: 0, tenantsFailed: 0, tenantsPending: 0 });
+    }
+  });
+
+  it('an unmapped suspended tenant asks for nothing', () => {
+    const s = buildEdrStatusSummary(partnerInput({ tenants: [
+      { connectionId: 'c1', orgId: ORG, lastDetectionSyncAt: minutesAgo(5), lastDetectionSyncStatus: 'success' },
+      { connectionId: 'c1', orgId: null, lastDetectionSyncAt: null, lastDetectionSyncStatus: null, inactive: true },
+    ] }));
+    expect(s.coverage).toMatchObject({ partial: false, notes: [] });
+    expect(s.providers[0]).toMatchObject({ tenantsUnmapped: 0 });
+  });
+
   it.each(triggers)('%s ⇒ partial with a note', (_name, over, note) => {
     const s = buildEdrStatusSummary(partnerInput(over));
     expect(s.coverage.partial).toBe(true);
