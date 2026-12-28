@@ -1138,6 +1138,31 @@ describe('ObjectList: columns for one visit (visitColumns, #15690)', () => {
     expect(headers()).toEqual(['', 'Name', 'Kind']);
   });
 
+  it('one that is not available yet is not drawn or asked for, and is once it becomes available', async () => {
+    const { source, calls, last } = serverSource();
+    const waiting = VISIT_COLUMNS.map((c) => (c.id === 'firewall' ? { ...c, available: () => ({ reason: 'Not offered yet' }) } : c));
+    const { rerender, props } = renderList({ source, columns: waiting, visitColumns: ['firewall'] });
+    expect(last().query.columns).toEqual(['name', 'kind']);
+    await settle(last(), { rows: fruits(2), total: 2 });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    const group = screen.getByTestId('fruit-list-columns-group-security');
+    expect(within(group).getByTestId('fruit-list-columns-option-firewall')).toHaveTextContent('Not offered yet');
+    rerender(<ObjectList {...props} columns={VISIT_COLUMNS} />);
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Firewall']);
+    expect(calls.at(-1)!.query.columns).toEqual(['name', 'kind', 'firewall']);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('one the list learns of after its first render is shown then', async () => {
+    const { source, last } = serverSource();
+    const { rerender, props } = renderList({ source, visitColumns: ['firewall'] });
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+    rerender(<ObjectList {...props} columns={VISIT_COLUMNS} />);
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Firewall']);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+  });
+
   it('a list without them is unchanged: same request, table and chooser', async () => {
     const { source, last } = serverSource();
     renderList({ source });

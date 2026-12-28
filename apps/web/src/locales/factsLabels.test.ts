@@ -91,3 +91,8 @@ it.each(locales)('%s: antivirus products keep the names the API gives them', (lo
     if (id !== 'other' && id !== 'unknown') expect(values[id], id).toBe(name);
   }
 });
+
+it.each(locales)('%s: On, Off, Yes, No and the three answers read the same in both files', (locale) => {
+  const [security, onedrive] = [read(locale, 'factsSecurity').values, read(locale, 'factsOnedrive').values];
+  for (const key of COMMON_VALUES) expect(onedrive[key], key).toBe(security[key]);
+});

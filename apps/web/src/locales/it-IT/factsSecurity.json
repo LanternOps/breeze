@@ -29,7 +29,7 @@
   },
   "values": {
     "on": "Attivo",
-    "off": "Non attivo",
+    "off": "Disattivo",
     "yes": "Sì",
     "no": "No",
     "notReported": "Non segnalato",
