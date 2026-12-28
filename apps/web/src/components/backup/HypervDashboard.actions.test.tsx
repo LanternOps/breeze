@@ -552,7 +552,7 @@ describe('HypervDashboard: actions and discoveries', () => {
       return screen.findByTestId('hyperv-vm-details');
     };
 
-    it('sends Start to the one that was opened, after a sort by host and a refresh in another order', async () => {
+    it.each([['hv-a', 'host-1/one'], ['hv-b', 'host-2/two']])('sends Start to the one that was opened (%s), after a sort by host and a refresh in another order', async (host, address) => {
       action = () => new Promise(() => {});
       render(<HypervDashboard orgId="org-1" />);
       await screen.findByRole('table');
@@ -565,10 +565,10 @@ describe('HypervDashboard: actions and discoveries', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       await waitFor(() => expect(calls('/hyperv/vms')).toHaveLength(before + 1));
       await screen.findByRole('table');
-      await openOn('hv-b');
+      await openOn(host);
       fireEvent.click(start());
       await waitFor(() => expect(calls('/vm-state/')).toHaveLength(1));
-      expect(calls('/vm-state/')[0]![0]).toBe('/backup/hyperv/vm-state/host-2/two');
+      expect(calls('/vm-state/')[0]![0]).toBe(`/backup/hyperv/vm-state/${address}`);
     });
 
     it('names the host in the window, with a link, also without a backup policy and from the address', async () => {
