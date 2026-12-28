@@ -727,7 +727,8 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Seleziona almeno un dispositivo",
-      "executionFailed": "Esecuzione non riuscita"
+      "executionFailed": "Esecuzione non riuscita",
+      "sitesUnread": "Impossibile caricare i siti, quindi i dispositivi non possono essere filtrati per sito."
     },
     "title": "Esegui script",
     "fields": {
@@ -782,6 +783,11 @@
       "offlineFiltered_one": "Nessun dispositivo {{status}} corrisponde. {{count}} dispositivo compatibile è nascosto dal filtro di stato — mostra tutti i dispositivi per includerlo.",
       "offlineFiltered_other": "Nessun dispositivo {{status}} corrisponde. {{count}} dispositivi compatibili sono nascosti dal filtro di stato — mostra tutti i dispositivi per includerli.",
       "showAllDevices": "Mostra tutti i dispositivi"
+    },
+    "leftOut": {
+      "some": "Sono elencati solo i dispositivi con stato “{{status}}”.",
+      "counted_one": "Sono elencati solo i dispositivi con stato “{{status}}”. {{formatted}} altro dispositivo può eseguire questo script.",
+      "counted_other": "Sono elencati solo i dispositivi con stato “{{status}}”. Altri {{formatted}} dispositivi possono eseguire questo script."
     },
     "orSeparator": " oppure ",
     "progress": {
@@ -1259,11 +1265,13 @@
       "deleteTryAgain": "Impossibile eliminare lo script. Riprova.",
       "alreadyInLibrary": "\"{{name}}\" è già nella tua libreria",
       "import": "Impossibile importare lo script",
-      "duplicate": "Impossibile duplicare lo script"
+      "duplicate": "Impossibile duplicare lo script",
+      "runLink": "Lo script di questo link non è nell’elenco, quindi non può essere eseguito da qui."
     },
     "toast": {
       "deleting": "Eliminazione di \"{{name}}\"...",
       "deleteCancelled": "Eliminazione script annullata",
+      "deleteTooLate": "Troppo tardi per annullare: “{{name}}” è già in fase di eliminazione",
       "deleted": "\"{{name}}\" eliminato"
     },
     "loading": "Caricamento script...",
@@ -1342,6 +1350,9 @@
     "exportLimit": "Puoi esportare fino a {{max}} script per bundle.",
     "importDoneTitle": "Importazione completata",
     "importDoneNothing": "Non è stato importato nulla",
+    "importDonePartly": "È stata importata solo una parte degli script. I motivi sono indicati sotto.",
+    "importDoneFailed": "Nessuno script è stato importato. I motivi sono indicati sotto.",
+    "importDoneSkipped": "Non è stato importato nulla: tutti gli script sono stati ignorati.",
     "importDoneOpen": "Apri script",
     "resultActionImported": "Importato",
     "resultActionRenamed": "Rinominato da {{name}}",

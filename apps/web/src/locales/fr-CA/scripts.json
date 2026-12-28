@@ -727,7 +727,8 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Veuillez sélectionner au moins un appareil",
-      "executionFailed": "Échec de l’exécution"
+      "executionFailed": "Échec de l’exécution",
+      "sitesUnread": "Les sites n’ont pas pu être chargés ; les appareils ne peuvent pas être filtrés par site."
     },
     "title": "Exécuter le script",
     "fields": {
@@ -782,6 +783,11 @@
       "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — afficher tous les appareils pour l'inclure.",
       "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — afficher tous les appareils pour les inclure.",
       "showAllDevices": "Afficher tous les appareils"
+    },
+    "leftOut": {
+      "some": "Seuls les appareils à l’état « {{status}} » sont affichés.",
+      "counted_one": "Seuls les appareils à l’état « {{status}} » sont affichés. {{formatted}} autre appareil peut exécuter ce script.",
+      "counted_other": "Seuls les appareils à l’état « {{status}} » sont affichés. {{formatted}} autres appareils peuvent exécuter ce script."
     },
     "orSeparator": " ou ",
     "progress": {
@@ -1259,11 +1265,13 @@
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",
       "alreadyInLibrary": "\"{{name}}\" est déjà dans votre bibliothèque",
       "import": "Impossible d’importer un script",
-      "duplicate": "Impossible de dupliquer le script"
+      "duplicate": "Impossible de dupliquer le script",
+      "runLink": "Le script de ce lien n’est pas dans la liste ; il ne peut pas être exécuté d’ici."
     },
     "toast": {
       "deleting": "Suppression de \"{{name}}\"...",
       "deleteCancelled": "Suppression du script annulée",
+      "deleteTooLate": "Trop tard pour annuler : « {{name}} » est déjà en cours de suppression",
       "deleted": "\"{{name}}\" supprimé"
     },
     "loading": "Chargement des scripts...",
@@ -1342,6 +1350,9 @@
     "exportLimit": "Vous pouvez exporter jusqu’à {{max}} scripts par bundle.",
     "importDoneTitle": "Importation terminée",
     "importDoneNothing": "Rien n’a été importé",
+    "importDonePartly": "Seule une partie des scripts a été importée. Les raisons sont ci-dessous.",
+    "importDoneFailed": "Aucun script n’a été importé. Les raisons sont ci-dessous.",
+    "importDoneSkipped": "Rien n’a été importé : tous les scripts ont été ignorés.",
     "importDoneOpen": "Ouvrir le script",
     "resultActionImported": "Importé",
     "resultActionRenamed": "Renommé depuis {{name}}",

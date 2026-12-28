@@ -37,7 +37,6 @@ components/peripherals/PeripheralPolicyForm.tsx
 components/remote/QuickSupportPage.tsx
 components/remote/RegistryEditor.tsx
 components/reports/ReportTemplates.tsx
-components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptCategoryTree.tsx
 components/scripts/ScriptTagManager.tsx
 components/scripts/ScriptVersionHistory.tsx

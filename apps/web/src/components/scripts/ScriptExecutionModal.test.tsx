@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ScriptExecutionModal, { type Device } from './ScriptExecutionModal';
@@ -920,4 +921,52 @@ it('says for how many of the devices the run waits', async () => {
   await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
     message: '1 of 4 devices is not online: the script runs there when it is',
   })));
+});
+
+describe('ScriptExecutionModal says what its list leaves out', () => {
+  const isProbe = (url: string) => /[?&]limit=1(?:&|$)/.test(url);
+  const answer = (total: number, ok = true) => ({
+    ok, status: ok ? 200 : 503,
+    json: async () => ({
+      data: [{ id: 'd-1', hostname: 'ws-01', displayName: null, osType: 'windows', status: 'online', siteId: null, siteName: null }],
+      page: { nextCursor: null, returned: 1, total, hasMore: false, observedAt: '2026-09-01T00:00:00.000Z' },
+    }),
+  } as unknown as Response);
+  const open = (probe: () => Response, props: Partial<ComponentProps<typeof ScriptExecutionModal>> = {}) => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (input) => (isProbe(String(input)) ? probe() : answer(String(input).includes('status=') ? 1 : 4)));
+    render(<ScriptExecutionModal script={{ ...baseScript, parameters: [] }} isOpen onClose={vi.fn()} onExecute={vi.fn()} {...props} />);
+  };
+
+  it('counts the devices hidden by the status filter above a list that is not empty, and shows them', async () => {
+    open(() => answer(4));
+    const notice = await screen.findByTestId('script-run-left-out');
+    expect(notice).toHaveTextContent('Only Online devices are listed. 3 more devices can run this script.');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Show all devices' }));
+    await waitFor(() => expect(screen.queryByTestId('script-run-left-out')).toBeNull());
+    expect(screen.getByDisplayValue('All Status')).toBeInTheDocument();
+  });
+
+  it('is silent when the filter hides nothing', async () => {
+    open(() => answer(1));
+    await screen.findByText('ws-01');
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => isProbe(String(url)))).toBe(true));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('script-run-left-out')).toBeNull();
+  });
+
+  it('says only that the filter is on when the number is not known', async () => {
+    open(() => answer(0, false));
+    expect(await screen.findByTestId('script-run-left-out')).toHaveTextContent('Only Online devices are listed.');
+    expect(screen.getByTestId('script-run-left-out')).not.toHaveTextContent(/more/);
+  });
+
+  it('says that the sites could not be read, and tries again', async () => {
+    const onRetrySites = vi.fn(async () => {});
+    open(() => answer(1), { onRetrySites });
+    const notice = await screen.findByTestId('script-run-sites-unread');
+    expect(notice).toHaveTextContent('The sites could not be loaded, so the devices cannot be narrowed to one.');
+    await act(async () => { fireEvent.click(within(notice).getByRole('button')); });
+    expect(onRetrySites).toHaveBeenCalledOnce();
+  });
 });

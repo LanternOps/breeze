@@ -727,7 +727,8 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Bitte wählen Sie mindestens ein Gerät aus",
-      "executionFailed": "Die Ausführung ist fehlgeschlagen"
+      "executionFailed": "Die Ausführung ist fehlgeschlagen",
+      "sitesUnread": "Die Standorte konnten nicht geladen werden. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen."
     },
     "title": "Skript ausführen",
     "fields": {
@@ -782,6 +783,11 @@
       "offlineFiltered_one": "Keine {{status}}-Geräte gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
       "offlineFiltered_other": "Keine {{status}}-Geräte gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
       "showAllDevices": "Alle Geräte anzeigen"
+    },
+    "leftOut": {
+      "some": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt.",
+      "counted_one": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weiteres Gerät kann dieses Skript ausführen.",
+      "counted_other": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weitere Geräte können dieses Skript ausführen."
     },
     "orSeparator": "oder",
     "progress": {
@@ -1259,11 +1265,13 @@
       "deleteTryAgain": "Das Skript konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
       "alreadyInLibrary": "„{{name}}“ ist bereits in Ihrer Bibliothek",
       "import": "Skript konnte nicht importiert werden",
-      "duplicate": "Das Skript konnte nicht dupliziert werden"
+      "duplicate": "Das Skript konnte nicht dupliziert werden",
+      "runLink": "Das Skript aus diesem Link ist nicht in der Liste und kann hier nicht ausgeführt werden."
     },
     "toast": {
       "deleting": "„{{name}}“ wird gelöscht...",
       "deleteCancelled": "Skriptlöschung abgebrochen",
+      "deleteTooLate": "Zu spät zum Rückgängigmachen: „{{name}}“ wird bereits gelöscht",
       "deleted": "„{{name}}“ gelöscht"
     },
     "loading": "Skripte werden geladen...",
@@ -1342,6 +1350,9 @@
     "exportLimit": "Sie können bis zu {{max}} Skripte pro Bundle exportieren.",
     "importDoneTitle": "Import abgeschlossen",
     "importDoneNothing": "Es wurde nichts importiert",
+    "importDonePartly": "Nur ein Teil der Skripte wurde importiert. Die Gründe stehen unten.",
+    "importDoneFailed": "Es wurde kein Skript importiert. Die Gründe stehen unten.",
+    "importDoneSkipped": "Nichts importiert: Alle Skripte wurden übersprungen.",
     "importDoneOpen": "Skript öffnen",
     "resultActionImported": "Importiert",
     "resultActionRenamed": "Umbenannt von {{name}}",

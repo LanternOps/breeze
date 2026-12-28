@@ -727,7 +727,8 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Please select at least one device",
-      "executionFailed": "Execution failed"
+      "executionFailed": "Execution failed",
+      "sitesUnread": "The sites could not be loaded, so the devices cannot be narrowed to one."
     },
     "toasts": {
       "runsWhenOnline": "Runs when the device is online",
@@ -788,6 +789,11 @@
       "offlineFiltered_one": "No {{status}} devices match. {{count}} compatible device is hidden by the status filter — show all devices to include it.",
       "offlineFiltered_other": "No {{status}} devices match. {{count}} compatible devices are hidden by the status filter — show all devices to include them.",
       "showAllDevices": "Show all devices"
+    },
+    "leftOut": {
+      "some": "Only {{status}} devices are listed.",
+      "counted_one": "Only {{status}} devices are listed. {{formatted}} more device can run this script.",
+      "counted_other": "Only {{status}} devices are listed. {{formatted}} more devices can run this script."
     },
     "orSeparator": " or ",
     "progress": {
@@ -1259,11 +1265,13 @@
       "deleteTryAgain": "Failed to delete script. Please try again.",
       "alreadyInLibrary": "\"{{name}}\" is already in your library",
       "import": "Failed to import script",
-      "duplicate": "Failed to duplicate script"
+      "duplicate": "Failed to duplicate script",
+      "runLink": "The script of this link is not in the list, so it cannot be run from here."
     },
     "toast": {
       "deleting": "Deleting \"{{name}}\"...",
       "deleteCancelled": "Script deletion cancelled",
+      "deleteTooLate": "Too late to undo: “{{name}}” is already being deleted",
       "deleted": "\"{{name}}\" deleted"
     },
     "loading": "Loading scripts...",
@@ -1342,6 +1350,9 @@
     "exportLimit": "You can export up to {{max}} scripts per bundle.",
     "importDoneTitle": "Import complete",
     "importDoneNothing": "Nothing was imported",
+    "importDonePartly": "Only a part of the scripts was imported. The reasons are below.",
+    "importDoneFailed": "No script was imported. The reasons are below.",
+    "importDoneSkipped": "Nothing was imported: every script was skipped.",
     "importDoneOpen": "Open script",
     "resultActionImported": "Imported",
     "resultActionRenamed": "Renamed from {{name}}",

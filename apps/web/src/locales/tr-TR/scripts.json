@@ -727,7 +727,8 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Lütfen en az bir cihaz seçin",
-      "executionFailed": "Yürütme başarısız oldu"
+      "executionFailed": "Yürütme başarısız oldu",
+      "sitesUnread": "Siteler yüklenemedi, bu yüzden cihazlar siteye göre daraltılamıyor."
     },
     "title": "Komut Dosyasını Çalıştır",
     "fields": {
@@ -782,6 +783,11 @@
       "offlineFiltered_one": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "offlineFiltered_other": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "showAllDevices": "Tüm cihazları göster"
+    },
+    "leftOut": {
+      "some": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor.",
+      "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir.",
+      "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir."
     },
     "orSeparator": "veya ",
     "progress": {
@@ -1259,11 +1265,13 @@
       "deleteTryAgain": "Komut dosyası silinemedi. Lütfen tekrar deneyin.",
       "alreadyInLibrary": "\"{{name}}\" zaten kitaplığınızda",
       "import": "Komut dosyası içe aktarılamadı",
-      "duplicate": "Komut dosyası çoğaltılamadı"
+      "duplicate": "Komut dosyası çoğaltılamadı",
+      "runLink": "Bu bağlantıdaki komut dosyası listede olmadığından buradan çalıştırılamaz."
     },
     "toast": {
       "deleting": "\"{{name}}\" siliniyor...",
       "deleteCancelled": "Komut dosyasının silinmesi iptal edildi",
+      "deleteTooLate": "Geri almak için çok geç: “{{name}}” zaten siliniyor",
       "deleted": "\"{{name}}\" silindi"
     },
     "loading": "Komut dosyaları yükleniyor...",
@@ -1342,6 +1350,9 @@
     "exportLimit": "Paket başına en fazla {{max}} komut dosyasını dışa aktarabilirsiniz.",
     "importDoneTitle": "İçe aktarma tamamlandı",
     "importDoneNothing": "Hiçbir şey içe aktarılmadı",
+    "importDonePartly": "Komut dosyalarının yalnızca bir kısmı içe aktarıldı. Nedenler aşağıda.",
+    "importDoneFailed": "Hiçbir komut dosyası içe aktarılmadı. Nedenler aşağıda.",
+    "importDoneSkipped": "Hiçbir şey içe aktarılmadı: tüm komut dosyaları atlandı.",
     "importDoneOpen": "Komut dosyasını aç",
     "resultActionImported": "İçe aktarıldı",
     "resultActionRenamed": "{{name}} adından yeniden adlandırıldı",

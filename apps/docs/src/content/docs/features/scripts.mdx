@@ -21,7 +21,7 @@ The **Fleet → Scripts** page opens the Script Library, where you manage all yo
 
 ### Browsing and searching
 
-The Script Library displays your scripts in a searchable list with columns for name, language, category, target OS, and last run time. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort.
+The Script Library displays your scripts in a searchable list with columns for name, language, category, target OS, and last run time. While all organizations are on screen, an **Organization** column says whose each script is. The name opens the script; the last run time, and **Execution History** in the row menu, open its runs. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort, and the open library, import, export or run window.
 
 ### Partner-wide vs. organization scripts
 
@@ -151,7 +151,7 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 4. **Fill in parameters.** If the script defines parameters, fill in the values. Required parameters are marked with an asterisk. Boolean parameters show as checkboxes; select parameters show as dropdowns.
 
-5. **Select target devices.** The device list shows only devices with a compatible OS. Filter by hostname search, site, or status (online/offline/maintenance). Click checkboxes to select individual devices, or click **Select all** to select every device listed. An **Advanced Filters** button opens the full filter builder for complex targeting. To run on saved device groups instead, switch **Run on** to **Device groups**; see [Running on device groups](#running-on-device-groups).
+5. **Select target devices.** The device list shows only devices with a compatible OS. Filter by hostname search, site, or status (online/offline/maintenance). The list starts with the online devices; a line above it says when the status filter leaves devices out, and **Show all devices** lists them too. Click checkboxes to select individual devices, or click **Select all** to select every device listed. An **Advanced Filters** button opens the full filter builder for complex targeting. To run on saved device groups instead, switch **Run on** to **Device groups**; see [Running on device groups](#running-on-device-groups).
 
 6. **Confirm and execute.** Click **Execute**. A confirmation banner appears showing the script name, device count, and run-as context. Click **Confirm Execute** to dispatch the script. A progress indicator shows submission status across all targeted devices.
 

@@ -727,7 +727,8 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Selecione pelo menos um dispositivo",
-      "executionFailed": "Falha na execução"
+      "executionFailed": "Falha na execução",
+      "sitesUnread": "Não foi possível carregar os sites, portanto os dispositivos não podem ser filtrados por site."
     },
     "title": "Executar script",
     "fields": {
@@ -782,6 +783,11 @@
       "offlineFiltered_one": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivo compatível está oculto pelo filtro de status — mostrar todos os dispositivos para incluí-lo.",
       "offlineFiltered_other": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivos compatíveis estão ocultos pelo filtro de status — mostrar todos os dispositivos para incluí-los.",
       "showAllDevices": "Mostrar todos os dispositivos"
+    },
+    "leftOut": {
+      "some": "Só são listados os dispositivos com o status “{{status}}”.",
+      "counted_one": "Só são listados os dispositivos com o status “{{status}}”. Mais {{formatted}} dispositivo pode executar este script.",
+      "counted_other": "Só são listados os dispositivos com o status “{{status}}”. Mais {{formatted}} dispositivos podem executar este script."
     },
     "orSeparator": " ou ",
     "progress": {
@@ -1259,11 +1265,13 @@
       "deleteTryAgain": "Falha ao excluir script. Tente novamente.",
       "alreadyInLibrary": "\"{{name}}\" já está na sua biblioteca",
       "import": "Falha ao importar script",
-      "duplicate": "Falha ao duplicar script"
+      "duplicate": "Falha ao duplicar script",
+      "runLink": "O script deste link não está na lista, portanto não pode ser executado daqui."
     },
     "toast": {
       "deleting": "Excluindo \"{{name}}\"...",
       "deleteCancelled": "Exclusão do script cancelada",
+      "deleteTooLate": "Tarde demais para desfazer: “{{name}}” já está sendo excluído",
       "deleted": "\"{{name}}\" excluído"
     },
     "loading": "Carregando scripts...",
@@ -1342,6 +1350,9 @@
     "exportLimit": "Você pode exportar até {{max}} scripts por pacote.",
     "importDoneTitle": "Importação concluída",
     "importDoneNothing": "Nada foi importado",
+    "importDonePartly": "Apenas uma parte dos scripts foi importada. Os motivos estão abaixo.",
+    "importDoneFailed": "Nenhum script foi importado. Os motivos estão abaixo.",
+    "importDoneSkipped": "Nada foi importado: todos os scripts foram ignorados.",
     "importDoneOpen": "Abrir script",
     "resultActionImported": "Importado",
     "resultActionRenamed": "Renomeado de {{name}}",

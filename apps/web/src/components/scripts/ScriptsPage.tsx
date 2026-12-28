@@ -6,8 +6,7 @@ import ScriptList, { type Script, type ScriptLanguage, type OSType } from './Scr
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
-import ExecutionDetails from './ExecutionDetails';
-import type { ScriptExecution } from './ExecutionHistory';
+import { sendAfterUndo, UNDO_MS } from './sendAfterUndo';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
@@ -16,6 +15,7 @@ import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } from './scriptFilterQuery';
 import { showToast } from '../shared/Toast';
@@ -39,7 +39,6 @@ type ModalMode =
   | 'closed'
   | 'execute'
   | 'delete'
-  | 'execution-details'
   | 'import-library'
   | 'bundle-export'
   | 'bundle-import';
@@ -57,6 +56,27 @@ type SystemScript = {
   category: string;
   osTypes: OSType[];
 };
+
+/** A dialog of the page in the address, beside what the list keeps there: `#open=library`, `#run=<script id>`. */
+type DialogLink = { open: 'library' | 'export' | 'import' } | { run: string };
+const LINKED_MODES = { library: 'import-library', export: 'bundle-export', import: 'bundle-import' } as const satisfies Record<string, ModalMode>;
+
+function dialogLinkOf(hash: string): DialogLink | null {
+  // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
+  if (withoutLibraryLink(hash) !== null) return { open: 'library' };
+  const { params } = parseHashGrammar(hash, []);
+  const open = params.open?.[0];
+  if (open === 'library' || open === 'export' || open === 'import') return { open };
+  return params.run?.[0] ? { run: params.run[0] } : null;
+}
+
+function writeDialogLink(link: DialogLink | null) {
+  const next = writeHashKeys(window.location.hash, {
+    open: link && 'open' in link ? [link.open] : null,
+    run: link && 'run' in link ? [link.run] : null,
+  }, []);
+  if (next !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + next);
+}
 
 const NO_SCRIPTS: SystemScript[] = [];
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -77,9 +97,11 @@ export default function ScriptsPage() {
   const [modalMode, setMode] = useState<ModalMode>('closed');
   // Counts what was asked for: a late answer to Run opens nothing over a later dialog.
   const asked = useRef(0);
-  const setModalMode = (mode: ModalMode) => {
+  const setModalMode = (mode: ModalMode, runId?: string) => {
     asked.current++;
     setMode(mode);
+    const open = (['library', 'export', 'import'] as const).find((name) => LINKED_MODES[name] === mode);
+    writeDialogLink(open ? { open } : runId !== undefined ? { run: runId } : null);
   };
   const [bulkQuestion, setBulkQuestion] = useState(false);
   const onBulkQuestion = useCallback((open: boolean) => {
@@ -87,8 +109,7 @@ export default function ScriptsPage() {
     setBulkQuestion(open);
   }, []);
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
-  const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
-  const sites = useRunSites(modalMode === 'execute' ? selectedScript : null);
+  const runSites = useRunSites(modalMode === 'execute' ? selectedScript : null);
   const library = useRead(modalMode === 'import-library' ? '/scripts/system-library' : null, loadLibrary);
   const systemScripts = library.data ?? NO_SCRIPTS;
   const [importingId, setImportingId] = useState<string | null>(null);
@@ -163,7 +184,7 @@ export default function ScriptsPage() {
     }
     if (mine !== asked.current) return;
     setSelectedScript(details);
-    setModalMode('execute');
+    setModalMode('execute', script.id);
   };
 
   const handleEdit = (script: Script) => {
@@ -199,7 +220,6 @@ export default function ScriptsPage() {
   const handleCloseModal = () => {
     setModalMode('closed');
     setSelectedScript(null);
-    setSelectedExecution(null);
   };
   // A question, and a Run still on its way, are about a row of the list as it was.
   useListSetChange(() => {
@@ -242,29 +262,17 @@ export default function ScriptsPage() {
     return data;
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = () => {
     if (!selectedScript) return;
 
     const scriptToDelete = selectedScript;
     handleCloseModal();
 
-    // Deferred execution with undo — gives the user 5 seconds to cancel
-    let cancelled = false;
-    showToast({
-      type: 'undo',
-      message: t('scriptsPage.toast.deleting', { name: scriptToDelete.name }),
-      duration: 5000,
-      onUndo: () => {
-        cancelled = true;
-        showToast({ type: 'success', message: t('scriptsPage.toast.deleteCancelled'), duration: 2000 });
-      }
-    });
-
-    setTimeout(async () => {
-      if (cancelled) return;
+    // The request waits 5 seconds, so that Undo can stop it; leaving the page sends it at once.
+    const undo = sendAfterUndo(async (leaving) => {
       try {
         await runAction({
-          request: () => fetchWithAuth(`/scripts/${scriptToDelete.id}`, { method: 'DELETE' }),
+          request: () => fetchWithAuth(`/scripts/${scriptToDelete.id}`, { method: 'DELETE', keepalive: leaving }),
           errorFallback: t('scriptsPage.errors.delete'),
           successMessage: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }),
           onUnauthorized: () => void navigateTo('/login', { replace: true }),
@@ -273,7 +281,19 @@ export default function ScriptsPage() {
       } catch (err) {
         handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
       }
-    }, 5000);
+    });
+    showToast({
+      type: 'undo',
+      message: t('scriptsPage.toast.deleting', { name: scriptToDelete.name }),
+      duration: UNDO_MS,
+      onUndo: () => {
+        if (!undo()) {
+          showToast({ type: 'warning', message: t('scriptsPage.toast.deleteTooLate', { name: scriptToDelete.name }) });
+          return;
+        }
+        showToast({ type: 'success', message: t('scriptsPage.toast.deleteCancelled'), duration: 2000 });
+      }
+    });
   };
 
   const handleOpenLibrary = () => {
@@ -285,16 +305,17 @@ export default function ScriptsPage() {
 
   useEffect(() => keepHashAcrossOrgSwitch(() => scriptsHashAcrossOrgSwitch(window.location.hash)), []);
 
-  // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
-  const [libraryAsked, setLibraryAsked] = useState(false);
+  // A dialog that a link asked for, until it can open.
+  const [linkAsked, setLinkAsked] = useState<DialogLink | null>(null);
   // The list tidies the address as it opens, so it waits until the page has read it.
   const [linkRead, setLinkRead] = useState(false);
   useIsomorphicLayoutEffect(() => {
     const take = (followed: string) => {
-      if (withoutLibraryLink(followed) === null) return;
+      const link = dialogLinkOf(followed);
+      if (!link) return;
       const rest = withoutLibraryLink(window.location.hash);
       if (rest !== null) replaceUrl(window.location.pathname + window.location.search + rest);
-      setLibraryAsked(true);
+      setLinkAsked(link);
     };
     take(window.location.hash);
     setLinkRead(true);
@@ -305,13 +326,27 @@ export default function ScriptsPage() {
   }, []);
   // The library opens on the target to import into, so it waits until that is known, and for an open dialog or question.
   const targetKnown = claims.status === 'resolved' && (currentOrgId !== null || organizationsLoaded || organizationsError !== null);
+  // Import needs the permission, and Run the script itself.
   useEffect(() => {
-    if (!libraryAsked) return;
-    if (modalMode === 'import-library') setLibraryAsked(false); // open already
-    if (!targetKnown || modalMode !== 'closed' || bulkQuestion) return;
-    setLibraryAsked(false);
-    handleOpenLibrary();
-  }, [libraryAsked, targetKnown, modalMode, bulkQuestion]);
+    if (!linkAsked) return;
+    if ('open' in linkAsked && modalMode === LINKED_MODES[linkAsked.open]) setLinkAsked(null); // open already
+    if (modalMode !== 'closed' || bulkQuestion) return;
+    if ('run' in linkAsked) {
+      if (loading || error || !can('scripts', 'execute')) return;
+      setLinkAsked(null);
+      const script = scripts.find((candidate) => candidate.id === linkAsked.run);
+      if (script) void handleRun(script);
+      else {
+        writeDialogLink(null);
+        showToast({ type: 'error', message: t('scriptsPage.errors.runLink') });
+      }
+      return;
+    }
+    if (linkAsked.open === 'library' ? !targetKnown : linkAsked.open === 'import' && !canWrite) return;
+    setLinkAsked(null);
+    if (linkAsked.open === 'library') handleOpenLibrary();
+    else setModalMode(LINKED_MODES[linkAsked.open]);
+  }, [linkAsked, targetKnown, modalMode, bulkQuestion, canWrite, can, loading, error, scripts]);
 
   const handleImport = async (systemScript: SystemScript) => {
     if (isPartner && !importTarget) return;
@@ -466,19 +501,10 @@ export default function ScriptsPage() {
       {modalMode === 'execute' && selectedScript && (
         <ScriptExecutionModal
           script={selectedScript}
-          sites={sites}
+          {...runSites}
           isOpen={true}
           onClose={handleCloseModal}
           onExecute={handleExecute}
-        />
-      )}
-
-      {/* Execution Details Modal */}
-      {modalMode === 'execution-details' && selectedExecution && (
-        <ExecutionDetails
-          execution={selectedExecution}
-          isOpen={true}
-          onClose={handleCloseModal}
         />
       )}
 

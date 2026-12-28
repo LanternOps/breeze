@@ -151,7 +151,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const [detailRead, setDetailRead] = useState<{ id: string; state: ExecutionOutputState; ended: boolean } | null>(null);
   const detailReadSeq = useRef(0);
   const [showExecuteModal, setShowExecuteModal] = useState(false);
-  const sites = useRunSites(showExecuteModal ? script : null);
+  const runSites = useRunSites(showExecuteModal ? script : null);
   // #4885 "Run again" — carries the clicked execution's device + parameters
   // into the next open of the execute modal. Cleared on close so a later
   // "Run Script" from the toolbar (not tied to any past execution) opens
@@ -633,7 +633,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       {showExecuteModal && script && (
         <ScriptExecutionModal
           script={script}
-          sites={sites}
+          {...runSites}
           isOpen={true}
           onClose={handleCloseExecuteModal}
           onExecute={handleExecute}

@@ -294,3 +294,49 @@ describe('ScriptBundleExportModal: the list of scripts', () => {
     expect(await screen.findByText('No scripts available to export.')).toBeInTheDocument();
   });
 });
+
+describe('ScriptBundleImportModal says how the import went', () => {
+  const importWith = async (answer: object) => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (input) => jsonResponse(String(input).endsWith('/preview')
+      ? { entries: [{ index: 0, name: 'Move-CoveStorage', status: 'new' }] }
+      : { imported: 0, skipped: 0, renamed: 0, versioned: 0, errors: [], scripts: [], ...answer }));
+    render(<ScriptBundleImportModal isOpen onClose={vi.fn()} onImported={vi.fn()} />);
+    await pickLooseFile();
+    fireEvent.click(screen.getByTestId('bundle-import-submit'));
+    return screen.findByTestId('bundle-import-outcome');
+  };
+  const failure = { index: 1, name: 'Broken', error: 'No content' };
+  const written = { index: 0, name: 'Move-CoveStorage', action: 'imported', scriptId: 's-1' };
+  const successToasts = () => showToastMock.mock.calls.filter(([toast]) => toast.type === 'success');
+
+  it.each([
+    ['nothing written, with errors', { errors: [failure] }, 'No script was imported. The reasons are below.'],
+    ['nothing written, all skipped', { skipped: 1, scripts: [{ index: 0, name: 'Move-CoveStorage', action: 'skipped' }] }, 'Nothing was imported: every script was skipped.'],
+    ['a part written', { imported: 1, scripts: [written], errors: [failure] }, 'Only a part of the scripts was imported. The reasons are below.'],
+  ])('%s is a warning, not a success', async (_name, answer, text) => {
+    const outcome = await importWith(answer);
+    expect(outcome).toHaveTextContent(text);
+    expect(outcome).toHaveAttribute('data-outcome', 'warning');
+    expect(successToasts()).toHaveLength(0);
+  });
+
+  it('all written is a success', async () => {
+    const outcome = await importWith({ imported: 1, scripts: [written] });
+    expect(outcome).toHaveAttribute('data-outcome', 'success');
+    expect(successToasts()).toHaveLength(1);
+  });
+});
+
+describe('the bundle windows are dialogs', () => {
+  beforeEach(() => fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [], pagination: { total: 0 } })));
+  it.each([
+    ['Export script bundle', (onClose: () => void) => <ScriptBundleExportModal isOpen onClose={onClose} />],
+    ['Import script bundle', (onClose: () => void) => <ScriptBundleImportModal isOpen onClose={onClose} onImported={vi.fn()} />],
+  ])('%s has a name and closes on Escape', async (name, dialog) => {
+    const onClose = vi.fn();
+    render(dialog(onClose));
+    fireEvent.keyDown(await screen.findByRole('dialog', { name }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});

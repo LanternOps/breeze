@@ -311,3 +311,62 @@ describe('an action goes to the row that was pressed', () => {
     await waitFor(() => expect(screen.queryByTestId('script-delete-dialog')).toBeNull());
   });
 });
+
+describe('the dialogs of the page in the address', () => {
+  // The list writes its page size too.
+  const hash = () => window.location.hash.replace(/&?size=50/, '').replace(/^#&/, '#').replace(/^#$/, '');
+
+  it('Export and Import write themselves into it, beside the list, and go with a close', async () => {
+    open('#sort=name.asc');
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    fireEvent.click(screen.getByTestId('bundle-export-open'));
+    expect(hash()).toBe('#sort=name.asc&open=export');
+    fireEvent.click(screen.getByTestId('bundle-export-close'));
+    expect(hash()).toBe('#sort=name.asc');
+    fireEvent.click(screen.getByTestId('bundle-import-open'));
+    expect(hash()).toBe('#sort=name.asc&open=import');
+  });
+
+  it.each([
+    ['export', 'bundle-export-close'],
+    ['import', 'bundle-import-close'],
+    ['library', 'scripts-library-dialog'],
+  ])('#open=%s opens it, and leaves the filters of the link', async (name, testId) => {
+    signIn();
+    open(`#open=${name}&os=windows`);
+    render(<ScriptsPage />);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    expect(await screen.findByTestId('script-table-row-two')).toBeInTheDocument();
+    expect(screen.queryByTestId('script-table-row-one')).toBeNull();
+    expect(hash()).toContain(`open=${name}`);
+  });
+
+  it('#run=<id> opens the run dialog of that script', async () => {
+    answers['/scripts/two'] = () => json(script('two'));
+    open('#run=two');
+    render(<ScriptsPage />);
+    expect(await screen.findByTestId('run-dialog')).toHaveTextContent('Script two');
+    expect(hash()).toBe('#run=two');
+    fireEvent.click(screen.getByTestId('run-dialog-close'));
+    expect(hash()).toBe('');
+  });
+
+  it('a script that is not in the list opens nothing, and the address lets go of it', async () => {
+    open('#run=gone');
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    await waitFor(() => expect(hash()).toBe(''));
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+  });
+
+  it('opens nothing for a person who may only read', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'read' }] } } as never);
+    open('#open=import');
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    expect(screen.queryByTestId('bundle-import-close')).toBeNull();
+    act(() => follow('#run=one'));
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+  });
+});
