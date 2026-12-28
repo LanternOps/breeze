@@ -1,12 +1,20 @@
 /** Tool Catalog W4 (#5219) review fixes — run timeline body cache + pending state. */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ getFlowRunStep: vi.fn() }));
 vi.mock('./api', () => api);
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth,
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'me' } }),
+}));
+const perms = vi.hoisted(() => ({ users: true }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'users' && a === 'read' && perms.users }) }));
 
+import { resetFlowLookups } from './flowLookups';
 import { FlowRunTimeline } from './FlowRunTimeline';
 
 const definition = {
@@ -24,20 +32,27 @@ const row = (over: Record<string, unknown> = {}) => ({
   approvalMode: 'none', actionIntentId: null, approvedByUserId: null, aiUsage: null, ...over,
 }) as never;
 
+const json = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data });
+
 const body = (output: unknown) => ({ ...(row() as object), renderedInput: {}, output });
 
 beforeEach(() => {
   api.getFlowRunStep.mockReset();
+  fetchWithAuth.mockReset();
+  fetchWithAuth.mockResolvedValue(json({ data: [] }));
+  resetFlowLookups();
+  perms.users = true;
+  window.history.replaceState(null, '', '/flows/runs/r1');
 });
 
 describe('FlowRunTimeline', () => {
   it('re-fetches an expanded step body when its status changes', async () => {
     api.getFlowRunStep.mockResolvedValueOnce(body(null)).mockResolvedValueOnce(body({ count: 7 }));
-    const { rerender } = render(<FlowRunTimeline runId="r1" definition={definition} steps={[row()]} />);
+    const { rerender } = render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row()]} />);
     await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
     await waitFor(() => expect(screen.getByTestId('flow-run-step-body-row-list').textContent).toContain('null'));
     rerender(
-      <FlowRunTimeline runId="r1" definition={definition} steps={[row({ status: 'completed', finishedAt: '2026-10-20T02:00:02.000Z', durationMs: 2000 })]} />,
+      <FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed', finishedAt: '2026-10-20T02:00:02.000Z', durationMs: 2000 })]} />,
     );
     await waitFor(() => expect(screen.getByTestId('flow-run-step-body-row-list').textContent).toContain('"count": 7'));
     expect(api.getFlowRunStep).toHaveBeenCalledTimes(2);
@@ -45,16 +60,16 @@ describe('FlowRunTimeline', () => {
 
   it('does not re-fetch when the row is unchanged on a re-render', async () => {
     api.getFlowRunStep.mockResolvedValue(body(null));
-    const { rerender } = render(<FlowRunTimeline runId="r1" definition={definition} steps={[row()]} />);
+    const { rerender } = render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row()]} />);
     await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
     await screen.findByTestId('flow-run-step-body-row-list');
-    rerender(<FlowRunTimeline runId="r1" definition={definition} steps={[row()]} />);
+    rerender(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row()]} />);
     expect(api.getFlowRunStep).toHaveBeenCalledTimes(1);
   });
 
   it('a failed load does not cache: the next expand retries', async () => {
     api.getFlowRunStep.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(body({ ok: 1 }));
-    render(<FlowRunTimeline runId="r1" definition={definition} steps={[row({ status: 'completed' })]} />);
+    render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed' })]} />);
     const user = userEvent.setup();
     const toggle = screen.getByTestId('flow-run-step-toggle-row-list');
     await user.click(toggle);
@@ -71,7 +86,7 @@ describe('FlowRunTimeline', () => {
   ])('%s offers Retry in the step, which reads it again and takes no second press meanwhile', async (_name, failure) => {
     let answer!: (value: unknown) => void;
     api.getFlowRunStep.mockRejectedValueOnce(failure).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
-    render(<FlowRunTimeline runId="r1" definition={definition} steps={[row({ status: 'completed' })]} />);
+    render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed' })]} />);
     const user = userEvent.setup();
     await user.click(screen.getByTestId('flow-run-step-toggle-row-list'));
     const retry = await screen.findByTestId('flow-run-step-retry-row-list');
@@ -87,17 +102,17 @@ describe('FlowRunTimeline', () => {
 
   it('a refused step says that access is missing, without Retry', async () => {
     api.getFlowRunStep.mockRejectedValue(Object.assign(new Error('no'), { status: 403 }));
-    render(<FlowRunTimeline runId="r1" definition={definition} steps={[row({ status: 'completed' })]} />);
+    render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed' })]} />);
     await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
     expect((await screen.findByTestId('flow-run-step-denied-row-list')).textContent).toMatch(/access/i);
     expect(screen.queryByTestId('flow-run-step-retry-row-list')).toBeNull();
   });
 
   it('an unreached step in an active run says Pending; in a finished run, Not reached', () => {
-    const { rerender } = render(<FlowRunTimeline runId="r1" definition={definition} steps={[row()]} runActive />);
+    const { rerender } = render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row()]} runActive />);
     expect(screen.getByTestId('flow-run-step-final').textContent).toContain('Pending');
     expect(screen.getByTestId('flow-run-step-final').textContent).not.toContain('Not reached');
-    rerender(<FlowRunTimeline runId="r1" definition={definition} steps={[row({ status: 'completed' })]} runActive={false} />);
+    rerender(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed' })]} runActive={false} />);
     expect(screen.getByTestId('flow-run-step-final').textContent).toContain('Not reached');
   });
 
@@ -111,6 +126,7 @@ describe('FlowRunTimeline', () => {
     render(
       <FlowRunTimeline
         runId="r1"
+        orgId="org-1"
         definition={fe}
         steps={[
           item(0, '2026-10-20T02:00:00.000Z', '2026-10-20T02:00:05.000Z'),
@@ -136,6 +152,7 @@ describe('FlowRunTimeline', () => {
     render(
       <FlowRunTimeline
         runId="r1"
+        orgId="org-1"
         definition={fe}
         steps={[
           att('i1a1', 1, 1, '2026-10-20T02:00:01.000Z', '2026-10-20T02:00:06.000Z'),
@@ -161,6 +178,7 @@ describe('FlowRunTimeline', () => {
     render(
       <FlowRunTimeline
         runId="r1"
+        orgId="org-1"
         definition={fe}
         steps={[att('a1', 1, '2026-10-20T02:00:00.000Z', '2026-10-20T02:00:02.000Z'), att('a2', 2, '2026-10-20T02:00:01.000Z', '2026-10-20T02:00:03.000Z')]}
       />,
@@ -172,7 +190,7 @@ describe('FlowRunTimeline', () => {
 
   it('a row with aiUsage shows tokens and dollars', () => {
     render(
-      <FlowRunTimeline runId="r1" definition={definition}
+      <FlowRunTimeline runId="r1" orgId="org-1" definition={definition}
         steps={[row({ status: 'completed', aiUsage: { inputTokens: 120, outputTokens: 30, costCents: 3 } })]} />,
     );
     const el = screen.getByTestId('flow-run-step-aiusage-row-list');
@@ -188,10 +206,162 @@ describe('FlowRunTimeline', () => {
     } as never;
     const r = row({ id: 'row-call', stepId: 'call', tool: 'http_request', status: 'completed' });
     api.getFlowRunStep.mockResolvedValue({ ...(r as object), renderedInput: {}, output: { status: 503, headers: {}, body: '' } });
-    render(<FlowRunTimeline runId="r1" definition={http} steps={[r]} />);
+    render(<FlowRunTimeline runId="r1" orgId="org-1" definition={http} steps={[r]} />);
     expect(screen.queryByTestId('flow-run-step-httpstatus-row-call')).toBeNull();
     await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-call'));
     const el = await screen.findByTestId('flow-run-step-httpstatus-row-call');
     expect(el.textContent).toContain('HTTP 503');
+  });
+
+  describe('who approved a step', () => {
+    const approved = (by: string) => render(
+      <FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed', approvalMode: 'intent', approvedByUserId: by })]} />,
+    );
+
+    it('is named', async () => {
+      fetchWithAuth.mockImplementation(async (url: string) => json(url === '/users/u-7' ? { id: 'u-7', name: 'Dana Approver' } : { data: [] }));
+      approved('u-7');
+      const line = screen.getByTestId('flow-run-step-approver-row-list');
+      await waitFor(() => expect(line.textContent).toBe('Approved by Dana Approver'));
+      expect(line).toHaveAttribute('title', 'u-7');
+    });
+
+    it('is "you" for the viewer, without a read', () => {
+      approved('me');
+      expect(screen.getByTestId('flow-run-step-approver-row-list').textContent).toBe('Approved by you');
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+
+    it('without a name is another user, not an id', async () => {
+      fetchWithAuth.mockResolvedValue(json({}, 404));
+      approved('u-7');
+      await waitFor(() => expect(screen.getByTestId('flow-run-step-approver-row-list').textContent).toBe('Approved by another user (name not available)'));
+    });
+
+    it('is not asked for by a viewer who may not read users', () => {
+      perms.users = false;
+      approved('u-7');
+      expect(screen.getByTestId('flow-run-step-approver-row-list').textContent).toBe('Approved by another user (name not available)');
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    [0, 'less than $0.01'],
+    [0.4, 'less than $0.01'],
+    [123456, '$1,234.56'],
+  ])('a cost of %s cents reads "%s"', (costCents, text) => {
+    render(
+      <FlowRunTimeline runId="r1" orgId="org-1" definition={definition}
+        steps={[row({ status: 'completed', aiUsage: { inputTokens: 1200, outputTokens: 30, costCents } })]} />,
+    );
+    expect(screen.getByTestId('flow-run-step-aiusage-row-list').textContent).toBe(`AI: 1,200 in, 30 out tokens, ${text}`);
+  });
+
+  it('an AI step that used nothing cost nothing', () => {
+    render(
+      <FlowRunTimeline runId="r1" orgId="org-1" definition={definition}
+        steps={[row({ status: 'failed', aiUsage: { inputTokens: 0, outputTokens: 0, costCents: 0 } })]} />,
+    );
+    expect(screen.getByTestId('flow-run-step-aiusage-row-list').textContent).toContain('$0.00');
+  });
+
+  describe('the script and the devices of a step', () => {
+    const SCRIPT = '11111111-2222-4222-8222-222222222222';
+    const dev = (n: number) => `${String(n).padStart(8, '0')}-3333-4333-8333-333333333333`;
+    const names = () => fetchWithAuth.mockImplementation(async (url: string) =>
+      url.startsWith('/scripts') ? json({ data: [{ id: SCRIPT, name: 'Clear temp files' }] })
+        : url.startsWith('/devices/options') ? json({ data: [1, 2, 3].map((n) => ({ id: dev(n), hostname: `PC-${n}` })) })
+          : json({ data: [] }));
+    const open = async (renderedInput: unknown, output: unknown) => {
+      api.getFlowRunStep.mockResolvedValue({ ...(row() as object), renderedInput, output });
+      render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed' })]} />);
+      await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
+      return screen.findByTestId('flow-run-step-body-row-list');
+    };
+
+    it('are links by name, above the raw input', async () => {
+      names();
+      const shown = await open({ scriptId: SCRIPT, deviceIds: [dev(1), dev(2)] }, { ok: true });
+      await waitFor(() => expect(within(shown).getByTestId('script-record-link').textContent).toBe('Clear temp files'));
+      expect(within(shown).getByTestId('script-record-link')).toHaveAttribute('href', `/scripts/${SCRIPT}`);
+      await waitFor(() => expect(within(shown).getAllByTestId('device-record-link').map((a) => [a.textContent, a.getAttribute('href')]))
+        .toEqual([['PC-1', `/devices/${dev(1)}`], ['PC-2', `/devices/${dev(2)}`]]));
+      // The organization of the run, whichever one the header shows.
+      for (const [url, init] of fetchWithAuth.mock.calls) expect([url, init?.orgIdOverride]).toEqual([url, 'org-1']);
+    });
+
+    it('are listed by what happened on each device', async () => {
+      names();
+      const shown = await open(
+        { scriptId: SCRIPT, deviceIds: [dev(1), dev(2), dev(3), dev(4)] },
+        { dispatchedDeviceIds: [dev(1), dev(2), dev(4)], succeededDeviceIds: [dev(1)], failedDeviceIds: [dev(2)], skippedOfflineDeviceIds: [dev(3)] },
+      );
+      await waitFor(() => expect(within(shown).getByTestId('flow-run-step-devices-succeeded').textContent).toBe('Worked on:PC-1'));
+      expect(within(shown).getByTestId('flow-run-step-devices-failed').textContent).toBe('Failed on:PC-2');
+      expect(within(shown).getByTestId('flow-run-step-devices-skipped').textContent).toBe('Skipped, offline:PC-3');
+      expect(within(shown).getByTestId('flow-run-step-devices-sent').textContent).toContain('Sent, no result:');
+      expect(within(shown).queryByTestId('flow-run-step-devices-all')).toBeNull();
+    });
+
+    it('a long list says how many more there are', async () => {
+      names();
+      const shown = await open({ deviceIds: Array.from({ length: 30 }, (_, i) => dev(i + 1)) }, null);
+      await waitFor(() => expect(within(shown).getAllByTestId('device-record-link')).toHaveLength(20));
+      expect(within(shown).getByTestId('flow-run-step-devices-all').textContent).toContain('and 10 more, see the data below');
+    });
+
+    it('a step with neither shows only its data, and asks for no names', async () => {
+      const shown = await open({ message: 'hi', deviceId: 'not an id' }, 'text');
+      expect(within(shown).queryByTestId('flow-run-step-records-row-list')).toBeNull();
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the open step in the address', () => {
+    const two = [row({ status: 'completed' }), row({ id: 'row-b', attempt: 2, status: 'failed' })];
+    const view = () => render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={two} />);
+
+    it('is written when a step is opened and taken out when it is closed; other parts of the address stay', async () => {
+      window.history.replaceState(null, '', '/flows/runs/r1#x=1');
+      api.getFlowRunStep.mockResolvedValue(body(null));
+      view();
+      const user = userEvent.setup();
+      await user.click(screen.getByTestId('flow-run-step-toggle-row-b'));
+      expect(window.location.hash).toBe('#x=1&step=row-b');
+      await user.click(screen.getByTestId('flow-run-step-toggle-row-list'));
+      expect(window.location.hash).toBe('#x=1&step=row-b,row-list');
+      await user.click(screen.getByTestId('flow-run-step-toggle-row-b'));
+      expect(window.location.hash).toBe('#x=1&step=row-list');
+      await user.click(screen.getByTestId('flow-run-step-toggle-row-list'));
+      expect(window.location.hash).toBe('#x=1');
+    });
+
+    it('follows the address when it changes on the open page', async () => {
+      api.getFlowRunStep.mockResolvedValue(body(null));
+      view();
+      act(() => {
+        window.history.replaceState(null, '', '/flows/runs/r1#step=row-b');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(await screen.findByTestId('flow-run-step-body-row-b')).toBeTruthy();
+    });
+
+    it('is brought into view when a link opened it, and stays where it is when a click did', async () => {
+      const scrolled = vi.fn();
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function scroll(this: Element) { scrolled(this.getAttribute('data-testid')); };
+      try {
+        window.history.replaceState(null, '', '/flows/runs/r1#step=row-b');
+        api.getFlowRunStep.mockResolvedValue(body(null));
+        view();
+        await screen.findByTestId('flow-run-step-body-row-b');
+        expect(scrolled.mock.calls).toEqual([['flow-run-row-row-b']]);
+        await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
+        expect(scrolled).toHaveBeenCalledTimes(1);
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+    });
   });
 });

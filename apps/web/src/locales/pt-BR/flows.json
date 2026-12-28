@@ -314,6 +314,26 @@
     "back": "Voltar às execuções",
     "awaitingApproval": "Esta execução está em pausa até que alguém aprove uma etapa.",
     "openApprovals": "Abrir aprovações",
+    "openRequest": "Abrir a solicitação",
+    "openRequestOfItem": "Abrir a solicitação de {{step}}, elemento {{index}}",
+    "cancel": {
+      "title": "Cancelar esta execução de {{flow}}?",
+      "message": "A execução para {{org}} para e não pode ser retomada. O que as etapas fizeram não é desfeito.",
+      "done": "Já concluídas",
+      "underWay": "Em andamento",
+      "notStarted": "Não vão começar",
+      "none": "Nenhuma",
+      "mayFinish": "O que esta etapa está fazendo agora ainda pode terminar.",
+      "requestWithdrawn": "A solicitação de aprovação dela é retirada.",
+      "keep": "Manter a execução"
+    },
+    "again": {
+      "button": "Iniciar de novo",
+      "hint": "Inicia uma nova execução do fluxo como ele está agora. Esta execução fica como está.",
+      "hintOrg": "Esta execução era para {{org}}: confira a organização antes de iniciar.",
+      "hintInputs": "As entradas são informadas de novo.",
+      "readFailed": "Não foi possível verificar se este fluxo pode ser iniciado de novo."
+    },
     "error": {
       "step_failed": "Uma etapa falhou.",
       "rejected": "Um aprovador rejeitou uma etapa.",
@@ -363,11 +383,24 @@
       },
       "input": "Entrada",
       "output": "Saída",
+      "records": {
+        "script": "Script executado:",
+        "devices": {
+          "all": "Dispositivos:",
+          "succeeded": "Funcionou em:",
+          "failed": "Falhou em:",
+          "skipped": "Ignorados, offline:",
+          "sent": "Enviado, sem resultado:"
+        },
+        "more": "e mais {{number}}, veja os dados abaixo"
+      },
       "truncated": "A saída foi encurtada por ser grande demais.",
       "notReached": "Não alcançada",
       "pending": "Pendente",
       "item": "Elemento {{index}}",
-      "approver": "Aprovador: {{id}}",
+      "approver": "Aprovada por {{name}}",
+      "approverSelf": "Aprovada por você",
+      "approverUnknown": "Aprovada por outro usuário (nome não disponível)",
       "attempt": "Tentativa {{n}}",
       "show": "Mostrar detalhes",
       "hide": "Ocultar detalhes",
@@ -376,6 +409,7 @@
       "pruned": "Os detalhes foram removidos pela política de retenção.",
       "redacted": "Os detalhes da etapa não estão disponíveis com o seu acesso.",
       "aiUsage": "IA: {{input}} tokens de entrada, {{output}} de saída, {{cost}}",
+      "costBelow": "menos de {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Execução não encontrada.",

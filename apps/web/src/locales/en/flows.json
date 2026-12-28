@@ -314,6 +314,26 @@
     "back": "Back to runs",
     "awaitingApproval": "This run is paused until someone approves a step.",
     "openApprovals": "Open approvals",
+    "openRequest": "Open the request",
+    "openRequestOfItem": "Open the request of {{step}}, item {{index}}",
+    "cancel": {
+      "title": "Cancel this run of {{flow}}?",
+      "message": "The run for {{org}} stops and cannot be continued. What its steps have done is not undone.",
+      "done": "Done already",
+      "underWay": "Under way",
+      "notStarted": "Will not start",
+      "none": "None",
+      "mayFinish": "What this step is doing now may still finish.",
+      "requestWithdrawn": "Its approval request is withdrawn.",
+      "keep": "Keep the run"
+    },
+    "again": {
+      "button": "Start again",
+      "hint": "Starts a new run of the flow as it is now. This run stays as it is.",
+      "hintOrg": "This run was for {{org}}: check the organization before you start.",
+      "hintInputs": "The inputs are entered again.",
+      "readFailed": "Could not check whether this flow can be started again."
+    },
     "error": {
       "step_failed": "A step failed.",
       "rejected": "An approver rejected a step.",
@@ -363,11 +383,24 @@
       },
       "input": "Input",
       "output": "Output",
+      "records": {
+        "script": "Script:",
+        "devices": {
+          "all": "Devices:",
+          "succeeded": "Worked on:",
+          "failed": "Failed on:",
+          "skipped": "Skipped, offline:",
+          "sent": "Sent, no result:"
+        },
+        "more": "and {{number}} more, see the data below"
+      },
       "truncated": "Output was shortened because it was too large.",
       "notReached": "Not reached",
       "pending": "Pending",
       "item": "Item {{index}}",
-      "approver": "Approver: {{id}}",
+      "approver": "Approved by {{name}}",
+      "approverSelf": "Approved by you",
+      "approverUnknown": "Approved by another user (name not available)",
       "attempt": "Attempt {{n}}",
       "show": "Show details",
       "hide": "Hide details",
@@ -376,6 +409,7 @@
       "pruned": "Details were removed by the retention policy.",
       "redacted": "Step details aren't available with your access.",
       "aiUsage": "AI: {{input}} in, {{output}} out tokens, {{cost}}",
+      "costBelow": "less than {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Run not found.",

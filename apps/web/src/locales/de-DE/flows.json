@@ -314,6 +314,26 @@
     "back": "Zurück zu den Ausführungen",
     "awaitingApproval": "Diese Ausführung ist angehalten, bis jemand einen Schritt freigibt.",
     "openApprovals": "Freigaben öffnen",
+    "openRequest": "Anfrage öffnen",
+    "openRequestOfItem": "Anfrage von {{step}}, Element {{index}} öffnen",
+    "cancel": {
+      "title": "Diese Ausführung von {{flow}} abbrechen?",
+      "message": "Die Ausführung für {{org}} wird beendet und kann nicht fortgesetzt werden. Was ihre Schritte getan haben, wird nicht rückgängig gemacht.",
+      "done": "Bereits erledigt",
+      "underWay": "Gerade in Arbeit",
+      "notStarted": "Startet nicht mehr",
+      "none": "Keine",
+      "mayFinish": "Was dieser Schritt gerade tut, kann noch zu Ende laufen.",
+      "requestWithdrawn": "Die Freigabeanfrage dafür wird zurückgezogen.",
+      "keep": "Ausführung behalten"
+    },
+    "again": {
+      "button": "Erneut starten",
+      "hint": "Startet eine neue Ausführung des Ablaufs in seiner jetzigen Form. Diese Ausführung bleibt unverändert.",
+      "hintOrg": "Diese Ausführung war für {{org}}: Prüfen Sie die Organisation, bevor Sie starten.",
+      "hintInputs": "Die Eingaben werden neu eingetragen.",
+      "readFailed": "Es konnte nicht geprüft werden, ob dieser Ablauf erneut gestartet werden kann."
+    },
     "error": {
       "step_failed": "Ein Schritt ist fehlgeschlagen.",
       "rejected": "Eine genehmigende Person hat einen Schritt abgelehnt.",
@@ -363,11 +383,24 @@
       },
       "input": "Eingabe",
       "output": "Ausgabe",
+      "records": {
+        "script": "Skript:",
+        "devices": {
+          "all": "Geräte:",
+          "succeeded": "Erfolgreich auf:",
+          "failed": "Fehlgeschlagen auf:",
+          "skipped": "Übersprungen, offline:",
+          "sent": "Gesendet, kein Ergebnis:"
+        },
+        "more": "und {{number}} weitere, siehe die Daten unten"
+      },
       "truncated": "Die Ausgabe wurde gekürzt, weil sie zu groß war.",
       "notReached": "Nicht erreicht",
       "pending": "Ausstehend",
       "item": "Element {{index}}",
-      "approver": "Genehmiger: {{id}}",
+      "approver": "Freigegeben von {{name}}",
+      "approverSelf": "Von Ihnen freigegeben",
+      "approverUnknown": "Von einer anderen Person freigegeben (Name nicht verfügbar)",
       "attempt": "Versuch {{n}}",
       "show": "Details anzeigen",
       "hide": "Details ausblenden",
@@ -376,6 +409,7 @@
       "pruned": "Die Details wurden durch die Aufbewahrungsrichtlinie entfernt.",
       "redacted": "Die Schrittdetails sind mit Ihrem Zugriff nicht verfügbar.",
       "aiUsage": "KI: {{input}} Eingabe-, {{output}} Ausgabe-Tokens, {{cost}}",
+      "costBelow": "weniger als {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Ausführung nicht gefunden.",

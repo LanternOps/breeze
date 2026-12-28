@@ -314,6 +314,26 @@
     "back": "Çalıştırmalara dön",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
     "openApprovals": "Onayları aç",
+    "openRequest": "İsteği aç",
+    "openRequestOfItem": "{{step}} adımının {{index}}. öğesi için isteği aç",
+    "cancel": {
+      "title": "Bu {{flow}} çalıştırması iptal edilsin mi?",
+      "message": "{{org}} için olan çalıştırma durur ve sürdürülemez. Adımların yaptıkları geri alınmaz.",
+      "done": "Tamamlananlar",
+      "underWay": "Sürmekte olan",
+      "notStarted": "Başlamayacaklar",
+      "none": "Yok",
+      "mayFinish": "Bu adımın şu anda yaptığı iş yine de tamamlanabilir.",
+      "requestWithdrawn": "Bu adımın onay isteği geri çekilir.",
+      "keep": "Çalıştırmayı sürdür"
+    },
+    "again": {
+      "button": "Yeniden başlat",
+      "hint": "Akışın şimdiki haliyle yeni bir çalıştırma başlatır. Bu çalıştırma olduğu gibi kalır.",
+      "hintOrg": "Bu çalıştırma {{org}} içindi: başlatmadan önce kuruluşu kontrol edin.",
+      "hintInputs": "Girdiler yeniden girilir.",
+      "readFailed": "Bu akışın yeniden başlatılıp başlatılamayacağı kontrol edilemedi."
+    },
     "error": {
       "step_failed": "Bir adım başarısız oldu.",
       "rejected": "Bir onaylayıcı bir adımı reddetti.",
@@ -363,11 +383,24 @@
       },
       "input": "Girdi",
       "output": "Çıktı",
+      "records": {
+        "script": "Betik:",
+        "devices": {
+          "all": "Cihazlar:",
+          "succeeded": "Başarılı olanlar:",
+          "failed": "Başarısız olanlar:",
+          "skipped": "Atlananlar, çevrimdışı:",
+          "sent": "Gönderildi, sonuç yok:"
+        },
+        "more": "ve {{number}} tane daha, aşağıdaki verilere bakın"
+      },
       "truncated": "Çıktı çok büyük olduğu için kısaltıldı.",
       "notReached": "Ulaşılmadı",
       "pending": "Beklemede",
       "item": "Öğe {{index}}",
-      "approver": "Onaylayan: {{id}}",
+      "approver": "Onaylayan: {{name}}",
+      "approverSelf": "Siz onayladınız",
+      "approverUnknown": "Başka bir kullanıcı onayladı (adı görüntülenemiyor)",
       "attempt": "Deneme {{n}}",
       "show": "Ayrıntıları göster",
       "hide": "Ayrıntıları gizle",
@@ -376,6 +409,7 @@
       "pruned": "Ayrıntılar saklama ilkesi nedeniyle kaldırıldı.",
       "redacted": "Adım ayrıntıları erişiminizle görüntülenemiyor.",
       "aiUsage": "Yapay zeka: {{input}} giriş, {{output}} çıkış token'ı, {{cost}}",
+      "costBelow": "{{amount}} altında",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Çalıştırma bulunamadı.",

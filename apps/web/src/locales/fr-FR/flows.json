@@ -314,6 +314,26 @@
     "back": "Retour aux exécutions",
     "awaitingApproval": "Cette exécution est suspendue jusqu'à ce que quelqu'un approuve une étape.",
     "openApprovals": "Ouvrir les approbations",
+    "openRequest": "Ouvrir la demande",
+    "openRequestOfItem": "Ouvrir la demande de {{step}}, élément {{index}}",
+    "cancel": {
+      "title": "Annuler cette exécution de {{flow}} ?",
+      "message": "L’exécution pour {{org}} s’arrête et ne peut pas être reprise. Ce que ses étapes ont fait n’est pas annulé.",
+      "done": "Déjà terminées",
+      "underWay": "En cours",
+      "notStarted": "Ne commenceront pas",
+      "none": "Aucune",
+      "mayFinish": "Ce que cette étape fait en ce moment peut encore se terminer.",
+      "requestWithdrawn": "Sa demande d’approbation est retirée.",
+      "keep": "Garder l’exécution"
+    },
+    "again": {
+      "button": "Lancer de nouveau",
+      "hint": "Lance une nouvelle exécution du flux tel qu’il est maintenant. Cette exécution reste telle quelle.",
+      "hintOrg": "Cette exécution était pour {{org}} : vérifiez l’organisation avant de lancer.",
+      "hintInputs": "Les entrées sont à saisir de nouveau.",
+      "readFailed": "Impossible de vérifier si ce flux peut être lancé de nouveau."
+    },
     "error": {
       "step_failed": "Une étape a échoué.",
       "rejected": "Un approbateur a rejeté une étape.",
@@ -363,11 +383,24 @@
       },
       "input": "Entrée",
       "output": "Sortie",
+      "records": {
+        "script": "Script exécuté :",
+        "devices": {
+          "all": "Appareils :",
+          "succeeded": "Réussi sur :",
+          "failed": "Échoué sur :",
+          "skipped": "Ignorés, hors ligne :",
+          "sent": "Envoyé, sans résultat :"
+        },
+        "more": "et {{number}} de plus, voir les données ci-dessous"
+      },
       "truncated": "La sortie a été raccourcie car elle était trop volumineuse.",
       "notReached": "Non atteinte",
       "pending": "En attente",
       "item": "Élément {{index}}",
-      "approver": "Approbateur : {{id}}",
+      "approver": "Approuvée par {{name}}",
+      "approverSelf": "Approuvée par vous",
+      "approverUnknown": "Approuvée par une autre personne (nom non disponible)",
       "attempt": "Tentative {{n}}",
       "show": "Afficher les détails",
       "hide": "Masquer les détails",
@@ -376,6 +409,7 @@
       "pruned": "Les détails ont été supprimés par la politique de rétention.",
       "redacted": "Les détails de l’étape ne sont pas disponibles avec votre niveau d’accès.",
       "aiUsage": "IA : {{input}} jetons en entrée, {{output}} en sortie, {{cost}}",
+      "costBelow": "moins de {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Exécution introuvable.",
