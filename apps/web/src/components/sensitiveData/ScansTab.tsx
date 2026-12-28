@@ -1,44 +1,61 @@
 import '@/lib/i18n';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { SCAN_STATUS_COLORS } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { rowsIn } from '../security/readListBody';
-import { EntityLink } from '../shared/EntityLink';
+import { RowDevice } from '../security/RowDevice';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
+import { useDeviceFacts } from '../incidents/useDeviceNames';
+import { useDeviceConnect } from '../remote/useDeviceConnect';
+import HashLink from '../shared/HashLink';
 import { ReadRegion, readBody, useRead } from '../shared/states';
 import CreateScanModal from './CreateScanModal';
+import ScanDrawer, { type Scan } from './ScanDrawer';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
+import { SENSITIVE_TABS, scanHash, shortScanId } from './sensitiveDataView';
+import { readId, useHashParams } from '@/lib/useHashParams';
+import { markHistoryEntry } from '@/lib/replaceUrl';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 
-type Scan = {
-  id: string;
-  orgId: string;
-  deviceId: string;
-  deviceName?: string;
-  policyId: string | null;
-  status: string;
-  startedAt: string | null;
-  completedAt: string | null;
-  summary?: { findings?: { total?: number } } & Record<string, unknown>;
-  createdAt: string | null;
-};
-
 /** The most scans one answer holds, newest first; it does not say how many there are in all. */
 const MOST = 200;
+/** Set on the history entry of a scan that was opened from this list: closing it steps back to the list. */
+const OPENED_HERE = 'sensitiveScanOpenedFromList';
 
 export default function ScansTab() {
   const { t } = useTranslation('security');
   const { scanStatusLabel } = useSensitiveDataLabels();
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const showOrg = useShowRowOrganization();
+  const connect = useDeviceConnect();
+
+  // The open scan is in the address: `#scans&scan=<id>`.
+  const [params, setParams] = useHashParams(SENSITIVE_TABS);
+  const openId = readId(params, 'scan') ?? null;
+  const clicked = useRef<string | null>(null);
+  useEffect(() => {
+    if (openId && openId === clicked.current) markHistoryEntry({ [OPENED_HERE]: true });
+    if (openId) clicked.current = null;
+  }, [openId]);
+  const closeScan = () => {
+    const openedHere = Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_HERE]);
+    flushSync(() => setParams({ scan: null }));
+    // The entry before this one is the list already: without this step the next Back would seem to do nothing.
+    if (openedHere) window.history.back();
+  };
 
   const read = useRead(
     `/sensitive-data/scans?limit=${MOST}`,
     async (url, signal) => rowsIn((await readBody<{ data?: Scan[] }>(await fetchWithAuth(url, { signal }))).data),
     { keepOnFailure: (rows) => rows.length > 0 },
   );
+
+  const factsOf = useDeviceFacts(read.data?.map((scan) => scan.deviceId) ?? [], null, read.data, true);
 
   const handleScanCreated = (_scans: Array<{ id: string; deviceId: string; orgId: string }>) => {
     setShowCreateModal(false);
@@ -94,6 +111,7 @@ export default function ScansTab() {
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('sensitiveDataScansTab.table.scanId', { defaultValue: 'Scan ID' })}</th>
+              {showOrg && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
               <th className="px-4 py-3">{t('sensitiveDataScansTab.table.device', { defaultValue: 'Device' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataScansTab.table.status', { defaultValue: 'Status' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataScansTab.table.findings', { defaultValue: 'Findings' })}</th>
@@ -104,7 +122,7 @@ export default function ScansTab() {
           <tbody className="divide-y">
             {scans.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={showOrg ? 7 : 6} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {t('sensitiveDataScansTab.empty', {
                     defaultValue: 'No scans yet. Create a new scan to get started.',
                   })}
@@ -113,9 +131,24 @@ export default function ScansTab() {
             )}
             {scans.map((scan) => (
               <tr key={scan.id} className="text-sm hover:bg-muted/20">
-                <td className="px-4 py-3 font-mono text-xs">{scan.id.slice(0, 8)}</td>
+                <td className="px-4 py-3 font-mono text-xs">
+                  <HashLink
+                    hash={scanHash(scan.id)}
+                    onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) clicked.current = scan.id; }}
+                    aria-label={t('sensitiveDataScansTab.detail.open', { scan: shortScanId(scan.id) })}
+                    className="text-primary hover:underline"
+                  >
+                    {shortScanId(scan.id)}
+                  </HashLink>
+                </td>
+                {showOrg && <td className="px-4 py-3 text-xs"><RowOrganization orgId={scan.orgId} /></td>}
                 <td className="px-4 py-3 text-xs">
-                  <EntityLink kind="device" id={scan.deviceId} name={scan.deviceName || scan.deviceId.slice(0, 8)} />
+                  <RowDevice
+                    deviceId={scan.deviceId}
+                    name={scan.deviceName || scan.deviceId.slice(0, 8)}
+                    facts={factsOf(scan.deviceId)}
+                    onConnect={connect.open}
+                  />
                 </td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${SCAN_STATUS_COLORS[scan.status] ?? ''}`}>
@@ -141,6 +174,8 @@ export default function ScansTab() {
         )}
       </ReadRegion>
 
+      {openId && <ScanDrawer key={openId} scanId={openId} onClose={closeScan} />}
+      {connect.dialog}
       {showCreateModal && (
         <CreateScanModal
           onClose={() => setShowCreateModal(false)}

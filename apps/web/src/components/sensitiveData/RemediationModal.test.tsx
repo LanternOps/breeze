@@ -82,3 +82,31 @@ describe('RemediationModal result', () => {
     expect(box).not.toHaveTextContent(/Queued/);
   });
 });
+
+describe('RemediationModal secure delete', () => {
+  beforeEach(() => fetchMock.mockReset());
+
+  const toApproval = () => {
+    render(<RemediationModal findingIds={['f1']} onClose={() => {}} onComplete={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Secure Delete/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.queryByLabelText('Approval Token')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  };
+
+  it('says who has the approval token, beside its field', () => {
+    toApproval();
+    expect(screen.getByLabelText('Approval Token')).toHaveAccessibleDescription(/Ask the person who runs your Breeze server/);
+  });
+
+  it('sends the same request as before: confirmed, with the token that was typed', async () => {
+    answer({ queued: [queued('f1')], failed: [], updated: 1 });
+    toApproval();
+    fireEvent.change(screen.getByLabelText('Approval Token'), { target: { value: 'typed-by-hand' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Secure Delete' }));
+    await screen.findByTestId('remediation-result');
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({
+      findingIds: ['f1'], action: 'secure_delete', confirm: true, secondApprovalToken: 'typed-by-hand',
+    });
+  });
+});

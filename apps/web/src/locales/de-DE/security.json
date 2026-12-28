@@ -1670,14 +1670,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Befunde konnten nicht abgerufen werden",
-      "updateFinding": "Der Befund konnte nicht aktualisiert werden",
-      "actionFailed": "Aktion fehlgeschlagen"
+      "updateFinding": "Der Befund konnte nicht aktualisiert werden"
     },
     "filters": {
       "allTypes": "Alle Typen",
       "allRisks": "Alle Risiken",
       "allStatuses": "Alle Status",
-      "searchPlaceholder": "Nach Dateipfaden suchen..."
+      "searchPage": "Dateipfade auf dieser Seite durchsuchen",
+      "ofScan": "Nur Befunde, die Scan {{scan}} zuerst gefunden hat",
+      "allScans": "Befunde aller Scans anzeigen"
     },
     "actions": {
       "remediateSelected": "Beheben ({{count}})",
@@ -1722,11 +1723,8 @@
     "errors": {
       "fetchPolicies": "Richtlinien konnten nicht abgerufen werden",
       "savePolicy": "Die Richtlinie konnte nicht gespeichert werden",
-      "saveFailed": "Speichern fehlgeschlagen",
       "deletePolicy": "Die Richtlinie konnte nicht gelöscht werden",
-      "deleteFailed": "Das Löschen ist fehlgeschlagen",
-      "updatePolicy": "Die Richtlinie konnte nicht aktualisiert werden",
-      "updateFailed": "Update fehlgeschlagen"
+      "updatePolicy": "Die Richtlinie konnte nicht aktualisiert werden"
     },
     "toasts": {
       "policyUpdated": "Richtlinie aktualisiert",
@@ -1736,8 +1734,7 @@
       "policyDeleted": "Richtlinie „{{name}}“ gelöscht"
     },
     "heading": "Scan-Richtlinien",
-    "descriptionPrefix": "Verwalten Sie Scanrichtlinien für sensible Daten. Für eine hierarchische Zuordnung verwenden Sie",
-    "configurationPoliciesLink": "Konfigurationsrichtlinien",
+    "description": "Geplante Scans laufen nur über die Richtlinien auf dieser Seite. Die Einstellungen für sensible Daten in einer Konfigurationsrichtlinie starten keinen Scan.",
     "actions": {
       "newPolicy": "Neue Richtlinie",
       "saving": "Speichern...",
@@ -1811,7 +1808,8 @@
       "afterCount": "Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen."
     },
     "secondApproval": {
-      "notice": "Für sicheres Löschen ist ein zweites Genehmigungstoken erforderlich.",
+      "notice": "Sicheres Löschen kann ein zweites Genehmigungstoken erfordern.",
+      "source": "Breeze stellt dieses Token nicht aus. Fragen Sie die Person, die Ihren Breeze-Server betreibt: Sie legt es fest und entscheidet, ob es erforderlich ist. Ist es erforderlich, wird bei fehlendem oder falschem Token nichts gelöscht.",
       "approvalToken": "Genehmigungstoken",
       "placeholder": "Geben Sie das zweite Genehmigungstoken ein"
     },
@@ -1842,6 +1840,29 @@
       "findings": "Befunde",
       "started": "Begonnen",
       "duration": "Dauer"
+    },
+    "detail": {
+      "title": "Scan {{scan}}",
+      "open": "Scan {{scan}} öffnen",
+      "loadFailed": "Der Scan konnte nicht geöffnet werden",
+      "finished": "Beendet",
+      "unfinished": "Der Scan ist noch nicht beendet. Seine Befunde erscheinen hier, sobald er abgeschlossen ist.",
+      "failedTitle": "Warum er fehlgeschlagen ist",
+      "reasons": {
+        "authorization_invalid": "Der Scan war zum vorgesehenen Startzeitpunkt nicht mehr autorisiert.",
+        "device_org_changed": "Das Gerät wurde vor dem Start des Scans in eine andere Organisation verschoben.",
+        "requester_authority_revoked": "Die Person, auf die dieser Scan zurückgeht, darf ihn nicht mehr ausführen.",
+        "requester_out_of_scope": "Die Person, auf die dieser Scan zurückgeht, hat keinen Zugriff mehr auf dieses Gerät.",
+        "queue_expired": "Der Scan hat zu lange auf den Start gewartet und wurde aufgegeben. Starten Sie einen neuen Scan.",
+        "device": "Das Gerät hat gemeldet, dass der Scan fehlgeschlagen ist, aber nicht warum.",
+        "none": "Es wurde kein Grund erfasst."
+      },
+      "foundTitle": "Zuerst von diesem Scan gefunden",
+      "nothing": "Dieser Scan hat keine sensiblen Daten gefunden.",
+      "nothingNew": "Dieser Scan hat nichts Neues gefunden.",
+      "alreadyKnown": "Der Scan hat {{matched}} Befunde erkannt, davon waren {{listed}} neu. Die übrigen gehören zu dem früheren Scan, der sie zuerst gefunden hat.",
+      "showAll_one": "Befund anzeigen",
+      "showAll_other": "Alle {{count}} Befunde anzeigen"
     },
     "newest": "Es werden die neuesten {{shown}} Scans angezeigt. Ältere sind nicht aufgeführt.",
     "empty": "Noch keine Scans. Erstellen Sie zunächst einen neuen Scan."

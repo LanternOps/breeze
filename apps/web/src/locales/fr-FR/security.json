@@ -1670,14 +1670,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Impossible de récupérer les constats",
-      "updateFinding": "Impossible de mettre à jour le constat",
-      "actionFailed": "Action échouée"
+      "updateFinding": "Impossible de mettre à jour le constat"
     },
     "filters": {
       "allTypes": "Tous types",
       "allRisks": "Tous les risques",
       "allStatuses": "Tous les statuts",
-      "searchPlaceholder": "Rechercher les chemins des fichiers..."
+      "searchPage": "Rechercher dans les chemins de fichiers de cette page",
+      "ofScan": "Uniquement les constats trouvés en premier par l’analyse {{scan}}",
+      "allScans": "Afficher les constats de toutes les analyses"
     },
     "actions": {
       "remediateSelected": "Assainissement ({{count}})",
@@ -1722,11 +1723,8 @@
     "errors": {
       "fetchPolicies": "Impossible de récupérer des stratégies",
       "savePolicy": "Impossible d’enregistrer la stratégie",
-      "saveFailed": "Échec de l’enregistrement",
       "deletePolicy": "Impossible de supprimer la politique",
-      "deleteFailed": "Échec de la suppression",
-      "updatePolicy": "Impossible de mettre à jour la politique",
-      "updateFailed": "Mise à jour échouée"
+      "updatePolicy": "Impossible de mettre à jour la politique"
     },
     "toasts": {
       "policyUpdated": "Politique mise à jour",
@@ -1736,8 +1734,7 @@
       "policyDeleted": "Politique « {{name}} » supprimée"
     },
     "heading": "Politiques de balayage",
-    "descriptionPrefix": "Gérez les politiques d’analyse des données sensibles. Pour l’affectation hiérarchique, utilisez",
-    "configurationPoliciesLink": "Politiques de configuration",
+    "description": "Les analyses planifiées s’exécutent uniquement à partir des politiques de cette page. Les paramètres de données sensibles d’une politique de configuration ne lancent aucune analyse.",
     "actions": {
       "newPolicy": "Nouvelle politique",
       "saving": "Enregistrement...",
@@ -1811,7 +1808,8 @@
       "afterCount": "Cette action peut modifier ou supprimer des fichiers sur les appareils cibles."
     },
     "secondApproval": {
-      "notice": "La suppression sécurisée nécessite un second jeton d’approbation.",
+      "notice": "La suppression sécurisée peut exiger un second jeton d’approbation.",
+      "source": "Breeze n’émet pas ce jeton. Demandez-le à la personne qui gère votre serveur Breeze : elle le définit et décide s’il est obligatoire. S’il est obligatoire et qu’il manque ou est incorrect, rien n’est supprimé.",
       "approvalToken": "Jeton d’approbation",
       "placeholder": "Saisissez le deuxième jeton d’approbation"
     },
@@ -1842,6 +1840,29 @@
       "findings": "Constats",
       "started": "Démarré",
       "duration": "Durée"
+    },
+    "detail": {
+      "title": "Analyse {{scan}}",
+      "open": "Ouvrir l’analyse {{scan}}",
+      "loadFailed": "Impossible d’ouvrir l’analyse",
+      "finished": "Terminée",
+      "unfinished": "L’analyse n’est pas terminée. Ses constats apparaîtront ici une fois qu’elle sera achevée.",
+      "failedTitle": "Pourquoi elle a échoué",
+      "reasons": {
+        "authorization_invalid": "L’analyse n’était plus autorisée au moment où elle devait démarrer.",
+        "device_org_changed": "L’appareil a été déplacé vers une autre organisation avant le début de l’analyse.",
+        "requester_authority_revoked": "La personne à l’origine de cette analyse n’est plus autorisée à l’exécuter.",
+        "requester_out_of_scope": "La personne à l’origine de cette analyse n’a plus accès à cet appareil.",
+        "queue_expired": "L’analyse a attendu trop longtemps avant de démarrer et a été abandonnée. Lancez une nouvelle analyse.",
+        "device": "L’appareil a signalé l’échec de l’analyse, sans en indiquer la raison.",
+        "none": "Aucune raison n’a été enregistrée."
+      },
+      "foundTitle": "Trouvés en premier par cette analyse",
+      "nothing": "Cette analyse n’a trouvé aucune donnée sensible.",
+      "nothingNew": "Cette analyse n’a rien trouvé de nouveau.",
+      "alreadyKnown": "L’analyse a relevé {{matched}} constats, dont {{listed}} nouveaux. Les autres appartiennent à l’analyse antérieure qui les a trouvés en premier.",
+      "showAll_one": "Afficher le constat",
+      "showAll_other": "Afficher les {{count}} constats"
     },
     "newest": "Les {{shown}} analyses les plus récentes sont affichées. Les plus anciennes ne figurent pas dans la liste.",
     "empty": "Pas encore de scans. Créez un nouveau scan pour commencer."

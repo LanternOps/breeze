@@ -1,0 +1,175 @@
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
+import { fetchWithAuth } from '../../stores/auth';
+import { rowsIn } from '../security/readListBody';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
+import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
+import HashLink from '../shared/HashLink';
+import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
+import { RISK_COLORS, SCAN_STATUS_COLORS } from './constants';
+import { findingsHash, shortScanId } from './sensitiveDataView';
+import { useSensitiveDataLabels } from './useSensitiveDataLabels';
+
+export interface Scan {
+  id: string;
+  orgId: string;
+  deviceId: string;
+  deviceName?: string;
+  policyId: string | null;
+  status: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  summary?: {
+    findings?: { total?: number };
+    /** Why the scan was not started, or was closed without an answer of the device: a code or a sentence. */
+    dispatch?: { error?: string };
+    /** How the command ended, when the device answered. */
+    commandStatus?: string;
+  } & Record<string, unknown>;
+  createdAt: string | null;
+}
+
+interface FoundRow { id: string; filePath: string; dataType: string; risk: string; status: string }
+
+/** The findings shown here; the findings tab has them all. */
+const SHOWN = 10;
+
+/** The codes that the server stores as the reason; any other reason is a sentence already. */
+const REASONS = ['authorization_invalid', 'device_org_changed', 'requester_authority_revoked', 'requester_out_of_scope', 'queue_expired'];
+
+/** One scan: how it went, why it failed, and what it found first. */
+export default function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () => void }) {
+  const { t } = useTranslation('security');
+  const read = useRead(`/sensitive-data/scans/${scanId}`, async (url, signal) =>
+    (await readBody<{ data: Scan }>(await fetchWithAuth(url, { signal }))).data);
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      title={t('sensitiveDataScansTab.detail.title', { scan: shortScanId(scanId) })}
+      width="max-w-2xl"
+      dataTestId="sensitive-scan"
+    >
+      <ReadRegion
+        read={read}
+        label={t('sensitiveDataScansTab.detail.title', { scan: shortScanId(scanId) })}
+        errorTitle={t('sensitiveDataScansTab.detail.loadFailed')}
+        layout="block"
+        testId="sensitive-scan-read"
+      >
+        {(scan) => <ScanDetail scan={scan} />}
+      </ReadRegion>
+    </Drawer>
+  );
+}
+
+function ScanDetail({ scan }: { scan: Scan }) {
+  const { t } = useTranslation('security');
+  const { scanStatusLabel } = useSensitiveDataLabels();
+  const showOrg = useShowRowOrganization();
+  const matched = scan.summary?.findings?.total;
+  const when = (iso: string | null) => (iso ? formatDateTime(iso) : <MissingValue reason="none" />);
+  const facts: Array<[string, ReactNode]> = [
+    [t('sensitiveDataScansTab.table.status'), (
+      <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${SCAN_STATUS_COLORS[scan.status] ?? ''}`}>
+        {scanStatusLabel(scan.status)}
+      </span>
+    )],
+    [t('sensitiveDataScansTab.table.device'), <EntityLink kind="device" id={scan.deviceId} name={scan.deviceName || scan.deviceId.slice(0, 8)} />],
+    ...(showOrg ? [[t('common:labels.organization'), <RowOrganization orgId={scan.orgId} />] as [string, ReactNode]] : []),
+    [t('sensitiveDataScansTab.table.started'), when(scan.startedAt)],
+    [t('sensitiveDataScansTab.detail.finished'), when(scan.completedAt)],
+  ];
+  return (
+    <div className="space-y-6">
+      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+        {facts.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="mt-0.5 break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {scan.status === 'failed' && <FailureReason scan={scan} />}
+      {(scan.status === 'queued' || scan.status === 'running') && (
+        <p className="text-sm text-muted-foreground">{t('sensitiveDataScansTab.detail.unfinished')}</p>
+      )}
+      {scan.status === 'completed' && <ScanFindings scanId={scan.id} matched={matched} />}
+    </div>
+  );
+}
+
+function FailureReason({ scan }: { scan: Scan }) {
+  const { t } = useTranslation('security');
+  const { dispatch, commandStatus } = scan.summary ?? {};
+  const reason = dispatch?.error;
+  const text = reason
+    ? REASONS.includes(reason) ? t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.reasons.${reason}`) : reason
+    : commandStatus ? t('sensitiveDataScansTab.detail.reasons.device') : t('sensitiveDataScansTab.detail.reasons.none');
+  return (
+    <section className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+      <h3 className="font-semibold text-destructive-ink">{t('sensitiveDataScansTab.detail.failedTitle')}</h3>
+      <p className="mt-1 break-words">{text}</p>
+    </section>
+  );
+}
+
+/**
+ * The findings whose record this scan made. A finding that was open already keeps the scan
+ * that found it first, so there can be fewer than the scan matched: said below the list.
+ */
+function ScanFindings({ scanId, matched }: { scanId: string; matched: number | undefined }) {
+  const { t } = useTranslation('security');
+  const { riskLabel, findingStatusLabel, dataTypeLabel } = useSensitiveDataLabels();
+  const read = useRead(`/sensitive-data/report?page=1&limit=${SHOWN}&scanId=${scanId}`, async (url, signal) => {
+    const body = await readBody<{ data?: FoundRow[]; pagination?: { total?: number } }>(await fetchWithAuth(url, { signal }));
+    const rows = rowsIn(body.data);
+    return { rows, total: body.pagination?.total ?? rows.length };
+  });
+  return (
+    <section className="space-y-3">
+      <h3 className="text-base font-semibold">{t('sensitiveDataScansTab.detail.foundTitle')}</h3>
+      <ReadRegion
+        read={read}
+        label={t('sensitiveDataScansTab.detail.foundTitle')}
+        errorTitle={t('sensitiveDataFindingsTab.errors.fetchFindings')}
+        layout="rows"
+        testId="sensitive-scan-findings"
+      >
+        {({ rows, total }) => (
+          <div className="space-y-3">
+            {rows.length > 0 && (
+              <ul className="divide-y rounded-md border">
+                {rows.map((row) => (
+                  <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs">
+                    <span className="min-w-0 basis-full break-all font-mono">{row.filePath}</span>
+                    <span>{dataTypeLabel(row.dataType)}</span>
+                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 font-medium ${RISK_COLORS[row.risk] ?? ''}`}>{riskLabel(row.risk)}</span>
+                    <span className="text-muted-foreground">{findingStatusLabel(row.status)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {rows.length === 0 && (
+              <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.${matched ? 'nothingNew' : 'nothing'}`)}</p>
+            )}
+            {matched !== undefined && matched > total && (
+              <p className="text-sm text-muted-foreground">
+                {t('sensitiveDataScansTab.detail.alreadyKnown', { matched: formatNumber(matched), listed: formatNumber(total) })}
+              </p>
+            )}
+            {total > 0 && (
+              <HashLink hash={findingsHash({ scan: scanId })} className="inline-block text-sm font-medium text-primary hover:underline">
+                {t('sensitiveDataScansTab.detail.showAll', { count: total })}
+              </HashLink>
+            )}
+          </div>
+        )}
+      </ReadRegion>
+    </section>
+  );
+}

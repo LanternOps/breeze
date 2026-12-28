@@ -1670,14 +1670,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Bulgular getirilemedi",
-      "updateFinding": "Bulgu güncellenemedi",
-      "actionFailed": "İşlem başarısız oldu"
+      "updateFinding": "Bulgu güncellenemedi"
     },
     "filters": {
       "allTypes": "Tüm Türler",
       "allRisks": "Tüm Riskler",
       "allStatuses": "Tüm Durumlar",
-      "searchPlaceholder": "Dosya yollarını ara..."
+      "searchPage": "Bu sayfadaki dosya yollarında ara",
+      "ofScan": "Yalnızca ilk olarak {{scan}} taramasının bulduğu bulgular",
+      "allScans": "Tüm taramaların bulgularını göster"
     },
     "actions": {
       "remediateSelected": "Düzelt ({{count}})",
@@ -1722,11 +1723,8 @@
     "errors": {
       "fetchPolicies": "Politikalar getirilemedi",
       "savePolicy": "Politika kaydedilemedi",
-      "saveFailed": "Kaydetme başarısız oldu",
       "deletePolicy": "Politika silinemedi",
-      "deleteFailed": "Silinemedi",
-      "updatePolicy": "Politika güncellenemedi",
-      "updateFailed": "Güncelleme başarısız oldu"
+      "updatePolicy": "Politika güncellenemedi"
     },
     "toasts": {
       "policyUpdated": "Politika güncellendi",
@@ -1736,8 +1734,7 @@
       "policyDeleted": "\"{{name}}\" Politikası silindi"
     },
     "heading": "Tarama Politikaları",
-    "descriptionPrefix": "Hassas veri tarama politikalarını yönetin. Hiyerarşik atama için şunu kullanın:",
-    "configurationPoliciesLink": "Yapılandırma Politikaları",
+    "description": "Zamanlanmış taramalar yalnızca bu sayfadaki politikalardan çalışır. Bir yapılandırma politikasının hassas veri ayarları tarama başlatmaz.",
     "actions": {
       "newPolicy": "Yeni Politika",
       "saving": "Kaydediliyor...",
@@ -1811,7 +1808,8 @@
       "afterCount": "Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir."
     },
     "secondApproval": {
-      "notice": "Güvenli silme, ikinci bir onay belirteci gerektirir.",
+      "notice": "Güvenli silme ikinci bir onay jetonu gerektirebilir.",
+      "source": "Bu jetonu Breeze vermez. Breeze sunucunuzu yöneten kişiye sorun: jetonu o belirler ve gerekli olup olmadığına o karar verir. Gerekliyse, jeton eksik veya yanlış olduğunda hiçbir şey silinmez.",
       "approvalToken": "Onay Jetonu",
       "placeholder": "İkinci onay jetonunu girin"
     },
@@ -1842,6 +1840,29 @@
       "findings": "Bulgular",
       "started": "Başlatıldı",
       "duration": "Süre"
+    },
+    "detail": {
+      "title": "Tarama {{scan}}",
+      "open": "{{scan}} taramasını aç",
+      "loadFailed": "Tarama açılamadı",
+      "finished": "Bitiş",
+      "unfinished": "Tarama henüz bitmedi. Tamamlandığında bulguları burada görünür.",
+      "failedTitle": "Neden başarısız oldu",
+      "reasons": {
+        "authorization_invalid": "Başlaması gerektiğinde tarama artık yetkili değildi.",
+        "device_org_changed": "Cihaz, tarama başlamadan önce başka bir kuruluşa taşındı.",
+        "requester_authority_revoked": "Bu taramanın sahibi olan kişinin artık taramayı çalıştırma izni yok.",
+        "requester_out_of_scope": "Bu taramanın sahibi olan kişinin artık bu cihaza erişimi yok.",
+        "queue_expired": "Tarama başlamak için çok uzun süre bekledi ve bırakıldı. Yeni bir tarama başlatın.",
+        "device": "Cihaz taramanın başarısız olduğunu bildirdi, ancak nedenini bildirmedi.",
+        "none": "Bir neden kaydedilmedi."
+      },
+      "foundTitle": "İlk olarak bu taramanın buldukları",
+      "nothing": "Bu tarama hassas veri bulmadı.",
+      "nothingNew": "Bu tarama yeni bir şey bulmadı.",
+      "alreadyKnown": "Tarama {{matched}} bulguyla eşleşti, bunların {{listed}} tanesi yeniydi. Diğerleri, onları ilk bulan önceki taramaya aittir.",
+      "showAll_one": "Bulguyu göster",
+      "showAll_other": "{{count}} bulgunun tümünü göster"
     },
     "newest": "En yeni {{shown}} tarama gösteriliyor. Daha eskileri listelenmez.",
     "empty": "Henüz tarama yok. Başlamak için yeni bir tarama oluşturun."

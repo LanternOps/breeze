@@ -1670,14 +1670,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Falha ao buscar achados",
-      "updateFinding": "Falha ao atualizar achado",
-      "actionFailed": "Falha na ação"
+      "updateFinding": "Falha ao atualizar achado"
     },
     "filters": {
       "allTypes": "Todos os tipos",
       "allRisks": "Todos os riscos",
       "allStatuses": "Todos os status",
-      "searchPlaceholder": "Pesquisar caminhos de arquivo..."
+      "searchPage": "Pesquisar nos caminhos de arquivo desta página",
+      "ofScan": "Somente os achados que a varredura {{scan}} encontrou primeiro",
+      "allScans": "Mostrar os achados de todas as varreduras"
     },
     "actions": {
       "remediateSelected": "Remediar ({{count}})",
@@ -1722,11 +1723,8 @@
     "errors": {
       "fetchPolicies": "Falha ao buscar políticas",
       "savePolicy": "Falha ao salvar política",
-      "saveFailed": "Falha ao salvar",
       "deletePolicy": "Falha ao excluir política",
-      "deleteFailed": "Falha ao excluir",
-      "updatePolicy": "Falha ao atualizar política",
-      "updateFailed": "Falha ao atualizar"
+      "updatePolicy": "Falha ao atualizar política"
     },
     "toasts": {
       "policyUpdated": "Política atualizada",
@@ -1736,8 +1734,7 @@
       "policyDeleted": "Política \"{{name}}\" excluída"
     },
     "heading": "Políticas de varredura",
-    "descriptionPrefix": "Gerencie políticas de varredura de dados sensíveis. Para atribuição hierárquica, use",
-    "configurationPoliciesLink": "Políticas de Configuração",
+    "description": "As varreduras agendadas são executadas somente pelas políticas desta página. As configurações de dados sensíveis de uma política de configuração não iniciam nenhuma varredura.",
     "actions": {
       "newPolicy": "Nova política",
       "saving": "Salvando...",
@@ -1811,7 +1808,8 @@
       "afterCount": "Esta ação pode modificar ou remover arquivos nos dispositivos de destino."
     },
     "secondApproval": {
-      "notice": "A exclusão segura exige um segundo token de aprovação.",
+      "notice": "A exclusão segura pode exigir um segundo token de aprovação.",
+      "source": "O Breeze não emite este token. Peça-o à pessoa que administra seu servidor Breeze: ela o define e decide se ele é obrigatório. Se for obrigatório e estiver ausente ou incorreto, nada será excluído.",
       "approvalToken": "Token de aprovação",
       "placeholder": "Informe o segundo token de aprovação"
     },
@@ -1842,6 +1840,29 @@
       "findings": "Achados",
       "started": "Iniciada",
       "duration": "Duração"
+    },
+    "detail": {
+      "title": "Varredura {{scan}}",
+      "open": "Abrir a varredura {{scan}}",
+      "loadFailed": "Não foi possível abrir a varredura",
+      "finished": "Concluída",
+      "unfinished": "A varredura não terminou. Os achados aparecerão aqui quando ela for concluída.",
+      "failedTitle": "Por que falhou",
+      "reasons": {
+        "authorization_invalid": "A varredura não estava mais autorizada quando deveria começar.",
+        "device_org_changed": "O dispositivo foi movido para outra organização antes do início da varredura.",
+        "requester_authority_revoked": "A pessoa responsável por esta varredura não tem mais permissão para executá-la.",
+        "requester_out_of_scope": "A pessoa responsável por esta varredura não tem mais acesso a este dispositivo.",
+        "queue_expired": "A varredura esperou demais para começar e foi abandonada. Inicie uma nova varredura.",
+        "device": "O dispositivo informou que a varredura falhou, mas não o motivo.",
+        "none": "Nenhum motivo foi registrado."
+      },
+      "foundTitle": "Encontrados primeiro por esta varredura",
+      "nothing": "Esta varredura não encontrou dados sensíveis.",
+      "nothingNew": "Esta varredura não encontrou nada novo.",
+      "alreadyKnown": "A varredura detectou {{matched}} achados, dos quais {{listed}} eram novos. Os demais pertencem à varredura anterior que os encontrou primeiro.",
+      "showAll_one": "Mostrar o achado",
+      "showAll_other": "Mostrar todos os {{count}} achados"
     },
     "newest": "Mostrando as {{shown}} varreduras mais recentes. As mais antigas não aparecem na lista.",
     "empty": "Ainda não há varreduras. Crie uma nova varredura para começar."

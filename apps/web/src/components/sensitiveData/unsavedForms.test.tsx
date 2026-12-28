@@ -22,18 +22,24 @@ beforeEach(() => {
 });
 afterEach(() => { window.location.hash = ''; });
 
+/** Without a layout the strip keeps only the active tab and puts the others into its menu. */
+const chooseScans = () => {
+  fireEvent.click(screen.getByTestId('sensitive-data-tab-more'));
+  fireEvent.click(screen.getByTestId('sensitive-data-tab-scans'));
+};
+
 it('asks before a policy that is being written is lost to another tab, and keeps it on Cancel', async () => {
   window.location.hash = '#policies';
   render(<SensitiveDataPage />);
   fireEvent.click(await screen.findByRole('button', { name: 'New Policy' }));
   const name = () => screen.getByPlaceholderText('Policy name');
   fireEvent.change(name(), { target: { value: 'Cards' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Scans' }));
+  chooseScans();
   await screen.findByTestId('settings-discard-dialog');
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
   expect(name()).toHaveValue('Cards');
   expect(window.location.hash).toBe('#policies');
-  fireEvent.click(screen.getByRole('button', { name: 'Scans' }));
+  chooseScans();
   fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
   await waitFor(() => expect(window.location.hash).toBe('#scans'));
 });

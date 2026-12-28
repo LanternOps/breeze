@@ -1670,14 +1670,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "No se han podido recuperar los resultados",
-      "updateFinding": "No se pudo actualizar el hallazgo",
-      "actionFailed": "La acción falló"
+      "updateFinding": "No se pudo actualizar el hallazgo"
     },
     "filters": {
       "allTypes": "Todos los tipos",
       "allRisks": "Todos los riesgos",
       "allStatuses": "Todos los estados",
-      "searchPlaceholder": "Buscar rutas de archivos..."
+      "searchPage": "Buscar en las rutas de archivo de esta página",
+      "ofScan": "Solo los hallazgos que el escaneo {{scan}} encontró primero",
+      "allScans": "Mostrar los hallazgos de todos los escaneos"
     },
     "actions": {
       "remediateSelected": "Remediar ({{count}})",
@@ -1722,11 +1723,8 @@
     "errors": {
       "fetchPolicies": "No se pudieron recuperar las políticas",
       "savePolicy": "No se pudo guardar la política",
-      "saveFailed": "Error al guardar",
       "deletePolicy": "No se pudo eliminar la política",
-      "deleteFailed": "Error al eliminar",
-      "updatePolicy": "No se pudo actualizar la política",
-      "updateFailed": "La actualización falló"
+      "updatePolicy": "No se pudo actualizar la política"
     },
     "toasts": {
       "policyUpdated": "Política actualizada",
@@ -1736,8 +1734,7 @@
       "policyDeleted": "Política \"{{name}}\" eliminada"
     },
     "heading": "Políticas de escaneo",
-    "descriptionPrefix": "Administre políticas de escaneo de datos confidenciales. Para asignación jerárquica, utilice",
-    "configurationPoliciesLink": "Políticas de configuración",
+    "description": "Los escaneos programados se ejecutan solo desde las políticas de esta página. La configuración de datos confidenciales de una política de configuración no inicia ningún escaneo.",
     "actions": {
       "newPolicy": "Nueva política",
       "saving": "Guardando...",
@@ -1811,7 +1808,8 @@
       "afterCount": "Esta acción puede modificar o eliminar archivos en los dispositivos de destino."
     },
     "secondApproval": {
-      "notice": "La eliminación segura requiere un segundo token de aprobación.",
+      "notice": "La eliminación segura puede requerir un segundo token de aprobación.",
+      "source": "Breeze no emite este token. Pídalo a la persona que administra su servidor de Breeze: ella lo define y decide si es obligatorio. Si es obligatorio y falta o es incorrecto, no se elimina nada.",
       "approvalToken": "Token de aprobación",
       "placeholder": "Ingrese el segundo token de aprobación"
     },
@@ -1842,6 +1840,29 @@
       "findings": "Hallazgos",
       "started": "Iniciado",
       "duration": "Duración"
+    },
+    "detail": {
+      "title": "Escaneo {{scan}}",
+      "open": "Abrir el escaneo {{scan}}",
+      "loadFailed": "No se pudo abrir el escaneo",
+      "finished": "Finalizado",
+      "unfinished": "El escaneo no ha terminado. Sus hallazgos aparecerán aquí cuando se complete.",
+      "failedTitle": "Por qué falló",
+      "reasons": {
+        "authorization_invalid": "El escaneo ya no estaba autorizado cuando debía comenzar.",
+        "device_org_changed": "El dispositivo se movió a otra organización antes de que comenzara el escaneo.",
+        "requester_authority_revoked": "La persona responsable de este escaneo ya no tiene permiso para ejecutarlo.",
+        "requester_out_of_scope": "La persona responsable de este escaneo ya no tiene acceso a este dispositivo.",
+        "queue_expired": "El escaneo esperó demasiado para comenzar y se abandonó. Inicie un nuevo escaneo.",
+        "device": "El dispositivo informó que el escaneo falló, pero no el motivo.",
+        "none": "No se registró ningún motivo."
+      },
+      "foundTitle": "Encontrados primero por este escaneo",
+      "nothing": "Este escaneo no encontró datos confidenciales.",
+      "nothingNew": "Este escaneo no encontró nada nuevo.",
+      "alreadyKnown": "El escaneo detectó {{matched}} hallazgos, de los cuales {{listed}} eran nuevos. Los demás pertenecen al escaneo anterior que los encontró primero.",
+      "showAll_one": "Mostrar el hallazgo",
+      "showAll_other": "Mostrar los {{count}} hallazgos"
     },
     "newest": "Se muestran los {{shown}} escaneos más recientes. Los anteriores no aparecen en la lista.",
     "empty": "Aún no hay escaneos. Cree un nuevo escaneo para comenzar."

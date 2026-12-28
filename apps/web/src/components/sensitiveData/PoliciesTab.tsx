@@ -262,14 +262,7 @@ export default function PoliciesTab() {
             {t('sensitiveDataPoliciesTab.heading', { defaultValue: 'Scan Policies' })}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {t('sensitiveDataPoliciesTab.descriptionPrefix', {
-              defaultValue: 'Manage sensitive data scan policies. For hierarchical assignment, use',
-            })}{' '}
-            <a href="/configuration-policies" className="text-primary underline underline-offset-2">
-              {t('sensitiveDataPoliciesTab.configurationPoliciesLink', {
-                defaultValue: 'Configuration Policies',
-              })}
-            </a>.
+            {t('sensitiveDataPoliciesTab.description')}
           </p>
         </div>
         <button

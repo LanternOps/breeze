@@ -1670,14 +1670,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Impossibile recuperare i rilevamenti",
-      "updateFinding": "Impossibile aggiornare il rilevamento",
-      "actionFailed": "Azione fallita"
+      "updateFinding": "Impossibile aggiornare il rilevamento"
     },
     "filters": {
       "allTypes": "Tutti i tipi",
       "allRisks": "Tutti i rischi",
       "allStatuses": "Tutti gli stati",
-      "searchPlaceholder": "Cerca percorsi file..."
+      "searchPage": "Cerca nei percorsi dei file di questa pagina",
+      "ofScan": "Solo i rilevamenti trovati per primi dalla scansione {{scan}}",
+      "allScans": "Mostra i rilevamenti di tutte le scansioni"
     },
     "actions": {
       "remediateSelected": "Esegui remediation ({{count}})",
@@ -1722,11 +1723,8 @@
     "errors": {
       "fetchPolicies": "Impossibile recuperare i criteri",
       "savePolicy": "Impossibile salvare il criterio",
-      "saveFailed": "Salvataggio fallito",
       "deletePolicy": "Impossibile eliminare il criterio",
-      "deleteFailed": "Eliminazione fallita",
-      "updatePolicy": "Impossibile aggiornare il criterio",
-      "updateFailed": "Aggiornamento fallito"
+      "updatePolicy": "Impossibile aggiornare il criterio"
     },
     "toasts": {
       "policyUpdated": "Criterio aggiornato",
@@ -1736,8 +1734,7 @@
       "policyDeleted": "Criterio \"{{name}}\" eliminato"
     },
     "heading": "Criteri di scansione",
-    "descriptionPrefix": "Gestisci i criteri di scansione dei dati sensibili. Per l'assegnazione gerarchica, usa",
-    "configurationPoliciesLink": "Criteri di configurazione",
+    "description": "Le scansioni pianificate vengono eseguite solo dai criteri di questa pagina. Le impostazioni sui dati sensibili di un criterio di configurazione non avviano alcuna scansione.",
     "actions": {
       "newPolicy": "Nuovo criterio",
       "saving": "Salvataggio...",
@@ -1811,7 +1808,8 @@
       "afterCount": "Questa azione può modificare o rimuovere file sui dispositivi di destinazione."
     },
     "secondApproval": {
-      "notice": "L'eliminazione sicura richiede un secondo token di approvazione.",
+      "notice": "L’eliminazione sicura può richiedere un secondo token di approvazione.",
+      "source": "Breeze non rilascia questo token. Chiedilo alla persona che gestisce il tuo server Breeze: lo imposta e decide se è obbligatorio. Se è obbligatorio e manca o è errato, non viene eliminato nulla.",
       "approvalToken": "Token di approvazione",
       "placeholder": "Inserisci secondo token di approvazione"
     },
@@ -1842,6 +1840,29 @@
       "findings": "Rilevamenti",
       "started": "Avviata",
       "duration": "Durata"
+    },
+    "detail": {
+      "title": "Scansione {{scan}}",
+      "open": "Apri la scansione {{scan}}",
+      "loadFailed": "Impossibile aprire la scansione",
+      "finished": "Terminata",
+      "unfinished": "La scansione non è terminata. I rilevamenti compariranno qui al completamento.",
+      "failedTitle": "Perché non è riuscita",
+      "reasons": {
+        "authorization_invalid": "La scansione non era più autorizzata quando doveva iniziare.",
+        "device_org_changed": "Il dispositivo è stato spostato in un’altra organizzazione prima dell’inizio della scansione.",
+        "requester_authority_revoked": "La persona all’origine di questa scansione non ha più l’autorizzazione per eseguirla.",
+        "requester_out_of_scope": "La persona all’origine di questa scansione non ha più accesso a questo dispositivo.",
+        "queue_expired": "La scansione ha atteso troppo a lungo prima di iniziare ed è stata abbandonata. Avvia una nuova scansione.",
+        "device": "Il dispositivo ha segnalato che la scansione non è riuscita, ma non il motivo.",
+        "none": "Non è stato registrato alcun motivo."
+      },
+      "foundTitle": "Trovati per primi da questa scansione",
+      "nothing": "Questa scansione non ha trovato dati sensibili.",
+      "nothingNew": "Questa scansione non ha trovato nulla di nuovo.",
+      "alreadyKnown": "La scansione ha rilevato {{matched}} rilevamenti, di cui {{listed}} nuovi. Gli altri appartengono alla scansione precedente che li ha trovati per prima.",
+      "showAll_one": "Mostra il rilevamento",
+      "showAll_other": "Mostra tutti i {{count}} rilevamenti"
     },
     "newest": "Sono mostrate le {{shown}} scansioni più recenti. Quelle precedenti non sono in elenco.",
     "empty": "Nessuna scansione ancora. Crea una nuova scansione per iniziare."

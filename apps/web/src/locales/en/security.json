@@ -1670,14 +1670,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Failed to fetch findings",
-      "updateFinding": "Failed to update finding",
-      "actionFailed": "Action failed"
+      "updateFinding": "Failed to update finding"
     },
     "filters": {
       "allTypes": "All Types",
       "allRisks": "All Risks",
       "allStatuses": "All Statuses",
-      "searchPlaceholder": "Search file paths..."
+      "searchPage": "Search the file paths on this page",
+      "ofScan": "Only findings that scan {{scan}} found first",
+      "allScans": "Show the findings of all scans"
     },
     "actions": {
       "remediateSelected": "Remediate ({{count}})",
@@ -1722,11 +1723,8 @@
     "errors": {
       "fetchPolicies": "Failed to fetch policies",
       "savePolicy": "Failed to save policy",
-      "saveFailed": "Save failed",
       "deletePolicy": "Failed to delete policy",
-      "deleteFailed": "Delete failed",
-      "updatePolicy": "Failed to update policy",
-      "updateFailed": "Update failed"
+      "updatePolicy": "Failed to update policy"
     },
     "toasts": {
       "policyUpdated": "Policy updated",
@@ -1736,8 +1734,7 @@
       "policyDeleted": "Policy \"{{name}}\" deleted"
     },
     "heading": "Scan Policies",
-    "descriptionPrefix": "Manage sensitive data scan policies. For hierarchical assignment, use",
-    "configurationPoliciesLink": "Configuration Policies",
+    "description": "Scheduled scans run only from the policies on this page. The sensitive data settings of a configuration policy start no scan.",
     "actions": {
       "newPolicy": "New Policy",
       "saving": "Saving...",
@@ -1811,7 +1808,8 @@
       "afterCount": "This action may modify or remove files on target devices."
     },
     "secondApproval": {
-      "notice": "Secure delete requires a second approval token.",
+      "notice": "Secure delete can require a second approval token.",
+      "source": "Breeze does not issue this token. Ask the person who runs your Breeze server: they set it, and they decide whether it is required. If it is required, nothing is deleted when it is missing or wrong.",
       "approvalToken": "Approval Token",
       "placeholder": "Enter second approval token"
     },
@@ -1842,6 +1840,29 @@
       "findings": "Findings",
       "started": "Started",
       "duration": "Duration"
+    },
+    "detail": {
+      "title": "Scan {{scan}}",
+      "open": "Open scan {{scan}}",
+      "loadFailed": "The scan could not be opened",
+      "finished": "Finished",
+      "unfinished": "The scan has not finished. Its findings appear here when it completes.",
+      "failedTitle": "Why it failed",
+      "reasons": {
+        "authorization_invalid": "The scan was no longer authorized when it was due to start.",
+        "device_org_changed": "The device moved to another organization before the scan started.",
+        "requester_authority_revoked": "The person behind this scan no longer has permission to run it.",
+        "requester_out_of_scope": "The person behind this scan no longer has access to this device.",
+        "queue_expired": "The scan waited too long to start and was given up. Start a new scan.",
+        "device": "The device reported that the scan failed, but not why.",
+        "none": "No reason was recorded."
+      },
+      "foundTitle": "Found first by this scan",
+      "nothing": "This scan found no sensitive data.",
+      "nothingNew": "This scan found nothing new.",
+      "alreadyKnown": "The scan matched {{matched}} findings and {{listed}} of them were new. The others belong to the earlier scan that found them first.",
+      "showAll_one": "Show the finding",
+      "showAll_other": "Show all {{count}} findings"
     },
     "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
     "empty": "No scans yet. Create a new scan to get started."

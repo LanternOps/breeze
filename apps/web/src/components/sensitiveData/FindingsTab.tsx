@@ -13,10 +13,16 @@ import {
   DATA_TYPE_COLORS,
   STATUS_COLORS,
 } from './constants';
-import { EntityLink } from '../shared/EntityLink';
+import { FilterSelect } from '../shared/FilterSelect';
+import { RowDevice } from '../security/RowDevice';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
+import { useDeviceFacts } from '../incidents/useDeviceNames';
+import { useDeviceConnect } from '../remote/useDeviceConnect';
+import { readChoice, readId, useHashParams } from '@/lib/useHashParams';
 import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
 import FindingsEmpty from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
+import { SENSITIVE_TABS, shortScanId } from './sensitiveDataView';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatPercent } from '@/lib/i18n/format';
@@ -25,6 +31,7 @@ import { useListPaging } from '../security/useListPaging';
 
 type Finding = {
   id: string;
+  orgId?: string;
   deviceId: string;
   deviceName: string;
   filePath: string;
@@ -45,6 +52,7 @@ type Pagination = {
 };
 
 const PAGE_SIZE = 25;
+const DATA_TYPES = DETECTION_CLASSES.map((c) => c.value);
 const NO_FINDINGS: Finding[] = [];
 
 interface FindingsPage { rows: Finding[]; pagination: Pagination }
@@ -55,10 +63,16 @@ export default function FindingsTab() {
   // Why the last change was refused; a failed read is said in the list's place.
   const [error, setError] = useState<string>();
 
-  // Filters
-  const [dataType, setDataType] = useState('');
-  const [risk, setRisk] = useState('');
-  const [status, setStatus] = useState('');
+  const showOrg = useShowRowOrganization();
+  const connect = useDeviceConnect();
+
+  // The filters are in the address: `#findings&risk=critical&scan=<id>`. The search is not
+  // one of them: it looks only through the page on screen.
+  const [params, setParams] = useHashParams(SENSITIVE_TABS);
+  const dataType = readChoice(params, 'type', DATA_TYPES) ?? '';
+  const risk = readChoice(params, 'risk', RISK_LEVELS) ?? '';
+  const status = readChoice(params, 'status', FINDING_STATUSES) ?? '';
+  const scanId = readId(params, 'scan') ?? '';
   const [search, setSearch] = useState('');
 
   // Remediation
@@ -69,6 +83,7 @@ export default function FindingsTab() {
   if (dataType) filters.set('dataType', dataType);
   if (risk) filters.set('risk', risk);
   if (status) filters.set('status', status);
+  if (scanId) filters.set('scanId', scanId);
   const filterKey = filters.toString();
   // Another filter is another list, and it starts at page 1.
   const [pageOf, setPageOf] = useState({ filterKey, page: 1 });
@@ -76,7 +91,7 @@ export default function FindingsTab() {
   const goToPage = (next: number) => setPageOf({ filterKey, page: next });
   const listUrl = `/sensitive-data/report?${new URLSearchParams([['page', String(page)], ['limit', String(PAGE_SIZE)], ...filters])}`;
   const answer = useRead<FindingsPage>(
-    listUrl,
+    params && listUrl,
     async (url, signal) => {
       const json = await readBody<{ data?: Finding[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
       return { rows: rowsIn(json.data), pagination: json.pagination ?? { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 } };
@@ -92,6 +107,7 @@ export default function FindingsTab() {
   });
   const findings = read.data?.rows ?? NO_FINDINGS;
   const pagination = read.data?.pagination ?? null;
+  const factsOf = useDeviceFacts(findings.map((f) => f.deviceId), null, read.data, true);
 
   // Ticks never outlive the list they were set on, nor a finding that has left it.
   useEffect(() => {
@@ -187,27 +203,26 @@ export default function FindingsTab() {
     <div className="space-y-4">
       {/* Filters */}
       <div className="flex flex-wrap gap-3">
-        <select value={dataType} onChange={(e) => setDataType(e.target.value)} className="h-9 rounded-md border bg-background px-3 text-sm">
+        <FilterSelect label={t('sensitiveDataFindingsTab.table.type')} value={dataType} onChange={(e) => setParams({ type: e.target.value || null })} className="h-9">
           <option value="">{t('sensitiveDataFindingsTab.filters.allTypes', { defaultValue: 'All Types' })}</option>
           {DETECTION_CLASSES.map((c) => <option key={c.value} value={c.value}>{dataTypeLabel(c.value)}</option>)}
-        </select>
-        <select value={risk} onChange={(e) => setRisk(e.target.value)} className="h-9 rounded-md border bg-background px-3 text-sm">
+        </FilterSelect>
+        <FilterSelect label={t('sensitiveDataFindingsTab.table.risk')} value={risk} onChange={(e) => setParams({ risk: e.target.value || null })} className="h-9">
           <option value="">{t('sensitiveDataFindingsTab.filters.allRisks', { defaultValue: 'All Risks' })}</option>
           {RISK_LEVELS.map((r) => <option key={r} value={r}>{riskLabel(r)}</option>)}
-        </select>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 rounded-md border bg-background px-3 text-sm">
+        </FilterSelect>
+        <FilterSelect label={t('sensitiveDataFindingsTab.table.status')} value={status} onChange={(e) => setParams({ status: e.target.value || null })} className="h-9">
           <option value="">{t('sensitiveDataFindingsTab.filters.allStatuses', { defaultValue: 'All Statuses' })}</option>
           {FINDING_STATUSES.map((s) => <option key={s} value={s}>{findingStatusLabel(s)}</option>)}
-        </select>
+        </FilterSelect>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('sensitiveDataFindingsTab.filters.searchPlaceholder', {
-              defaultValue: 'Search file paths...',
-            })}
-            className="h-9 rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            placeholder={t('sensitiveDataFindingsTab.filters.searchPage')}
+            aria-label={t('sensitiveDataFindingsTab.filters.searchPage')}
+            className="h-9 w-72 max-w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
         {selectedIds.size > 0 && (
@@ -223,6 +238,15 @@ export default function FindingsTab() {
           </button>
         )}
       </div>
+
+      {scanId && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span className="text-muted-foreground">{t('sensitiveDataFindingsTab.filters.ofScan', { scan: shortScanId(scanId) })}</span>
+          <button type="button" onClick={() => setParams({ scan: null })} className="font-medium text-primary hover:underline">
+            {t('sensitiveDataFindingsTab.filters.allScans')}
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
@@ -240,9 +264,7 @@ export default function FindingsTab() {
           <FindingsEmpty
             filtered={filterKey !== ''}
             onClearFilters={() => {
-              setDataType('');
-              setRisk('');
-              setStatus('');
+              setParams({ type: null, risk: null, status: null, scan: null });
               setSearch('');
             }}
           />
@@ -265,15 +287,16 @@ export default function FindingsTab() {
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.risk', { defaultValue: 'Risk' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.confidence', { defaultValue: 'Confidence' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.status', { defaultValue: 'Status' })}</th>
+              {showOrg && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.device', { defaultValue: 'Device' })}</th>
               <th className="px-4 py-3">{t('sensitiveDataFindingsTab.table.lastSeen')}</th>
-              <th className="px-4 py-3 text-right">{t('sensitiveDataFindingsTab.table.actions', { defaultValue: 'Actions' })}</th>
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('sensitiveDataFindingsTab.table.actions', { defaultValue: 'Actions' })}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {visibleFindings.length === 0 && (
               <tr>
-                <td colSpan={10} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={showOrg ? 11 : 10} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {t('sensitiveDataFindingsTab.empty.noSearchMatches', {
                         defaultValue: 'No findings on this page match your search.',
                   })}
@@ -310,13 +333,19 @@ export default function FindingsTab() {
                       {findingStatusLabel(f.status)}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground">
-                    <EntityLink kind="device" id={f.deviceId} name={f.deviceName || f.deviceId.slice(0, 8)} tone="muted" />
+                  {showOrg && <td className="px-4 py-3 text-xs"><RowOrganization orgId={f.orgId} /></td>}
+                  <td className="px-4 py-3 text-xs">
+                    <RowDevice
+                      deviceId={f.deviceId}
+                      name={f.deviceName || f.deviceId.slice(0, 8)}
+                      facts={factsOf(f.deviceId)}
+                      onConnect={connect.open}
+                    />
                   </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">
                     {f.lastSeenAt ? formatDate(f.lastSeenAt) : <MissingValue reason="unknown" />}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="sticky right-0 bg-card px-4 py-3">
                     <div className="flex justify-end gap-1">
                       {f.status === 'open' && (
                         <>
@@ -402,6 +431,7 @@ export default function FindingsTab() {
       </div>
       )}
 
+      {connect.dialog}
       {showRemediation && (
         <RemediationModal
           findingIds={Array.from(selectedIds)}

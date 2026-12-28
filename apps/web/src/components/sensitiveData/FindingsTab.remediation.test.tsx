@@ -4,13 +4,18 @@
  */
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 
 import FindingsTab from './FindingsTab';
 import { fetchWithAuth } from '../../stores/auth';
 
+afterEach(() => { window.location.hash = ''; });
 const fetchMock = vi.mocked(fetchWithAuth);
 const finding = (id: string) => ({
   id, deviceId: 'dev-1', deviceName: 'pc', filePath: `/tmp/${id}.txt`, dataType: 'credential', patternId: 'p', risk: 'high',
