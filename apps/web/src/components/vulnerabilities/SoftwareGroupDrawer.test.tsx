@@ -207,7 +207,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     expect(screen.getByTestId('vuln-bulk-consequence')).toHaveTextContent('on 2 devices (3 findings)');
     expect(screen.getByTestId('vuln-bulk-selection')).toHaveTextContent('WS-01, WS-03');
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
-    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1', 'dv-3', 'dv-4']));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1', 'dv-3', 'dv-4'], undefined, ['dev-1', 'dev-3']));
   });
 
   it('deselecting a device removes its findings from the action', async () => {
@@ -216,7 +216,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     fireEvent.click(await screen.findByTestId('vuln-device-check-dev-1'));
     fireEvent.click(screen.getByTestId('vuln-action-remediate'));
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
-    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-4']));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-4'], undefined, ['dev-3']));
   });
 
   it('remediate confirmation can be cancelled without firing the mutation', async () => {

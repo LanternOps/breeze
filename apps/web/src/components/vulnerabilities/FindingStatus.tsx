@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { formatDate } from '@/lib/dateTimeFormat';
 
 /**
  * Status text for a finding row in the drawers. Accepted findings say *until
@@ -11,7 +12,7 @@ export function FindingStatus({ status, acceptedUntil }: { status: string; accep
   if (status === 'accepted' && acceptedUntil) {
     return (
       <span className="whitespace-nowrap text-xs text-muted-foreground">
-        {t('findingStatus.acceptedUntil', { date: new Date(acceptedUntil).toLocaleDateString() })}
+        {t('findingStatus.acceptedUntil', { date: formatDate(acceptedUntil) })}
       </span>
     );
   }

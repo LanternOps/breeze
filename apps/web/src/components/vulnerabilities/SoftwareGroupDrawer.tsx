@@ -567,7 +567,7 @@ export function SoftwareGroupDrawer({
           onSubmit={(payload) => {
             setModalError(null);
             if (modal === 'remediate') {
-              void runBulk('remediate', () => remediateVuln(selectedIds), t('softwareGroupDrawer.errors.scheduleRemediation'));
+              void runBulk('remediate', () => remediateVuln(selectedIds, undefined, selectedDevices.map((d) => d.deviceId)), t('softwareGroupDrawer.errors.scheduleRemediation'));
             } else if (modal === 'accept') {
               void runBulk(
                 'accept',

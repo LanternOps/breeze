@@ -3872,7 +3872,6 @@
   "vulnerabilities.cveDrawer.errors.createTicket",
   "vulnerabilities.cveDrawer.errors.scheduleRemediation",
   "vulnerabilities.cveDrawer.meta.knownExploited",
-  "vulnerabilities.cveDrawer.selection.selectAll",
   "vulnerabilities.softwareGroupDrawer.actions.acceptRisk",
   "vulnerabilities.softwareGroupDrawer.actions.createTicket",
   "vulnerabilities.softwareGroupDrawer.errors.acceptRisk",

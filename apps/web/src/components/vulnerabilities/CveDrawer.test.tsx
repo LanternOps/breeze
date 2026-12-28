@@ -105,6 +105,29 @@ describe('CveDrawer', () => {
     expect(drawer).toHaveTextContent(`Accepted until ${new Date('2026-08-01T12:00:00.000Z').toLocaleDateString()}`);
   });
 
+  it('"Select all open" ticks open findings only, so an accepted one is not acted on again', async () => {
+    vi.mocked(api.bulkAcceptVulnRisk).mockResolvedValue({ success: true, succeeded: 1, skipped: [] });
+    render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
+    const all = await screen.findByRole('checkbox', { name: 'Deselect all open findings' });
+    fireEvent.click(all);
+    expect(screen.getByTestId('vuln-cve-drawer')).toHaveTextContent('0 selected');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all open findings' }));
+    expect(screen.getByTestId('vuln-finding-check-dv-1')).toBeChecked();
+    expect(screen.getByTestId('vuln-finding-check-dv-2')).not.toBeChecked();
+    fireEvent.click(screen.getByTestId('vuln-action-accept'));
+    fireEvent.change(screen.getByTestId('vuln-bulk-text'), { target: { value: 'ok' } });
+    fireEvent.change(screen.getByTestId('vuln-bulk-until'), { target: { value: '2030-01-01' } });
+    fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
+    await waitFor(() => expect(api.bulkAcceptVulnRisk).toHaveBeenCalledWith(['dv-1'], expect.anything()));
+  });
+
+  it('offers no "Select all open" when nothing is open', async () => {
+    vi.mocked(api.fetchCveDevices).mockResolvedValue({ ...PAYLOAD, findings: [PAYLOAD.findings[1]!] });
+    render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
+    await screen.findByTestId('vuln-finding-check-dv-2');
+    expect(screen.queryByTestId('vuln-select-all')).toBeNull();
+  });
+
   it('shows Reopen only on accepted/mitigated findings and calls the API', async () => {
     vi.mocked(api.reopenVuln).mockResolvedValue(undefined as never);
     const onActionComplete = vi.fn();
@@ -140,7 +163,7 @@ describe('CveDrawer', () => {
     expect(api.remediateVuln).not.toHaveBeenCalled();
     expect(screen.getByTestId('vuln-bulk-consequence')).toHaveTextContent('on 1 device (1 finding)');
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
-    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1']));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1'], undefined, ['dev-1']));
   });
 
   it('surfaces a remediate failure inline in the confirmation modal (not just the toast)', async () => {
@@ -165,23 +188,25 @@ describe('CveDrawer', () => {
     expect(await screen.findByTestId('vuln-finding-check-dv-1')).toHaveAttribute('aria-label', 'Select finding on WS-01');
   });
 
-  it('select-all toggles between every finding and none, with indeterminate for partial selection', async () => {
+  it('select-all toggles between every open finding and none, with indeterminate for partial selection', async () => {
+    vi.mocked(api.fetchCveDevices).mockResolvedValue({
+      ...PAYLOAD,
+      findings: [...PAYLOAD.findings, { ...PAYLOAD.findings[0]!, deviceVulnerabilityId: 'dv-3', deviceId: 'dev-3', deviceName: 'WS-03' }],
+    });
     render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
     const selectAll = (await screen.findByTestId('vuln-select-all')) as HTMLInputElement;
-    // Pre-selection is open-only (dv-1 of 2) — partial, so indeterminate.
-    expect(selectAll.checked).toBe(false);
-    expect(selectAll.indeterminate).toBe(true);
-    expect(selectAll).toHaveAccessibleName('Select all findings');
-
-    fireEvent.click(selectAll); // partial → all
-    expect(screen.getByTestId('vuln-finding-check-dv-2')).toBeChecked();
+    // Pre-selection is every open finding.
     expect(selectAll.checked).toBe(true);
     expect(selectAll.indeterminate).toBe(false);
-    expect(selectAll).toHaveAccessibleName('Deselect all findings');
+
+    fireEvent.click(screen.getByTestId('vuln-finding-check-dv-3')); // all → partial
+    expect(selectAll.checked).toBe(false);
+    expect(selectAll.indeterminate).toBe(true);
+    fireEvent.click(selectAll); // partial → all open
+    expect(screen.getByTestId('vuln-finding-check-dv-3')).toBeChecked();
 
     fireEvent.click(selectAll); // all → none
     expect(screen.getByTestId('vuln-finding-check-dv-1')).not.toBeChecked();
-    expect(screen.getByTestId('vuln-finding-check-dv-2')).not.toBeChecked();
     expect(selectAll.indeterminate).toBe(false);
     expect(screen.getByTestId('vuln-action-remediate')).toBeDisabled();
   });
