@@ -3,6 +3,10 @@ import type { DeviceTimeStatusView } from './types';
 export interface FleetTimeRow {
   deviceId: string;
   hostname: string;
+  /** The name the MSP gave the device; null when it has none. */
+  displayName: string | null;
+  /** `devices.status`; a removed device is `decommissioned`. */
+  status: string;
   orgId: string;
   orgName: string;
   siteId: string | null;
