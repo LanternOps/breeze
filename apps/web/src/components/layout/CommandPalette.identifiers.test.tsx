@@ -229,6 +229,175 @@ describe('CommandPalette: devices by a part of an address', () => {
   });
 });
 
+describe('CommandPalette: rows and requests while the text changes', () => {
+  /** Answers by hand: `release(url)` answers the oldest open request for that address. */
+  function byHand() {
+    const open: Array<{ url: string; resolve: (value: unknown) => void }> = [];
+    fetchWithAuthMock.mockImplementation((url: string) => String(url).startsWith('/search?')
+      ? new Promise((resolve) => { open.push({ url: String(url), resolve }); })
+      : Promise.resolve(ok([])));
+    return async (url: string, results: unknown[] = []) => {
+      await waitFor(() => expect(open.map((r) => r.url)).toContain(url));
+      const [request] = open.splice(open.findIndex((r) => r.url === url), 1);
+      await act(async () => { request!.resolve(ok(results)); });
+    };
+  }
+  const identifierCalls = () => calls().filter((url) => url.includes('deviceFields=identifiers'));
+
+  it('asks for one address at a time, and then only for the newest text', async () => {
+    const release = byHand();
+    open();
+    search('10.1.2');
+    await release('/search?q=10.1.2');
+    for (const text of ['10.1.23', '10.1.234']) {
+      search(text);
+      await release(`/search?q=${text}`, [NAMED]);
+      // The names of the new text are there; its address waits for the running search.
+      expect(titles()).toEqual(['host-10.1.2']);
+      expect(screen.getByTestId('palette-lookup-pending')).toBeInTheDocument();
+    }
+    expect(identifierCalls()).toEqual(['/search?q=10.1.2&deviceFields=identifiers']);
+
+    await release('/search?q=10.1.2&deviceFields=identifiers', [{ ...BY_IP, title: 'old' }]);
+    expect(identifierCalls()).toEqual(['/search?q=10.1.2&deviceFields=identifiers', '/search?q=10.1.234&deviceFields=identifiers']);
+    expect(screen.queryByText('old')).toBeNull();
+    await release('/search?q=10.1.234&deviceFields=identifiers', [NAMED, BY_IP]);
+    expect(titles()).toEqual(['host-10.1.2', 'reception']);
+    expect(screen.queryByTestId('palette-lookup-pending')).toBeNull();
+  });
+
+  it('shows the names for a serial number at once while an address is still searched', async () => {
+    const release = byHand();
+    open();
+    search('10.1.2');
+    await release('/search?q=10.1.2');
+    search('C02X');
+    await release('/search?q=C02X', [NAMED]);
+    expect(titles()).toEqual(['host-10.1.2']);
+    await release('/search?q=10.1.2&deviceFields=identifiers');
+    await release('/search?q=C02X&deviceFields=identifiers', [NAMED, BY_IP]);
+    expect(titles()).toEqual(['host-10.1.2', 'reception']);
+  });
+
+  it('starts no search that waited for a text that is no longer there', async () => {
+    const release = byHand();
+    open();
+    search('10.1.2');
+    await release('/search?q=10.1.2');
+    search('10.1.23');
+    await release('/search?q=10.1.23');
+    search('pc');
+    await release('/search?q=10.1.2&deviceFields=identifiers');
+    await release('/search?q=pc');
+    expect(identifierCalls()).toHaveLength(1);
+  });
+
+  it('Enter right after a change opens no device of the former text, also when its answer comes then', async () => {
+    const release = byHand();
+    open();
+    search('10.1.2');
+    await release('/search?q=10.1.2', [NAMED]);
+    expect(titles()).toEqual(['host-10.1.2']);
+
+    search('zzqq');
+    // Before the pause in typing is over: nothing was asked for the new text yet.
+    expect(calls()).toHaveLength(2);
+    expect(titles()).toEqual([]);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await release('/search?q=10.1.2&deviceFields=identifiers', [BY_IP]);
+    expect(calls()).toHaveLength(2);
+    expect(titles()).toEqual([]);
+    expect(screen.queryByText(/no results found/i)).toBeNull();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.keyDown(window, { code: 'Digit1', key: '1', altKey: true });
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('a change of the organization takes the rows of the former one away at once', async () => {
+    const release = byHand();
+    open();
+    search('zzqq');
+    await release('/search?q=zzqq&deviceFields=identifiers', [NAMED]);
+    expect(titles()).toEqual(['host-10.1.2']);
+    act(() => { useOrgStore.setState({ currentOrgId: ORG_A }); });
+    expect(titles()).toEqual([]);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('shows the results again when the text goes back to what it was', async () => {
+    const release = byHand();
+    open();
+    search('10.1');
+    await release('/search?q=10.1', [NAMED]);
+    search('10.12');
+    search('10.1');
+    await release('/search?q=10.1', [NAMED]);
+    expect(titles()).toEqual(['host-10.1.2']);
+  });
+});
+
+describe('CommandPalette: an answer without one of its parts', () => {
+  const partly = (results: unknown[], incomplete: string[]) => ({ ok: true, status: 200, json: async () => ({ results, incomplete }) });
+  const IDENTIFIERS = 'Serial numbers and addresses could not be searched.';
+  const FLOWS = 'Flows could not be searched.';
+
+  it.each([
+    [['identifiers'], IDENTIFIERS],
+    [['flows'], FLOWS],
+    [['identifiers', 'flows'], `${IDENTIFIERS} ${FLOWS}`],
+  ])('keeps the names and says in one line that %j are missing', async (incomplete, line) => {
+    setUser('devices', 'automations');
+    setFlows(true);
+    answer(() => partly([], []), () => partly([NAMED], incomplete));
+    open();
+    search('zzqq');
+    expect(await screen.findByRole('alert')).toHaveTextContent(new RegExp(`^${line.replaceAll('.', '\\.')}$`));
+    expect(titles()).toEqual(['host-10.1.2']);
+  });
+
+  it('does not say "no results" when a part is missing', async () => {
+    answer(() => partly([], []), () => partly([], ['identifiers']));
+    open();
+    search('zzqq');
+    await screen.findByText(IDENTIFIERS);
+    expect(screen.queryByText(/no results found/i)).toBeNull();
+  });
+
+  it('says so for a part of an address too', async () => {
+    answer(() => ok([NAMED]), () => partly([NAMED], ['identifiers']));
+    open();
+    search('10.1.2');
+    await screen.findByText(IDENTIFIERS);
+    expect(titles()).toEqual(['host-10.1.2']);
+  });
+});
+
+describe('CommandPalette: the marked row stays in view', () => {
+  it('scrolls to the row that the arrow keys mark, not to the one under the pointer', async () => {
+    const scrolled: Array<string | null | undefined> = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.querySelector('[data-testid="palette-item-title"]')?.textContent);
+    };
+    try {
+      answer(() => ok([]), () => ok([NAMED, SCRIPT]));
+      open();
+      search('zzqq');
+      await screen.findByText('Ping 10.1.2');
+      await waitFor(() => expect(rowOf('host-10.1.2')).toHaveClass('bg-primary'));
+      expect(scrolled).toEqual([]);
+      fireEvent.keyDown(window, { key: 'ArrowDown' });
+      expect(scrolled).toEqual(['Ping 10.1.2']);
+      fireEvent.mouseMove(rowOf('host-10.1.2'));
+      expect(scrolled).toHaveLength(1);
+      fireEvent.keyDown(window, { key: 'Enter' });
+      expect(navigateTo).toHaveBeenCalledWith('/devices/dev-1');
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+});
+
 describe('CommandPalette: an older API that does not know the parameters', () => {
   it.each(['srv-02', '10.1.2'])('shows for %s what it shows today', async (text) => {
     setUser('devices', 'automations');
@@ -261,6 +430,23 @@ describe('CommandPalette: flows as results', () => {
     expect(section).toHaveTextContent('Paused');
     fireEvent.click(within(section).getByText('Nightly cleanup'));
     expect(navigateTo).toHaveBeenCalledWith('/flows/flow-1');
+  });
+
+  it('marks a flow for all organizations also when the search is narrowed to one', async () => {
+    setUser('devices', 'automations');
+    setFlows(true);
+    useOrgStore.setState({
+      currentOrgId: ORG_A,
+      organizations: [{ id: ORG_A, name: 'Acme' }, { id: 'org-b', name: 'Vega' }] as Organization[],
+    });
+    const own = { ...FLOW, id: 'flow-2', title: 'Nightly own', orgId: ORG_A, orgName: 'Acme' };
+    answer(() => ok([FLOW, own]), () => ok([FLOW, own]));
+    open();
+    fireEvent.click(screen.getByTestId('palette-this-customer-only'));
+    search('nightly');
+    await screen.findByText('Nightly cleanup');
+    expect(within(rowOf('Nightly cleanup')).getByTestId('palette-item-org')).toHaveTextContent('Partner-wide');
+    expect(within(rowOf('Nightly own')).queryByTestId('palette-item-org')).toBeNull();
   });
 
   it('does not ask for flows again with the second request for a part of an address', async () => {

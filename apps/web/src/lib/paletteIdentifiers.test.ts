@@ -15,7 +15,7 @@ describe('identifierLookup', () => {
     expect(identifierLookup(` ${text} `)).toBe('at-once');
   });
 
-  it.each(['10.1.2', '10.1.', '.4.17', '1a:2b', '00:1a:2b', '00-1a-2b', '001a.2b3c', '001a2b', 'fe80::1c', '::1c'])(
+  it.each(['10.1.2', '10.1.', '.4.17', '1a:2b', '00:1a:2b', '00-1a-2b', '001a.2b3c', '001a2b', 'fe80::1c', '::1c', '2001:abcd:1234', '00.1a.2b', '10.11.12'])(
     'asks after the names for %s: a part of an address',
     (text) => {
       expect(identifierLookup(text)).toBe('after-names');

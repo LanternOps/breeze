@@ -896,6 +896,7 @@
       "noResults": "Keine Ergebnisse gefunden. Versuchen Sie eine andere Suchanfrage.",
       "searchingIdentifiers": "Seriennummern und Adressen werden durchsucht…",
       "identifiersFailed": "Seriennummern und Adressen konnten nicht durchsucht werden.",
+      "flowsFailed": "Abläufe konnten nicht durchsucht werden.",
       "navigationHint": "Mit den Pfeiltasten navigieren, mit Enter öffnen",
       "closeHint": "Mit Esc schließen",
       "sections": {

@@ -896,6 +896,7 @@
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
       "searchingIdentifiers": "Recherche dans les numéros de série et les adresses…",
       "identifiersFailed": "La recherche dans les numéros de série et les adresses a échoué.",
+      "flowsFailed": "La recherche dans les flux a échoué.",
       "navigationHint": "Utilisez des flèches pour naviguer, Entrée pour ouvrir",
       "closeHint": "Esc à la fin",
       "sections": {

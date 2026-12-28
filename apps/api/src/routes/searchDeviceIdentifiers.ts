@@ -1,4 +1,4 @@
-import { and, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { and, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { deviceHardware, deviceNetwork, devices } from '../db/schema';
 import { escapeLike } from '../utils/sql';
@@ -27,14 +27,16 @@ const IPV4_PART = /^\d{0,3}(\.\d{0,3}){1,3}$/;
 /** All four numbers begun: the address can only begin with it (`10.1.2.3`, `10.1.2.30`). */
 const IPV4_FROM_START = /^\d{1,3}(\.\d{1,3}){3}$/;
 const WHOLE_MAC_DIGITS = 12;
-const IPV6_PART = /^[0-9a-f:]*:[0-9a-f:.]*$/;
+/** Groups of at most four digits; the last one can be an IPv4 address (`::ffff:10.1.2.3`). */
+const IPV6_PART = /^([0-9a-f]{0,4}:)+([0-9a-f]{0,4}|[0-9.]*)$/;
+/** Six pairs with colons: nearly always a MAC, so an IPv6 address is only looked for that begins with it. */
+const MAC_PAIRS = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
 const HEX = /^[0-9a-f]+$/;
 
 /**
  * Digits in groups of two, four or six with one separator between them
  * (`00:1a:2b`, `001a.2b3c`, `001a2b-3c4d5e`), or without any. The first and the
- * last group may be cut short. Pairs with dots are an IPv4 address unless they
- * make a whole MAC.
+ * last group may be cut short. Four whole numbers with dots are an IPv4 address.
  */
 function parseMac(text: string): MacDigits | undefined {
   const digits = text.replace(/[:\-. ]/g, '');
@@ -48,22 +50,20 @@ function parseMac(text: string): MacDigits | undefined {
   if (![2, 4, 6].includes(size)) return undefined;
   if (!groups.every((group) => /^[0-9a-f]*$/.test(group))) return undefined;
   if (groups.slice(1, -1).some((group) => group.length !== size)) return undefined;
-  if (separator === '.' && size === 2 && digits.length !== WHOLE_MAC_DIGITS) return undefined;
+  if (IPV4_FROM_START.test(text)) return undefined;
   return { digits, offset: groups[0]!.length % 2 === 1 ? 1 : 0 };
 }
 
 const isWholeMac = (mac: MacDigits) => mac.offset === 0 && mac.digits.length === WHOLE_MAC_DIGITS;
 
-/** Which identifiers the typed text can be, or null when it can be none. */
+/** Which identifiers the typed text can be, or null when it can be none. Text that can be a MAC and an IP address is both. */
 export function parseDeviceIdentifiers(q: string): ParsedDeviceIdentifiers | null {
   const text = q.trim().toLowerCase();
   const parsed: ParsedDeviceIdentifiers = {};
   if (text.length >= MIN_SERIAL_LENGTH) parsed.serial = q.trim();
   const mac = parseMac(text);
   if (mac) parsed.mac = mac;
-  // A whole MAC is not also a piece of an IPv6 address; a part of one can be.
-  const wholeMac = mac !== undefined && isWholeMac(mac);
-  if (!wholeMac && text.length >= MIN_ADDRESS_LENGTH && /[0-9a-f]/.test(text) && (IPV4_PART.test(text) || IPV6_PART.test(text))) {
+  if (text.length >= MIN_ADDRESS_LENGTH && /[0-9a-f]/.test(text) && (IPV4_PART.test(text) || IPV6_PART.test(text))) {
     parsed.ip = text;
   }
   return Object.keys(parsed).length > 0 ? parsed : null;
@@ -98,8 +98,13 @@ export function deviceIdentifierHits(
 ): SQL {
   const parts: SQL[] = [];
   const { serial, mac, ip } = identifiers;
-  const holdsIp = (column: PgColumn, text: string) =>
-    IPV4_FROM_START.test(text) ? sql`${column} ^@ ${text}` : sql`${column} ILIKE ${`%${escapeLike(text)}%`}`;
+  // The address can only begin with the text: a quick look at each row, as for a whole MAC.
+  const ipBeginning = (column: PgColumn, text: string): SQL | undefined => {
+    if (IPV4_FROM_START.test(text)) return sql`${column} ^@ ${text}`;
+    return MAC_PAIRS.test(text) ? beginsWithOneOf(column, beginningsInEitherCase(text, 3)) : undefined;
+  };
+  const holdsIp = (column: PgColumn, text: string): SQL =>
+    sql`${column} ILIKE ${`${ipBeginning(column, text) ? '' : '%'}${escapeLike(text)}%`}`;
   if (serial) {
     const stored = sql`upper(btrim(${deviceHardware.serialNumber}))`;
     // Some firmware puts a space in front of the number.
@@ -118,9 +123,10 @@ export function deviceIdentifierHits(
       ? sql`coalesce(${storedMac} ~ ${`^${mac.offset ? '.' : ''}(..)*${mac.digits}`}, false)`
       : sql`false`;
     const ipMatches = ip ? sql`coalesce(${holdsIp(deviceNetwork.ipAddress, ip)}, false)` : sql`false`;
-    let beginning: SQL | undefined;
-    if (mac && isWholeMac(mac)) beginning = beginsWithOneOf(deviceNetwork.macAddress, beginningsInEitherCase(mac.digits, 2));
-    else if (ip && IPV4_FROM_START.test(ip)) beginning = holdsIp(deviceNetwork.ipAddress, ip);
+    const macBeginning = mac && isWholeMac(mac) ? beginsWithOneOf(deviceNetwork.macAddress, beginningsInEitherCase(mac.digits, 2)) : undefined;
+    const addressBeginning = ip ? ipBeginning(deviceNetwork.ipAddress, ip) : undefined;
+    // Only when it holds for everything that is searched.
+    const beginning = (!mac || macBeginning) && (!ip || addressBeginning) ? or(macBeginning, addressBeginning) : undefined;
     const macWhole = mac && mac.offset === 0 ? sql`${storedMac} = ${mac.digits}` : sql`false`;
     const ipWhole = ip ? sql`lower(${deviceNetwork.ipAddress}) = ${ip}` : sql`false`;
     parts.push(sql`SELECT ${deviceNetwork.deviceId} AS device_id,
@@ -135,28 +141,12 @@ export function deviceIdentifierHits(
     // The address the agent last called from, as in the search of the Devices list.
     parts.push(sql`SELECT ${devices.id}, 'ipAddress', 4, ${devices.lastSeenIp}, lower(${devices.lastSeenIp}) = ${ip}
       FROM ${devices}
-      WHERE ${and(orgCondition(devices.orgId), holdsIp(devices.lastSeenIp, ip))}`);
+      WHERE ${and(orgCondition(devices.orgId), ipBeginning(devices.lastSeenIp, ip), holdsIp(devices.lastSeenIp, ip))}`);
   }
   return sql`(SELECT DISTINCT ON (found.device_id) found.*
     FROM (${sql.join(parts, sql` UNION ALL `)}) AS found (device_id, field, place, value, whole)
     ORDER BY found.device_id, found.whole DESC, found.place, found.value) AS hit`;
 }
 
-/** Rank of an identifier match on the scale of the names (0 exact, 1 beginning, 2 part): whole, or after every name. */
-export const deviceIdentifierRank = sql<number>`CASE WHEN hit.whole THEN 0 ELSE 3 END`;
-
-type Ranked = { id: string; preferred: number; rank: number; match?: DeviceMatch };
-
-/**
- * One list from the devices found by name and those found by an identifier,
- * each already in its own order and cut at `limit`. A device found both ways
- * keeps its better place; equal places put the name first. `beside` holds the
- * devices found by an identifier that did not fit: many similar names must not
- * hide the device whose address was typed.
- */
-export function mergeDeviceMatches<T extends Ranked>(byName: T[], byIdentifier: T[], limit: number): { rows: T[]; beside: T[] } {
-  const ordered = [...byName, ...byIdentifier].sort((a, b) => a.preferred - b.preferred || a.rank - b.rank);
-  const seen = new Set<string>();
-  const merged = ordered.filter((row) => !seen.has(row.id) && seen.add(row.id));
-  return { rows: merged.slice(0, limit), beside: merged.slice(limit).filter((row) => row.match) };
-}
+/** A whole identifier before a part of one. */
+export const deviceIdentifierRank = sql`CASE WHEN hit.whole THEN 0 ELSE 1 END`;

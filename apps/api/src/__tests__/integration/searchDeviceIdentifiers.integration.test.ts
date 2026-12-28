@@ -126,8 +126,8 @@ describe('GET /search: devices by serial number and address', () => {
     const annex = await seed(otherSite, 'aaa', { serial: 'SN77-5', ip: '10.1.1.1', mac: '02:00:00:00:00:01' });
     await seed(foreign, 'aab', { serial: 'SN77', ip: '10.1.1.1', mac: '02:00:00:00:00:01' });
 
-    // The whole number, then the name, then the beginnings by name.
-    expect(ids(await find(client, 'sn77'))).toEqual([whole, named, annex, early, late]);
+    // The name as without the parameter, then the whole number, then the beginnings by name.
+    expect(ids(await find(client, 'sn77'))).toEqual([named, whole, annex, early, late]);
     expect(ids(await find(client, '10.1.1.1'))).toEqual([annex]);
 
     await getTestDb()
@@ -136,11 +136,10 @@ describe('GET /search: devices by serial number and address', () => {
       .where(eq(organizationUsers.userId, client.env.user.id));
     await clearPermissionCache(client.env.user.id);
 
-    expect(ids(await find(client, 'sn77'))).toEqual([whole, named, early, late]);
-    // The limit cuts names and numbers in the same order, a number that a name
-    // pushed out follows, and a second request cuts it the same way.
+    expect(ids(await find(client, 'sn77'))).toEqual([named, whole, early, late]);
+    // Names and numbers each have the limit of a category, cut the same way every time.
     const cut = ids(await find(client, 'sn77', '&deviceFields=identifiers&limit=8'));
-    expect(cut).toEqual([whole, named, early]);
+    expect(cut).toEqual([named, whole, early]);
     expect(ids(await find(client, 'sn77', '&deviceFields=identifiers&limit=8'))).toEqual(cut);
     for (const typed of ['10.1.1.1', '02-00-00-00-00-01']) expect(await find(client, typed)).toEqual([]);
     expect((await client.get(`/search?q=sn77&deviceFields=identifiers&orgId=${foreignOrg}`)).status).toBe(403);
@@ -176,6 +175,38 @@ describe('GET /search: devices by serial number and address', () => {
     const cut = '&deviceFields=identifiers&limit=8';
     expect(ids(await find(client, 'sn88', cut))).toEqual([first, second]);
     expect(ids(await find(client, 'sn88', `${cut}&preferOrgId=${orgB}`))).toEqual([preferred, first]);
+  });
+
+  it("keeps another organization's device with exactly the typed name, whatever the preferred one matches", async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const at = { orgId: client.env.organization.id, siteId: client.env.site.id };
+    const orgB = (await createOrganization({ partnerId: client.env.partner.id }))!.id;
+    const exact = await seed(at, 'sn99');
+    const preferred = await seed({ orgId: orgB, siteId: (await createSite({ orgId: orgB }))!.id }, 'omega', { serial: 'SN99-3' });
+
+    const extra = `&limit=4&preferOrgId=${orgB}`;
+    expect(ids(await find(client, 'sn99', extra))).toEqual([exact]);
+    expect(ids(await find(client, 'sn99', `${extra}&deviceFields=identifiers`))).toEqual([exact, preferred]);
+  });
+
+  it('finds an address that reads as IPv6 and as MAC in both, and a part of a MAC with dots', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const at = { orgId: client.env.organization.id, siteId: client.env.site.id };
+    const v6 = await seed(at, 'alpha', { ip: '2001:ABCD:1234::1' });
+    const mac = await seed(at, 'beta', { mac: '20:01:ab:cd:12:34' });
+    const pairs = await seed(at, 'gamma', { ip: '20:1:ab:cd:12:34:0:1', mac: '00:1a:2b:3c:4d:5e' });
+    const whole = await seed(at, 'delta', { ip: '20:01:ab:cd:12:34::7' });
+
+    const both = await find(client, '2001:abcd:1234');
+    expect(ids(both)).toEqual([mac, v6]);
+    expect(both.map((r) => r.match?.field)).toEqual(['macAddress', 'ipAddress']);
+    expect(ids(await find(client, '20:01:AB:cd:12:34'))).toEqual([mac, whole]);
+    for (const typed of ['00.1a.2b', '1A.2B.3C.4D']) expect(ids(await find(client, typed)), typed).toEqual([pairs]);
+  });
+
+  it('answers 400 for a NUL character', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    expect((await client.get('/search?q=pc%007')).status).toBe(400);
   });
 
   it('a device with several matching addresses appears once, with the whole match first', async () => {

@@ -896,6 +896,7 @@
       "noResults": "Sonuç bulunamadı. Farklı bir sorgu deneyin.",
       "searchingIdentifiers": "Seri numaraları ve adresler aranıyor…",
       "identifiersFailed": "Seri numaraları ve adresler aranamadı.",
+      "flowsFailed": "Akışlar aranamadı.",
       "navigationHint": "Gezinmek için okları kullanın, açmak için Enter'ı kullanın",
       "closeHint": "Esc kapatılacak",
       "sections": {

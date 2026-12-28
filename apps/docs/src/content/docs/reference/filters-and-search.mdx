@@ -182,9 +182,11 @@ Add `deviceFields=identifiers` to find devices by serial number and address as w
 | IP address | The whole address or a part with a dot or colon in it, such as `10.0.4.`. The addresses of the device's interfaces and the public address it last connected from are searched |
 | MAC address | The whole address or a part, with colons, dashes, dots or spaces between the digits, or with none. Type at least four digits with colons, otherwise six |
 
-A device found this way carries `match`, which says what matched, for example `{ "field": "serialNumber", "value": "C02XK1ABJG5H" }`. The other fields are `ipAddress` and `macAddress`. A whole identifier is listed with the exact names, a part of one after all matches by name. Without the parameter, or with `deviceFields=name`, only the fields in the table above are searched.
+A device found this way carries `match`, which says what matched, for example `{ "field": "serialNumber", "value": "C02XK1ABJG5H" }`. The other fields are `ipAddress` and `macAddress`. These devices come after the matches by name, a whole identifier before a part of one. A device already found by name is not repeated. Without the parameter, or with `deviceFields=name`, only the fields in the table above are searched.
 
 Add `include=flows` to find flows by name too. You get the flows you can see on the **Flows** page, which needs `automations:read`. The description is the status (`draft`, `enabled`, `paused` or `disabled`). Without the parameter, or when Flows is switched off on the server, no flows are returned.
+
+Serial numbers, addresses and flows are searched after everything else, and each has a time limit. If one of them could not be searched, the other results are still returned and `incomplete` names what is missing, for example `"incomplete": ["identifiers"]` or `["flows"]`. The field is left out when nothing is missing.
 
 By default the search covers every organization you can access. Two optional parameters change that:
 
@@ -224,7 +226,7 @@ curl "https://breeze.yourdomain.com/api/v1/search?q=workstation&limit=20" \
 ```
 
 <Aside type="tip">
-  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations, tickets and flows each get the same share on top of `limit`. With `deviceFields=identifiers`, devices found by a serial number or address that names would push out are also returned on top of `limit`.
+  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations, tickets and flows each get the same share on top of `limit`. With `deviceFields=identifiers`, so do the devices found by a serial number or address.
 </Aside>
 
 ### Command Palette and Keyboard Shortcuts
@@ -239,9 +241,11 @@ From v0.134.0, selecting an organization or a site opens its page. Under each or
 
 Ticket results appear when **Tickets** is in your navigation. Type a ticket number or a word of its subject; selecting a result opens the ticket.
 
-Type a serial number, an IP address or a MAC address to find its device; the line under the name says which one matched, such as **Serial number: C02XK1ABJG5H**. The beginning of a serial number is enough, from four characters. A part of an address works too: an IP address from its second dot (`10.1.2`), a MAC address from four digits with colons or six without. Finding a part of an address takes longer, so results by name appear first and the devices are added at the end of the list, under **Devices by address or serial number**.
+Type a serial number, an IP address or a MAC address to find its device; the line under the name says which one matched, such as **Serial number: C02XK1ABJG5H**. The beginning of a serial number is enough, from four characters. A part of an address works too: an IP address from its second dot (`10.1.2`), a MAC address from four digits with colons or six without. Text that can be a part of either, such as `00:1a:2b`, is searched as both. Finding a part of an address takes longer, so results by name appear first and the devices are added at the end of the list, under **Devices by address or serial number**.
 
-Flow results appear when **Automations** in your navigation opens Flows. Type a word of the flow's name; selecting a result opens the flow.
+Flow results appear when **Automations** in your navigation opens Flows. Type a word of the flow's name; selecting a result opens the flow. A flow for all your customers shows **Partner-wide**, also when **This customer only** is on.
+
+If serial numbers and addresses, or flows, could not be searched, the palette says so in one line under the other results.
 
 Recent devices also appear in the left menu under **Recent**, below your pinned pages; selecting the **Recent** heading hides or shows the list, and the choice is remembered. Recents are stored per user in the browser, never on the server.
 
