@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Active",
+      "consentedOff": "Consentement accordé, IA désactivée",
       "consentPending": "Consentement en attente",
       "notProvisioned": "Non provisionné"
     },
@@ -435,6 +436,8 @@
       "flag": "Impossible de signaler la session",
       "unflag": "Impossible de retirer le signalement de la session",
       "load": "Impossible de charger les sessions.",
+      "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
+      "users": "Impossible de charger les utilisateurs : aucun ne peut donc être choisi ici.",
       "loadTranscript": "Impossible de charger la transcription de la session."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Impossible de supprimer le modèle",
       "load": "Impossible de charger les modèles.",
+      "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
       "update": "Impossible de mettre à jour le modèle",
       "create": "Impossible de créer un modèle"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Échec de l’exportation",
-      "load": "Impossible de charger le rapport d’utilisation."
+      "load": "Impossible de charger le rapport d’utilisation.",
+      "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici."
     },
     "fromMonth": "Depuis le mois",
     "toMonth": "Au mois",
+    "utcMonths": "Les mois sont comptés en UTC : l’utilisation au début ou à la fin d’un mois peut donc être comptée dans le mois voisin.",
     "allOrganizations": "Toutes les organisations",
     "exporting": "Exporter...",
     "exportCsv": "Exporter au format CSV",

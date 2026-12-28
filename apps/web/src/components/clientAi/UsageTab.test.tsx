@@ -151,6 +151,26 @@ describe('UsageTab', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake');
   });
 
+  it('says that its months are counted in UTC', async () => {
+    mockApi();
+    render(<UsageTab />);
+    expect(await screen.findByText(/Months are counted in UTC/)).toBeInTheDocument();
+  });
+
+  it('says that the organizations could not be read, and reads them again', async () => {
+    mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/client-ai/admin/orgs' && broken ? makeJsonResponse({}, false, 500) : answer(input, init));
+    render(<UsageTab />);
+    expect(await screen.findByTestId('ai-office-usage-orgs-failed')).toHaveTextContent('The organizations could not be loaded');
+    broken = false;
+    fireEvent.click(screen.getByTestId('ai-office-usage-orgs-retry'));
+    await waitFor(() => expect(screen.queryByTestId('ai-office-usage-orgs-failed')).toBeNull());
+    expect(screen.getByRole('option', { name: 'Contoso Accounting' })).toBeInTheDocument();
+  });
+
   const reads = (path: string) => fetchMock.mock.calls.filter(([u]) => String(u).startsWith(`/client-ai/admin/${path}?`));
 
   it('starts from the organization in the header, and "All organizations" reads them all', async () => {

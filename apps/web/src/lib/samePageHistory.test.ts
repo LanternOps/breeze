@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
-import { claimSamePageHistory } from './samePageHistory';
+import { claimHashChange, claimSamePageHistory } from './samePageHistory';
 
 // The hook is the shipped public script (loaded by every ClientRouter layout);
 // execute the real file, mirroring monacoThemePersist.test.ts.
@@ -118,5 +118,70 @@ describe('same-page history claims', () => {
     cleanups.push(claimSamePageHistory(claim));
     popstate();
     expect(claim).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('hash change claims', () => {
+  const cleanups: Array<() => void> = [];
+  const hashchange = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+  beforeEach(() => {
+    delete (window as HookWindow).__breezeSamePageHistory;
+  });
+  afterEach(() => {
+    while (cleanups.length) cleanups.pop()!();
+    delete (window as HookWindow).__breezeSamePageHistory;
+  });
+
+  // As above: a capture listener that was added before the claim stands for any listener in Chromium.
+  function installPage() {
+    const page = vi.fn();
+    window.addEventListener('hashchange', page, true);
+    cleanups.push(() => window.removeEventListener('hashchange', page, true));
+    return page;
+  }
+
+  it('a claim that handles the change keeps it from a page that listened first', () => {
+    installHook();
+    const page = installPage();
+    const claim = vi.fn(() => true);
+    cleanups.push(claimHashChange(claim));
+
+    hashchange();
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(page).not.toHaveBeenCalled();
+    claim.mockReturnValue(false);
+    hashchange();
+    expect(page).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unregistered claim is no longer asked, and a claim for Back never hears of it', () => {
+    installHook();
+    const page = installPage();
+    const claim = vi.fn(() => true);
+    const back = vi.fn(() => true);
+    claimHashChange(claim)();
+    cleanups.push(claimSamePageHistory(back));
+
+    hashchange();
+    expect(claim).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+    expect(page).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['without the hook', () => {}],
+    ['with the hook of an older version', () => { (window as HookWindow).__breezeSamePageHistory = { claim: () => () => {} }; }],
+  ])('%s the claim still runs, before the listeners that do not capture', (_name, prepare) => {
+    prepare();
+    const page = vi.fn();
+    window.addEventListener('hashchange', page);
+    cleanups.push(() => window.removeEventListener('hashchange', page));
+    const claim = vi.fn(() => true);
+    cleanups.push(claimHashChange(claim));
+
+    hashchange();
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(page).not.toHaveBeenCalled();
   });
 });
