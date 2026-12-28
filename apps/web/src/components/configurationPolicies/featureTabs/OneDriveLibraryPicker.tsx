@@ -168,9 +168,9 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
           <div className="flex items-center gap-3">
             <Cloud className="h-5 w-5 text-primary" />
             <div>
-              <h2 id="onedrive-picker-title" className="text-lg font-semibold">Add SharePoint library</h2>
+              <h2 id="onedrive-picker-title" className="text-lg font-semibold">{t('oneDriveLibraryPicker.title')}</h2>
               <p className="text-sm text-muted-foreground">
-                Pick a document library to auto-mount, or paste a composite library ID.
+                {t('oneDriveLibraryPicker.description')}
               </p>
             </div>
           </div>
@@ -179,7 +179,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
             data-testid="onedrive-picker-close"
             onClick={onClose}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-            aria-label="Close"
+            aria-label={t('common:actions.close')}
           >
             <X className="h-5 w-5" />
           </button>
@@ -193,7 +193,8 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
               <input
                 type="search"
                 data-testid="onedrive-picker-search"
-                placeholder="Search libraries or sites…"
+                placeholder={t('oneDriveLibraryPicker.search')}
+                aria-label={t('oneDriveLibraryPicker.search')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -230,16 +231,15 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
               <div className="flex items-start gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3">
                 <CloudOff className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                 <div className="text-sm">
-                  <p className="font-medium">No Microsoft 365 connection</p>
+                  <p className="font-medium">{t('oneDriveLibraryPicker.noConnection')}</p>
                   <p className="mt-1 text-muted-foreground">
-                    Connect this organization to Microsoft 365 to browse its SharePoint libraries. In the
-                    meantime you can paste a composite library ID below.
+                    {t('oneDriveLibraryPicker.noConnectionHint')}
                   </p>
                   <a
                     href="/integrations#m365"
                     className="mt-2 inline-block font-medium text-primary hover:underline"
                   >
-                    Open Microsoft 365 connection settings →
+                    {t('oneDriveLibraryPicker.openConnectionSettings')}
                   </a>
                 </div>
               </div>
@@ -255,7 +255,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                   className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
                 >
                   <AlertTriangle className="h-4 w-4 shrink-0" />
-                  {skippedSites.length} {skippedSites.length === 1 ? 'site' : 'sites'} could not be read.
+                  {t('oneDriveLibraryPicker.skippedSites', { count: skippedSites.length })}
                 </div>
               )}
 
@@ -265,7 +265,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
 
               {groups.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  {libraries.length === 0 ? 'No document libraries found.' : 'No libraries match your search.'}
+                  {libraries.length === 0 ? t('oneDriveLibraryPicker.noneFound') : t('oneDriveLibraryPicker.noMatches')}
                 </p>
               ) : (
                 groups.map(([siteName, libs]) => (
@@ -285,7 +285,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                               <p className="truncate text-sm font-medium">{lib.libraryName}</p>
                               {disabled ? (
                                 <p className="truncate text-xs text-amber-600">
-                                  This library has no mountable ID and can't be added.
+                                  {t('oneDriveLibraryPicker.notMountable')}
                                 </p>
                               ) : (
                                 <p className="truncate text-xs text-muted-foreground">{lib.siteUrl}</p>
@@ -299,7 +299,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                               className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 px-3 py-1.5 text-sm font-medium text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <Plus className="h-4 w-4" />
-                              Add
+                              {t('common:actions.add')}
                             </button>
                           </div>
                         );
@@ -317,7 +317,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                   onClick={() => setManualOpen((v) => !v)}
                   className="text-sm font-medium text-muted-foreground hover:text-foreground"
                 >
-                  {manualOpen ? 'Hide manual entry' : 'Paste a library ID instead'}
+                  {manualOpen ? t('oneDriveLibraryPicker.hideManual') : t('oneDriveLibraryPicker.showManual')}
                 </button>
                 {manualOpen && (
                   <div className="mt-3">
@@ -336,7 +336,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
             onClick={onClose}
             className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
           >
-            Done
+            {t('common:actions.done')}
           </button>
         </div>
       </div>
@@ -347,6 +347,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
 // Composite-ID paste fallback. Validates the `tenantId=` prefix (mirrors the
 // server-side library-id format) so bad input is caught before it reaches Save.
 function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
+  const { t } = useTranslation('policies');
   const { markDirty } = useFeatureDirty();
   const [manualId, setManualId] = useState('');
   const [manualName, setManualName] = useState('');
@@ -356,11 +357,11 @@ function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
     const libraryId = manualId.trim();
     const displayName = manualName.trim();
     if (!libraryId.startsWith('tenantId=')) {
-      setManualError('Library ID must start with "tenantId=" (paste the composite ID from SharePoint).');
+      setManualError(t('oneDriveLibraryPicker.idFormat'));
       return;
     }
     if (!displayName) {
-      setManualError('Display name is required.');
+      setManualError(t('oneDriveLibraryPicker.nameRequired'));
       return;
     }
     markDirty();
@@ -373,7 +374,7 @@ function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
   return (
     <div className="space-y-3 rounded-md border border-dashed bg-muted/30 px-4 py-4">
       <div>
-        <label className="text-sm font-medium">Composite library ID</label>
+        <label className="text-sm font-medium">{t('oneDriveLibraryPicker.compositeId')}</label>
         <input
           type="text"
           data-testid="onedrive-picker-manual-id"
@@ -384,13 +385,13 @@ function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
         />
       </div>
       <div>
-        <label className="text-sm font-medium">Display name</label>
+        <label className="text-sm font-medium">{t('oneDriveLibraryPicker.displayName')}</label>
         <input
           type="text"
           data-testid="onedrive-picker-manual-name"
           value={manualName}
           onChange={(e) => setManualName(e.target.value)}
-          placeholder="e.g. Marketing Share"
+          placeholder={t('oneDriveLibraryPicker.namePlaceholder')}
           className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
       </div>
@@ -406,7 +407,7 @@ function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
           onClick={submit}
           className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
-          Add
+          {t('common:actions.add')}
         </button>
       </div>
     </div>

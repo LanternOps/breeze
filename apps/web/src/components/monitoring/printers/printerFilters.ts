@@ -1,4 +1,4 @@
-// Client-side filter, search and fixed sort order for the printers supplies table.
+// Client-side filter, search and sort order for the printers supplies table.
 import {
   PRINTER_THRESHOLDS,
   type PrinterFleetRow,
@@ -6,6 +6,10 @@ import {
   type PrinterSupplyView,
   type PrinterUsageOrg,
 } from '@breeze/shared';
+import { sortRows, type TableSort } from '@/lib/tableSort';
+
+export const PRINTER_SORT_KEYS = ['printer', 'org', 'site', 'lowest', 'runsOut', 'pages', 'lastReading'] as const;
+export type PrinterSortKey = (typeof PRINTER_SORT_KEYS)[number];
 
 export type PrinterStateFilter = 'all' | 'monitored' | 'attention' | 'runs_out_soon' | 'not_reporting' | 'not_monitored';
 export type PrinterFilters = { state: PrinterStateFilter; siteId: string | null; query: string };
@@ -109,10 +113,20 @@ export function soonestRunOut(row: PrinterFleetRow): PrinterSupplyView | null {
   return smallestBy(row, (s) => s.runsOutInDays);
 }
 
-export function sortPrinters(rows: readonly PrinterFleetRow[]): PrinterFleetRow[] {
+/** The chosen column, and where that says nothing: what needs attention first. */
+export function sortPrinters(rows: readonly PrinterFleetRow[], sort: TableSort<PrinterSortKey> | null = null): PrinterFleetRow[] {
   const lowest = (row: PrinterFleetRow) => lowestSupply(row)?.percent ?? Infinity;
-  return [...rows].sort((a, b) =>
+  const byAttention = [...rows].sort((a, b) =>
     STATE_ORDER[a.state] - STATE_ORDER[b.state]
     || lowest(a) - lowest(b)
     || a.name.localeCompare(b.name));
+  return sortRows(byAttention, sort, {
+    printer: (row) => row.name,
+    org: (row) => row.orgName,
+    site: (row) => row.siteName,
+    lowest: (row) => lowestSupply(row)?.percent,
+    runsOut: (row) => soonestRunOut(row)?.runsOutInDays,
+    pages: (row) => row.pages30d,
+    lastReading: (row) => (row.lastPolledAt ? Date.parse(row.lastPolledAt) : null),
+  });
 }

@@ -1,13 +1,14 @@
 // Printers page hash grammar:
 //
-//   #supplies&state=attention&site=<uuid>&q=hp
+//   #supplies&state=attention&site=<uuid>&q=hp&sort=-pages
 //   #usage&period=custom&from=2026-11-01&to=2026-11-30
 //
 // Built on the shared parser/writer in lib/hashParams.ts. The parser ignores
 // unknown keys and invalid values and falls back to the defaults; the writer
 // drops default values and keeps keys it does not own.
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
-import { DEFAULT_PRINTER_FILTERS, PRINTER_STATE_FILTERS, type PrinterFilters, type PrinterStateFilter } from './printerFilters';
+import { formatTableSort, parseTableSort, type TableSort } from '@/lib/tableSort';
+import { DEFAULT_PRINTER_FILTERS, PRINTER_SORT_KEYS, PRINTER_STATE_FILTERS, type PrinterSortKey, type PrinterFilters, type PrinterStateFilter } from './printerFilters';
 
 export type PrintersTab = 'supplies' | 'usage';
 export type UsagePeriod = 'last30' | 'thisMonth' | 'lastMonth' | 'last90' | 'custom';
@@ -17,6 +18,8 @@ export type PrintersHashState = {
   period: UsagePeriod;
   from: string | null;
   to: string | null;
+  /** Order of the supplies table; null is the printers' own order, what needs attention first. */
+  sort: TableSort<PrinterSortKey> | null;
 };
 
 export const PRINTERS_TABS: readonly PrintersTab[] = ['supplies', 'usage'];
@@ -57,6 +60,7 @@ export function parsePrintersHash(hash: string): PrintersHashState {
     period: pickOne(params.period, USAGE_PERIODS) ?? 'last30',
     from: pickDate(params.from),
     to: pickDate(params.to),
+    sort: parseTableSort(params.sort?.[0], PRINTER_SORT_KEYS),
   };
 }
 
@@ -99,6 +103,7 @@ export function writePrintersHash(current: string, next: Partial<PrintersHashSta
   if (next.period !== undefined) owned.period = next.period === 'last30' ? null : [next.period];
   if (next.from !== undefined) owned.from = next.from ? [next.from] : null;
   if (next.to !== undefined) owned.to = next.to ? [next.to] : null;
+  if (next.sort !== undefined) owned.sort = next.sort ? [formatTableSort(next.sort)] : null;
   const written = writeHashKeys(current, owned, PRINTERS_TABS);
   return next.tab !== undefined ? withTab(written, next.tab) : written;
 }

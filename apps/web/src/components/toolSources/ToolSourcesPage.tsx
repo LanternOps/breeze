@@ -13,11 +13,12 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { listToolSources, type ToolSourceDto } from './api';
 import { ToolSourceForm } from './ToolSourceForm';
+import { useToolSourceActions } from './useToolSourceActions';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
 
 /**
- * Tool sources list (#5216 W01 PR C). Read-only apart from "Add source"; a
- * source's tools, credentials and lifecycle live on its detail page.
+ * Tool sources list (#5216 W01 PR C). A row re-discovers, edits or deletes its
+ * source; a source's tools live on its detail page.
  */
 export default function ToolSourcesPage() {
   const { t } = useTranslation('toolSources');
@@ -41,6 +42,16 @@ export default function ToolSourcesPage() {
   }, [load]);
 
   const rows = sources ?? [];
+  const discoveredText = (source: ToolSourceDto) =>
+    isDiscovering(source.id) ? t('detail.discovering') : formatDiscoveredAt(source.lastDiscoveredAt) ?? t('list.never');
+  const { menu, dialogs, isDiscovering } = useToolSourceActions({
+    // The answer to an edit does not count the source's tools.
+    onSaved: (saved) => setSources((list) => list?.map((row) => (row.id === saved.id
+      ? { ...saved, toolCount: row.toolCount, enabledToolCount: row.enabledToolCount }
+      : row)) ?? null),
+    onRead: (now) => setSources((list) => list?.map((row) => (row.id === now.id ? now : row)) ?? null),
+    onDeleted: (id) => setSources((list) => list?.filter((row) => row.id !== id) ?? null),
+  });
 
   return (
     <div className="space-y-4 p-4" data-testid="tool-sources-page">
@@ -77,6 +88,7 @@ export default function ToolSourcesPage() {
                   <th className="p-2">{t('list.status')}</th>
                   <th className="p-2">{t('list.tools')}</th>
                   <th className="p-2">{t('list.lastDiscovered')}</th>
+                  <th className="p-2"><span className="sr-only">{t('common:labels.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -96,7 +108,8 @@ export default function ToolSourcesPage() {
                     <td className="p-2">
                       {t('list.toolCount', { enabled: source.enabledToolCount, total: source.toolCount })}
                     </td>
-                    <td className="p-2">{formatDiscoveredAt(source.lastDiscoveredAt) ?? t('list.never')}</td>
+                    <td className="p-2">{discoveredText(source)}</td>
+                    <td className="p-2 text-right">{menu(source)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -106,14 +119,18 @@ export default function ToolSourcesPage() {
             <>
               {rows.map((source) => (
                 <DataCard key={source.id}>
-                  <a className="font-medium hover:underline" href={`/settings/tool-sources/${source.id}`}>
-                    {source.name}
-                  </a>
+                  <div className="flex items-start justify-between gap-2">
+                    <a className="min-w-0 break-words font-medium hover:underline" href={`/settings/tool-sources/${source.id}`}>
+                      {source.name}
+                    </a>
+                    {menu(source)}
+                  </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span className="font-mono">{source.slug}</span>
                     <ScopeBadge orgId={source.orgId} partnerId={source.partnerId} isSystem={false} />
                     <StatusChip status={source.status} lastError={source.lastError} />
                     <span>{t('list.toolCount', { enabled: source.enabledToolCount, total: source.toolCount })}</span>
+                    {isDiscovering(source.id) && <span>{t('detail.discovering')}</span>}
                   </div>
                 </DataCard>
               ))}
@@ -123,6 +140,7 @@ export default function ToolSourcesPage() {
       )}
       </StateRegion>
 
+      {dialogs}
       {creating && (
         <Dialog open onClose={() => setCreating(false)} title={t('form.create')}>
           <ToolSourceForm

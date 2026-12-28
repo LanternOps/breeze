@@ -8,6 +8,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useAuthStore, type User } from '../../stores/auth';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
 import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
@@ -15,7 +16,11 @@ import DnsSecurityPoliciesTab from './DnsSecurityPoliciesTab';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, FAULTS, reads, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
 
-beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  window.location.hash = '';
+  useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: '*', action: '*' }] } as unknown as User });
+});
 
 const INTEGRATIONS = '/dns-security/integrations';
 const EVENTS = '/dns-security/events';

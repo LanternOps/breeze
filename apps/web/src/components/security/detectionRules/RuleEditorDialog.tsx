@@ -8,6 +8,8 @@ import {
   YARA_RULE_SEVERITIES,
   type YaraRuleSeverity,
 } from "@breeze/shared";
+import { useUnsavedForm } from "../../settings/unsavedForms";
+import { useDiscardGuard } from "../../settings/useDiscardGuard";
 import { Dialog } from "../../shared/Dialog";
 import type { RuleInput, YaraRuleRow } from "./ruleSetsApi";
 
@@ -37,6 +39,11 @@ export default function RuleEditorDialog({
   const [source, setSource] = useState(rule?.source ?? "");
   const [saving, setSaving] = useState(false);
 
+  const entered = JSON.stringify([name, severity, tags, enabled, source]);
+  const [opened] = useState(entered);
+  useUnsavedForm(entered !== opened);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: entered !== opened, busy: saving, onClose });
+
   const nameInvalid = name !== "" && !YARA_RULE_NAME_PATTERN.test(name);
   const sourceTooLarge = encoder.encode(source).length > YARA_MAX_RULE_SOURCE_BYTES;
   const canSave = YARA_RULE_NAME_PATTERN.test(name) && source.trim() !== "" && !sourceTooLarge && !saving;
@@ -59,7 +66,7 @@ export default function RuleEditorDialog({
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={rule ? t("detectionRules.dialog.titleEdit") : t("detectionRules.dialog.titleAdd")}
       maxWidth="3xl"
       className="p-6"
@@ -144,7 +151,7 @@ export default function RuleEditorDialog({
           <button
             type="button"
             data-testid="rule-editor-cancel"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
           >
             {t("common:actions.cancel")}
@@ -160,6 +167,7 @@ export default function RuleEditorDialog({
           </button>
         </div>
       </form>
+      {discardDialog}
     </Dialog>
   );
 }

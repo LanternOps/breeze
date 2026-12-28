@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock('@/stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...a: unknown[]) => m.fetch(...a) }));
+vi.mock('@/stores/auth', () => ({ registerOrgIdProvider: vi.fn(), useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }), fetchWithAuth: (...a: unknown[]) => m.fetch(...a) }));
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => m.toast(...a) }));
 vi.mock('@/lib/runAction', async () => {
   const actual = await vi.importActual<typeof import('@/lib/runAction')>('@/lib/runAction');
@@ -55,6 +55,13 @@ describe('WakeStatusPanel', () => {
     load(page([row()]));
     render(<WakeStatusPanel policyId="p1" />);
     expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+  });
+
+  it('each device has its menu', async () => {
+    load(page([row(), row({ deviceId: 'dev-2', hostname: 'host-2' })]));
+    render(<WakeStatusPanel policyId="p1" />);
+    expect(await screen.findByRole('button', { name: 'Actions for host-1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions for host-2' })).toBeInTheDocument();
   });
 
   describe('a status that could not be read', () => {
