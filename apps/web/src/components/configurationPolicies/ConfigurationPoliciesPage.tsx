@@ -331,7 +331,7 @@ export default function ConfigurationPoliciesPage() {
           state.search.trim().length === 0 &&
           state.status === "all" &&
           !state.notApplied &&
-          state.org === undefined
+          (state.org === undefined || state.org === "all")
         }
         onEdit={canWrite ? handleEdit : undefined}
         onDelete={canWrite ? setToDelete : undefined}
