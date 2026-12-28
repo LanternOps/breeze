@@ -117,6 +117,10 @@ export async function processAgentCommandRelayJob(job: Job<RelayQueueJobData>): 
  * the claim: the frame may have been partly written, so the command must not
  * be sent again (a stalled re-run of this job finds the claim and answers
  * `indeterminate`).
+ *
+ * A job with a permit (`permitRunId`, #15336) is written only after this process
+ * took it, in the same script as the claim: a producer that heard nothing in
+ * time withdraws it, and its caller then hands the command on.
  */
 async function processRelaySendJob(d: RelayJobData): Promise<void> {
   const ack = (outcome: RelaySendAck) => writeRelayAckPayload(d.relayId, outcome);
@@ -186,7 +190,10 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
 
   let claim: Awaited<ReturnType<typeof claimRelaySend>>;
   try {
-    claim = await claimRelaySend(d.agentId, d.commandId);
+    claim = await claimRelaySend(
+      d.agentId, d.commandId,
+      d.permitRunId === undefined ? undefined : { relayId: d.relayId, serverRunId: d.permitRunId },
+    );
   } catch (err) {
     return ack({
       status: 'infrastructure_error',
@@ -195,6 +202,15 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
   }
   if (claim === 'already-sent') return ack({ status: 'sent', via: 'relay' });
   if (claim === 'in-flight') return ack({ status: 'indeterminate' });
+  if (claim === 'no-permit') {
+    // As a rule the producer gave the relay up, and nobody reads this answer.
+    // Not `expired`: when Redis has lost the permit, an earlier run of this job
+    // may have written the command.
+    console.warn('[AgentCommandRelayWorker] a relay\'s permit could not be taken (withdrawn, already taken, expired, or Redis restarted); nothing was sent now', {
+      relayId: d.relayId, agentId: d.agentId, commandId: d.commandId,
+    });
+    return ack({ status: 'indeterminate' });
+  }
 
   let command;
   try {

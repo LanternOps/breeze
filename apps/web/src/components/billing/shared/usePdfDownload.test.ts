@@ -31,7 +31,7 @@ describe('usePdfDownload', () => {
     fetchMock.mockResolvedValue(blobResponse());
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-    const { result } = renderHook(() => usePdfDownload({ path: '/invoices/inv-1/pdf', filename: 'INV-1.pdf' }));
+    const { result } = renderHook(() => usePdfDownload({ path: '/invoices/inv-1/pdf', filename: 'INV-1.pdf', errorMessage: 'No PDF.' }));
     await act(async () => { await result.current.download(); });
 
     expect(fetchMock).toHaveBeenCalledWith('/invoices/inv-1/pdf');
@@ -44,7 +44,7 @@ describe('usePdfDownload', () => {
   it('exposes a downloading flag that clears after completion', async () => {
     fetchMock.mockResolvedValue(blobResponse());
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf' }));
+    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf', errorMessage: 'No PDF.' }));
     expect(result.current.downloading).toBe(false);
     await act(async () => { await result.current.download(); });
     await waitFor(() => expect(result.current.downloading).toBe(false));
@@ -52,7 +52,7 @@ describe('usePdfDownload', () => {
 
   it('redirects to login on 401 without attempting a download', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 401 } as unknown as Response);
-    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf' }));
+    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf', errorMessage: 'No PDF.' }));
     await act(async () => { await result.current.download(); });
     expect(navMock).toHaveBeenCalledWith('/login', { replace: true });
     expect(window.URL.createObjectURL).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ describe('usePdfDownload', () => {
       anchors.push(this.download);
     });
     const onResponse = vi.fn().mockReturnValue({ filename: 'override.png' });
-    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf', onResponse }));
+    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf', errorMessage: 'No PDF.', onResponse }));
     await act(async () => { await result.current.download(); });
     expect(onResponse).toHaveBeenCalledTimes(1);
     expect(anchors).toEqual(['override.png']);
@@ -85,7 +85,7 @@ describe('usePdfDownload', () => {
     });
     const onResponse = vi.fn();
     fetchMock.mockResolvedValue(blobResponse());
-    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf', onResponse }));
+    const { result } = renderHook(() => usePdfDownload({ path: '/p', filename: 'f.pdf', errorMessage: 'No PDF.', onResponse }));
     await act(async () => { await result.current.download(); });
     expect(anchors).toEqual(['f.pdf']);
     onResponse.mockClear();

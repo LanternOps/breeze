@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import { deviceScriptsHref } from '@/lib/deviceScriptsLink';
 import { RunContextSelect, RunContextChip, type RunContextChoice, type RunContextValue } from '../common/RunContext';
+import ReadFailed from '../shared/ReadFailed';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '@/services/deviceActions';
 import { usePermissions } from '@/lib/permissions';
 import { OutputSection, CustomFieldWriteSummarySection } from './ExecutionDetails';
@@ -143,6 +144,8 @@ export default function ScriptTestRunner({
   const [runAs, setRunAs] = useState<RunContextChoice | null>(null);
   const [targetSessionId, setTargetSessionId] = useState<number | null>(null);
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
+  const [sessionsUnread, setSessionsUnread] = useState(false);
+  const sessionReadSeq = useRef(0);
   // Set when polling gave up (permanent poll error / deadline) so the user can
   // re-read THAT execution instead of starting a second run on a real device.
   const [retryExecutionId, setRetryExecutionId] = useState<string | null>(null);
@@ -318,25 +321,28 @@ export default function ScriptTestRunner({
     setLiveSessions([]);
   }, [selectedDeviceId]);
 
-  useEffect(() => {
+  const readSessions = useCallback(async () => {
+    const mine = ++sessionReadSeq.current;
     if (!showSessionTarget || !selectedDeviceId || !canListLiveSessions) {
       setLiveSessions([]);
+      setSessionsUnread(false);
       return;
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const sessions = await fetchLiveSessions(selectedDeviceId);
-        if (!cancelled) setLiveSessions(scriptTargetSessions(sessions));
-      } catch {
-        // A probe failure is not a run failure — offering only "any active
-        // session" is a working degrade, and the run itself will report the
-        // real problem if the helper genuinely is unreachable.
-        if (!cancelled) setLiveSessions([]);
-      }
-    })();
-    return () => { cancelled = true; };
+    let sessions: LiveSession[] | null = null;
+    try {
+      sessions = scriptTargetSessions(await fetchLiveSessions(selectedDeviceId));
+    } catch {
+      // A probe failure is not a run failure: "any active session" can still be
+      // chosen, and the line below the controls says why there is nothing else.
+    }
+    if (mine !== sessionReadSeq.current) return;
+    setLiveSessions(sessions ?? []);
+    setSessionsUnread(sessions === null);
   }, [showSessionTarget, selectedDeviceId, canListLiveSessions]);
+  useEffect(() => {
+    void readSessions();
+    return () => { sessionReadSeq.current += 1; };
+  }, [readSessions]);
 
   // A session id pinned against a device (or context) that no longer supports
   // one must not ride along on the next POST — the API refuses the pair.
@@ -659,6 +665,11 @@ export default function ScriptTestRunner({
           <Clock className="h-3 w-3" />
           {t('testRunner.offlineWarning')}
         </p>
+      )}
+      {sessionsUnread && (
+        <div className="border-t px-3 py-2">
+          <ReadFailed message={t('testRunner.sessionsUnread')} onRetry={readSessions} testId="test-run-sessions-unread" />
+        </div>
       )}
       {notKnown && (
         <p role="status" data-testid="test-run-not-known" className="border-t px-3 py-2 text-xs text-warning">{notKnown}</p>

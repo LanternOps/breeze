@@ -18,6 +18,7 @@ import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
 import { idParamSchema, deviceIdParamSchema, jobListSchema } from './schemas';
 import { deriveBackupJobDataAccounting } from '@breeze/shared';
 import { backupFailureFields } from '../../services/backupFailureSummary';
+import { loadFinishForecasts, withoutDiscardNote } from '../../services/backupUnfinishedNotice';
 
 // Legacy `?status=` spellings this API has always accepted, mapped to the real
 // backup_status enum values. See the note at the use site in the list route.
@@ -162,6 +163,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
     .orderBy(...backupJobHistoryOrderBy);
 
   const writerWaits = await loadJobWriterWaits(rows.filter((r) => r.job.status === 'running').map((r) => r.job.id));
+  const forecasts = await loadFinishForecasts(rows.map((r) => r.job));
   return c.json({
     data: rows.map((r) => ({
       ...toJobResponse(r.job),
@@ -169,6 +171,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
       deviceHostname: r.deviceHostname ?? null,
       configName: r.configName ?? null,
       writerWaitUntil: r.job.writerWaitUntil ?? writerWaits.get(r.job.id)?.toISOString() ?? null,
+      finishForecast: forecasts.get(r.job.id),
     })),
   });
 });
@@ -203,6 +206,7 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zVa
   }
   const resumedAt = await loadJobResumedAt([row.job.id]);
   const writerWaits = await loadJobWriterWaits(row.job.status === 'running' ? [row.job.id] : []);
+  const forecasts = await loadFinishForecasts([row.job]);
   return c.json({
     ...toJobResponse(row.job),
     deviceName: row.deviceName ?? row.deviceHostname ?? null,
@@ -210,6 +214,7 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zVa
     configName: row.configName ?? null,
     resumedAt: resumedAt.get(row.job.id)?.toISOString() ?? null,
     writerWaitUntil: row.job.writerWaitUntil ?? writerWaits.get(row.job.id)?.toISOString() ?? null,
+    finishForecast: forecasts.get(row.job.id),
   });
 });
 
@@ -738,7 +743,8 @@ jobsRoutes.post(
   return c.json(response);
 });
 
-function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { laterSeries?: boolean; partUnused?: boolean; autoRefusal?: string | null; warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
+function toJobResponse(stored: Omit<BackupJobRow, 'seedResult'> & { startedOver?: boolean; laterSeries?: boolean; partUnused?: boolean; autoRefusal?: string | null; warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
+  const row = withoutDiscardNote(stored);
   return {
     id: row.id,
     type: row.type,
@@ -755,6 +761,7 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { laterSeries?: b
     laterSeries: row.laterSeries || undefined,
     partUnused: row.partUnused || undefined,
     autoRefusal: row.autoRefusal ?? undefined,
+    startedOver: row.startedOver || undefined,
     seedSeriesId: row.seedSeriesId ?? null,
     status: row.status,
     startedAt: row.startedAt?.toISOString() ?? null,

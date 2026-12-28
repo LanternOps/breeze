@@ -8,12 +8,18 @@ import { decodeListFilter } from '../shared/list/useListHashState';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { navigateTo } from '@/lib/navigation';
+import { HANDOFF_STORAGE_PREFIX } from '@/lib/selectionHandoff';
 
 // The Fleet posture report's drill-down on the shared device list (#13868).
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo: vi.fn(),
 }));
 vi.mock('@/lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
@@ -157,13 +163,42 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (Active)');
   });
 
-  it('offers no row selection, so ticking can never open an empty bulk bar (#13852)', async () => {
+  it('offers the actions of the device list on the ticked devices (F4)', async () => {
     serve();
     render(<FleetPostureReport />);
     fireEvent.click((await productRows())[0]!);
     await table();
-    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
-    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    // The scripts of the organization whose devices are ticked, not of the header.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).startsWith('/scripts') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
+  });
+
+  it('hands every matching device to the deployment, with the product that chose them (F4)', async () => {
+    const rows = ROWS();
+    serveDeviceList(fetchMock, () => ({ rows, total: 300 }), (url, body) => {
+      if (url.startsWith('/devices/management-posture/summary')) return json(SUMMARY());
+      if (url === '/devices/query/targets' && (body as { countOnly?: boolean }).countOnly) {
+        return json({ counts: { 'deploy-software': { eligible: 300, overCap: false, blockReason: null } } });
+      }
+      return json({ data: [] });
+    });
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    const deploy = await screen.findByTestId(`${LIST}-bulk-action-deploy-software`);
+    await waitFor(() => expect(deploy).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(deploy);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(expect.stringMatching(/^\/software#deploy=@/)));
+    const stored = Object.entries(window.sessionStorage).find(([key]) => key.startsWith(HANDOFF_STORAGE_PREFIX));
+    expect(JSON.parse(stored?.[1] ?? '{}').selection.query).toMatchObject({
+      scope: { orgIds: [ORG_A] },
+      include: [{ name: 'managementPosture', args: { category: 'rmm', product: 'Datto RMM', status: 'active' } }],
+    });
   });
 
   it('a failed read says so with a retry that reads again', async () => {

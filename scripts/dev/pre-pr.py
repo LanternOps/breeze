@@ -16,6 +16,7 @@ NODE_MODULES = ROOT / "node_modules"
 REPORT_LOCK = Lock()
 CONTRACTS = [
     ".github/scripts/check-workflow-security.test.mjs",
+    ".github/scripts/hide-lure-comments.test.mjs",
     ".github/scripts/ci-area-gating.test.mjs",
     ".github/scripts/ci-build-reuse.test.mjs",
     ".github/scripts/ci-cache-policy.test.mjs",
@@ -24,6 +25,7 @@ CONTRACTS = [
     ".github/scripts/ci-pr-selection.test.mjs",
     ".github/scripts/classify-pr-paths.test.mjs",
     ".github/scripts/docs-automation-retirement.test.mjs",
+    ".github/scripts/fixable-findings.test.mjs",
     ".github/scripts/flaky-ledger.test.mjs",
     ".github/scripts/integration-suites.test.mjs",
     ".github/scripts/mobile-lockfile-closure.test.mjs",
@@ -51,6 +53,7 @@ CONTRACTS = [
     "scripts/eslint/no-direct-sqlstate.test.mjs",
     "scripts/patch-advisory-feed/*.test.mjs",
     "scripts/prod/caddy-route-parity.test.mjs",
+    "scripts/prod/multi-api-roll.test.mjs",
     "scripts/release/attest-macos-pkg.test.mjs",
     "scripts/release/macho-min-os.test.mjs",
     "scripts/release/package-viewer-windows-updater.test.mjs",

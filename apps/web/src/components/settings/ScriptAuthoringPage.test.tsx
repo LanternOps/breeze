@@ -14,7 +14,7 @@ vi.mock('@/hooks/useOrgScope', () => ({
     status: 'resolved',
     scope: orgScopeState.scope,
     orgId: orgScopeState.orgId,
-    org: null,
+    org: orgScopeState.orgId ? { id: orgScopeState.orgId, name: 'Acme' } : null,
     error: null,
   }),
 }));
@@ -1121,9 +1121,21 @@ describe('ScriptAuthoringPage: leaving the page', () => {
     mockRoutes({ partner: partnerGetBody(true) });
     const page = renderPage();
     const ceiling = await page.findByTestId('script-mcp-ceiling-select');
+    // The card takes its saved value in an effect after it is drawn: a change before that would be replaced.
+    await act(async () => {});
     fireEvent.change(ceiling, { target: { value: 'low' } });
     expect(asksBeforeLeaving()).toBe(true);
     fireEvent.change(ceiling, { target: { value: 'none' } });
     expect(asksBeforeLeaving()).toBe(false);
+  });
+});
+
+describe('the organization card', () => {
+  it('names the organization it is about', async () => {
+    mockRoutes({});
+    const { findByTestId } = renderPage();
+    const name = await findByTestId('script-authoring-org-name');
+    expect(name).toHaveTextContent('Acme');
+    expect(within(name).getByRole('link')).toHaveAttribute('href', '/organizations/org-1');
   });
 });

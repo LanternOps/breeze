@@ -155,7 +155,10 @@ describe('UserInviteForm — site access', () => {
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(screen.queryByTestId('invite-site-options')).toBeNull();
     expect(onCancel).not.toHaveBeenCalled();
+    // The site reach was changed, so closing the window asks first.
     fireEvent.keyDown(search, { key: 'Escape' });
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 

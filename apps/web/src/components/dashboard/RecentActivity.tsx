@@ -39,11 +39,15 @@ export default function RecentActivity({
   if (activity.unavailable) return null;
 
   const header = (
-    <div className="mb-4 flex items-center justify-between">
-      <h3 data-testid="dashboard-recent-activity-heading" className="text-sm font-semibold">
-        {t('dashboard.activity.title')}
-      </h3>
-      <a href="/audit" className="text-xs font-medium text-primary transition-colors hover:text-primary/80">
+    <div className="mb-4 flex items-start justify-between gap-3">
+      <div>
+        <h3 data-testid="dashboard-recent-activity-heading" className="text-sm font-semibold">
+          {t('dashboard.activity.title')}
+        </h3>
+        {/* DEFAULT_DASHBOARD_EXCLUDE_ACTIONS */}
+        <p className="mt-0.5 text-xs text-muted-foreground">{t('dashboard.activity.leftOut')}</p>
+      </div>
+      <a href="/audit" className="shrink-0 text-xs font-medium text-primary transition-colors hover:text-primary/80">
         {t('dashboard.activity.viewAuditLog')}
       </a>
     </div>

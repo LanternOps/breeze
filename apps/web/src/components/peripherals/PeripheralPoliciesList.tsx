@@ -172,7 +172,7 @@ export default function PeripheralPoliciesList() {
       >
         {(policies) => policies.length === 0 ? (
           query ? (
-            <NoMatchState onClearFilters={clearFilters} testId="peripheral-policies-no-match" />
+            <NoMatchState object={t('common:stateParts.objects.peripheralPolicies')} onClearFilters={clearFilters} testId="peripheral-policies-no-match" />
           ) : (
             <EmptyState
               title={t("peripheralPoliciesList.empty")}

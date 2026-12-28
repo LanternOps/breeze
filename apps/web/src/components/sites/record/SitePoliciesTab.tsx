@@ -281,6 +281,7 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
           <ObjectList<PolicyAssignment, unknown>
             listId={LIST_ID}
             label={t('siteDetailPage.policies.assignedTitle')}
+            object={t('common:stateParts.objects.configurationPolicies')}
             columns={columns}
             defaultColumns={['name', 'status', 'priority']}
             source={{ kind: 'static', rows: assignments, loading: !loaded }}

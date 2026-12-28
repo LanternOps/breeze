@@ -504,6 +504,8 @@ export interface ContractDocumentListRow {
   id: string;
   orgId: string;
   contractId: string | null;
+  /** Null when not linked, or when this reader may not open the contract. */
+  contractName: string | null;
   quoteId: string | null;
   templateId: string;
   templateVersionId: string;
@@ -537,7 +539,11 @@ export interface ContractDocumentListRow {
  *  list rather than leaking rows via app-layer filtering alone (RLS agrees). */
 export async function listContractDocuments(
   auth: AuthContext,
-  opts: { contractId?: string; orgId?: string; unattached?: boolean; linked?: SignedAgreementLinkFilter } = {},
+  opts: {
+    contractId?: string; orgId?: string; unattached?: boolean; linked?: SignedAgreementLinkFilter;
+    /** Which contracts this reader may open (`contractAccessConditions`); left out = none is named. */
+    contractReadable?: SQL[];
+  } = {},
 ): Promise<ContractDocumentListRow[]> {
   const conditions: SQL[] = [];
   const accessCond = auth.orgCondition(contractDocuments.orgId);
@@ -560,6 +566,7 @@ export async function listContractDocuments(
       id: contractDocuments.id,
       orgId: contractDocuments.orgId,
       contractId: contractDocuments.contractId,
+      contractName: contracts.name,
       quoteId: contractDocuments.quoteId,
       templateId: contractDocuments.templateId,
       templateVersionId: contractDocuments.templateVersionId,
@@ -584,6 +591,9 @@ export async function listContractDocuments(
     .innerJoin(contractTemplates, eq(contractDocuments.templateId, contractTemplates.id))
     .innerJoin(contractTemplateVersions, eq(contractDocuments.templateVersionId, contractTemplateVersions.id))
     .leftJoin(quotes, eq(contractDocuments.quoteId, quotes.id))
+    .leftJoin(contracts, opts.contractReadable
+      ? and(eq(contracts.id, contractDocuments.contractId), eq(contracts.orgId, contractDocuments.orgId), ...opts.contractReadable)
+      : sql`false`)
     .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(desc(contractDocuments.createdAt));
 }

@@ -15,6 +15,7 @@ import type {
   FilterFieldDefinition,
   FilterOperator,
 } from '@breeze/shared';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
@@ -223,8 +224,38 @@ function rebootCell(row: DeviceRow, t: T): ReactNode {
   );
 }
 
+/**
+ * No patch data at all: never scanned, or known only for a stale container
+ * image, which makes a device non-compliant without a patch scan.
+ */
+function hasNoPatchData(patch: DeviceListPatchProjection): boolean {
+  if (patch.lastInstalledAt !== null || patch.lastScannedAt !== null || patch.pending > 0) return false;
+  return patch.compliant !== true;
+}
+
+function lastInstalledCell(row: DeviceRow, t: T): ReactNode {
+  const patch = patchProjection(row);
+  if (!patch || hasNoPatchData(patch)) return dash;
+  const installed = patch.lastInstalledAt;
+  return (
+    <span
+      className="whitespace-nowrap text-xs text-muted-foreground"
+      // The value covers dated installs only: not every source records a date.
+      title={installed === null ? t('patches:patchComplianceView.activity.neverHint') : formatDateTime(installed)}
+      data-testid={`compliance-${row.id}-last-installed`}
+    >
+      {installed === null ? t('patches:patchComplianceView.activity.never') : formatPatchRelativeTime(installed, t)}
+    </span>
+  );
+}
+
 type CountKey = 'approved' | 'awaitingApproval' | 'failed' | 'os' | 'thirdParty' | 'critical';
 
+/**
+ * `patchLastInstalled` is offered in the column picker only: these columns are
+ * already wider than the list on a 1280 px screen, and a new default column
+ * would also appear for users who saved their own choice (`useListPreferences`).
+ */
 export const PATCH_COMPLIANCE_DEFAULT_COLUMNS: readonly string[] = [
   'hostname',
   'os',
@@ -299,6 +330,16 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
           </span>
         );
       },
+    },
+    {
+      id: 'patchLastInstalled',
+      label: t('patches:patchComplianceView.table.lastInstalled'),
+      sortKey: 'patch.lastInstalledAt',
+      card: 'field',
+      testId: 'device-col-patchLastInstalled',
+      exportProjection: { projection: 'patch', field: 'lastInstalledAt' },
+      exportValue: (row) => patchProjection(row)?.lastInstalledAt ?? null,
+      cell: (row) => lastInstalledCell(row, t),
     },
     {
       // Takes the place of the standard Pending Reboot column.

@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { cancelDeployment } from "./cancelDeployment";
+import DeploymentOrganization from "./DeploymentOrganization";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 import { runAction, handleActionError } from "../../lib/runAction";
 import {
@@ -451,6 +452,7 @@ function DeploymentProgressView({
             <p className="text-sm text-muted-foreground">
               {formatDateTime(deployment.createdAt)}
             </p>
+            <DeploymentOrganization orgId={deployment.orgId ?? orgId} />
           </div>
         </div>
         {isPolling && (
@@ -652,6 +654,7 @@ function DeploymentProgressView({
           <LoadingState layout="rows" columns={6} testId="deployment-results-loading" />
         ) : results.length === 0 && view.status !== ALL ? (
           <NoMatchState
+            object={t('common:stateParts.objects.devices')}
             onClearFilters={() => setView({ ...view, status: ALL, page: 1 })}
             testId="deployment-results-no-match"
           />

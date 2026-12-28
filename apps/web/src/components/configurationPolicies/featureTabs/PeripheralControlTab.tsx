@@ -59,8 +59,13 @@ export default function PeripheralControlTab({
   const meta = FEATURE_META.peripheral_control;
   const linkedPolicy = useLinkedPolicySummary<PolicySummary>(meta.fetchUrl, selectedPolicyId);
   const linkedPolicySummary = linkedPolicy.data;
+  // Save was clicked with no policy chosen.
+  const [choiceMissing, setChoiceMissing] = useState(false);
   const handleSave = async () => {
-    if (!selectedPolicyId) return;
+    if (!selectedPolicyId) {
+      setChoiceMissing(true);
+      return;
+    }
     clearError();
     const result = await save(existingLink?.id ?? null, {
       featureType: "peripheral_control",
@@ -118,6 +123,11 @@ export default function PeripheralControlTab({
               onSelect={setSelectedPolicyId}
               policyOrgId={orgId}
             />
+          )}
+          {choiceMissing && !selectedPolicyId && (
+            <p data-field-error className="mt-2 text-sm text-destructive-ink">
+              {i18n.t("policies:configurationPolicies.featureTabs.policyLinkSelector.chooseFirst")}
+            </p>
           )}
         </div>
 

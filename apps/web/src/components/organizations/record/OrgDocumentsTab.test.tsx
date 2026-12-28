@@ -7,6 +7,7 @@ vi.mock('@/components/shared/Toast', () => ({ showToast }));
 // The record's own fetcher must be the ONLY door out of this tab.
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 // The tab and its question each listen.
 const scopeListeners = vi.hoisted(() => new Set<() => void>());
@@ -42,6 +43,7 @@ const pdf = () => new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'ru
 
 describe('OrgDocumentsTab (#5573 W03)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/organizations/o1#documents');
     vi.clearAllMocks();
     orgFetch = vi.fn(async (path: string) => {
       if (path.startsWith(`/orgs/${ORG}/documents?`) || path === `/orgs/${ORG}/documents`) return json({ data: [doc()] });
@@ -100,12 +102,29 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     await waitFor(() => expect(orgFetch.mock.calls.at(-1)![0]).toContain('category=runbook'));
   });
 
+  it('opens again on the category the address names, and ignores one that does not exist', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#documents&documents.category=runbook');
+    const first = renderTab();
+    await screen.findByTestId('org-documents-table');
+    expect(screen.getByTestId('org-documents-category-filter')).toHaveValue('runbook');
+    expect(orgFetch.mock.calls.at(-1)![0]).toContain('category=runbook');
+    first.unmount();
+    window.history.replaceState(null, '', '/organizations/o1#documents&documents.category=nope');
+    renderTab();
+    await screen.findByTestId('org-documents-table');
+    expect(screen.getByTestId('org-documents-category-filter')).toHaveValue('');
+    expect(orgFetch.mock.calls.at(-1)![0]).not.toContain('category=');
+    window.history.replaceState(null, '', '/');
+  });
+
   it('includeSuperseded is sent explicitly as false, never omitted-as-true', async () => {
     renderTab();
     await screen.findByTestId('org-documents-table');
     expect(orgFetch.mock.calls[0]![0]).toContain('includeSuperseded=false');
     await userEvent.click(screen.getByTestId('org-documents-show-superseded'));
     await waitFor(() => expect(orgFetch.mock.calls.at(-1)![0]).toContain('includeSuperseded=true'));
+    expect(window.location.hash).toContain('documents.superseded=1');
+    window.history.replaceState(null, '', '/');
   });
 
   it('uploading posts multipart (no Content-Type header) and toasts on success', async () => {

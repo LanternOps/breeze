@@ -30,6 +30,7 @@ const {
   selectMock,
   sendWebhookNotificationMock,
   claimFailureNotificationMock,
+  skipLaterMock,
 } = vi.hoisted(() => ({
   dispatchMock: vi.fn(),
   resolveOwnedAutomationReferencesMock: vi.fn(),
@@ -45,6 +46,7 @@ const {
   selectMock: vi.fn(),
   sendWebhookNotificationMock: vi.fn(),
   claimFailureNotificationMock: vi.fn(),
+  skipLaterMock: vi.fn(),
 }));
 
 vi.mock('./automationReferenceAuthorization', () => ({
@@ -113,6 +115,7 @@ vi.mock('./automationActionResults', () => ({
   stampClaimedAutomationActionOutcome: stampActionMock,
   readAutomationActionState: readActionStateMock,
   claimAutomationFailureNotification: claimFailureNotificationMock,
+  skipLaterAutomationActionsInDispatch: skipLaterMock,
 }));
 
 vi.mock('./scriptCancellation', () => ({
@@ -245,6 +248,7 @@ beforeEach(() => {
   claimActionMock.mockResolvedValue({ kind: 'claimed' });
   sendWebhookNotificationMock.mockResolvedValue({ success: true });
   claimFailureNotificationMock.mockResolvedValue('claimed');
+  skipLaterMock.mockResolvedValue(undefined);
   executeMock.mockResolvedValue([]);
   selectMock.mockImplementation(() => ({
     from: vi.fn().mockReturnValue({
@@ -535,5 +539,75 @@ describe('executeAutomationActionsInOrder — per-action claim (#3189)', () => {
     expect(out.hasNonterminalActions).toBe(true);
     expect(recordActionDispatchMock).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'skipped' }));
     consoleErrorSpy.mockRestore();
+  });
+});
+
+/**
+ * #15407 — an offline device under "When offline: Skip" is left out: with Stop
+ * or Notify its later actions close as skipped in the transaction that records
+ * the skip, so no replay can find them pending.
+ */
+describe('executeAutomationActionsInOrder — later actions after an offline skip (#15407)', () => {
+  const LATER = 'Skipped: the device was offline at an earlier action';
+  const OFFLINE = { ok: false, code: 'device_offline', error: 'Device is offline, cannot execute command' };
+  const FIRST = [
+    { type: 'run_script', scriptId: 'script-1', whenOffline: 'skip' },
+    { type: 'execute_command', command: 'whoami', whenOffline: 'skip' },
+  ];
+  const NOTICE = { type: 'send_notification', notificationChannelId: 'channel-1' };
+
+  it.each(FIRST.flatMap((first) => (['stop', 'notify'] as const).map((onFailure) => ({ first, onFailure, type: first.type }))))(
+    '$type with $onFailure closes the later actions inside the claim transaction and stops the device',
+    async ({ first, onFailure }) => {
+      const order: string[] = [];
+      dispatchMock.mockResolvedValue(OFFLINE);
+      stampActionMock.mockImplementation(async () => { order.push(`stamp@${txState.depth}`); return true; });
+      skipLaterMock.mockImplementation(async () => { order.push(`skip-later@${txState.depth}`); });
+
+      const out = await __testOnly.executeAutomationActionsInOrder(args([first, NOTICE], onFailure));
+
+      expect(order).toEqual(['stamp@1', 'skip-later@1']);
+      expect(skipLaterMock).toHaveBeenCalledWith({
+        runId: RUN_ID, deviceId: DEVICE.id, afterActionIndex: 0, message: LATER,
+      });
+      // Only the first action was claimed; the notification action never ran.
+      expect(claimActionMock).toHaveBeenCalledTimes(1);
+      expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
+      expect(claimFailureNotificationMock).not.toHaveBeenCalled();
+      expect(out).toMatchObject({ devicesFailed: 0, hasNonterminalActions: false, cancelled: false });
+    },
+  );
+
+  it.each(FIRST)('$type with continue leaves the later actions to run', async (first) => {
+    dispatchMock.mockResolvedValue(OFFLINE);
+
+    await __testOnly.executeAutomationActionsInOrder(args([first, NOTICE], 'continue'));
+
+    expect(skipLaterMock).not.toHaveBeenCalled();
+    expect(sendWebhookNotificationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(FIRST)('$type skipped for a maintenance window with stop leaves the later actions to run', async (first) => {
+    dispatchMock.mockResolvedValue({ ok: false, code: 'maintenance_suppressed', error: 'In maintenance' });
+
+    await __testOnly.executeAutomationActionsInOrder(args([first, NOTICE], 'stop'));
+
+    expect(skipLaterMock).not.toHaveBeenCalled();
+    expect(sendWebhookNotificationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a replay that meets a later action closed after an offline skip stops the device there', async () => {
+    claimActionMock.mockImplementation(async ({ actionIndex }: { actionIndex: number }) => ({
+      kind: 'already_claimed',
+      state: ledger({ status: 'skipped', terminalSource: 'dispatch', message: actionIndex === 0 ? OFFLINE.error : LATER }),
+    }));
+
+    const out = await __testOnly.executeAutomationActionsInOrder(args([FIRST[0], NOTICE, NOTICE], 'notify'));
+
+    expect(claimActionMock.mock.calls.map(([input]) => input.actionIndex)).toEqual([0, 1]);
+    expect(dispatchMock).not.toHaveBeenCalled();
+    expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
+    expect(claimFailureNotificationMock).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ devicesFailed: 0, hasNonterminalActions: false });
   });
 });

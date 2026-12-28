@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FixMemoryPage from './FixMemoryPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 
-const authState = vi.hoisted(() => ({ canManagePartnerWide: true as boolean | undefined }));
+const ALL = [{ resource: '*', action: '*' }];
+const authState = vi.hoisted(() => ({ canManagePartnerWide: true as boolean | undefined, permissions: undefined as Array<{ resource: string; action: string }> | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: authState.canManagePartnerWide } }),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: authState.canManagePartnerWide, permissions: authState.permissions } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const f = vi.mocked(fetchWithAuth);
@@ -16,8 +19,11 @@ const json = (body: unknown, ok = true, status = 200) => ({ ok, status, json: as
 const row = { id: 'm-1', scope: 'all_clients', orgId: null, fixKind: 'builtin_action', label: 'Restart service', osType: 'windows', attempts: 8, verified: 7, failed: 1, recurred: 0, successRate: 0.875, status: 'active', stale: false, lastVerifiedAt: '2026-11-01T00:00:00Z', condition: 'rule:service_stopped', signatureKeyPrefix: 'abcdef01' };
 const orgRow = { ...row, id: 'm-2', scope: 'this_client', orgId: 'org-1', label: 'Clear cache', condition: null };
 
+// jsdom has no layout: without a width the tab strip puts its tabs behind "More".
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 });
+
 describe('FixMemoryPage', () => {
-  beforeEach(() => { f.mockReset(); window.location.hash = ''; authState.canManagePartnerWide = true; });
+  beforeEach(() => { f.mockReset(); window.location.hash = ''; authState.canManagePartnerWide = true; authState.permissions = ALL; });
 
   it('lists entries with track record, scope and signature', async () => {
     f.mockResolvedValue(json({ data: [row, orgRow], total: 2 }));
@@ -59,6 +65,65 @@ describe('FixMemoryPage', () => {
     expect(screen.getByTestId('fix-memory-retire-m-2')).toBeTruthy();
   });
 
+  const may = (...grants: string[]) => {
+    authState.permissions = grants.map((g) => ({ resource: g.split(':')[0]!, action: g.split(':')[1]! }));
+  };
+
+  it('offers Retire for a fix only to a person who may change AI agents', async () => {
+    may('ai_agents:read', 'devices:read');
+    f.mockResolvedValue(json({ data: [row, orgRow], total: 2 }));
+    const { unmount } = render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-row-m-1');
+    expect(screen.queryByTestId('fix-memory-retire-m-1')).toBeNull();
+    expect(screen.queryByTestId('fix-memory-retire-m-2')).toBeNull();
+    unmount();
+    may('ai_agents:read', 'ai_agents:write');
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-memory-retire-m-2')).toBeTruthy();
+  });
+
+  it('shows the steps only to a person who may read devices, and never asks for them otherwise', async () => {
+    may('ai_agents:read');
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [row], total: 1 }));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-memory-row-m-1')).toBeTruthy();
+    expect(screen.queryByTestId('fix-memory-tab-steps')).toBeNull();
+    expect(f.mock.calls.every(([url]) => !String(url).includes('instructions'))).toBe(true);
+  });
+
+  it('opens on the steps for a person who may read devices but not AI agents', async () => {
+    may('devices:read');
+    f.mockResolvedValue(json({ data: [] }));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-steps-empty')).toBeTruthy();
+    expect(screen.queryByTestId('fix-memory-tab-fixes')).toBeNull();
+    expect(f.mock.calls.every(([url]) => url === '/fix-memory/instructions')).toBe(true);
+  });
+
+  it('offers Retire for steps only to a person who may change scripts for every client', async () => {
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: null, reviewedAt: '2026-11-01T00:00:00Z' }] }));
+    may('devices:read', 'ai_agents:read', 'ai_agents:write');
+    const { unmount } = render(<FixMemoryPage />);
+    await screen.findByTestId('fix-steps-row-fi-1');
+    expect(screen.queryByTestId('fix-steps-retire-fi-1')).toBeNull();
+    unmount();
+    may('devices:read', 'scripts:write');
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-steps-retire-fi-1')).toBeTruthy();
+  });
+
+  it('a change of the organization keeps the tab, the filters and the search', async () => {
+    window.location.hash = '#steps&q=disk&status=demoted';
+    f.mockResolvedValue(json({ data: [] }));
+    const { unmount } = render(<FixMemoryPage />);
+    await screen.findByTestId('fix-steps-empty');
+    expect(orgSwitchKeptHash()).toBe('steps&q=disk&status=demoted');
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
   it('an empty list says so (never a blank table)', async () => {
     f.mockResolvedValue(json({ data: [], total: 0 }));
     render(<FixMemoryPage />);
@@ -84,5 +149,126 @@ describe('FixMemoryPage', () => {
     fireEvent.click(screen.getByTestId('fix-steps-retire-fi-1'));
     fireEvent.click(await screen.findByTestId('fix-memory-retire-confirm'));
     await waitFor(() => expect(screen.queryByTestId('fix-steps-row-fi-1')).toBeNull());
+  });
+
+  it('a failed Load more keeps the loaded rows and tries again from there', async () => {
+    let fail = true;
+    f.mockImplementation(async (url) => {
+      if (String(url).includes('offset=0')) return json({ data: [row], total: 2 });
+      if (fail) return json({ error: 'boom' }, false, 500);
+      return json({ data: [orgRow], total: 2 });
+    });
+    render(<FixMemoryPage />);
+    fireEvent.click(await screen.findByTestId('fix-memory-load-more'));
+    const retry = await screen.findByTestId('fix-memory-more-retry');
+    expect(screen.getByTestId('fix-memory-row-m-1')).toBeTruthy();
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('fix-memory-row-m-2')).toBeTruthy();
+    expect(screen.getByTestId('fix-memory-row-m-1')).toBeTruthy();
+    expect(f).toHaveBeenLastCalledWith(expect.stringContaining('offset=1'));
+    expect(screen.queryByTestId('fix-memory-more-error')).toBeNull();
+  });
+
+  it('says when the reviewed steps stop at the newest ones, and only then', async () => {
+    window.location.hash = '#steps';
+    const steps = [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: null, reviewedAt: '2026-11-01T00:00:00Z' }];
+    f.mockResolvedValue(json({ data: steps, truncated: true }));
+    const { unmount } = render(<FixMemoryPage />);
+    expect((await screen.findByTestId('fix-steps-truncated')).textContent).toContain('newest');
+    unmount();
+    f.mockResolvedValue(json({ data: steps, truncated: false }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-steps-row-fi-1');
+    expect(screen.queryByTestId('fix-steps-truncated')).toBeNull();
+  });
+
+  it('asks about steps, not about a fix, when steps are retired', async () => {
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: null, reviewedAt: '2026-11-01T00:00:00Z' }] }));
+    render(<FixMemoryPage />);
+    fireEvent.click(await screen.findByTestId('fix-steps-retire-fi-1'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Retire these steps?');
+    expect(dialog.textContent).not.toMatch(/fix/i);
+  });
+
+  it('links a fix to its script when the script was sent, and leaves the rest as text', async () => {
+    f.mockResolvedValue(json({ data: [{ ...row, fixKind: 'script', label: 'Restart spooler', scriptId: 's-1' }, orgRow], total: 2 }));
+    render(<FixMemoryPage />);
+    const r = await screen.findByTestId('fix-memory-row-m-1');
+    expect(within(r).getByRole('link', { name: 'Restart spooler' }).getAttribute('href')).toBe('/scripts/s-1');
+    expect(within(screen.getByTestId('fix-memory-row-m-2')).queryByRole('link')).toBeNull();
+  });
+
+  it('its tabs are the shared strip: the arrow keys move between them', async () => {
+    f.mockResolvedValue(json({ data: [], total: 0 }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-empty');
+    fireEvent.keyDown(screen.getByTestId('fix-memory-tab-fixes'), { key: 'ArrowRight' });
+    expect(screen.getByTestId('fix-memory-tab-steps')).toHaveAttribute('aria-selected', 'true');
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('aria-labelledby', 'fix-memory-tab-steps');
+    expect(screen.getByTestId('fix-memory-tab-steps')).toHaveAttribute('aria-controls', panel.id);
+  });
+
+  it('keeps the filters and the search in the address, also behind the other tab', async () => {
+    f.mockResolvedValue(json({ data: [row], total: 1 }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-row-m-1');
+    fireEvent.change(screen.getByTestId('fix-memory-filter-status'), { target: { value: 'demoted' } });
+    fireEvent.change(screen.getByTestId('fix-memory-filter-condition'), { target: { value: 'disk' } });
+    await waitFor(() => expect(window.location.hash).toBe('#q=disk&status=demoted'));
+    fireEvent.click(screen.getByTestId('fix-memory-tab-steps'));
+    expect(window.location.hash).toBe('#steps&q=disk&status=demoted');
+    fireEvent.click(screen.getByTestId('fix-memory-tab-fixes'));
+    expect(window.location.hash).toBe('#q=disk&status=demoted');
+    expect(screen.getByTestId('fix-memory-filter-status')).toHaveValue('demoted');
+  });
+
+  it('a shared link opens with its filters, and never asks for the unfiltered list first', async () => {
+    window.location.hash = '#osType=linux&scope=this_client&q=disk';
+    f.mockResolvedValue(json({ data: [orgRow], total: 1 }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-row-m-2');
+    expect(screen.getByTestId('fix-memory-filter-os')).toHaveValue('linux');
+    expect(screen.getByTestId('fix-memory-filter-scope')).toHaveValue('this_client');
+    expect(screen.getByTestId('fix-memory-filter-condition')).toHaveValue('disk');
+    expect(f.mock.calls.map(([url]) => String(url))).toEqual([
+      '/fix-memory?osType=linux&scope=this_client&condition=disk&limit=50&offset=0',
+    ]);
+  });
+
+  it('says that nothing matches the filters, not that no fix is remembered, and clears them', async () => {
+    window.location.hash = '#status=demoted';
+    f.mockImplementation(async (url) => (String(url).includes('status=') ? json({ data: [], total: 0 }) : json({ data: [row], total: 1 })));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-memory-no-match')).toHaveTextContent('No fixes match');
+    expect(screen.queryByTestId('fix-memory-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('fix-memory-no-match-clear-filters'));
+    expect(await screen.findByTestId('fix-memory-row-m-1')).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('names and links the organization of a fix that is for one client only', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Example Dental' } as Organization] });
+    f.mockResolvedValue(json({ data: [row, orgRow], total: 2 }));
+    render(<FixMemoryPage />);
+    const link = within(await screen.findByTestId('fix-memory-row-m-2')).getByRole('link', { name: 'Example Dental' });
+    expect(link).toHaveAttribute('href', '/organizations/org-1');
+    // A long name is cut, not the last columns; the whole of it is the title.
+    expect(link.closest('[title="Example Dental"]')).toHaveClass('max-w-48');
+    expect(within(screen.getByTestId('fix-memory-row-m-1')).queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('writes operating systems by their names', async () => {
+    f.mockResolvedValue(json({ data: [{ ...row, osType: 'macos' }], total: 1 }));
+    const { unmount } = render(<FixMemoryPage />);
+    expect(within(await screen.findByTestId('fix-memory-row-m-1')).getByText('macOS')).toBeTruthy();
+    unmount();
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: 'macos', reviewedAt: '2026-11-01T00:00:00Z' }] }));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-steps-row-fi-1')).toHaveTextContent('macOS');
   });
 });

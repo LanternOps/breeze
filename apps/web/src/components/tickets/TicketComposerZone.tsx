@@ -17,6 +17,7 @@ import type { TicketDetail } from './ticketConfig';
 import type { TicketAiAssist } from './useTicketAiAssist';
 import type { AssistLive } from './useAssistLive';
 import { draftDisplayText, translatedPriorityLabel } from './ticketWorkbenchTypes';
+import { usePermissions } from '../../lib/permissions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface ResolveFormState {
@@ -39,6 +40,8 @@ export interface PendingFormState {
 interface Props {
   ticket: TicketDetail;
   merged: boolean;
+  /** Without tickets:write nothing is written or decided here: only `toolbarExtra` stays. */
+  canWrite: boolean;
   config: TicketConfig | null;
   categories: Array<{ id: string; name: string }>;
   ai: TicketAiAssist;
@@ -71,10 +74,11 @@ const PANEL = 'rounded-md border bg-muted/30 p-2';
  * (the composer stays mounted, so a half-written reply survives).
  */
 export default function TicketComposerZone({
-  ticket, merged, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
+  ticket, merged, canWrite, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
   onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef,
 }: Props) {
   const { t } = useTranslation('tickets');
+  const { can } = usePermissions();
   const { triageSuggestion, triageLoading, applyingTriage, rejectingTriage, aiDrafts, draftContent, setDraftContent, sendingDraftId, discardingDraftId } = ai;
   const suggestedCategoryName = triageSuggestion?.categoryId
     ? (categories.find((category) => category.id === triageSuggestion.categoryId)?.name ?? triageSuggestion.categoryName ?? t('ticketWorkbench.triage.suggestedCategory'))
@@ -88,6 +92,7 @@ export default function TicketComposerZone({
   // The composer's mode, for the Join live line: only public replies reach Assist.
   const [composerMode, setComposerMode] = useState<'reply' | 'internal'>('reply');
   const liveRequester = ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName?.trim() || null;
+  const canLogTime = can('time_entries', 'write');
   const showLive = !merged && live !== null && (live.available || live.joined || live.error !== null);
 
   const carried = useTicketSessionStore(state => state.carried?.ticketId === ticket.id);
@@ -114,7 +119,7 @@ export default function TicketComposerZone({
   // Whether the status line below has a sentence (its branches, in order).
   const liveSentence = !!live && (live.joined || !!live.error || !!elsewhere || !!holder);
 
-  const panels = !merged && (
+  const panels = !merged && canWrite && (
     <>
       {(triageSuggestion || triageLoading) && (
         <div className={PANEL} data-testid="ticket-triage-suggestion">
@@ -300,7 +305,7 @@ export default function TicketComposerZone({
           </div>
         </div>
       )}
-      {logTimeOpen && (
+      {logTimeOpen && canLogTime && (
         <section className="rounded-md border p-3" data-testid="ticket-log-time-panel" aria-labelledby="ticket-log-time-heading">
           <div className="mb-2 flex items-center justify-between">
             <h3 id="ticket-log-time-heading" className="text-xs font-medium">{t('ticketTimeBilling.logTime')}</h3>
@@ -471,6 +476,8 @@ export default function TicketComposerZone({
         <p className="border-t bg-muted/30 px-4 py-3 text-sm text-muted-foreground" data-testid="ticket-merged-readonly">
           {t('ticketWorkbench.mergedBanner.readOnly')}
         </p>
+      ) : !canWrite ? (
+        <div className="border-t px-4 py-2 empty:hidden">{toolbarExtra}</div>
       ) : (
         <TicketComposer
             key={ticket.id}
@@ -485,7 +492,7 @@ export default function TicketComposerZone({
             templates={templates}
             templateVars={templateVars}
             toolbarExtra={toolbarExtra}
-            onLogTime={() => setLogTimeOpen((open) => !open)}
+            onLogTime={canLogTime ? () => setLogTimeOpen((open) => !open) : undefined}
             logTimeOpen={logTimeOpen}
             contentClassName="max-w-[78ch]"
             focusRequest={composerFocus}

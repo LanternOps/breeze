@@ -335,6 +335,8 @@ export interface ResolvedDeviceAutomations {
    * spec's execution-identity rule (#5080).
    */
   configPolicyId: string;
+  /** The organization the device was in when this was resolved, from the device row itself. */
+  deviceOrgId: string;
   automations: (typeof configPolicyAutomations.$inferSelect)[];
 }
 
@@ -521,7 +523,7 @@ export async function resolveAutomationAssignmentForDevice(
     .where(and(eq(configPolicyAutomations.featureLinkId, winner.featureLinkId), survives))
     .orderBy(asc(configPolicyAutomations.sortOrder));
 
-  return { configPolicyId: winner.policyId, automations };
+  return { configPolicyId: winner.policyId, deviceOrgId: hierarchy.orgId, automations };
 }
 
 export async function resolveAutomationsForDeviceWithPolicy(

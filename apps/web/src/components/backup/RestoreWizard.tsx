@@ -682,7 +682,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     <div className="space-y-6">
       <AlphaBadge variant="banner" disclaimer={t('restoreWizard.earlyAccess')} />
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('restoreWizard.restoreWizard')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('restoreWizard.restoreWizard')}</h2>
         <p className="text-sm text-muted-foreground">
           {t('restoreWizard.guidedRestoreFlowForSnapshotsAndTargetedFiles')} </p>
       </div>
@@ -769,7 +769,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
           {step === 1 && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectRestoreType')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('restoreWizard.selectRestoreType')}</h3>
                 {!partial && (
                   <p className="text-sm text-muted-foreground">
                     {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')}
@@ -816,7 +816,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
           {step === 2 && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectFiles')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('restoreWizard.selectFiles')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('restoreWizard.chooseFilesToRestoreForSelectiveRecoveries')} </p>
               </div>
@@ -923,7 +923,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
           {step === 3 && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.destination')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('restoreWizard.destination')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('restoreWizard.restoreToAStagingFolderOrProvideAn')} </p>
               </div>
@@ -1003,7 +1003,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
           {step === 4 && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.reviewConfirm')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('restoreWizard.reviewConfirm')}</h3>
                 <p className="text-sm text-muted-foreground">{t('restoreWizard.confirmTheRestoreSummaryBeforeStarting')}</p>
               </div>
               <div className="grid gap-3 md:grid-cols-2">

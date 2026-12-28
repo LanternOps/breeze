@@ -537,7 +537,7 @@ export default function DRPlanEditor({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={saving ? () => {} : onClose}
       title={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
       maxWidth="5xl"
       alignTop

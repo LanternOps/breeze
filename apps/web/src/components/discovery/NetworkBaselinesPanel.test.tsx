@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -98,6 +99,12 @@ describe('NetworkBaselinesPanel topology note (site location W2)', () => {
     await screen.findAllByText('192.0.2.0/24');
     expect(screen.getByText("Subnets here also identify this site's networks on the topology map.")).toBeInTheDocument();
   });
+});
+
+it('a wide table scrolls in its own box, not the page', async () => {
+  render(<NetworkBaselinesPanel currentOrgId="org-1" currentSiteId="site-1" siteOptions={[{ id: 'site-1', name: 'HQ' }]} />);
+  // jsdom has no layout: a grid column grows to its content unless its minimum is taken away.
+  expect((await screen.findByRole('heading', { name: 'Network Baselines' })).closest('.rounded-lg')).toHaveClass('min-w-0');
 });
 
 describe('baselines that could not be read', () => {

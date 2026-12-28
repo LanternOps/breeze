@@ -20,10 +20,10 @@ const entry = (user: Partial<AuditLogEntry['user']>): AuditLogEntry => ({
 // #9672
 describe('AuditLogDetail user info', () => {
   it('shows the actor type without a dangling separator when no department exists', () => {
-    const { container } = render(<AuditLogDetail entry={entry({})} isOpen onClose={() => {}} />);
+    render(<AuditLogDetail entry={entry({})} isOpen onClose={() => {}} />);
     expect(screen.getByText('dana@example.com')).toBeTruthy();
-    expect(container.textContent).not.toContain('user - ');
-    expect(container.textContent).not.toMatch(/user\s*-\s*$/m);
+    expect(document.body.textContent).not.toContain('user - ');
+    expect(document.body.textContent).not.toMatch(/user\s*-\s*$/m);
   });
 });
 
@@ -33,13 +33,13 @@ describe('AuditLogDetail changes snapshot', () => {
   const withChanges = (changes: AuditLogEntry['changes']): AuditLogEntry => ({ ...entry({}), changes });
 
   it('shows a "no field changes" note instead of empty BEFORE {} / AFTER {} blocks', () => {
-    const { container } = render(
+    render(
       <AuditLogDetail entry={withChanges({ before: {}, after: {} })} isOpen onClose={() => {}} />
     );
     expect(screen.getByTestId('audit-detail-no-changes')).toBeTruthy();
     expect(screen.queryByTestId('audit-detail-before')).toBeNull();
     expect(screen.queryByTestId('audit-detail-after')).toBeNull();
-    expect(container.querySelector('pre')).toBeNull();
+    expect(document.querySelector('pre')).toBeNull();
   });
 
   it('shows only the side that has recorded fields', () => {

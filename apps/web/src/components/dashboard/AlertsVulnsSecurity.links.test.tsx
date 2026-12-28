@@ -21,7 +21,8 @@ import SecurityPostureCard from './SecurityPostureCard';
 import KpiStrip from './KpiStrip';
 import { encodeAlertsHash, parseAlertsHash } from '../alerts/alertsHash';
 import { parseVulnHash } from '../vulnerabilities/vulnHash';
-import { parseThreatsHash } from '../security/threatsHash';
+import { THREATS_PAGE_LINK } from '../security/threatsHash';
+import { parseListHash } from '../shared/list/useListHashState';
 import { DASHBOARD_METRICS } from './dashboardLinks';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsSummary, DeviceStats, SecurityOverview, VulnerabilityStats } from './types';
@@ -162,7 +163,7 @@ describe('security posture card', () => {
     render(<SecurityPostureCard security={loaded(security)} />);
     const href = hrefOf('dashboard-security-threats-link')!;
     expect(href).toBe('/security/vulnerabilities#status=active');
-    expect(parseThreatsHash(href.slice(href.indexOf('#') + 1)).status).toBe('active');
+    expect(parseListHash(href.slice(href.indexOf('#')), THREATS_PAGE_LINK).filter?.conditions).toEqual([{ field: 'status', operator: 'equals', value: 'active' }]);
   });
 
   it('plain text without devices:read (R4)', () => {

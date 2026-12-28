@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { useHashState } from '@/lib/useHashState';
 import MaturityBadge from '@/components/shared/MaturityBadge';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
 import {
   Activity,
   AlertTriangle,
@@ -9,21 +12,35 @@ import {
   HardDrive,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   TrendingDown,
   TrendingUp,
   WifiOff,
   type LucideIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  analyticsHashWith,
+  DEFAULT_ANALYTICS_VIEW,
+  isCompleteCustomRange,
+  keepInAddress,
+  parseAnalyticsHash,
+  type AnalyticsRange,
+  type AnalyticsTab,
+  type AnalyticsView,
+  type CustomRange
+} from './analyticsHash';
 import ChartWidget from './ChartWidget';
 import GaugeWidget from './GaugeWidget';
-import QueryBuilder, { type QueryResult } from './QueryBuilder';
+import QueryBuilder, { metricLabelKey, type QueryResult } from './QueryBuilder';
 import StorageRunway from './StorageRunway';
 import SLAComplianceCard, { type SlaExclusions } from './SLAComplianceCard';
 import SlaAgreementPicker, { type SlaAgreement } from './SlaAgreementPicker';
 import SLAEmptyState from './SLAEmptyState';
 import Sparkline from '../dashboard/Sparkline';
-import { metricHref } from '../dashboard/dashboardLinks';
+import { METRIC_LINK_CLASS } from '../dashboard/metricLinkClass';
+import { visibleMetricHref, type DashboardData, type MetricKey } from '../dashboard/dashboardLinks';
+import { utcWeekStart } from './weekBucket';
 import { AccessDenied, ErrorState, loadErrorFromThrown, LoadErrorState, MissingValue, type LoadError } from '../shared/states';
 import { fetchWithAuth } from '../../stores/auth';
 import { HttpError, throwIfNotOk } from '@/lib/httpError';
@@ -31,16 +48,17 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { cn, formatNumber } from '@/lib/utils';
 import { formatDate, formatTime } from '@/lib/dateTimeFormat';
 import { utcDateOnly } from '@/lib/dateOnly';
+import { useNavViewer } from '@/lib/navVisibility';
 import { formatPercent } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 
-const dashboardOptions = [
-  { value: 'operations', labelKey: 'analytics.analyticsPage.dashboardOptions.operations' },
-  { value: 'capacity', labelKey: 'analytics.analyticsPage.dashboardOptions.capacity' },
-  { value: 'sla', labelKey: 'analytics.analyticsPage.dashboardOptions.sla' }
+const dashboardOptions: Array<{ value: AnalyticsTab; labelKey: string; icon: ReactNode }> = [
+  { value: 'operations', labelKey: 'analytics.analyticsPage.dashboardOptions.operations', icon: <Activity className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'capacity', labelKey: 'analytics.analyticsPage.dashboardOptions.capacity', icon: <HardDrive className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'sla', labelKey: 'analytics.analyticsPage.dashboardOptions.sla', icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" /> }
 ];
 
-/** Online devices the Query Builder covers; the page says so when it is hit. */
+/** Online devices the Query Builder covers at most. */
 const QUERY_DEVICE_LIMIT = 100;
 
 /** Agreements the SLA tab lists (the API's own page limit); it says when there are more. */
@@ -55,7 +73,9 @@ type ReadSource = (typeof READ_SOURCES)[number];
 
 const UNREAD: LoadError = { kind: 'error', retryable: true };
 
-const dateRanges = [
+const TAB_PREFIX = 'analytics-tab-';
+
+const dateRanges: Array<{ value: AnalyticsRange; labelKey: string }> = [
   { value: '24h', labelKey: 'analytics.analyticsPage.dateRanges.last24Hours' },
   { value: '7d', labelKey: 'analytics.analyticsPage.dateRanges.last7Days' },
   { value: '30d', labelKey: 'analytics.analyticsPage.dateRanges.last30Days' },
@@ -72,6 +92,9 @@ type PerformancePoint = {
 type OsDistributionPoint = {
   name: string;
   value: number;
+  /** Absent when the answer names no type and version: such a row opens no list. */
+  osType?: string;
+  osVersion?: string;
 };
 
 type AlertSeverityKey = 'critical' | 'high' | 'medium' | 'low';
@@ -244,9 +267,14 @@ const normalizeOsDistribution = (raw: unknown): OsDistributionPoint[] => {
         const label = item.name ?? item.os ?? item.label ?? item.key;
         if (!label) return null;
         const value = pickNumber(item.value, item.count, item.total, item.percentage);
-        return { name: String(label), value };
+        const { osType, osVersion } = item;
+        return {
+          name: String(label),
+          value,
+          ...(typeof osType === 'string' && typeof osVersion === 'string' ? { osType, osVersion } : {})
+        };
       })
-      .filter((item): item is OsDistributionPoint => Boolean(item));
+      .filter((item): item is OsDistributionPoint => item !== null);
   }
 
   const distribution = isRecord(record.distribution)
@@ -431,23 +459,101 @@ const SEVERITY_TONES: Record<AlertSeverityKey, string> = {
   low: 'bg-info'
 };
 
+/** The registry's name of each severity's open alerts. */
+const SEVERITY_METRICS: Record<AlertSeverityKey, MetricKey> = {
+  critical: 'kpi.critical',
+  high: 'kpi.high',
+  medium: 'kpi.medium',
+  low: 'analytics.lowAlerts'
+};
+
 type KpiTile = {
   key: string;
   label: string;
   value: ReactNode;
   icon: LucideIcon;
   iconTone: string;
-  href?: string;
+  href?: string | null;
   change?: number;
   changeLabel?: string;
   sub?: string;
+  /** The list `sub` counts; a link beside the tile's own, never inside it. */
+  subHref?: string | null;
   subTone?: 'success' | 'warning' | 'destructive' | 'muted';
 };
 
+/**
+ * One figure of the strip. The tile is no link itself: the link on its value
+ * stretches over the whole tile, and the one on `sub` lies above it, so both
+ * open by mouse and by keyboard without one being inside the other.
+ */
+function KpiTileCard({ tile }: { tile: KpiTile }) {
+  const id = useId();
+  const testId = `analytics-tile-${tile.key}`;
+  const valueClass = 'text-2xl font-semibold tracking-tight';
+  const subClass = cn(
+    'truncate text-xs font-medium',
+    tile.subTone === 'success' && 'text-success',
+    tile.subTone === 'warning' && 'text-warning-strong',
+    tile.subTone === 'destructive' && 'text-destructive',
+    (!tile.subTone || tile.subTone === 'muted') && 'text-muted-foreground'
+  );
+  return (
+    <div
+      data-testid={testId}
+      className={cn(
+        'relative rounded-lg border bg-card px-4 py-3',
+        tile.href && 'transition-colors hover:border-primary/40 hover:bg-muted/30'
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span id={`${id}-label`} className="truncate text-xs font-medium text-muted-foreground">{tile.label}</span>
+        <tile.icon className={cn('h-4 w-4 shrink-0', tile.iconTone)} aria-hidden="true" />
+      </div>
+      <div className="mt-1 flex items-baseline gap-1.5">
+        {tile.href ? (
+          <a
+            id={`${id}-value`}
+            href={tile.href}
+            aria-labelledby={`${id}-label ${id}-value`}
+            data-testid={`${testId}-link`}
+            className={cn(
+              valueClass,
+              'after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring'
+            )}
+          >
+            {tile.value}
+          </a>
+        ) : (
+          <span className={valueClass}>{tile.value}</span>
+        )}
+        {tile.change !== undefined && (
+          <span
+            className={cn(
+              'inline-flex items-center gap-0.5 truncate text-xs font-medium',
+              tile.change >= 0 ? 'text-success' : 'text-destructive'
+            )}
+            title={tile.changeLabel}
+          >
+            {tile.change >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+            {formatPercent(Math.abs(tile.change) / 100, { maximumFractionDigits: 1 })}
+            {tile.changeLabel && <span className="text-muted-foreground">{tile.changeLabel}</span>}
+          </span>
+        )}
+        {tile.sub && (tile.subHref ? (
+          <a href={tile.subHref} data-testid={`${testId}-sub-link`} className={cn(METRIC_LINK_CLASS, subClass, 'relative z-10')}>
+            {tile.sub}
+          </a>
+        ) : (
+          <span className={subClass}>{tile.sub}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Slices beyond the top five collapse into one neutral "Other" segment. */
 const OS_PIE_SLICE_LIMIT = 5;
-
-const isDashboardValue = (value: string) => dashboardOptions.some(option => option.value === value);
 
 /** `YYYY-MM-DD` for a local calendar day — the value shape `<input type="date">` uses. */
 const toDateInputValue = (date: Date) => {
@@ -456,34 +562,25 @@ const toDateInputValue = (date: Date) => {
   return `${date.getFullYear()}-${month}-${day}`;
 };
 
-/** Mirrors the API's MAX_CUSTOM_RANGE_DAYS (apps/api/src/routes/analyticsQueryScope.ts). */
-const MAX_CUSTOM_RANGE_DAYS = 366;
-
-/** A custom range as `YYYY-MM-DD` local calendar days, end inclusive. */
-type CustomRange = { start: string; end: string };
-
-/**
- * A custom range is applied only when both dates are set, in order
- * (`YYYY-MM-DD` compares correctly as a string) and within the API's cap
- * (end date inclusive). The API rejects anything else with a 400; before
- * #9649 it silently fell back to 30 days.
- */
-const isCompleteCustomRange = (start: string, end: string) => {
-  if (!start || !end || start > end) return false;
-  const spanDays = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000 + 1;
-  return Number.isFinite(spanDays) && spanDays <= MAX_CUSTOM_RANGE_DAYS;
-};
-
 export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   usePageHistory();
   const { t } = useTranslation(['reports', 'common']);
+  const viewer = useNavViewer();
+  /** The list a number counts, or null when there is none or the viewer cannot open it. */
+  const linkTo = useCallback(
+    (key: MetricKey, data?: DashboardData) => visibleMetricHref(key, viewer, data),
+    [viewer]
+  );
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [selectedDashboard, setSelectedDashboard] = useState('operations');
-  const [dateRange, setDateRange] = useState('30d');
+  // Null until the address was read, so its range is the first one asked for.
+  const [view, setView] = useHashState<AnalyticsView | null>(null, parseAnalyticsHash);
+  const { tab: selectedDashboard, range: dateRange } = view ?? DEFAULT_ANALYTICS_VIEW;
+  const viewRead = view !== null;
   // The date inputs edit a draft; only an applied range is requested (#9942),
   // so typing a date no longer reloads every card per keystroke.
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
+  /** The custom range applied last; it outlives a change to a fixed range. */
   const [appliedCustomRange, setAppliedCustomRange] = useState<CustomRange | null>(null);
   const [summaryMetrics, setSummaryMetrics] = useState<SummaryMetrics>({});
   const [performanceData, setPerformanceData] = useState<PerformancePoint[]>([]);
@@ -506,6 +603,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [selectedSlaId, setSelectedSlaId] = useState<string | null>(null);
   // The choice outlives a refresh, so the loader reads it without depending on it.
   const selectedSlaRef = useRef<string | null>(null);
+  const loadSeq = useRef(0);
   // Only the newest read of an agreement's figure may draw.
   const slaSeq = useRef(0);
   const [slaLoading, setSlaLoading] = useState(false);
@@ -524,24 +622,29 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [readErrors, setReadErrors] = useState<Partial<Record<ReadSource, LoadError>>>({});
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [exploreOpen, setExploreOpen] = useState(false);
-  const [queryResult, setQueryResult] = useState<{ label: string; data: Array<{ timestamp: string; value: number | null }> } | null>(null);
+  const [queryResult, setQueryResult] = useState<{ metric: string; data: Array<{ timestamp: string; value: number | null }> } | null>(null);
 
-  // Selected view lives in the URL hash (repo convention for transient UI
-  // state) so a view survives refresh and can be linked directly.
-  useEffect(() => {
-    const applyHash = () => {
-      const hash = window.location.hash.replace('#', '');
-      if (isDashboardValue(hash)) setSelectedDashboard(hash);
-    };
-    applyHash();
-    window.addEventListener('hashchange', applyHash);
-    return () => window.removeEventListener('hashchange', applyHash);
-  }, []);
+  // The tab, the range and the storage list's window and page live in the URL
+  // hash, so a view survives a reload and can be linked directly.
+  const changeView = useCallback((change: Partial<AnalyticsView>) => {
+    keepInAddress(change);
+    setView(parseAnalyticsHash(window.location.hash));
+  }, [setView]);
 
-  const selectDashboard = useCallback((value: string) => {
-    setSelectedDashboard(value);
-    if (typeof window !== 'undefined') window.location.hash = value;
-  }, []);
+  const selectDashboard = useCallback((tab: string) => {
+    // Unlike a filter, a tab is a step of Back.
+    window.location.hash = analyticsHashWith({ tab: tab as AnalyticsTab });
+    setView(parseAnalyticsHash(window.location.hash));
+  }, [setView]);
+
+  // The dates of the range on screen; from the address, so also on load and with Back.
+  const customStart = view?.custom?.start;
+  const customEnd = view?.custom?.end;
+  if (customStart && customEnd && (appliedCustomRange?.start !== customStart || appliedCustomRange.end !== customEnd)) {
+    setAppliedCustomRange({ start: customStart, end: customEnd });
+    setCustomStartDate(customStart);
+    setCustomEndDate(customEnd);
+  }
 
   const customDraftComplete = isCompleteCustomRange(customStartDate, customEndDate);
   const customDraftApplied = appliedCustomRange !== null
@@ -549,35 +652,34 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     && appliedCustomRange.end === customEndDate;
   const canApplyCustomRange = customDraftComplete && !customDraftApplied;
 
-  const changeDateRange = useCallback((value: string) => {
-    if (value === 'custom') {
-      if (appliedCustomRange) {
-        // Coming back to a range applied earlier: show it again, drop any
-        // unapplied edits, so the inputs match what the cards show.
-        setCustomStartDate(appliedCustomRange.start);
-        setCustomEndDate(appliedCustomRange.end);
-      } else {
-        // First switch: seed the last 30 days and apply it at once, so the
-        // "Custom range" label sits over a real, visible window instead of an
-        // implicit default (#9649). That is the one load this switch costs.
-        const today = new Date();
-        const start = new Date(today);
-        start.setDate(start.getDate() - 30);
-        const seeded = { start: toDateInputValue(start), end: toDateInputValue(today) };
-        setCustomStartDate(seeded.start);
-        setCustomEndDate(seeded.end);
-        setAppliedCustomRange(seeded);
-      }
+  const changeDateRange = useCallback((range: AnalyticsRange) => {
+    if (range !== 'custom') {
+      changeView({ range, custom: null });
+      return;
     }
-    setDateRange(value);
-  }, [appliedCustomRange]);
+    if (appliedCustomRange) {
+      // Coming back to a range applied earlier: show it again, drop any
+      // unapplied edits, so the inputs match what the cards show.
+      setCustomStartDate(appliedCustomRange.start);
+      setCustomEndDate(appliedCustomRange.end);
+      changeView({ range, custom: appliedCustomRange });
+      return;
+    }
+    // First switch: seed the last 30 days and apply it at once, so the
+    // "Custom range" label sits over a real, visible window instead of an
+    // implicit default (#9649). That is the one load this switch costs.
+    const today = new Date();
+    const start = new Date(today);
+    start.setDate(start.getDate() - 30);
+    changeView({ range, custom: { start: toDateInputValue(start), end: toDateInputValue(today) } });
+  }, [appliedCustomRange, changeView]);
 
   /** Apply button and Enter in a date input (form submit) — the only way an edited range loads. */
   const applyCustomRange = useCallback((event?: React.FormEvent) => {
     event?.preventDefault();
     if (!canApplyCustomRange) return;
-    setAppliedCustomRange({ start: customStartDate, end: customEndDate });
-  }, [canApplyCustomRange, customStartDate, customEndDate]);
+    changeView({ range: 'custom', custom: { start: customStartDate, end: customEndDate } });
+  }, [canApplyCustomRange, changeView, customStartDate, customEndDate]);
 
   /** Reads one agreement's live figure; false when there is none to show. */
   const loadSlaFigure = useCallback(async (agreement: SlaAgreement): Promise<boolean> => {
@@ -613,14 +715,17 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   }, []);
 
   const fetchAnalyticsData = useCallback(async () => {
-    // Defensive: "custom" is only ever selected together with an applied
-    // range (see changeDateRange). Never request without a window — the API
-    // used to answer that with 30 days under a "Custom range" label.
-    if (dateRange === 'custom' && !appliedCustomRange) {
-      setError(undefined);
-      setLoading(false);
-      return;
-    }
+    if (!viewRead) return;
+    // Only the newest load may draw: an answer for the range before never settles.
+    const seq = ++loadSeq.current;
+    const newest = async <T,>(read: Promise<T>): Promise<T> => {
+      try {
+        return await read;
+      } finally {
+        if (seq !== loadSeq.current) await new Promise<never>(() => {});
+      }
+    };
+    const readJson = (url: string) => newest(fetchJson(url));
     setError(undefined);
     setLoading(true);
     setAlertRows([]);
@@ -634,9 +739,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     const readDone = (source: ReadSource) => setReadErrors((prev) => ({ ...prev, [source]: undefined }));
     const params = new URLSearchParams();
 
-    if (dateRange === 'custom' && appliedCustomRange) {
-      params.set('startDate', appliedCustomRange.start);
-      params.set('endDate', appliedCustomRange.end);
+    if (customStart && customEnd) {
+      params.set('startDate', customStart);
+      params.set('endDate', customEnd);
     } else {
       params.set('range', dateRange);
     }
@@ -651,9 +756,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       await Promise.all([
         (async () => {
           try {
-            let metricsData = await fetchJson(withQuery('/metrics'));
+            let metricsData = await readJson(withQuery('/metrics'));
             if (!metricsData) {
-              metricsData = await fetchJson(withQuery('/metrics/json'));
+              metricsData = await readJson(withQuery('/metrics/json'));
             }
             const metricsPayload = getRecord(metricsData);
             const dataPayload = isRecord(metricsPayload.data) ? metricsPayload.data : metricsPayload;
@@ -693,7 +798,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const analyticsData = await fetchJson(withQuery('/analytics/executive-summary'));
+            const analyticsData = await readJson(withQuery('/analytics/executive-summary'));
             const analyticsPayload = getRecord(analyticsData);
             const dataPayload = isRecord(analyticsPayload.data) ? analyticsPayload.data : analyticsPayload;
             analyticsRecord = getRecord(dataPayload);
@@ -705,7 +810,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const trends = await fetchTrends(withQuery('/metrics/trends'));
+            const trends = await newest(fetchTrends(withQuery('/metrics/trends')));
             readDone('performance');
             if (trends.unavailable) {
               setPerformanceUnavailable(true);
@@ -722,8 +827,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const osData = await fetchJson(withQuery('/analytics/os-distribution'));
-            const fallback = osData ?? await fetchJson(withQuery('/devices/stats'));
+            const osData = await readJson(withQuery('/analytics/os-distribution'));
+            const fallback = osData ?? await readJson(withQuery('/devices/stats'));
             setOsDistribution(normalizeOsDistribution(fallback));
             readDone('os');
           } catch (err) {
@@ -733,7 +838,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const alertData = await fetchJson(withQuery('/alerts/summary'));
+            const alertData = await readJson(withQuery('/alerts/summary'));
             const rows = readOpenAlertRows(alertData);
             if (rows === null) throw new Error('No open alert counts in the response');
             setAlertRows(rows);
@@ -745,9 +850,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            let complianceData = await fetchJson(withQuery('/policies/compliance/stats'));
+            let complianceData = await readJson(withQuery('/policies/compliance/stats'));
             if (!complianceData) {
-              complianceData = await fetchJson(withQuery('/policies/compliance/summary'));
+              complianceData = await readJson(withQuery('/policies/compliance/summary'));
             }
             setComplianceStats(normalizeComplianceStats(complianceData));
             readDone('compliance');
@@ -760,7 +865,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           try {
             const slaParams = new URLSearchParams(params);
             slaParams.set('limit', String(SLA_AGREEMENT_LIMIT));
-            const slaData = await fetchJson(`/analytics/sla?${slaParams}`);
+            const slaData = await readJson(`/analytics/sla?${slaParams}`);
             readDone('sla');
 
             // `/analytics/sla` lists SLA *definitions*; the measured numbers
@@ -808,7 +913,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const devicesData = await fetchJson(`/devices?limit=${QUERY_DEVICE_LIMIT}&status=online`);
+            const devicesData = await readJson(`/devices?limit=${QUERY_DEVICE_LIMIT}&status=online`);
             const payload = getRecord(devicesData);
             const data = Array.isArray(payload.data) ? payload.data : [];
             setDeviceIds(
@@ -828,6 +933,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           }
         })()
       ]);
+
+      if (seq !== loadSeq.current) return;
 
       const businessMetrics = getRecord(metricsRecord.business_metrics);
       const analyticsDevices = getRecord(analyticsRecord.devices);
@@ -880,9 +987,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('analytics.analyticsPage.errors.failedToLoadAnalytics'));
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, [dateRange, appliedCustomRange, stableT, loadSlaFigure]);
+  }, [viewRead, dateRange, customStart, customEnd, stableT, loadSlaFigure]);
 
   useEffect(() => {
     fetchAnalyticsData();
@@ -918,7 +1025,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(summaryMetrics.sessions),
         icon: Cast,
         iconTone: 'text-muted-foreground',
-        href: '/remote',
+        href: summaryMetrics.sessions === undefined ? null : '/remote',
         change: summaryMetrics.sessionsChange,
         changeLabel: summaryMetrics.sessionsChangeLabel
       },
@@ -928,8 +1035,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(totalDevices),
         icon: HardDrive,
         iconTone: 'text-muted-foreground',
-        href: metricHref('kpi.totalDevices') ?? undefined,
+        href: totalDevices === null ? null : linkTo('kpi.totalDevices'),
         sub: onlineDevices === null ? undefined : `${formatNumber(onlineDevices)} ${t('analytics.executiveSummary.online')}`,
+        subHref: onlineDevices === null ? null : linkTo('kpi.online'),
         subTone: 'success'
       },
       {
@@ -938,7 +1046,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(offlineDevices),
         icon: WifiOff,
         iconTone: offlineDevices ? 'text-warning-strong' : 'text-muted-foreground',
-        href: offlineDevices === null ? undefined : metricHref('fleet.legend.offline') ?? undefined
+        href: offlineDevices === null ? null : linkTo('fleet.legend.offline')
       },
       {
         key: 'critical',
@@ -946,18 +1054,19 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(openCritical),
         icon: AlertTriangle,
         iconTone: openCritical ? 'text-destructive' : 'text-muted-foreground',
-        href: openCritical === undefined ? undefined : metricHref('kpi.critical') ?? undefined,
+        href: openCritical === undefined ? null : linkTo('kpi.critical'),
         sub: openHigh === undefined
           ? undefined
           : `${formatNumber(openHigh)} ${t('analytics.analyticsPage.alertSeverity.high')}`,
+        subHref: openHigh === undefined ? null : linkTo('kpi.high'),
         subTone: openHigh ? 'warning' : 'muted'
       }
     ];
-  }, [fleetSummary, summaryMetrics, openCritical, openHigh, t]);
+  }, [fleetSummary, summaryMetrics, openCritical, openHigh, linkTo, t]);
 
   // Top slices by share; the rest collapse into "Other" so the palette never
   // has to repeat a color to cover a long tail of OS builds.
-  const osChartData = useMemo(() => {
+  const osChartData = useMemo<OsDistributionPoint[]>(() => {
     if (osDistribution.length <= OS_PIE_SLICE_LIMIT) return osDistribution;
     const sorted = [...osDistribution].sort((a, b) => b.value - a.value);
     const top = sorted.slice(0, OS_PIE_SLICE_LIMIT);
@@ -974,7 +1083,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     const series = getRecord(result.series?.[0]);
     const data = Array.isArray(series.data) ? series.data : [];
     setQueryResult({
-      label: result.query.metricName,
+      metric: result.query.metricName,
       data: data.map((point, index) => {
         const entry = getRecord(point);
         const timestamp = entry.timestamp ?? entry.time ?? entry.label ?? String(index + 1);
@@ -1023,6 +1132,10 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       data={osChartData}
       nameKey="name"
       valueKey="value"
+      hrefOf={({ osType, osVersion }) => (typeof osType === 'string' && typeof osVersion === 'string'
+        ? linkTo('analytics.osVersion', { os: { osType, osVersion } })
+        : null)}
+      linkTestId="analytics-os-link"
       height={180}
       failure={failureOf('os')}
     />
@@ -1036,6 +1149,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             {t('analytics.analyticsPage.widgets.alertTable.title')}
           </a>
         </h3>
+        <p className="text-xs text-muted-foreground" data-testid="analytics-alerts-now">
+          {t('analytics.analyticsPage.widgets.alertTable.asOfNow')}
+        </p>
       </div>
       {failureOf('alerts') ?? (alertRows.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
@@ -1045,29 +1161,70 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         <>
           {alertTotal > 0 && (
             <div className="mb-4 flex h-2 gap-px overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              {alertRows.filter(row => row.count > 0).map(row => (
-                <div
-                  key={row.severity}
-                  className={SEVERITY_TONES[row.severity]}
-                  style={{ width: `${(row.count / alertTotal) * 100}%` }}
-                />
-              ))}
+              {alertRows.filter(row => row.count > 0).map(row => {
+                const href = linkTo(SEVERITY_METRICS[row.severity]);
+                const segment = {
+                  className: SEVERITY_TONES[row.severity],
+                  style: { width: `${(row.count / alertTotal) * 100}%` }
+                };
+                // For the mouse only: the rows below are the links.
+                return href ? (
+                  <a key={row.severity} href={href} tabIndex={-1} data-testid={`analytics-severity-${row.severity}-segment`} {...segment} />
+                ) : (
+                  <div key={row.severity} {...segment} />
+                );
+              })}
             </div>
           )}
           <ul className="space-y-2.5 text-sm">
-            {alertRows.map(row => (
-              <li key={row.severity} className="flex items-center gap-2">
-                <span className={cn('h-2 w-2 shrink-0 rounded-full', SEVERITY_TONES[row.severity])} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                  {t(/* i18n-dynamic */ `analytics.analyticsPage.alertSeverity.${row.severity}`)}
-                </span>
-                <span className="font-medium tabular-nums">{formatNumber(row.count)}</span>
-              </li>
-            ))}
+            {alertRows.map(row => {
+              const href = linkTo(SEVERITY_METRICS[row.severity]);
+              const figure = (
+                <>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {t(/* i18n-dynamic */ `analytics.analyticsPage.alertSeverity.${row.severity}`)}
+                  </span>{' '}
+                  <span className="font-medium tabular-nums">{formatNumber(row.count)}</span>
+                </>
+              );
+              return (
+                <li key={row.severity} className="flex items-center gap-2">
+                  <span className={cn('h-2 w-2 shrink-0 rounded-full', SEVERITY_TONES[row.severity])} aria-hidden="true" />
+                  {href ? (
+                    <a
+                      href={href}
+                      data-testid={`analytics-severity-${row.severity}-link`}
+                      className={cn(METRIC_LINK_CLASS, 'flex min-w-0 flex-1 items-center gap-2')}
+                    >
+                      {figure}
+                    </a>
+                  ) : figure}
+                </li>
+              );
+            })}
           </ul>
         </>
       ))}
     </div>
+  );
+
+  const trendWeeks = fleetSummary.trendData.map(({ timestamp, value }) => {
+    const week = utcWeekStart(timestamp);
+    return {
+      value,
+      label: week
+        // In UTC, as the week is, so the day does not slip in another zone.
+        ? t('analytics.analyticsPage.trend.weekOf', { date: formatDate(week, { timeZone: 'UTC', month: 'short', day: 'numeric' }) })
+        : timestamp,
+      href: linkTo('analytics.weekEnrollments', { week })
+    };
+  });
+  const onlyWeek = trendWeeks.length === 1 ? trendWeeks[0]! : null;
+  const onlyWeekFigure = onlyWeek && (
+    <>
+      <span className="text-2xl font-semibold tabular-nums">{formatNumber(onlyWeek.value)}</span>{' '}
+      <span className="text-xs text-muted-foreground">{onlyWeek.label}</span>
+    </>
   );
 
   const trendCard = (
@@ -1076,36 +1233,27 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         <h3 className="text-sm font-semibold">{fleetSummary.trendLabel}</h3>
         <p className="text-xs text-muted-foreground">{t('analytics.executiveSummary.weeklyTrend')}</p>
       </div>
-      {failureOf('analytics') ?? (fleetSummary.trendData.length === 0 ? (
+      {failureOf('analytics') ?? (trendWeeks.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
           {t('analytics.chartWidget.noData')}
         </div>
-      ) : fleetSummary.trendData.length === 1 ? (
+      ) : onlyWeek ? (
         // A line needs two points; one week of data is still data (#9942).
         <div className="flex flex-1 flex-col justify-end gap-1" data-testid="analytics-trend-single-week">
-          <span className="text-2xl font-semibold tabular-nums">
-            {formatNumber(fleetSummary.trendData[0]!.value)}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t('analytics.analyticsPage.trend.weekOf', {
-              // Week buckets are UTC midnights (date_trunc('week') on the
-              // API); format in UTC so the label does not slip a day west.
-              date: formatDate(fleetSummary.trendData[0]!.timestamp, {
-                timeZone: 'UTC',
-                month: 'short',
-                day: 'numeric',
-                fallback: fleetSummary.trendData[0]!.timestamp
-              })
-            })}
-          </span>
+          {onlyWeek.href ? (
+            <a href={onlyWeek.href} data-testid="analytics-week-link" className={cn(METRIC_LINK_CLASS, 'flex flex-col gap-1')}>
+              {onlyWeekFigure}
+            </a>
+          ) : onlyWeekFigure}
         </div>
       ) : (
         <div className="flex flex-1 flex-col justify-end">
           <Sparkline
-            points={fleetSummary.trendData.map(point => ({ label: point.timestamp, value: point.value }))}
+            points={trendWeeks}
             color="hsl(var(--primary))"
             min={0}
-            max={Math.max(...fleetSummary.trendData.map(point => point.value), 1)}
+            max={Math.max(...trendWeeks.map(point => point.value), 1)}
+            linkTestId="analytics-week-link"
           />
         </div>
       ))}
@@ -1177,17 +1325,11 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {t('analytics.analyticsPage.title')}{' '}
-            <span className="ml-2 align-middle">
-              <MaturityBadge feature="analytics" />
-            </span>
-          </h1>
-          <p className="text-sm text-muted-foreground">{t('analytics.analyticsPage.subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+      <PageHeader
+        title={t('analytics.analyticsPage.title')}
+        badge={<MaturityBadge feature="analytics" />}
+        description={t('analytics.analyticsPage.subtitle')}
+        actions={<>
           {lastUpdated && (
             <span className="text-xs text-muted-foreground">
               {t('analytics.analyticsPage.lastUpdated', { time: formatTime(lastUpdated, { timeZone: timezone }) })}
@@ -1196,7 +1338,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           <FilterSelect
             label={t('analytics.analyticsPage.dateRangeSelectLabel')}
             value={dateRange}
-            onChange={event => changeDateRange(event.target.value)}
+            onChange={event => changeDateRange(event.target.value as AnalyticsRange)}
             className="h-9"
           >
             {dateRanges.map(option => (
@@ -1214,8 +1356,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             {t('analytics.analyticsPage.actions.refresh')}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {dateRange === 'custom' && (
         <form
@@ -1257,27 +1399,14 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         </form>
       )}
 
-      <div className="flex gap-1 border-b" role="tablist">
-        {dashboardOptions.map(option => (
-          <button
-            key={option.value}
-            type="button"
-            role="tab"
-            id={`analytics-tab-${option.value}`}
-            aria-controls={`analytics-tabpanel-${option.value}`}
-            aria-selected={selectedDashboard === option.value}
-            onClick={() => selectDashboard(option.value)}
-            className={cn(
-              '-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-              selectedDashboard === option.value
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {t(/* i18n-dynamic */ option.labelKey)}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        tabs={dashboardOptions.map(option => ({ id: option.value, icon: option.icon, label: t(/* i18n-dynamic */ option.labelKey) }))}
+        activeTab={selectedDashboard}
+        onTabChange={selectDashboard}
+        testIdPrefix={TAB_PREFIX}
+        ariaLabel={t('analytics.analyticsPage.title')}
+        mobileMode="scroll"
+      />
 
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
@@ -1319,61 +1448,17 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-            {kpiTiles.map(tile => {
-              const TileTag: React.ElementType = tile.href ? 'a' : 'div';
-              return (
-              <TileTag
-                key={tile.key}
-                href={tile.href}
-                data-testid={`analytics-tile-${tile.key}`}
-                className={cn(
-                  'rounded-lg border bg-card px-4 py-3',
-                  tile.href && 'transition-colors hover:border-primary/40 hover:bg-muted/30'
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-medium text-muted-foreground">{tile.label}</span>
-                  <tile.icon className={cn('h-4 w-4 shrink-0', tile.iconTone)} aria-hidden="true" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <span className="text-2xl font-semibold tracking-tight">{tile.value}</span>
-                  {tile.change !== undefined && (
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-0.5 truncate text-xs font-medium',
-                        tile.change >= 0 ? 'text-success' : 'text-destructive'
-                      )}
-                      title={tile.changeLabel}
-                    >
-                      {tile.change >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                      {formatPercent(Math.abs(tile.change) / 100, { maximumFractionDigits: 1 })}
-                      {tile.changeLabel && <span className="text-muted-foreground">{tile.changeLabel}</span>}
-                    </span>
-                  )}
-                  {tile.sub && (
-                    <span
-                      className={cn(
-                        'truncate text-xs font-medium',
-                        tile.subTone === 'success' && 'text-success',
-                        tile.subTone === 'warning' && 'text-warning-strong',
-                        tile.subTone === 'destructive' && 'text-destructive',
-                        (!tile.subTone || tile.subTone === 'muted') && 'text-muted-foreground'
-                      )}
-                    >
-                      {tile.sub}
-                    </span>
-                  )}
-                </div>
-              </TileTag>
-              );
-            })}
+            {kpiTiles.map(tile => <KpiTileCard key={tile.key} tile={tile} />)}
           </div>
+          <p className="text-xs text-muted-foreground" data-testid="analytics-tiles-now">
+            {t('analytics.analyticsPage.tilesAsOfNow')}
+          </p>
 
           {selectedDashboard === 'operations' && (
             <div
-              id="analytics-tabpanel-operations"
+              id={overflowPanelId('operations', TAB_PREFIX)}
               role="tabpanel"
-              aria-labelledby="analytics-tab-operations"
+              aria-labelledby={overflowTabId('operations', TAB_PREFIX)}
               tabIndex={0}
               className="grid items-start gap-6 lg:grid-cols-3"
             >
@@ -1387,9 +1472,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
 
           {selectedDashboard === 'capacity' && (
             <div
-              id="analytics-tabpanel-capacity"
+              id={overflowPanelId('capacity', TAB_PREFIX)}
               role="tabpanel"
-              aria-labelledby="analytics-tab-capacity"
+              aria-labelledby={overflowTabId('capacity', TAB_PREFIX)}
               tabIndex={0}
               className="grid items-start gap-6 lg:grid-cols-3"
             >
@@ -1404,9 +1489,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
 
           {selectedDashboard === 'sla' && (
             <div
-              id="analytics-tabpanel-sla"
+              id={overflowPanelId('sla', TAB_PREFIX)}
               role="tabpanel"
-              aria-labelledby="analytics-tab-sla"
+              aria-labelledby={overflowTabId('sla', TAB_PREFIX)}
               tabIndex={0}
               className="grid items-start gap-6 lg:grid-cols-3"
             >
@@ -1430,19 +1515,23 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             </button>
             {exploreOpen && (
               <>
-                {deviceIds.length >= QUERY_DEVICE_LIMIT && (
-                  <p className="text-xs text-muted-foreground">
-                    {t('analytics.queryBuilder.coverageNote', { count: QUERY_DEVICE_LIMIT })}
+                {!readErrors.devices && (
+                  <p className="text-xs text-muted-foreground" data-testid="analytics-query-coverage">
+                    {deviceIds.length >= QUERY_DEVICE_LIMIT
+                      ? t('analytics.queryBuilder.coverageNote', { count: QUERY_DEVICE_LIMIT })
+                      : deviceIds.length === 0
+                        ? t('analytics.queryBuilder.coverageNone')
+                        : t('analytics.queryBuilder.coverageOnline', { count: deviceIds.length })}
                   </p>
                 )}
                 <QueryBuilder deviceIds={deviceIds} onQueryResult={handleQueryResult} />
                 {queryResult && (
                   <ChartWidget
-                    title={queryResult.label}
+                    title={t(/* i18n-dynamic */ metricLabelKey(queryResult.metric))}
                     type="line"
                     data={queryResult.data}
                     xKey="timestamp"
-                    series={[{ key: 'value', label: queryResult.label, color: 'hsl(var(--primary))' }]}
+                    series={[{ key: 'value', label: t(/* i18n-dynamic */ metricLabelKey(queryResult.metric)), color: 'hsl(var(--primary))' }]}
                     height={240}
                   />
                 )}

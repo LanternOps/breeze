@@ -3,8 +3,12 @@ import { NetworkAssetRowActions } from '../devices/networkDevice/NetworkAssetRow
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Filter, Signal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { navigateTo } from '../../lib/navigation';
+import { EntityLink } from '../shared/EntityLink';
+import { SearchBox } from '../shared/filter/SearchBox';
 import AssetDetailModal, { reachabilityLine, type AssetDetail, type AssetReachability } from './AssetDetailModal';
 import AccessDenied from '../shared/AccessDenied';
+import { usePermissions } from '../../lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -15,7 +19,9 @@ import {
   type DiscoveredAssetLinkSource,
   type DiscoveredAssetTypeSource,
 } from './networkTypes';
+import { findWebPages, type WebPages } from '@breeze/shared';
 import { asList } from '@/lib/asList';
+import { cn } from '@/lib/utils';
 import { ipInSubnet, parseProfileSubnets, type SubnetCidr } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
@@ -60,6 +66,7 @@ export type DiscoveredAsset = {
   lastSeen?: string;
   reachability?: AssetReachability | null;
   openPorts?: OpenPortEntry[];
+  webPages?: WebPages;
   osFingerprint?: string;
   snmpData?: Record<string, string>;
   responseTimeMs?: number | null;
@@ -161,11 +168,14 @@ function formatLastSeen(value?: string, timezone?: string) {
   return formatDateTime(date, { timeZone: timezone });
 }
 
-function normalizeOpenPorts(raw: ApiDiscoveryAsset['openPorts']): OpenPortEntry[] {
-  if (!raw) return [];
-  return raw.map((p: any) =>
-    typeof p === 'number' ? { port: p, service: '' } : { port: p.port, service: p.service ?? '' }
-  );
+/** The column is untyped jsonb: an entry that is not a port is left out, as `findWebPages` does. */
+function normalizeOpenPorts(raw: unknown): OpenPortEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as unknown[]).flatMap((entry) => {
+    const { port, service } = (typeof entry === 'number' ? { port: entry } : entry ?? {}) as { port?: unknown; service?: unknown };
+    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return [];
+    return [{ port, service: typeof service === 'string' ? service : '' }];
+  });
 }
 
 export function mapAsset(asset: ApiDiscoveryAsset): DiscoveredAsset {
@@ -183,6 +193,7 @@ export function mapAsset(asset: ApiDiscoveryAsset): DiscoveredAsset {
     // Only a sighting: the time the record was changed or made is not one.
     lastSeen: asset.lastSeenAt ?? undefined,
     openPorts: normalizeOpenPorts(asset.openPorts),
+    webPages: findWebPages(asset.openPorts),
     osFingerprint: normalizeOsFingerprint(asset.osFingerprint) ?? undefined,
     snmpData: asset.snmpData ?? undefined,
     responseTimeMs: asset.responseTimeMs ?? null,
@@ -269,6 +280,11 @@ function FilterChipGroup({ label, chips, activeKey, onToggle, showIcon }: Filter
   );
 }
 
+// Columns that fold into the host cell on narrower screens, so that the row's actions stay in view.
+const TYPE_COLUMN = 'hidden lg:table-cell';
+const APPROVAL_COLUMN = 'hidden min-[1200px]:table-cell';
+const LAST_SEEN_COLUMN = 'hidden min-[1400px]:table-cell';
+
 const filterDivider = <div className="h-4 w-px bg-border" />;
 const primaryChipColor = 'border-primary/40 bg-primary/10 text-primary';
 
@@ -279,6 +295,12 @@ interface DiscoveredAssetListProps {
   /** Names of the organization's profiles, for a filter on a profile that none of the assets has. */
   profileNames?: Record<string, string>;
   profileNamesState?: ProfileNamesState;
+}
+
+/** Opens the record of a clicked row. A click that ends a text selection (to copy an address) stays here. */
+function openRecord(assetId: string): void {
+  if (window.getSelection()?.isCollapsed === false) return;
+  void navigateTo(`/devices/network/${assetId}`);
 }
 
 export default function DiscoveredAssetList({ timezone, siteId, profileNames, profileNamesState = 'known' }: DiscoveredAssetListProps) {
@@ -294,7 +316,11 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
   const typeFilter = filters.type && Object.hasOwn(typeConfig, filters.type) ? filters.type : 'all';
   const profileFilter = filters.profile ?? null;
   const subnetFilter = filters.subnet ?? null;
+  const search = filters.q ?? '';
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
+  // Approve and Dismiss are all that a selection is for.
+  const { can } = usePermissions();
+  const mayDecide = can('devices', 'write');
   const [bulkActing, setBulkActing] = useState<'approve' | 'dismiss' | null>(null);
 
   // Only the newest read answers: a row's change can end after the site changed.
@@ -348,8 +374,10 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
     if (typeFilter !== 'all') result = result.filter(a => a.type === typeFilter);
     if (profileFilter) result = result.filter(a => a.profileId === profileFilter);
     if (subnetFilter) result = result.filter(a => subnetKeysOf(a, scannedSubnets).includes(subnetFilter));
+    const needle = search.trim().toLowerCase();
+    if (needle) result = result.filter(a => [a.label, a.hostname, a.ip, a.mac].some(value => value?.toLowerCase().includes(needle)));
     return result;
-  }, [assets, approvalFilter, typeFilter, profileFilter, subnetFilter, scannedSubnets]);
+  }, [assets, approvalFilter, typeFilter, profileFilter, subnetFilter, scannedSubnets, search]);
 
   const approvalCounts = useMemo(() => {
     const counts: Record<string, number> = { pending: 0, approved: 0, dismissed: 0 };
@@ -510,13 +538,15 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
         className={`inline-block h-2 w-2 shrink-0 rounded-full ${responding ? 'bg-green-500' : 'bg-muted-foreground/40'}`}
       />
       <div className="min-w-0">
-        {asset.label && (
-          <div className="text-sm font-semibold truncate">{asset.label}</div>
-        )}
-        <div className="flex items-baseline gap-2">
-          <span className={`text-sm ${asset.label ? 'text-muted-foreground' : 'font-medium'} truncate`}>{asset.hostname || asset.ip}</span>
-          {asset.hostname && <span className="text-xs text-muted-foreground font-mono">{asset.ip}</span>}
+        <div className="truncate text-sm" title={asset.label || asset.hostname || asset.ip}>
+          <EntityLink kind="networkDevice" id={asset.id} name={asset.label || asset.hostname || asset.ip} />
         </div>
+        {(asset.label || asset.hostname) && (
+          <div className="flex items-baseline gap-2 text-muted-foreground">
+            {asset.label && asset.hostname && <span className="truncate text-sm" title={asset.hostname}>{asset.hostname}</span>}
+            <span className="shrink-0 font-mono text-xs">{asset.ip}</span>
+          </div>
+        )}
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span data-testid="discovered-asset-reachability">
             {reachabilityLine(toDetail(asset), t) ?? t('discoveredAssetList.neverSeen')}
@@ -567,6 +597,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
   const renderActions = (asset: DiscoveredAsset) => (
     <NetworkAssetRowActions
       asset={{ id: asset.id, name: asset.label || asset.hostname || asset.ip, ipAddress: asset.ip === '—' ? null : asset.ip }}
+      webPages={asset.webPages?.pages}
       approvalStatus={asset.approvalStatus}
       onViewDetails={() => setSelectedAsset(toDetail(asset))}
       onChanged={() => refetchAssets.current()}
@@ -588,6 +619,9 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
 
       {/* Quick filters */}
       <div className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="flex h-10 items-center rounded-md border bg-background px-3">
+          <SearchBox value={search} onChange={q => setFilters({ q })} scope={t('discoveredAssetList.search')} testId="discovered-assets-search" />
+        </div>
         <FilterChipGroup
           label={t('common:labels.status')}
           showIcon
@@ -647,12 +681,12 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
           </>
         )}
 
-        {(approvalFilter !== 'all' || typeFilter !== 'all' || profileFilter || subnetFilter) && (
+        {(approvalFilter !== 'all' || typeFilter !== 'all' || profileFilter || subnetFilter || search) && (
           <>
             {filterDivider}
             <button
               type="button"
-              onClick={() => setFilters({ status: undefined, type: undefined, profile: undefined, subnet: undefined })}
+              onClick={() => setFilters({ status: undefined, type: undefined, profile: undefined, subnet: undefined, q: undefined })}
               className="text-xs text-muted-foreground hover:text-foreground"
             >
               {t('discoveredAssetList.actions.clearAll')}
@@ -661,7 +695,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      {mayDecide && <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={toggleSelectAllVisible}
@@ -698,7 +732,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
             {t('discoveredAssetList.tooManySelected', { limit: BULK_LIMIT, count: selectedCount })}
           </p>
         )}
-      </div>
+      </div>}
 
       <ResponsiveTable
         className="mt-4"
@@ -706,7 +740,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3 w-10">
+                {mayDecide && <th className="px-4 py-3 w-10">
                   <input
                     type="checkbox"
                     aria-label={t('discoveredAssetList.actions.selectAllVisibleAssets')}
@@ -714,18 +748,18 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                     onChange={toggleSelectAllVisible}
                     className="h-4 w-4 rounded border-muted-foreground/40"
                   />
-                </th>
-                <th className="px-4 py-3">{t('discoveredAssetList.columns.host')}</th>
-                <th className="px-4 py-3">{t('common:labels.type')}</th>
-                <th className="px-4 py-3">{t('discoveredAssetList.columns.approval')}</th>
-                <th className="px-4 py-3">{t('discoveredAssetList.columns.lastSeen')}</th>
+                </th>}
+                <th className="w-full min-w-[14rem] px-4 py-3">{t('discoveredAssetList.columns.host')}</th>
+                <th className={cn('px-4 py-3', TYPE_COLUMN)}>{t('common:labels.type')}</th>
+                <th className={cn('px-4 py-3', APPROVAL_COLUMN)}>{t('discoveredAssetList.columns.approval')}</th>
+                <th className={cn('px-4 py-3 whitespace-nowrap', LAST_SEEN_COLUMN)}>{t('discoveredAssetList.columns.lastSeen')}</th>
                 <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {filteredAssets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  <td colSpan={mayDecide ? 6 : 5} className="px-4 py-6 text-center text-sm text-muted-foreground">
                     {assets.length === 0 ? t('discoveredAssetList.empty') : t('discoveredAssetList.emptyFiltered')}
                   </td>
                 </tr>
@@ -733,10 +767,10 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                 filteredAssets.map(asset => (
                   <tr
                     key={asset.id}
-                    onClick={() => setSelectedAsset(toDetail(asset))}
+                    onClick={() => openRecord(asset.id)}
                     className={`cursor-pointer transition ${asset.approvalStatus === 'pending' ? 'bg-warning/5 hover:bg-warning/10' : 'hover:bg-muted/40'}`}
                   >
-                    <td className="px-4 py-3 align-top">
+                    {mayDecide && <td className="px-4 py-3 align-top">
                       <input
                         type="checkbox"
                         aria-label={t('discoveredAssetList.actions.selectAsset', { asset: asset.hostname || asset.ip })}
@@ -745,12 +779,23 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                         onChange={() => toggleAssetSelection(asset.id)}
                         className="mt-0.5 h-4 w-4 rounded border-muted-foreground/40"
                       />
+                    </td>}
+                    <td className="px-4 py-3">
+                      {/* Its text asks for no width of its own, so a long name takes none from the actions. */}
+                      <div className="w-0 min-w-full" data-testid={`discovered-asset-host-${asset.id}`}>
+                        {renderHostInfo(asset)}
+                        {/* The columns that are hidden at this width repeat here. */}
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-4 text-xs text-muted-foreground min-[1400px]:hidden" data-testid={`discovered-asset-folded-${asset.id}`}>
+                          <span className="lg:hidden">{renderTypeBadge(asset)}</span>
+                          <span className="min-[1200px]:hidden">{renderApprovalBadge(asset)}</span>
+                          <span>{t('discoveredAssetList.columns.lastSeen')}: {formatLastSeen(asset.lastSeen, timezone)}</span>
+                        </div>
+                      </div>
                     </td>
-                    <td className="px-4 py-3">{renderHostInfo(asset)}</td>
-                    <td className="px-4 py-3 align-top">{renderTypeBadge(asset)}</td>
-                    <td className="px-4 py-3 align-top">{renderApprovalBadge(asset)}</td>
-                    <td className="px-4 py-3 align-top text-xs text-muted-foreground whitespace-nowrap">{formatLastSeen(asset.lastSeen, timezone)}</td>
-                    <td className="px-4 py-3 align-top">{renderActions(asset)}</td>
+                    <td className={cn('px-4 py-3 align-top whitespace-nowrap', TYPE_COLUMN)}>{renderTypeBadge(asset)}</td>
+                    <td className={cn('px-4 py-3 align-top', APPROVAL_COLUMN)}>{renderApprovalBadge(asset)}</td>
+                    <td className={cn('px-4 py-3 align-top text-xs text-muted-foreground whitespace-nowrap', LAST_SEEN_COLUMN)}>{formatLastSeen(asset.lastSeen, timezone)}</td>
+                    <td className="px-4 py-3 align-top whitespace-nowrap" data-testid={`discovered-asset-actions-${asset.id}`}>{renderActions(asset)}</td>
                   </tr>
                 ))
               )}
@@ -768,18 +813,18 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
             filteredAssets.map(asset => (
               <DataCard
                 key={asset.id}
-                onClick={() => setSelectedAsset(toDetail(asset))}
+                onClick={() => openRecord(asset.id)}
                 className={asset.approvalStatus === 'pending' ? 'bg-warning/5' : undefined}
               >
                 <div className="flex items-start gap-3">
-                  <input
+                  {mayDecide && <input
                     type="checkbox"
                     aria-label={t('discoveredAssetList.actions.selectAsset', { asset: asset.hostname || asset.ip })}
                     checked={selectedAssetIds.has(asset.id)}
                     onClick={event => event.stopPropagation()}
                     onChange={() => toggleAssetSelection(asset.id)}
                     className="mt-1 h-4 w-4 shrink-0 rounded border-muted-foreground/40"
-                  />
+                  />}
                   <div className="min-w-0 flex-1">{renderHostInfo(asset)}</div>
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">

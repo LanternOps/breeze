@@ -12,6 +12,8 @@ import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 // Mutable grant set read by usePermissions() (via the selector form). Delete is
 // tickets:manage-gated; most tests run without it, delete tests opt in.
 type Perm = { resource: string; action: string };
+/** What a technician may do; a case with fewer or more sets its own. */
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[], accessToken: null as string | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -19,9 +21,9 @@ vi.mock('../../stores/auth', () => ({
   // {{agent_name}} canned-response variable; usePermissions reads user.permissions;
   // useJwtClaims reads tokens.accessToken (null = unresolved, as on a cold load).
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
+  useAuthStore: Object.assign((selector: (s: { user: { id: string; name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
     selector({
-      user: { name: 'Test Agent', permissions: authState.permissions },
+      user: { id: 'u-1', name: 'Test Agent', permissions: authState.permissions },
       tokens: authState.accessToken ? { accessToken: authState.accessToken } : null,
     }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
@@ -140,7 +142,7 @@ function openMoreMenu() {
 }
 
 // Reset the grant set before every test (some opt into tickets:manage).
-beforeEach(() => { authState.permissions = []; authState.accessToken = null; });
+beforeEach(() => { authState.permissions = [...TECHNICIAN]; authState.accessToken = null; });
 
 describe('TicketWorkbench — organization record link', () => {
   beforeEach(() => {
@@ -2285,6 +2287,7 @@ describe('TicketWorkbench subject inline edit', () => {
   });
 
   it('hides the edit affordance without tickets:write', async () => {
+    authState.permissions = [{ resource: 'tickets', action: 'read' }];
     mockTicketApi({ 'tk-1': makeTicket({ subject: 'Printer is down' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 
@@ -2560,7 +2563,7 @@ describe('TicketWorkbench comment edit/delete', () => {
   // Without tickets:manage the server refuses (assertCommentEditable): see
   // TicketWorkbench.layout.test.tsx for that side.
   it('requester-authored comments offer Delete for redaction but never Edit', async () => {
-    authState.permissions = [{ resource: 'tickets', action: 'manage' }];
+    authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
     const portal = makeComment({ id: 'c-portal', content: 'Portal user comment', portalUserId: 'pu-1' });
     const seeded = makeComment({ id: 'c-portal-type', content: 'Seeded portal reply', portalUserId: null, authorType: 'portal' });
     mockTicketApi({ 'tk-1': makeTicket({ comments: [portal, seeded] }) });
@@ -3247,7 +3250,10 @@ describe('TicketWorkbench move-org action', () => {
 });
 
 describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.permissions = [...TECHNICIAN, { resource: 'invoices', action: 'write' }];
+  });
 
   // Create invoice is offered only once the billing totals were read (#14905).
   const otherwise = (url: string) => (url === '/tickets/tk-1/billing-summary'
@@ -3701,7 +3707,8 @@ describe('TicketWorkbench — merge header action (#8972)', () => {
     mockTicketApi({ 'tk-1': makeTicket() });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    openMoreMenu();
+    // Nothing else is left for this person either, so the menu goes with it.
+    expect(screen.queryByTestId('ticket-workbench-more')).toBeNull();
     expect(screen.queryByTestId('ticket-merge-open')).toBeNull();
   });
 
@@ -3773,7 +3780,7 @@ describe('TicketWorkbench — merged tombstone (#8972)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     linksCardProps.last = null;
-    authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
+    authState.permissions = [...TECHNICIAN, { resource: 'tickets', action: 'manage' }];
   });
 
   it('shows the banner with the survivor number (read from its detail) and a link', async () => {

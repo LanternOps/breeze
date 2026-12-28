@@ -110,6 +110,8 @@ type DiscoveryProfileFormProps = {
   /** #7969: loads the devices in a site that may be pinned as the scan agent.
    *  The scan-agent picker is shown only when this is supplied. */
   loadSiteAgents?: (siteId: string) => Promise<ScanAgentOption[]>;
+  /** Whether the form holds something that closing it would lose. */
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 const methodOptions = [
@@ -219,7 +221,8 @@ export default function DiscoveryProfileForm({
   disabled = false,
   error,
   loadMovableAssetCount,
-  loadSiteAgents
+  loadSiteAgents,
+  onDirtyChange
 }: DiscoveryProfileFormProps) {
   const { t } = useTranslation('discovery');
   const uid = useId();
@@ -228,6 +231,7 @@ export default function DiscoveryProfileForm({
   const [subnetErrors, setSubnetErrors] = useState<string[]>([]);
   const [nameError, setNameError] = useState(false);
   const [timeError, setTimeError] = useState(false);
+  const [dayError, setDayError] = useState(false);
   // From v1 or v2c to v3, the stored communities go unless the person keeps them.
   const [keepsCommunities, setKeepsCommunities] = useState(false);
   const [secretErrors, setSecretErrors] = useState<Partial<Record<SecretField, string>>>({});
@@ -297,6 +301,7 @@ export default function DiscoveryProfileForm({
   useEffect(() => {
     setSubnetErrors([]);
     setTimeError(false);
+    setDayError(false);
     setSecretErrors({});
     setKeepsCommunities(false);
     setMoveAssets(false);
@@ -311,11 +316,26 @@ export default function DiscoveryProfileForm({
       return;
     }
 
-    // Auto-select first site if only one available
-    const autoSiteId = sites.length === 1 ? sites[0].id : '';
-    setFormValues({ ...defaultValues, siteId: autoSiteId });
+    setFormValues(defaultValues);
     setSubnetsText('');
-  }, [initialValues, sites]);
+  }, [initialValues]);
+
+  // The only site there is, is chosen. The list may arrive after the person began to type.
+  const onlySiteId = !initialValues && sites.length === 1 ? sites[0].id : '';
+  useEffect(() => {
+    if (onlySiteId) setFormValues(prev => (prev.siteId ? prev : { ...prev, siteId: onlySiteId }));
+  }, [onlySiteId]);
+
+  const start = initialValues
+    ? { ...initialValues, alertSettings: initialValues.alertSettings ?? defaultAlertSettings }
+    : { ...defaultValues, siteId: formValues.siteId === onlySiteId ? onlySiteId : '' };
+  const dirty = moveAssets
+    || subnetsText !== start.subnets.join('\n')
+    || JSON.stringify(formValues) !== JSON.stringify(start);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   const setSnmp = (change: Partial<SnmpSettings>) => {
     setSecretErrors({});
@@ -359,6 +379,14 @@ export default function DiscoveryProfileForm({
     if (['daily', 'weekly', 'monthly'].includes(formValues.schedule.cadence) && !formValues.schedule.time) {
       setTimeError(true);
       timeInput.current?.focus();
+      return;
+    }
+
+    // An emptied day would be saved as day 1.
+    const day = Number(formValues.schedule.dayOfMonth || NaN);
+    if (formValues.schedule.cadence === 'monthly' && !(Number.isInteger(day) && day >= 1 && day <= 28)) {
+      setDayError(true);
+      document.getElementById(`${uid}-dayOfMonth`)?.focus();
       return;
     }
 
@@ -699,14 +727,16 @@ export default function DiscoveryProfileForm({
                 min={1}
                 max={28}
                 value={formValues.schedule.dayOfMonth}
-                onChange={event =>
-                  setFormValues(prev => ({
-                    ...prev,
-                    schedule: { ...prev.schedule, dayOfMonth: event.target.value }
-                  }))
-                }
-                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                onChange={event => {
+                  const dayOfMonth = event.target.value;
+                  setDayError(false);
+                  setFormValues(prev => ({ ...prev, schedule: { ...prev.schedule, dayOfMonth } }));
+                }}
+                aria-invalid={dayError}
+                aria-describedby={dayError ? `${uid}-day-error` : undefined}
+                className={`mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${dayError ? 'border-destructive' : ''}`}
               />
+              {dayError && <p id={`${uid}-day-error`} className="mt-1 text-xs text-destructive">{t('discoveryProfileForm.validation.dayOfMonthRequired')}</p>}
             </div>
           )}
         </div>

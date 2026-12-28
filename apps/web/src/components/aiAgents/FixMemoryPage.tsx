@@ -5,18 +5,35 @@ import { BookCheck } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
-import { useHashTab } from '@/lib/useHashState';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
+import { orgAgnosticListHash, useListUrlState } from '@/lib/useListUrlState';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { formatPercent } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { formatOsLabel } from '../devices/formatOsLabel';
+import { OrgNameLink, useOrgName } from './OrgNameLink';
 
 const TABS = ['fixes', 'steps'] as const;
+const TAB_PREFIX = 'fix-memory-tab-';
 const PAGE_SIZE = 50;
-const CONDITION_DEBOUNCE_MS = 300;
-const FILTER_ALL = '';
+// Hash keys of the filters, with the values the route takes.
+const FILTERS = {
+  osType: ['windows', 'macos', 'linux'],
+  status: ['active', 'demoted', 'retired'],
+  scope: ['all_clients', 'this_client'],
+} as const;
 
 type FixStatus = 'active' | 'demoted' | 'retired';
 type FixScope = 'all_clients' | 'this_client';
@@ -26,6 +43,8 @@ interface FixMemoryRow {
   scope: FixScope;
   orgId: string | null;
   fixKind: string;
+  /** Sent only to a caller who may read scripts. */
+  scriptId?: string | null;
   label: string;
   osType: string | null;
   attempts: number;
@@ -48,7 +67,19 @@ interface ReviewedSteps {
   reviewedAt: string;
 }
 
+type Tab = (typeof TABS)[number];
 type RetireTarget = { kind: 'fix' | 'steps'; id: string };
+
+/** `hash` with another tab in front; the filters behind it stay. The first tab needs no name. */
+function hashForTab(hash: string, tab: Tab): string {
+  const { tab: current } = parseHashGrammar(hash, TABS);
+  const kept = writeHashKeys(hash, {}, TABS).replace(/^#/, '').split('&').slice(current ? 1 : 0).filter(Boolean);
+  const next = [...(tab === 'fixes' ? [] : [tab]), ...kept].join('&');
+  return next ? `#${next}` : '';
+}
+
+/** A select's value, or undefined for its "any" entry. */
+const pick = <T extends string>(values: readonly T[], value: string): T | undefined => values.find((v) => v === value);
 
 const selectClass = 'h-9 rounded-md border bg-background px-2 text-sm';
 const thClass = 'px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
@@ -62,37 +93,51 @@ function statusTone(status: FixStatus, stale: boolean): { key: StatusKey; classN
   return { key: 'active', className: 'bg-success/15 text-success' };
 }
 
+/** The organization a fix is for, cut to the width of the column, with the whole name as title. */
+function ScopeOrg({ orgId }: { orgId: string }) {
+  return <div className="max-w-48 text-xs" title={useOrgName(orgId)}><OrgNameLink orgId={orgId} hideUnknown /></div>;
+}
+
 export default function FixMemoryPage() {
   const { t } = useTranslation('common');
   const stableT = useStableT(t);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
-  const [tab, setTab] = useHashTab(TABS, 'fixes');
+  const { can, permissions } = usePermissions();
+  // Each tab asks its own route. Until the permissions are read, both stand.
+  const mayOpen: Record<Tab, boolean> = {
+    fixes: permissions === undefined || can('ai_agents', 'read'),
+    steps: permissions === undefined || can('devices', 'read'),
+  };
+  const [askedTab, setTab] = useHashState<Tab>('fixes', (hash) => (parseHashGrammar(hash, TABS).tab as Tab | null) ?? undefined);
+  const tab: Tab = mayOpen[askedTab] ? askedTab : TABS.find((id) => mayOpen[id]) ?? askedTab;
+  const selectTab = (next: Tab) => {
+    replaceUrl(window.location.pathname + window.location.search + hashForTab(window.location.hash, next));
+    setTab(next);
+  };
 
-  // Filters are transient component state (not URL state).
-  const [osType, setOsType] = useState(FILTER_ALL);
-  const [status, setStatus] = useState(FILTER_ALL);
-  const [scope, setScope] = useState(FILTER_ALL);
-  const [conditionInput, setConditionInput] = useState('');
-  const [condition, setCondition] = useState('');
+  // Every loaded row is on the page, so there is no page number to start over for another organization.
+  const view = useListUrlState({ tabs: TABS, filters: FILTERS, scope: null });
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, { tabs: TABS, filters: FILTERS })), []);
+  const { ready } = view;
+  const { osType, status, scope } = view.filters;
+  const condition = view.search.trim();
+  const filtered = Boolean(osType || status || scope || condition);
 
   const [rows, setRows] = useState<FixMemoryRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [moreError, setMoreError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const loadSeq = useRef(0);
 
   const [steps, setSteps] = useState<ReviewedSteps[]>([]);
+  const [stepsTruncated, setStepsTruncated] = useState(false);
   const [stepsLoading, setStepsLoading] = useState(false);
   const [stepsError, setStepsError] = useState(false);
 
   const [retireTarget, setRetireTarget] = useState<RetireTarget | null>(null);
   const [retiring, setRetiring] = useState(false);
-
-  useEffect(() => {
-    const handle = setTimeout(() => setCondition(conditionInput.trim()), CONDITION_DEBOUNCE_MS);
-    return () => clearTimeout(handle);
-  }, [conditionInput]);
 
   const buildQuery = useCallback((offset: number) => {
     const params = new URLSearchParams();
@@ -109,6 +154,7 @@ export default function FixMemoryPage() {
     const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError(false);
+    setMoreError(false);
     try {
       const res = await fetchWithAuth(buildQuery(offset));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -119,16 +165,18 @@ export default function FixMemoryPage() {
       setTotal(body.total ?? data.length);
     } catch {
       if (seq !== loadSeq.current) return;
-      setLoadError(true);
+      // A failed next page leaves the loaded rows on screen.
+      if (offset === 0) setLoadError(true);
+      else setMoreError(true);
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
   }, [buildQuery]);
 
   useEffect(() => {
-    if (tab !== 'fixes') return;
+    if (!ready || tab !== 'fixes') return;
     void fetchPage(0);
-  }, [tab, fetchPage, reloadKey]);
+  }, [ready, tab, fetchPage, reloadKey]);
 
   useEffect(() => {
     if (tab !== 'steps') return;
@@ -139,8 +187,10 @@ export default function FixMemoryPage() {
       try {
         const res = await fetchWithAuth('/fix-memory/instructions');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const body = (await res.json()) as { data?: ReviewedSteps[] };
-        if (!cancelled) setSteps(body.data ?? []);
+        const body = (await res.json()) as { data?: ReviewedSteps[]; truncated?: boolean };
+        if (cancelled) return;
+        setSteps(body.data ?? []);
+        setStepsTruncated(body.truncated === true);
       } catch {
         if (!cancelled) setStepsError(true);
       } finally {
@@ -190,22 +240,14 @@ export default function FixMemoryPage() {
       default: return t('fixMemoryPage.status.active');
     }
   };
-  const canRetire = (r: FixMemoryRow) => r.status !== 'retired' && (r.scope === 'this_client' || canManagePartnerWide);
+  const canRetire = (r: FixMemoryRow) => can('ai_agents', 'write') && r.status !== 'retired' && (r.scope === 'this_client' || canManagePartnerWide);
+  const canRetireSteps = can('scripts', 'write') && canManagePartnerWide;
   const fmtDate = (v: string | null) => (v ? formatDateTime(v) : t('fixMemoryPage.never'));
 
-  const tabButton = (id: (typeof TABS)[number], label: string) => (
-    <button
-      key={id}
-      type="button"
-      role="tab"
-      aria-selected={tab === id}
-      data-testid={`fix-memory-tab-${id}`}
-      onClick={() => setTab(id)}
-      className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-    >
-      {label}
-    </button>
-  );
+  const tabs = [
+    { id: 'fixes' as const, label: t('fixMemoryPage.tabs.fixes'), icon: null },
+    { id: 'steps' as const, label: t('fixMemoryPage.tabs.steps'), icon: null },
+  ].filter(({ id }) => mayOpen[id] || id === tab);
 
   const retryButton = (testId: string) => (
     <button type="button" data-testid={testId} onClick={() => setReloadKey((k) => k + 1)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted">
@@ -217,40 +259,37 @@ export default function FixMemoryPage() {
     <div className="space-y-4" data-testid="fix-memory-page">
       <PageHeader icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.title')} description={t('fixMemoryPage.subtitle')} />
 
-      <div role="tablist" className="flex gap-1 border-b">
-        {tabButton('fixes', t('fixMemoryPage.tabs.fixes'))}
-        {tabButton('steps', t('fixMemoryPage.tabs.steps'))}
-      </div>
+      <OverflowTabs
+        tabs={tabs}
+        activeTab={tab}
+        onTabChange={(id) => selectTab(id as Tab)}
+        ariaLabel={t('fixMemoryPage.title')}
+        testIdPrefix={TAB_PREFIX}
+      />
 
       {tab === 'fixes' && (
-        <div className="space-y-3">
+        <div role="tabpanel" id={overflowPanelId('fixes', TAB_PREFIX)} aria-labelledby={overflowTabId('fixes', TAB_PREFIX)} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label={t('fixMemoryPage.filters.os')} data-testid="fix-memory-filter-os" className={selectClass} value={osType} onChange={(e) => setOsType(e.target.value)}>
+            <select aria-label={t('fixMemoryPage.filters.os')} data-testid="fix-memory-filter-os" className={selectClass} value={osType ?? ''} onChange={(e) => view.setFilter('osType', pick(FILTERS.osType, e.target.value))}>
               <option value="">{t('fixMemoryPage.filters.anyOs')}</option>
               <option value="windows">Windows</option>
               <option value="macos">macOS</option>
               <option value="linux">Linux</option>
             </select>
-            <select aria-label={t('fixMemoryPage.filters.status')} data-testid="fix-memory-filter-status" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select aria-label={t('fixMemoryPage.filters.status')} data-testid="fix-memory-filter-status" className={selectClass} value={status ?? ''} onChange={(e) => view.setFilter('status', pick(FILTERS.status, e.target.value))}>
               <option value="">{t('fixMemoryPage.filters.anyStatus')}</option>
               <option value="active">{t('fixMemoryPage.status.active')}</option>
               <option value="demoted">{t('fixMemoryPage.status.demoted')}</option>
               <option value="retired">{t('fixMemoryPage.status.retired')}</option>
             </select>
-            <select aria-label={t('fixMemoryPage.filters.scope')} data-testid="fix-memory-filter-scope" className={selectClass} value={scope} onChange={(e) => setScope(e.target.value)}>
+            <select aria-label={t('fixMemoryPage.filters.scope')} data-testid="fix-memory-filter-scope" className={selectClass} value={scope ?? ''} onChange={(e) => view.setFilter('scope', pick(FILTERS.scope, e.target.value))}>
               <option value="">{t('fixMemoryPage.filters.anyScope')}</option>
               <option value="all_clients">{t('fixMemoryPage.scope.everyClient')}</option>
               <option value="this_client">{t('fixMemoryPage.scope.oneClient')}</option>
             </select>
-            <input
-              type="search"
-              data-testid="fix-memory-filter-condition"
-              aria-label={t('fixMemoryPage.filters.condition')}
-              placeholder={t('fixMemoryPage.filters.condition')}
-              className="h-9 min-w-[14rem] rounded-md border bg-background px-3 text-sm"
-              value={conditionInput}
-              onChange={(e) => setConditionInput(e.target.value)}
-            />
+            <div className="flex h-9 min-w-[14rem] items-center rounded-md border bg-background px-3">
+              <SearchBox value={view.search} onChange={view.setSearch} scope={t('fixMemoryPage.filters.condition')} testId="fix-memory-filter-condition" />
+            </div>
           </div>
 
           {loadError ? (
@@ -258,6 +297,8 @@ export default function FixMemoryPage() {
               <span>{t('fixMemoryPage.errors.loadFailed')}</span>
               {retryButton('fix-memory-retry')}
             </div>
+          ) : rows.length === 0 && !loading && filtered ? (
+            <NoMatchState size="sm" object={t('stateParts.objects.fixes')} onClearFilters={view.clear} testId="fix-memory-no-match" />
           ) : rows.length === 0 && !loading ? (
             <EmptyState size="sm" headingLevel={2} testId="fix-memory-empty" icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.empty')} />
           ) : (
@@ -281,11 +322,14 @@ export default function FixMemoryPage() {
                     const tone = statusTone(r.status, r.stale);
                     return (
                       <tr key={r.id} data-testid={`fix-memory-row-${r.id}`}>
-                        <td className="px-3 py-2 font-medium">{r.label}</td>
+                        <td className="px-3 py-2 font-medium">{r.scriptId ? <EntityLink kind="script" id={r.scriptId} name={r.label} /> : r.label}</td>
                         <td className="px-3 py-2 tabular-nums">{`${r.verified}/${r.attempts}`}</td>
                         <td className="px-3 py-2 tabular-nums">{formatPercent(r.successRate, { maximumFractionDigits: 0 })}</td>
-                        <td className="px-3 py-2">{scopeLabel(r.scope)}</td>
-                        <td className="px-3 py-2 capitalize">{r.osType ?? '—'}</td>
+                        <td className="px-3 py-2">
+                          {scopeLabel(r.scope)}
+                          {r.scope === 'this_client' && r.orgId && <ScopeOrg orgId={r.orgId} />}
+                        </td>
+                        <td className="px-3 py-2">{r.osType ? formatOsLabel(r.osType, null) : '—'}</td>
                         <td className="px-3 py-2 font-mono text-xs">{r.condition ?? t('fixMemoryPage.signature', { prefix: r.signatureKeyPrefix })}</td>
                         <td className="px-3 py-2">{fmtDate(r.lastVerifiedAt)}</td>
                         <td className="px-3 py-2">
@@ -306,7 +350,16 @@ export default function FixMemoryPage() {
             </div>
           )}
 
-          {!loadError && rows.length < total && (
+          {!loadError && moreError && (
+            <ReadFailed
+              variant="warning"
+              message={t('fixMemoryPage.errors.loadMoreFailed')}
+              onRetry={() => fetchPage(rows.length)}
+              testId="fix-memory-more-error"
+              retryTestId="fix-memory-more-retry"
+            />
+          )}
+          {!loadError && !moreError && rows.length < total && (
             <button type="button" data-testid="fix-memory-load-more" disabled={loading} onClick={() => void fetchPage(rows.length)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50">
               {t('fixMemoryPage.loadMore')}
             </button>
@@ -315,7 +368,7 @@ export default function FixMemoryPage() {
       )}
 
       {tab === 'steps' && (
-        <div className="space-y-3">
+        <div role="tabpanel" id={overflowPanelId('steps', TAB_PREFIX)} aria-labelledby={overflowTabId('steps', TAB_PREFIX)} className="space-y-3">
           {stepsError ? (
             <div className="flex items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm" data-testid="fix-steps-error" role="alert">
               <span>{t('fixMemoryPage.errors.loadFailed')}</span>
@@ -324,6 +377,12 @@ export default function FixMemoryPage() {
           ) : steps.length === 0 && !stepsLoading ? (
             <EmptyState size="sm" headingLevel={2} testId="fix-steps-empty" icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.steps.empty')} />
           ) : (
+            <>
+            {stepsTruncated && (
+              <p className="text-sm text-muted-foreground" data-testid="fix-steps-truncated">
+                {t('fixMemoryPage.steps.newestOnly', { count: steps.length })}
+              </p>
+            )}
             <ul className="space-y-2">
               {steps.map((s) => (
                 <li key={s.id} data-testid={`fix-steps-row-${s.id}`} className="rounded-lg border bg-card p-3">
@@ -331,10 +390,10 @@ export default function FixMemoryPage() {
                     <div>
                       <p className="font-medium">{s.title}</p>
                       <p className="text-xs text-muted-foreground">
-                        {[s.osType, fmtDate(s.reviewedAt)].filter(Boolean).join(' · ')}
+                        {[s.osType && formatOsLabel(s.osType, null), fmtDate(s.reviewedAt)].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    {canManagePartnerWide && (
+                    {canRetireSteps && (
                       <button type="button" data-testid={`fix-steps-retire-${s.id}`} onClick={() => setRetireTarget({ kind: 'steps', id: s.id })} className="rounded-md border px-2 py-1 text-xs hover:bg-muted">
                         {t('fixMemoryPage.retire.action')}
                       </button>
@@ -346,6 +405,7 @@ export default function FixMemoryPage() {
                 </li>
               ))}
             </ul>
+            </>
           )}
         </div>
       )}
@@ -354,8 +414,8 @@ export default function FixMemoryPage() {
         open={retireTarget !== null}
         onClose={() => setRetireTarget(null)}
         onConfirm={() => void confirmRetire()}
-        title={t('fixMemoryPage.retire.confirmTitle')}
-        message={t('fixMemoryPage.retire.confirmBody')}
+        title={retireTarget?.kind === 'steps' ? t('fixMemoryPage.steps.confirmTitle') : t('fixMemoryPage.retire.confirmTitle')}
+        message={retireTarget?.kind === 'steps' ? t('fixMemoryPage.steps.confirmBody') : t('fixMemoryPage.retire.confirmBody')}
         confirmLabel={retireTarget?.kind === 'steps' ? t('fixMemoryPage.steps.retire') : t('fixMemoryPage.retire.confirm')}
         confirmTestId="fix-memory-retire-confirm"
         isLoading={retiring}

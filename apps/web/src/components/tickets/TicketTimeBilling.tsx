@@ -388,6 +388,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         </dl>
       )}
 
+      {canWriteTime && <>
       <label className="mt-2 block text-[11px] text-muted-foreground">
         {t('workType.label')}
         <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
@@ -412,6 +413,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           {t('ticketTimeBilling.logTime')}
         </button>
       </div>
+      </>}
 
       {approvalBlocked && !readOnly && (
         <div className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-foreground" role="alert" data-testid="ticket-billing-approval-required">

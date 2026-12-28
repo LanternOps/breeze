@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.setConfig({ testTimeout: 20_000 });
@@ -39,6 +40,11 @@ const show = async (siteId: string | null = null) => {
   await screen.findByTestId('responsive-table-desktop');
 };
 const table = () => within(screen.getByTestId('responsive-table-desktop'));
+
+it('links the site of a baseline', async () => {
+  await show();
+  expect(table().getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+});
 
 describe('NetworkBaselinesPanel: more than one page', () => {
   beforeEach(() => { stored = Array.from({ length: 205 }, (_, n) => baseline(n)); });

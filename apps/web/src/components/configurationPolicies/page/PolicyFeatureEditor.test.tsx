@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', () => ({
@@ -62,5 +63,23 @@ describe('PolicyFeatureEditor', () => {
     view.rerender(editor({ ...parentWarranty(), inlineSettings: { warnDays: 60 } }));
     const after = (screen.getAllByRole('spinbutton')[0] as HTMLInputElement).value;
     expect(after).not.toBe(before);
+  });
+
+  it('after Remove the form shows the defaults, not the values that were removed', async () => {
+    const own = (): FeatureLink => ({ ...parentWarranty(), id: 'own', inlineSettings: { warnDays: 45 } });
+    function Page() {
+      const [links, setLinks] = useState<FeatureLink[]>([own()]);
+      return (
+        <PolicyFeatureEditor featureType="warranty" policyId="pol" featureLinks={links} parentFeatureLinks={[]}
+          linkedPolicyId={null} orgId="org-1" partnerId={null} onLinkChanged={(link) => setLinks(link ? [link] : [])} />
+      );
+    }
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) } as Response);
+    render(<Page />);
+    expect((screen.getAllByRole('spinbutton')[0] as HTMLInputElement).value).toBe('45');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' }).at(-1)!);
+    expect(await screen.findByText('Not set')).toBeInTheDocument();
+    expect((screen.getAllByRole('spinbutton')[0] as HTMLInputElement).value).toBe('90');
   });
 });

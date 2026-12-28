@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { applyLocale } from '../../lib/i18n';
 
 let canManageBilling = true;
@@ -283,9 +284,19 @@ describe('TimesheetPage', () => {
   });
 });
 
-it('MOUNT: timesheet shows the Work Type column and PATCHes the selected workTypeId', async () => {
+it('names the work type on each entry, and never alone above the days', async () => {
+  const base = fetchWithAuth.getMockImplementation()!;
+  fetchWithAuth.mockImplementation(async (url: string, init?: unknown) => (url.startsWith('/time-entries/timesheet')
+    ? jsonRes({ ...week, days: [{ ...week.days[0], entries: [{ ...entry, workTypeId: 'wt-2', workType: { id: 'wt-2', name: 'On-site', isActive: true } }, { ...entry, id: 'te-2' }] }] })
+    : base(url, init)));
   render(<TimesheetPage />);
-  expect(await screen.findByTestId('timesheet-header-work-type')).toHaveTextContent('Work Type');
+  expect(await screen.findByTestId('timesheet-work-type-te-1')).toHaveTextContent(/^Work type: On-site$/);
+  expect(screen.getByTestId('timesheet-work-type-te-2')).toHaveTextContent(/^No work type$/);
+  expect(screen.queryByText(/^Work type$/i)).toBeNull();
+});
+
+it('MOUNT: timesheet PATCHes the selected workTypeId', async () => {
+  render(<TimesheetPage />);
   fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
   const picker = screen.getByTestId('timesheet-edit-work-type');
   await waitFor(() => expect(picker).toBeEnabled());
@@ -888,7 +899,8 @@ describe('Log time from the timesheet (F2)', () => {
     render(<TimesheetPage />);
     await fillAndSave();
     expect(await screen.findByTestId('timesheet-day-2026-06-10')).toHaveAttribute('data-just-logged', 'true');
-    expect(screen.getByTestId('timesheet-day-2026-06-10')).toHaveFocus();
+    // The day gets the focus a moment after it is drawn.
+    await waitFor(() => expect(screen.getByTestId('timesheet-day-2026-06-10')).toHaveFocus());
     expect(window.location.hash).toBe('#week=2026-06-08');
     expect(screen.queryByTestId(P)).toBeNull();
     expect(posts()).toHaveLength(1);
@@ -1165,5 +1177,20 @@ describe('TimesheetPage — the technicians cannot be read (F10)', () => {
     expect(await screen.findByTestId('timesheet-day-2026-06-08')).toBeInTheDocument();
     expect(screen.queryByTestId('timesheet-tech-select')).toBeNull();
     expect(screen.queryByTestId('timesheet-technicians-failed')).toBeNull();
+  });
+});
+
+describe('TimesheetPage: the keyboard focus', () => {
+  it.each(['save', 'cancel'])('goes back to Edit of the entry after %s', async (button) => {
+    const user = userEvent.setup();
+    render(<TimesheetPage />);
+    (await screen.findByTestId('timesheet-edit-te-1')).focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByTestId('timesheet-edit-description-te-1'));
+    await user.keyboard(' twice');
+    screen.getByTestId(`timesheet-edit-${button}-te-1`).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('timesheet-edit-description-te-1')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('timesheet-edit-te-1')).toHaveFocus());
   });
 });

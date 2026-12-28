@@ -11,16 +11,18 @@ import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
 import BulkOrgImport from '@/components/organizations/BulkOrgImport';
 import { Dialog } from '@/components/shared/Dialog';
 import type { ActionMenuItem } from '@/components/shared/ActionMenu';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { showToast } from '@/components/shared/Toast';
 import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
 import { AccessDenied, ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
-import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useHashState } from '@/lib/useHashState';
 import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
@@ -134,8 +136,13 @@ export default function OrganizationsBoardPage() {
   // scope). `useJwtClaims()` so this stays reactive to the token landing after
   // cold load (#4013's lesson).
   const jwt = useJwtClaims();
-  const canMergeOrgs = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   const { can } = usePermissions();
+  // Add, archive, restore and merge all ask for organizations:write.
+  const mayWriteOrgs = can('organizations', 'write');
+  const canMergeOrgs = mayWriteOrgs && jwt.status === 'resolved' && jwt.claims.scope === 'partner';
+  // The import creates organizations and their sites, for the whole partner.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const canImportOrgs = mayWriteOrgs && can('sites', 'write') && canManagePartnerWide;
   const workspaceOrgId = useOrgStore((s) => s.currentOrgId);
   const storeMode = useOrgStore((s) => s.serviceManagementMode);
 
@@ -149,11 +156,10 @@ export default function OrganizationsBoardPage() {
   /** A merge that goes on after its dialog closed without knowing the result. */
   const [mergeNotice, setMergeNotice] = useState<NoticedMerge | null>(null);
   const [showBulkImport, setShowBulkImport] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sort, setSort] = useState<BoardSort>('manual');
+  const [storedSort, setStoredSort] = useState<BoardSort>('manual');
   const [storedLens, setStoredLens] = useState<BoardLens>(DEFAULT_LENS);
-  // Navigable state lives in the hash (#lens=…&filter=…, or a bare #<uuid>
-  // row highlight); localStorage supplies the lens default when the hash is empty.
+  // Navigable state lives in the hash (#lens=…&filter=…&sort=…&q=…, or a bare #<uuid>
+  // row highlight); localStorage supplies the lens and sort defaults when the hash is empty.
   const [hashState, setHashState] = useHashState<BoardHashState>({}, parseBoardHash);
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
   const [highlightedOrgId, setHighlightedOrgId] = useState<string | null>(null);
@@ -162,11 +168,13 @@ export default function OrganizationsBoardPage() {
 
   useIsomorphicLayoutEffect(() => {
     setStoredLens(readStoredLens());
-    setSort(readStoredSort());
+    setStoredSort(readStoredSort());
   }, []);
 
   const lens: BoardLens = hashState.lens ?? storedLens;
   const filter: BoardFilter = hashState.filter ?? DEFAULT_FILTER;
+  const sort: BoardSort = hashState.sort ?? storedSort;
+  const searchQuery = hashState.search ?? '';
 
   const isSystem = jwt.status === 'resolved' && jwt.claims.scope === 'system';
   const [selectedPartnerId, setSelectedPartnerId] = useState<string>();
@@ -289,31 +297,36 @@ export default function OrganizationsBoardPage() {
 
   // ---- Hash / lens / filter / sort ----
   const applyHash = useCallback(
-    (next: { lens: BoardLens; filter: BoardFilter }) => {
+    (patch: Partial<Omit<BoardHashState, 'highlightOrgId'>>) => {
+      const next = { lens, filter, sort, search: searchQuery, ...patch };
       setHashState(next);
       window.location.hash = serializeBoardHash(next);
     },
-    [setHashState],
+    [setHashState, lens, filter, sort, searchQuery],
   );
+  /** In place: a letter typed is not a step for Back. */
+  const changeSearch = (search: string) => {
+    const next = { lens, filter, sort, search };
+    setHashState(next);
+    replaceUrl(`#${serializeBoardHash(next)}`);
+  };
   const changeLens = useCallback(
     (next: BoardLens) => {
       setStoredLens(next);
       storeLocal(ORG_BOARD_LENS_STORAGE_KEY, next);
-      applyHash({ lens: next, filter });
+      applyHash({ lens: next });
     },
-    [applyHash, filter],
+    [applyHash],
   );
   // Applying a filter whose evidence the lens hides switches the lens to Both
   // FOR THIS VIEW (hash only) — the remembered lens is untouched.
   const changeFilter = useCallback((next: BoardFilter) => applyHash({ lens: lensForFilter(next, lens), filter: next }), [applyHash, lens]);
   const changeSort = (next: BoardSort) => {
-    setSort(next);
+    setStoredSort(next);
     storeLocal(ORG_LIST_SORT_STORAGE_KEY, next);
+    applyHash({ sort: next });
   };
-  const clearFilters = () => {
-    setSearchQuery('');
-    applyHash({ lens, filter: DEFAULT_FILTER });
-  };
+  const clearFilters = () => applyHash({ filter: DEFAULT_FILTER, search: '' });
 
   // Bare `#<uuid>` (the incumbent's selected-org deep link, still produced by
   // OrgSettingsPage/SiteDetailPage bookmarks): scroll to, focus and highlight.
@@ -343,9 +356,9 @@ export default function OrganizationsBoardPage() {
       openTicketTotal: rows.reduce((sum, r) => sum + (r.readiness?.tickets?.open ?? 0), 0),
       active: boardOrganizations.filter((o) => o.status === 'active').length,
       deviceTotal: boardOrganizations.reduce((sum, o) => sum + (o.deviceCount ?? 0), 0),
-      archived: archived.loaded ? archived.archivedOrgs.length : null,
+      archived: archived.all?.count ?? null,
     };
-  }, [rows, boardOrganizations, readinessKnown, archived.loaded, archived.archivedOrgs.length]);
+  }, [rows, boardOrganizations, readinessKnown, archived.all]);
 
   /** A figure of the check: "12+" while some organizations are left out of it. */
   const checkedFigure = useCallback(
@@ -562,15 +575,18 @@ export default function OrganizationsBoardPage() {
       const org = row.org;
       const recordHref = `/organizations/${org.id}`;
       if (org.archived === true) {
-        return [
+        const archivedItems: ActionMenuItem[] = [
           { id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' },
-          {
+        ];
+        if (mayWriteOrgs) {
+          archivedItems.push({
             id: 'restore',
             label: restoringOrgId === org.id ? t('orgBoard.actions.restoring') : t('orgBoard.actions.restore'),
             onSelect: () => void handleRestore(org),
             testId: 'org-board-menu-restore',
-          },
-        ];
+          });
+        }
+        return archivedItems;
       }
       const items: ActionMenuItem[] = [{ id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' }];
       const primary = row.readiness?.account.primaryContact ?? null;
@@ -591,14 +607,14 @@ export default function OrganizationsBoardPage() {
       }
       items.push({ id: 'work', label: t('orgBoard.actions.workHere'), separatorBefore: true, onSelect: () => handleWorkHere(org), testId: 'org-board-menu-work-here' });
       items.push({ id: 'settings', label: t('orgBoard.actions.settings'), onSelect: () => void navigateTo(`/settings/organizations/${org.id}`), testId: 'org-board-menu-settings' });
-      items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
+      if (mayWriteOrgs) items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
       if (canMergeOrgs) {
         items.push({ id: 'merge', label: t('orgBoard.actions.merge'), tone: 'destructive', onSelect: () => handleMerge(org), testId: 'org-board-menu-merge' });
       }
       return items;
     },
-    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/canMergeOrgs are the inputs that change
-    [t, restoringOrgId, mode, can, canMergeOrgs],
+    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/mayWriteOrgs/canMergeOrgs are the inputs that change
+    [t, restoringOrgId, mode, can, mayWriteOrgs, canMergeOrgs],
   );
 
   // ---- Render ----
@@ -621,11 +637,11 @@ export default function OrganizationsBoardPage() {
     <p data-testid="org-board-footer" className="text-xs text-muted-foreground">
       {capabilities?.tickets && readinessKnown
         ? t('orgBoard.footer.summaryWithTickets', {
-            accounts: formatNumber(counts.active),
+            organizations: formatNumber(counts.active),
             devices: formatNumber(counts.deviceTotal),
             tickets: checkedFigure(counts.openTicketTotal),
           })
-        : t('orgBoard.footer.summary', { accounts: formatNumber(counts.active), devices: formatNumber(counts.deviceTotal) })}
+        : t('orgBoard.footer.summary', { organizations: formatNumber(counts.active), devices: formatNumber(counts.deviceTotal) })}
       {manualOrderActive && <> · {t('orgBoard.footer.manualHint')}</>}
     </p>
   );
@@ -698,9 +714,9 @@ export default function OrganizationsBoardPage() {
           <div className="max-w-lg">
             <h2 className="mb-2 text-lg font-semibold">{t('orgBoard.empty.title')}</h2>
             <p className="mb-6 text-sm text-muted-foreground">{t('orgBoard.empty.description')}</p>
-            <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+            {mayWriteOrgs && <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
               {t('orgBoard.actions.addOrganization')}
-            </button>
+            </button>}
           </div>
         </div>
       );
@@ -755,25 +771,21 @@ export default function OrganizationsBoardPage() {
 
   return (
     <div ref={rootRef} className="space-y-6" data-testid="org-board">
-      {/* Header — same anatomy as the Devices page. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 data-testid="org-board-heading" className="text-xl font-semibold tracking-tight">
-            {t('orgBoard.title')}
-          </h1>
-          <p className="text-muted-foreground">{t('orgBoard.description')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
+      <PageHeader
+        title={t('orgBoard.title')}
+        headingTestId="org-board-heading"
+        description={t('orgBoard.description')}
+        actions={(canImportOrgs || mayWriteOrgs) && <>
+          {canImportOrgs && <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
             {tSettings('bulkOrgImport.title')}
-          </button>
-          <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+          </button>}
+          {mayWriteOrgs && <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
             {t('orgBoard.actions.addOrganization')}
-          </button>
-        </div>
-      </div>
+          </button>}
+        </>}
+      />
 
-      {showBulkImport && (
+      {showBulkImport && canImportOrgs && (
         <BulkOrgImport onImported={() => void refreshOrgs()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
       )}
 
@@ -816,7 +828,7 @@ export default function OrganizationsBoardPage() {
           placeholder={t('orgBoard.search.label')}
           aria-label={t('orgBoard.search.label')}
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={(e) => changeSearch(e.target.value)}
           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring lg:w-72"
         />
         <div role="group" aria-label={t('orgBoard.filters.label')} className="flex w-full min-w-0 flex-wrap gap-1 lg:order-last 2xl:order-none 2xl:w-auto">
@@ -827,7 +839,7 @@ export default function OrganizationsBoardPage() {
                 {t(/* i18n-dynamic */ `orgBoard.filters.${key}`)}
                 {count !== null && (
                   <span data-testid={`org-board-filter-${key}-count`} className="tabular-nums opacity-70">
-                    {key === 'trial' || key === 'archived' ? formatNumber(count) : checkedFigure(count)}
+                    {key === 'trial' ? formatNumber(count) : key === 'archived' ? `${formatNumber(count)}${archived.all?.truncated ? '+' : ''}` : checkedFigure(count)}
                   </span>
                 )}
               </button>

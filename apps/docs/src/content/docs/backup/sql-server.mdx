@@ -16,6 +16,10 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze can discover, back up, and restore SQL Server databases directly — no third-party SQL backup tool required. The agent connects as its own Windows service identity and runs native `sqlcmd` commands to produce standard `.bak` and `.trn` backup files; the `sqlcmd` shipped with SQL Server 2022 and 2025 is supported.
 
+<Aside type="caution" title="go-sqlcmd 1.8.2 does not work">
+  Backups fail on a computer where the `sqlcmd` in use is go-sqlcmd 1.8.2, because that version refuses an option that the agent needs. Install go-sqlcmd 1.11.0 or the ODBC `sqlcmd` 17 or 18, and run the backup again.
+</Aside>
+
 <Aside type="caution" title="Windows Authentication only">
   Breeze always connects locally over Windows Authentication, as the agent's service identity (**LocalSystem**) — there is no SQL Authentication option. Instances configured for SQL-Authentication-only logins are not supported. Grant the service identity **sysadmin**, or the combination of **db_backupoperator** + **dbcreator** + **VIEW SERVER STATE**, so it can back up and restore databases.
 </Aside>

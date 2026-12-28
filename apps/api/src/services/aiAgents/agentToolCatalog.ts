@@ -90,7 +90,7 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   manage_monitor_definitions: 'alerts_monitoring',
   manage_service_monitors: 'alerts_monitoring',
   manage_notification_channels: 'alerts_monitoring',
-  manage_maintenance_windows: 'alerts_monitoring', // scheduled alert suppression, not a config policy
+  manage_maintenance_windows: 'alerts_monitoring', // policy windows suppress alerts; read-only here
   query_monitors: 'alerts_monitoring',
   get_service_monitoring_status: 'alerts_monitoring',
   get_fleet_findings: 'alerts_monitoring',

@@ -7,7 +7,8 @@
  * refreshed every 10 s while the relay consumer runs). The registry IS that
  * key. Its value, which used to be a bare random token, is now an
  * {@link InstanceRecord} JSON string carrying the same random token plus the
- * process's role, version, start time and slot. The value is fixed for the
+ * process's role, version, start time and slot, and that it takes relay permits
+ * (agentCommandRelayPermit.ts reads that in Redis). The value is fixed for the
  * life of the process, so the shard scripts' exact-match compares work
  * unchanged, and there is one liveness clock, not two.
  *
@@ -42,7 +43,7 @@
  * (services/apiProcessDrainPacing.ts); a process that misses a refresh loses
  * its record, and the drains of other processes that send agents to it hold.
  *
- * LEAF: imports Redis, env and metrics only (and a type), so agentCommandRelay.ts and the
+ * LEAF: imports Redis, env, metrics and the list of features only (and a type), so agentCommandRelay.ts and the
  * shard module can both import it.
  */
 import { Gauge } from 'prom-client';
@@ -51,6 +52,7 @@ import { API_VERSION } from '../version';
 import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
 import { getRedis } from './redis';
+import { SERVER_FEATURES } from './serverFeatureNames';
 import type { PeerLoad } from './apiProcessDrainPacing';
 
 /** Set of instance ids that may be live; listings prune it. */
@@ -113,6 +115,8 @@ export interface InstanceRecord {
   startedAt: string | null;
   /** The process's stable slot name (`BREEZE_INSTANCE_SLOT`), or `null`. Not proof of identity: a restart keeps it. */
   slot: string | null;
+  /** What the process says it can do (serverFeatureNames.ts); empty for one that predates the list. */
+  features: string[];
 }
 
 /**
@@ -129,8 +133,16 @@ export function encodeInstanceRecord(token: string): string {
     version: API_VERSION,
     startedAt: PROCESS_STARTED_AT,
     slot: breezeInstanceSlot(),
+    // This process takes a relay's permit before it writes the command
+    // (services/agentCommandRelayPermit.ts, #15336). Read there, in Lua.
+    relayPermit: true,
+    // Read by services/serverFeatures.ts (#15431).
+    features: SERVER_FEATURES,
   });
 }
+
+const isTextList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
 
 /**
  * Read an owner-key value. A value that is not a v1 record (a bare token from
@@ -147,12 +159,13 @@ export function parseInstanceRecord(instanceId: string, raw: string): InstanceRe
         version: str(parsed.version),
         startedAt: str(parsed.startedAt),
         slot: str(parsed.slot),
+        features: isTextList(parsed.features) ? parsed.features : [],
       };
     }
   } catch {
     // A bare token: fall through.
   }
-  return { instanceId, role: null, version: null, startedAt: null, slot: null };
+  return { instanceId, role: null, version: null, startedAt: null, slot: null, features: [] };
 }
 
 export function instanceLoadKey(instanceId: string): string {

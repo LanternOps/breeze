@@ -55,7 +55,7 @@ func TestIdentifyService(t *testing.T) {
 }
 
 func TestScanPortsEmptyTargets(t *testing.T) {
-	results := ScanPorts(nil, []PortRange{{Start: 80, End: 80}}, 0, 0)
+	results, _ := ScanPorts(nil, []PortRange{{Start: 80, End: 80}}, 0, 0)
 	if len(results) != 0 {
 		t.Fatalf("ScanPorts with nil targets should return empty, got %d entries", len(results))
 	}
@@ -63,14 +63,14 @@ func TestScanPortsEmptyTargets(t *testing.T) {
 
 func TestScanPortsEmptyPortRanges(t *testing.T) {
 	targets := []net.IP{net.ParseIP("127.0.0.1")}
-	results := ScanPorts(targets, nil, 0, 0)
+	results, _ := ScanPorts(targets, nil, 0, 0)
 	if len(results) != 0 {
 		t.Fatalf("ScanPorts with nil portRanges should return empty, got %d entries", len(results))
 	}
 }
 
 func TestScanPortsEmptyBoth(t *testing.T) {
-	results := ScanPorts(nil, nil, 0, 0)
+	results, _ := ScanPorts(nil, nil, 0, 0)
 	if len(results) != 0 {
 		t.Fatalf("ScanPorts with nil targets and ranges should return empty, got %d entries", len(results))
 	}
@@ -82,7 +82,7 @@ func TestScanPortsDefaultTimeout(t *testing.T) {
 	targets := []net.IP{net.ParseIP("192.0.2.1")}
 	portRanges := []PortRange{{Start: 99, End: 99}}
 	// This should not panic; the non-routable IP will simply fail to connect
-	results := ScanPorts(targets, portRanges, 0, 1)
+	results, _ := ScanPorts(targets, portRanges, 0, 1)
 	// We don't expect any open ports on a non-routable address
 	if len(results) != 0 {
 		t.Fatalf("expected no results for non-routable IP, got %d", len(results))
@@ -93,7 +93,7 @@ func TestScanPortsDefaultWorkers(t *testing.T) {
 	targets := []net.IP{net.ParseIP("192.0.2.1")}
 	portRanges := []PortRange{{Start: 99, End: 99}}
 	// workers <= 0 should default to 128 without panic
-	results := ScanPorts(targets, portRanges, 0, -5)
+	results, _ := ScanPorts(targets, portRanges, 0, -5)
 	if len(results) != 0 {
 		t.Fatalf("expected no results for non-routable IP, got %d", len(results))
 	}
