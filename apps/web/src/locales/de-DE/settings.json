@@ -7529,9 +7529,9 @@
     },
     "status": {
       "active": "Aktiv",
-      "trial": "Prozess",
+      "trial": "Testphase",
       "suspended": "Suspendiert",
-      "churned": "Aufgewühlt",
+      "churned": "Abgewandert",
       "offboarding": "Abmeldung läuft",
       "merging": "Zusammenführung läuft",
       "archived": "Archiviert",

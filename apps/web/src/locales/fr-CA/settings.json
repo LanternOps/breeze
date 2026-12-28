@@ -7585,9 +7585,9 @@
     },
     "status": {
       "active": "Active",
-      "trial": "Procès",
+      "trial": "Essai",
       "suspended": "Suspendu",
-      "churned": "Tourné",
+      "churned": "Perdue",
       "offboarding": "Départ en cours",
       "merging": "Fusion en cours",
       "archived": "Archivé",

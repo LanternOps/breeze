@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrgTicketSettingsEditor from './OrgTicketSettingsEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import { __resetTicketConfigCacheForTests } from '@/lib/ticketConfigApi';
+import { applyLocale } from '@/lib/i18n';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -80,6 +82,22 @@ describe('OrgTicketSettingsEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __resetTicketConfigCacheForTests();
+  });
+
+  it('names the priorities in the language of the page, and by the name the partner gave one', async () => {
+    mockApi();
+    PARTNER_CONFIG.data.priorities.low.label = 'eventually' as never;
+    await applyLocale('de-DE');
+    try {
+      render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+      expect(await screen.findByRole('cell', { name: 'Dringend' })).toBeInTheDocument();
+      expect(screen.queryByRole('cell', { name: 'Urgent' })).toBeNull();
+      const own = screen.getByRole('cell', { name: 'eventually' });
+      expect(own).not.toHaveClass('capitalize');
+    } finally {
+      PARTNER_CONFIG.data.priorities.low.label = null;
+      await applyLocale('en');
+    }
   });
 
   it('loads and renders the fetched settings including existing overrides', async () => {
