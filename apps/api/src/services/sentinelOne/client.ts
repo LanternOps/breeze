@@ -381,9 +381,9 @@ export class SentinelOneClient {
     const agent = asRecord(row.agentRealtimeInfo);
     const confidenceLevel = str(info?.confidenceLevel);
     const rawSeverity = str(row.threatSeverity) ?? str(row.severity);
-    const severity = rawSeverity
+    const severity = rawSeverity || !confidenceLevel
       ? this.normalizeSeverityValue(rawSeverity)
-      : confidenceLevel && (SEVERITY_BY_CONFIDENCE[confidenceLevel.trim().toLowerCase()] ?? 'unknown');
+      : SEVERITY_BY_CONFIDENCE[confidenceLevel.trim().toLowerCase()] ?? 'unknown';
 
     return {
       id,
