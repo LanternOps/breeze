@@ -1634,8 +1634,7 @@
     },
     "started": {
       "scans": "Başlatılan taramalar: {{scans}}",
-      "skipped": "Başlatılan taramalar: {{scans}}. Atlanan cihazlar: {{skipped}}",
-      "again": "Bu tarama zaten başlatılmıştı"
+      "skipped": "Başlatılan taramalar: {{scans}}. Atlanan cihazlar: {{skipped}}"
     },
     "title": "Tarama Oluştur",
     "form": {

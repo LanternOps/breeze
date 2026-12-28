@@ -59,7 +59,6 @@ describe('Sensitive data says what it shows', () => {
   it.each([
     ['says how many scans were started', { scans: [{ id: 's1' }] }, 'Scans started: 1'],
     ['names the devices it could not scan', { scans: [{ id: 's1' }], skippedDeviceIds: ['x', 'y'] }, 'Scans started: 1. Devices skipped: 2'],
-    ['does not claim a new scan when the same one was asked for before', { scans: [{ id: 's1' }], idempotentReuse: true }, 'This scan was already started'],
   ])('%s', async (_name, data, message) => {
     serve(fetchWithAuth, { '/sensitive-data/scan': (_url, init) => answer(init?.method === 'POST' ? { data } : { data: [] }) });
     render(<CreateScanModal onClose={vi.fn()} onCreated={vi.fn()} />);

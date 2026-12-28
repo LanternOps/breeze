@@ -1634,8 +1634,7 @@
     },
     "started": {
       "scans": "Escaneos iniciados: {{scans}}",
-      "skipped": "Escaneos iniciados: {{scans}}. Dispositivos omitidos: {{skipped}}",
-      "again": "Este escaneo ya se había iniciado"
+      "skipped": "Escaneos iniciados: {{scans}}. Dispositivos omitidos: {{skipped}}"
     },
     "title": "Crear escaneo",
     "form": {

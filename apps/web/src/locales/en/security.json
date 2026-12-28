@@ -1634,8 +1634,7 @@
     },
     "started": {
       "scans": "Scans started: {{scans}}",
-      "skipped": "Scans started: {{scans}}. Devices skipped: {{skipped}}",
-      "again": "This scan was already started"
+      "skipped": "Scans started: {{scans}}. Devices skipped: {{skipped}}"
     },
     "title": "Create Scan",
     "form": {

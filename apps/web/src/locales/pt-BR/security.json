@@ -1634,8 +1634,7 @@
     },
     "started": {
       "scans": "Varreduras iniciadas: {{scans}}",
-      "skipped": "Varreduras iniciadas: {{scans}}. Dispositivos ignorados: {{skipped}}",
-      "again": "Esta varredura já tinha sido iniciada"
+      "skipped": "Varreduras iniciadas: {{scans}}. Dispositivos ignorados: {{skipped}}"
     },
     "title": "Criar varredura",
     "form": {

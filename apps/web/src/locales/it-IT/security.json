@@ -1634,8 +1634,7 @@
     },
     "started": {
       "scans": "Scansioni avviate: {{scans}}",
-      "skipped": "Scansioni avviate: {{scans}}. Dispositivi ignorati: {{skipped}}",
-      "again": "Questa scansione era già stata avviata"
+      "skipped": "Scansioni avviate: {{scans}}. Dispositivi ignorati: {{skipped}}"
     },
     "title": "Crea scansione",
     "form": {

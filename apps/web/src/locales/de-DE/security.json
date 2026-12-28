@@ -1634,8 +1634,7 @@
     },
     "started": {
       "scans": "Gestartete Scans: {{scans}}",
-      "skipped": "Gestartete Scans: {{scans}}. Übersprungene Geräte: {{skipped}}",
-      "again": "Dieser Scan wurde bereits gestartet"
+      "skipped": "Gestartete Scans: {{scans}}. Übersprungene Geräte: {{skipped}}"
     },
     "title": "Scan erstellen",
     "form": {

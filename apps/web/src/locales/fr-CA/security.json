@@ -1634,8 +1634,7 @@
     },
     "started": {
       "scans": "Analyses lancées : {{scans}}",
-      "skipped": "Analyses lancées : {{scans}}. Appareils ignorés : {{skipped}}",
-      "again": "Cette analyse était déjà lancée"
+      "skipped": "Analyses lancées : {{scans}}. Appareils ignorés : {{skipped}}"
     },
     "title": "Créer un balayage",
     "form": {

@@ -24,8 +24,6 @@ interface StartedScans {
   scans?: Array<{ id: string; deviceId: string; orgId: string }>;
   /** Asked for, but not the person's to scan or no longer there. */
   skippedDeviceIds?: string[];
-  /** The same request was answered before: nothing new was started. */
-  idempotentReuse?: boolean;
 }
 
 type CreateScanModalProps = {
@@ -97,7 +95,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
         errorFallback: t('sensitiveDataCreateScanModal.errors.createScan'),
         successMessage: ({ data }) => {
           const skipped = data?.skippedDeviceIds?.length ?? 0;
-          const outcome = data?.idempotentReuse ? 'again' : skipped > 0 ? 'skipped' : 'scans';
+          const outcome = skipped > 0 ? 'skipped' : 'scans';
           return t(/* i18n-dynamic */ `sensitiveDataCreateScanModal.started.${outcome}`, {
             scans: formatNumber(data?.scans?.length ?? 0),
             skipped: formatNumber(skipped),
