@@ -261,6 +261,24 @@ describe('Policies', () => {
     expect(screen.getByLabelText(/Add domains/)).toHaveValue('one.example');
   });
 
+  it('asks before typed domains are lost to another tab, and keeps them on No', async () => {
+    open('#policies&policy=pol-1');
+    fireEvent.change(await screen.findByLabelText(/Add domains/), { target: { value: 'one.example' } });
+    // The link leads to another tab. jsdom sends the hashchange of an assigned hash by itself.
+    fireEvent.click(screen.getByRole('link', { name: 'Main Umbrella' }));
+    await screen.findByTestId('settings-discard-dialog');
+    expect(screen.getByLabelText(/Add domains/)).toHaveValue('one.example');
+    expect(window.location.hash).toBe('#policies&policy=pol-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText(/Add domains/)).toHaveValue('one.example');
+
+    fireEvent.click(screen.getByTestId('dns-security-tab-more'));
+    fireEvent.click(await screen.findByTestId('dns-security-tab-events'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(await screen.findByTestId('dns-events-filters')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#events');
+  });
+
   it('refuses what the server would refuse and names it: a name that is too long, more than 500', async () => {
     open('#policies&policy=pol-1');
     await add(`ok.example ${'a'.repeat(501)}`);

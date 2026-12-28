@@ -14,6 +14,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import HashLink from '../shared/HashLink';
 import { ReadRegion, useRead } from '../shared/states';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { readListBody, rowsIn } from '../security/readListBody';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 import { DNS_TABS, domainsProblem, parseDomains } from './dnsView';
@@ -104,6 +105,7 @@ export default function DnsSecurityPoliciesTab() {
   const expandedId = params?.policy?.[0] ?? null;
   // What was typed stays with its policy, also while another one is open.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  useUnsavedForm(Object.values(drafts).some((text) => text.trim() !== ''));
   const setDraft = (policyId: string, text: string) => setDrafts((prev) => ({ ...prev, [policyId]: text }));
   const [problem, setProblem] = useState<{ policyId: string; text: string } | null>(null);
   const [removing, setRemoving] = useState<{ policy: Policy; domain: string } | null>(null);

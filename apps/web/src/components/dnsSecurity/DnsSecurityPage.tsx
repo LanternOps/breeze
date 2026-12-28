@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -11,6 +11,7 @@ import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
 import DnsSecurityPoliciesTab from './DnsSecurityPoliciesTab';
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
 import DnsSecurityOverviewTab from './DnsSecurityOverviewTab';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import { DNS_TABS, type DnsTab } from './dnsView';
 
 const ICONS: Record<DnsTab, ReactNode> = {
@@ -20,19 +21,28 @@ const ICONS: Record<DnsTab, ReactNode> = {
   events: <ScrollText className="h-4 w-4" />,
 };
 
+const tabOf = (hash: string) => (parseHashGrammar(hash, DNS_TABS).tab ?? 'overview') as DnsTab;
+
 export default function DnsSecurityPage() {
   usePageHistory();
   const { t } = useTranslation('security');
   const [activeTab, setActiveTab] = useHashState<DnsTab>('overview', (hash) => (parseHashGrammar(hash, DNS_TABS).tab ?? undefined) as DnsTab | undefined);
 
+  // Domains that were typed into a policy ask before another tab drops them.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: tabOf });
+
   // The period goes along to the other tab; the filters belong to the tab they were chosen on.
-  const switchTab = useCallback((tab: DnsTab) => {
-    const { range } = parseHashGrammar(window.location.hash, DNS_TABS).params;
-    window.location.hash = writeHashKeys(`#${tab}`, { range: range ?? null }, DNS_TABS);
-    setActiveTab(tab);
-  }, [setActiveTab]);
+  const switchTab = (tab: DnsTab) => {
+    if (tab === activeTab) return;
+    leaveView(() => {
+      const { range } = parseHashGrammar(window.location.hash, DNS_TABS).params;
+      window.location.hash = writeHashKeys(`#${tab}`, { range: range ?? null }, DNS_TABS);
+      setActiveTab(tab);
+    });
+  };
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <PageHeader title={t('dnsSecurityDnsSecurityPage.title')} description={t('dnsSecurityDnsSecurityPage.description')} />
 
@@ -54,5 +64,7 @@ export default function DnsSecurityPage() {
         {activeTab === 'events' && <DnsSecurityEventsTab />}
       </div>
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }
