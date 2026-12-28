@@ -617,12 +617,15 @@ function FragmentRow({
       {isOpen && (
         <tr>
           <td colSpan={5} className="p-0">
-            <FleetPostureDrillDown
-              category={category}
-              product={product.product}
-              status={product.status}
-              orgId={orgId}
-            />
+            {/* The list takes the width of the table and scrolls in itself; it does not widen the table. */}
+            <div className="w-0 min-w-full">
+              <FleetPostureDrillDown
+                category={category}
+                product={product.product}
+                status={product.status}
+                orgId={orgId}
+              />
+            </div>
           </td>
         </tr>
       )}
