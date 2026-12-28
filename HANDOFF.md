@@ -1,80 +1,87 @@
-# Handoff: spec "device questions belong on the Devices list"
+# Handoff: device questions on the Devices list, spec and plan
 
 - PR: #15631 (draft), https://github.com/LanternOps/breeze/pull/15631
-- Branch: `docs/spec-device-questions`, one file: `docs/superpowers/specs/2026-12-28-device-questions-on-devices-list-design.md` (417 lines)
+- Branch: `docs/spec-device-questions`, documents only
+- Spec: `docs/superpowers/specs/2026-12-28-device-questions-on-devices-list-design.md`, approved 2026-12-28
+- Plan: `docs/superpowers/plans/2026-12-28-device-questions-on-devices-list-design.md`, stage 1 in full, stages 2 and 3 in one paragraph each
 
-## Summary
+## Waves
 
-1. The pages stay. Their facts become ordinary filter fields and columns of every device list. No new table, no new saved object.
-2. **Stage 1:** antivirus, firewall, encryption, password policy and OneDrive facts everywhere, also in groups. No migration.
-3. **Stage 2:** admin audit and device time on the shared list. A few stored values for admin issues and account names.
-4. **Stage 3:** baseline drift and CIS score. One index per result table and three columns on the audit results.
-5. Sixteen parts of at most about 800 lines. Each stage ends with a part that opens the fields and writes the docs.
+| Wave | What | Side | Rigor | After | Size | Release |
+|---|---|---|---|---|---|---|
+| **A0** | shared contract and the API's empty places | API | normal | – | 550 | N |
+| **A1** | the filter engine, rules and groups know facts | API | **high** | A0 | 750 | N |
+| **A2** | which facts are offered; permission per family; limits | API | **high** | A0 | 700 | N |
+| **A3** | security fields for every list; the deciding measurement | API | **high** | A1 | 750 | N |
+| **A4** | OneDrive fields for every list, and announcing | API | **high** | A1 | 700 | N |
+| **A5** | security reports and escrowed keys announce changed facts | API | **high** | A0 | 450 | N |
+| **W0** | the words, in eight locales | web | normal | – | 600 | N |
+| **W1** | the shared list: column groups, columns for one visit | web | normal | – | 450 | N |
+| **W2** | a saved group is never wider than the list | web | normal | – | 600 | N |
+| **W3** | device lists offer the facts the server names | web | normal | A0, W0, W1, W2 | 800 | N |
+| **W4** | security columns; Antivirus and Firewall pages | web | normal | W3 | 750 | N |
+| **W5** | Encryption and Password policy pages | web | normal | W4 | 650 | N |
+| **W6** | OneDrive columns and page | web | normal | W3 | 550 | N |
+| **W7** | facts in the group rule builder | web | normal | W3 | 300 | N |
+| **D1** | docs of the lists and pages | docs | normal | A2 to A5, W4 to W6 | 250 | N |
+| **A6** | open groups and the wide limits | API | **high** | all above, and the tag of N | 350 | N+1 |
 
-## Round 2
+**Can start at once:** A0, W0, W1, W2.
+**Next:** A1, A2 and A5 together (after A0); W3 (after A0, W0, W1, W2).
+**Then:** A3 and A4 together (after A1); W4, W6 and W7 together (after W3); W5 after W4; D1 last in release N.
+**A6 waits for the tag of release N.** Merging it earlier would let groups hold facts that older servers cannot evaluate.
 
-| Point | Result | Section |
-|---|---|---|
-| Stages | Holds. Three stages. Measured on 10,000 devices: every security filter and sort alone is answered, and so are three JSON-based facts with a JSON sort, though close to the limit. All five at once are not. So stage 1 has no stored value; parts P3 and P5 repeat the measurement that decides. | §5, §6 |
-| 1 Baseline facts need `audit:read` | Holds. Rows, counts, exports, targets. No rule can hold such a field, for anybody, with a plain refusal. | §4.4 |
-| 2 Upgrade | Holds. The server names its known fields, writers ship first, one last pass, then pages and filters open together. | §4.6 |
-| 3 One number | Holds for both summaries. Also found: two AI tools and the posture report work out their own numbers. They move to the same result. | §5.3 |
-| 4 Newest result | Holds. Compared: an indexed read is chosen, marks are dropped. A mark reads about 40 times fewer pages, but needs locks, a split of the hourly pass, and goes stale beside an old writer. The indexed read stays within the limit with 100,000 old rows and combined filters. | §5.3, §6 |
-| 5 Device time | Holds. Every view reads the stored state. Both downloads and the groups "Unknown" and "No domain" stay. | §5.2 |
-| 6 Saving a group | Holds. The page's own filter is combined with the person's, or saving is off with a reason. Search text and device class now also switch saving off. | §4.5 |
-| 7 Shared list | Holds for sort keys and the 24 columns, both in P1. **Partly not:** "All organizations" does not switch projection sorts off. The device class "All" does: `deviceListSortKeyAllowed` takes such keys for class `agent` only. The API can already sort them, so P1 opens it. | §4.3 |
-| 8 Old searches | Holds. `q` is not translated: these two pages search one field more, so old and new links mean the same. | §4.7 |
-| 9 Evidence | Holds. The result that found the drift is stored and shown with its date, also for drift proven before the migration. | §5.3 |
-| 10 Three answers | Holds, **with one exception:** the number of threats is stored as 0 when a report has none, so stage 1 cannot tell the two apart. It is shown as "None reported". | §4.2 |
-| 11 Order | Holds. One docs part per stage, after all parts it describes. P1 owns the shared sort keys. | §8 |
+The files of each wave are in the plan's table "Files each wave owns".
 
-## Owner questions
+## Round 3
 
-| | Question | Recommended | Default |
-|---|---|---|---|
-| 1 | Do Antivirus and Firewall stay as pages? | Yes | They stay |
-| 2 | Which CIS score counts when a device has several baselines? | The lowest | The lowest |
-| 3 | Does a baseline fact need `audit:read` on the Devices list? | Yes, as on the baseline API | `audit:read` |
-| 4 | May time health be as old as the last report? | Yes, on the condition that every view of device time uses the same stored state | Yes, with that condition |
-| 5 | Do we ship ready-made device groups? | Not now | None |
-| 6 | May admin account names be stored as a searchable column? | Yes; out of exports unless asked for | Yes, and out of exports |
-| 7 | May a group that uses a baseline fact be shared with people without `audit:read`? | No; stage 3 keeps these fields out of saved groups | No |
-| 8 | Is stage 1 enough for version 1.0? | Yes; stages 2 and 3 after it | Yes |
+| Asked | Done |
+|---|---|
+| 1 Spec approved, questions became decisions | Yes. No other content changed |
+| 2 Plan, stage 1 in full | Yes. The skill `superpowers:writing-plans` is not available here; the plan follows the format of the newest plans in the repository |
+| 3, 4 Waves, parallel, table on top | 16 waves, none estimated over 800 lines |
+| 5 Upgrade | A section for all web waves, with a table per wave |
+| 6 Rigor | Six high waves, one table of callers to test, plus cases per wave |
+| 7, 8 Rules, public text | Carried in "Global constraints" |
+| 9 Code read again after merging `main` | Yes, at `76a09809d9`. No file named in the spec had moved |
 
 ## Decisions taken without asking
 
-- The baseline and CIS summaries count devices, not pairs, at the same addresses. The docs and the release note of stage 3 must say so.
-- Four admin audit tiles that add up accounts become device counts, so that each opens its list.
-- The device's own time page also shows the stored state, so a policy change shows there after the next report.
-- An export may take 64 page-specific columns, a request 8 projections.
-- The spec is 417 lines, a little over "about 400".
+- **Two small first waves, A0 and W0,** add the empty places and the words, so later waves share no file.
+- **Groups open one release after the lists (A6),** as the spec says. No check of which servers are running is added.
+- **The permission per family is built in stage 1 (A2),** although no stage 1 family needs one. Stage 3 then only sets a field.
+- **If a fact is over the limit in the measurement, it stays a page field** and the rest of its family still opens. A stored value then needs a migration wave of its own. The worker stops there and reports.
+- **"Is not 3" on a number leaves out devices with an unknown number,** as today. Changing it would change old links.
+- **The alert list's `deviceFilter` refuses these facts until A6,** together with groups.
+- **Locale files of the time, baseline and CIS facts** come with their own stages.
+- **The plan has no `tracking_issue`:** no issue was to be created. Register the feature before the first wave starts.
+
+## Decisions for the owner
+
+None open.
 
 ## Review
 
-Review run: in-session reviewer subagent, one round, code reading only. 12 findings, all fixed in the text (see the PR
-comment). The fixed text was not reviewed again.
+Review run: in-session reviewer subagent, one round, code reading only. 18 findings, all fixed in the text (see the PR comment).
+The fixed text was not reviewed again.
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| `pnpm install --frozen-lockfile` | ok |
 | `pnpm pre-pr` on the final commit | 58 passed, 0 failed, 0 skipped |
-| temporary measurement test (integration config, not committed) | 3 runs, 1 of 1 passed each; it records results and asserts nothing |
-| line count | 417 |
-| files named in the spec exist | yes, except the files it proposes |
+| `git fetch origin main` before the last push | nothing new to merge |
 
-Seen red: nothing; no product test was written. Refused calls: none. The test stack and both databases were taken down.
+Seen red: nothing; no product test was written. Refused calls: none.
 
 ## Not verified
 
-- Not measured: tile counts, export, "select all matching", group evaluation, OneDrive and time fields.
-- The stage 3 measurement used tables of the same shape in a plain database, not the list's own code. P12 and P13 repeat it.
-- One tile-count measurement was started with a wrong request shape and gave no result; it was not repeated.
-- Nothing was run in a browser. The size of each part is an estimate.
-- Unit, web, integration and contract suites were not run; no file they read changed. CI and the Strix review were still
-  open when this was written.
+- Wave sizes are estimates. Two are close to 800: A1 and W3.
+- Not measured: tile counts, export, "select all matching", group evaluation and OneDrive fields. A3 and A4 measure them.
+- Nothing was run in a browser.
+- Unit, web, integration and contract suites were not run; no file they read changed. CI and the Strix review were still open
+  when this was written.
 
 ## Release note
 
-None: a specification only.
+None: documents only. Each wave in the plan has its own draft.
