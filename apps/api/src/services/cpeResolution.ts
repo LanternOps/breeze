@@ -1,11 +1,27 @@
-import { sql } from 'drizzle-orm';
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 import { db, withSystemDbAccessContext } from '../db';
 import { softwareInventory, softwareProducts, softwareProductResolutions } from '../db/schema';
 import {
-  RESOLVER_VERSION, buildCatalogIndex, loadCuratedDictionary, normalizeDisplayName, resolve,
+  RESOLVER_VERSION, VERSION_LINE_PRODUCT, buildCatalogIndex, loadCuratedDictionary, normalizeDisplayName, resolve,
   type CatalogProduct, type ResolutionConfidence,
 } from './cpeResolver';
+
+/**
+ * The product to read the CVEs from, for a row of `software_product_resolutions` and the
+ * installed version. For a `version_line` match that is the product of the same minor version,
+ * or NULL when the catalog has none (#15623); otherwise the stored product.
+ */
+export function resolvedProductId(
+  resolution: { matchedVia: SQLWrapper; softwareProductId: SQLWrapper },
+  installedVersion: SQLWrapper,
+): SQL<string | null> {
+  return sql<string | null>`CASE WHEN ${resolution.matchedVia} = 'version_line' THEN (
+    SELECT line.id FROM software_products line
+    WHERE line.normalized_vendor = 'microsoft'
+      AND line.normalized_name = ${`${VERSION_LINE_PRODUCT} `}::text || substring(${installedVersion} from '^[[:space:]]*v?([0-9]+[.][0-9]+)')
+  ) ELSE ${resolution.softwareProductId} END`;
+}
 
 /**
  * Global pass: resolve every distinct (lower(trim(name)), lower(trim(vendor))) in

@@ -516,6 +516,51 @@ describe('resolve - Layer B (token) + guardrails', () => {
     });
   });
 
+  describe('PowerShell and version numbers (#15623)', () => {
+    const msrc = (name: string): CatalogProduct => ({ id: name, normalizedName: name, normalizedVendor: 'microsoft', cpe: null });
+    const catalog = [
+      'PowerShell 7.7',
+      'PowerShell 7.10',
+      'PowerShell 7.6',
+      'PowerShell 7.5 installed on Windows',
+      'azl4 libvirt 11.6.0-7.azl4 on Azure Linux 4.0',
+      'azl4 explorer 1.0 on Azure Linux 4.0',
+      'Azure Storage Explorer',
+      'Contoso 7.6',
+    ].map(msrc);
+    const index = buildCatalogIndex(catalog);
+
+    it.each(['PowerShell 7-x64', 'PowerShell 7.6.11.0-x64', 'PowerShell 7-preview-x64', 'PowerShell'])(
+      'recognises %s and leaves the minor version to the installed version',
+      (name) => {
+        expect(resolve(name, 'Microsoft Corporation', index, curated)).toMatchObject({
+          productId: 'PowerShell 7.10',
+          matchedVia: 'version_line',
+        });
+      },
+    );
+
+    it.each([
+      ['Windows PowerShell 2.0 SDK', 'Microsoft Corporation'],
+      ['PowerShell Universal', 'Ironman Software'],
+      ['PowerShell 7-x64', 'Acme'],
+    ])('does not take %s of %s for PowerShell', (name, vendor) => {
+      expect(resolve(name, vendor, index, curated)).toEqual(NONE);
+    });
+
+    it('has no match when the catalog has no PowerShell', () => {
+      expect(resolve('PowerShell 7-x64', 'Microsoft Corporation', buildCatalogIndex([msrc('Contoso 7.6')]), curated)).toEqual(NONE);
+    });
+
+    it('never matches on digits alone', () => {
+      expect(resolve('Service 7.6 Client', 'Microsoft Corporation', index, curated)).toEqual(NONE);
+    });
+
+    it('does not let an Azure Linux package compete with a program', () => {
+      expect(resolve('Azure Explorer', 'Microsoft Corporation', index, curated).productId).toBe('Azure Storage Explorer');
+    });
+  });
+
   it('GUARDRAIL: malformed winning CPE withholds', () => {
     const malformed = buildCatalogIndex([
       {
