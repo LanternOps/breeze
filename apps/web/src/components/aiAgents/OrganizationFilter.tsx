@@ -4,13 +4,14 @@ import '@/lib/i18n';
 import { useOrgStore } from '../../stores/orgStore';
 import { FilterSelect } from '../shared/FilterSelect';
 
+const useAllOrgsInView = () => useOrgStore((s) => s.allOrgs && !s.currentOrgId);
+
 /**
- * The organization a list is filtered to: none while the header has one
- * selected, whose rows the list then shows, whatever the address names.
+ * The organization a list is filtered to, whatever the address names: none
+ * unless all are in view, since only then `OrganizationFilter` shows it.
  */
 export function useOrganizationFilter(orgId: string): string {
-  const selected = useOrgStore((s) => s.currentOrgId);
-  return selected ? '' : orgId;
+  return useAllOrgsInView() ? orgId : '';
 }
 
 /** One organization's rows out of all of them. Not there while the header selects the organization. */
@@ -21,7 +22,7 @@ export function OrganizationFilter({ value, onChange, className, testId }: {
   testId: string;
 }) {
   const { t } = useTranslation('settings');
-  const allOrgs = useOrgStore((s) => s.allOrgs && !s.currentOrgId);
+  const allOrgs = useAllOrgsInView();
   const organizations = useOrgStore((s) => s.organizations);
   const loaded = useOrgStore((s) => s.organizationsLoaded);
   const options = useMemo(() => [...organizations].sort((a, b) => a.name.localeCompare(b.name)), [organizations]);

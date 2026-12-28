@@ -342,4 +342,14 @@ describe('OperatorTaskList organization filter', () => {
     expect(screen.queryByTestId('operator-task-list-org')).toBeNull();
     expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
   });
+
+  it('filters by nothing that it does not show, before the organizations are known', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [], organizationsLoaded: false });
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(screen.queryByTestId('operator-task-list-org')).toBeNull();
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
+  });
 });
