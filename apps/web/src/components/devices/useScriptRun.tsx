@@ -6,13 +6,14 @@ import { useOrgStore } from '@/stores/orgStore';
 import { executeScript } from '../../services/deviceActions';
 import { admissionReasonsSummary } from '../scripts/admissionReason';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import type { Device } from './deviceTypes';
 import { toastUnknownScriptOutcome } from './scriptOutcomeToast';
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from './ScriptPickerModal';
 
 /** A device a script is to run on. One that no page showed has only its id. */
-export type ScriptTarget = Pick<Device, 'id' | 'hostname' | 'os' | 'orgId'>;
+export type ScriptTarget = Pick<Device, 'id' | 'hostname' | 'os' | 'orgId'> & Partial<Pick<Device, 'status'>>;
 
 type PendingRun = {
   script: Script;
@@ -43,6 +44,11 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
   dialogs: ReactNode;
 } {
   const { t } = useTranslation('devices');
+  /** Where the runs just queued are listed, also those that wait for their device. */
+  const openRuns = (scriptId: string) => ({
+    label: t('devicesPage.toasts.openScriptRuns'),
+    onClick: () => void navigateTo(`/scripts/${scriptId}/executions`),
+  });
   const organizations = useOrgStore((state) => state.organizations);
   const [picking, setPicking] = useState<ScriptTarget[] | null>(null);
   const [pending, setPending] = useState<PendingRun | null>(null);
@@ -116,6 +122,7 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
             refused: refused.length,
             reasons,
           }),
+          action: openRuns(script.id),
         });
       } else if (devices.length === 1) {
         // #11553: an offline device only picks the script up on reconnect; say so.
@@ -125,9 +132,18 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
           message: admitted[0]?.delivery === 'queued_offline'
             ? t('devicesPage.toasts.scriptQueuedOneOffline', queuedParams)
             : t('devicesPage.toasts.scriptQueuedOne', queuedParams),
+          action: openRuns(script.id),
         });
       } else {
-        showToast({ type: 'success', message: t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }) });
+        const waiting = admitted.filter((target) => target.delivery === 'queued_offline').length;
+        showToast({
+          type: 'success',
+          message: [
+            t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }),
+            ...(waiting > 0 ? [t('devicesPage.confirmRunOffline', { count: waiting })] : []),
+          ].join('. '),
+          action: openRuns(script.id),
+        });
       }
     } catch (err) {
       if (toastUnknownScriptOutcome(err, script.id, t)) return;
@@ -143,6 +159,9 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
   const orgNames = orgIds.length > 0
     ? orgIds.map((id) => organizations.find((o) => o.id === id)?.name ?? id)
     : [t('devicesPage.selectedOrganization')];
+  // Only what a page showed: a device it never loaded has no known status.
+  const offline = (question?.devices ?? []).filter((d) => d.status === 'offline').length;
+  const statusUnknown = (question?.devices ?? []).some((d) => d.status === undefined || d.status === 'unknown');
   const action = question ? t('devicesPage.confirmRunAction', { script: question.script.name }) : '';
 
   const dialogs = (
@@ -176,7 +195,15 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
               : scopeConfirmMessage({ action, deviceCount: question.devices.length, orgNames })
           }
           isLoading={busy}
-        />
+        >
+          {offline > 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="confirm-script-offline">
+              {statusUnknown
+                ? t('devicesPage.confirmRunOfflineAtLeast', { count: offline })
+                : t('devicesPage.confirmRunOffline', { count: offline })}
+            </p>
+          ) : null}
+        </ConfirmDialog>
       )}
     </>
   );

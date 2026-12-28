@@ -8,6 +8,7 @@ import {
   devices,
   organizations,
 } from '../db/schema';
+import { defaultOfflinePolicy, deliverByFor } from '../services/commandOfflinePolicy';
 import { queueCommand } from '../services/commandQueue';
 import { normalizeCisSchedule } from '../services/cisHardening';
 import { seedDefaultCisCheckCatalog } from '../services/cisCatalog';
@@ -465,8 +466,9 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
 }
 
 /**
- * How long an approved remediation action may wait for dispatch. Approval
- * normally dispatches within seconds; this only bites when the queue stalled.
+ * How long an approval stays good. An action not dispatched by then (a stalled
+ * queue) goes back for a fresh decision, and a dispatched command that still
+ * waits for its device is not delivered after it.
  */
 const REMEDIATION_APPROVAL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -585,6 +587,13 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
     return { actionId: action.id, queued: false, commandId: null };
   }
 
+  // The delivery window of the command's class, but never past the approval's
+  // own limit. Without a deadline the row fell back to the execution clock
+  // (30 minutes), so a device that was off for longer never got the fix.
+  const approvalEndsAt = new Date(approvedAtMs + REMEDIATION_APPROVAL_MAX_AGE_MS);
+  const windowEndsAt = deliverByFor(defaultOfflinePolicy(CIS_REMEDIATION_COMMAND), new Date());
+  const deliverBy = windowEndsAt && windowEndsAt < approvalEndsAt ? windowEndsAt : approvalEndsAt;
+
   let command;
   try {
     command = await queueCommand(
@@ -600,13 +609,10 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
         details: action.details ?? {},
       },
       action.requestedBy ?? undefined,
-      // #5128 claim-time provenance. Without it this row lands with
-      // `submitted_org_id = NULL` AND `deliver_by = NULL`, which
-      // commandClaimEligibility reads as a pre-#5128 LEGACY row and delivers
-      // unconditionally — so the CIS lane had no post-creation move fence at
-      // all. The device lock above stops a command being CREATED after a move;
-      // this stops one created BEFORE the move from being CLAIMED after it.
-      { submittedOrgId: action.orgId },
+      // #5128 claim-time provenance. The device lock above stops a command
+      // being CREATED after a move; `submittedOrgId` stops one created BEFORE
+      // the move from being CLAIMED after it.
+      { submittedOrgId: action.orgId, deliverBy },
     );
   } catch (error) {
     // A device of a tenant that is not active: the action fails with the

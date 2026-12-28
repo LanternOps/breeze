@@ -55,6 +55,7 @@ import {
 } from '../../services/backupDestinationHealth';
 import { storedSnapshotBytesByProviderSince, sumStoredSnapshotBytes } from '../../services/backupStoredBytes';
 import { backupFailureFields, HELPER_STOPPED } from '../../services/backupFailureSummary';
+import { loadFinishForecasts, withoutDiscardNote } from '../../services/backupUnfinishedNotice';
 
 export const dashboardRoutes = new Hono();
 
@@ -907,7 +908,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   });
 });
 
-type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null };
+type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null; startedOver?: boolean };
 
 function isInFlight(status: string): status is ActiveBackupJob['status'] {
   return (IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(status);
@@ -966,6 +967,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     phase: j.phase ?? undefined,
     writerPhase: j.writerPhase ?? undefined,
     writerWaitUntil: j.writerWaitUntil ?? waitByJob.get(j.id)?.toISOString() ?? null,
+    startedOver: j.startedOver || undefined,
   }));
 }
 
@@ -1018,7 +1020,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   // last failure), so recency is applied once here through the comparator that
   // mirrors latestBackupRunOrderBy — the three answers can't drift apart, and
   // the rule is unit-testable without a live planner.
-  const jobs = [...jobRows].sort(compareBackupRunRecency);
+  const jobs = jobRows.map(withoutDiscardNote).sort(compareBackupRunRecency);
 
   const lastJob = jobs[0] ?? null;
   // A partial run counts here for the same reason it counts for RPO: it left a
@@ -1040,6 +1042,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
     jobs.find((j) => !isInFlight(j.status) && !isSkippedBackupMessage(j.status, j.errorLog)) ?? null;
 
   const activeJobs = await loadActiveBackupJobs(jobs);
+  const lastJobForecast = lastJob ? (await loadFinishForecasts([lastJob])).get(lastJob.id) : undefined;
   const runningLastJob = lastJob?.status === 'running' ? activeJobs.find((job) => job.id === lastJob.id) : undefined;
 
   return c.json({
@@ -1059,6 +1062,8 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             bytesProcessed: runningLastJob?.bytesProcessed ?? undefined,
             phase: runningLastJob?.phase,
             writerWaitUntil: runningLastJob?.writerWaitUntil,
+            startedOver: lastJob.startedOver || undefined,
+            finishForecast: lastJobForecast,
             createdAt: lastJob.createdAt.toISOString(),
             completedAt: lastJob.completedAt?.toISOString() ?? null,
             // #3027: the device tab's VSS panel keys off this. Bounded and

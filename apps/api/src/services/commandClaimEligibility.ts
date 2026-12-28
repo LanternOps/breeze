@@ -67,6 +67,12 @@ export type ClaimCancelReason =
   /** A per-type revalidation found the authority the row was issued under gone. */
   | 'scope_changed'
   /**
+   * #15470: a CIS fix has no active approver who holds devices:execute for the
+   * device, its organization and its site
+   * (services/deviceActionCommandRevalidation.ts).
+   */
+  | 'approver_not_authorized'
+  /**
    * #12493: a queued install from a job that names its patches (the AI
    * `manage_patches` install) has at least one patch that is no longer
    * eligible on the device under its live policy and ring. The approval
@@ -538,6 +544,8 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
   'repair_package',
   'verify_packages',
+  // #15470: a CIS fix waits for its device for days (deviceActionCommandRevalidation.ts).
+  'apply_cis_remediation',
 ]);
 
 const NO_SUBJECT = { kind: 'none' } as const;
@@ -826,7 +834,7 @@ export function __resetEligibilityFaultThrottleForTests(): void {
  * has not migrated) leaves the claim transaction usable and the caller can
  * hold the row instead of aborting the whole heartbeat.
  */
-async function resolveRequesterActive(tx: Tx, userId: string, orgId: string): Promise<boolean> {
+export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId: string, orgId: string): Promise<boolean> {
   return tx.transaction(async (sp) => {
     const rows = (await sp.execute(
       sql`SELECT public.breeze_command_requester_is_active(${userId}::uuid, ${orgId}::uuid) AS active`,

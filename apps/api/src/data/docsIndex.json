@@ -9174,6 +9174,7 @@
       "Remediation Request Fields",
       "Approving or Rejecting Remediations",
       "Approvals that go stale",
+      "Devices that are offline",
       "Listing Remediation Actions",
       "API Reference",
       "Baselines",
@@ -9223,7 +9224,7 @@
       {
         "heading": "Remediation Statuses",
         "anchor": "remediation-statuses",
-        "text": "| Status | Description |\n|--------|-------------|\n| `pending_approval` | Remediation requested but awaiting administrator approval |\n| `queued` | Approved and queued for dispatch to the agent |\n| `in_progress` | Agent is executing the remediation |\n| `completed` | Remediation completed successfully |\n| `failed` | Remediation failed during execution |\n| `cancelled` | Remediation was rejected or cancelled |"
+        "text": "| Status | Description |\n|--------|-------------|\n| `pending_approval` | Remediation requested but awaiting administrator approval |\n| `queued` | Approved and queued for dispatch to the agent |\n| `in_progress` | Dispatched: waiting for the device to check in, or running on it |\n| `completed` | Remediation completed successfully |\n| `failed` | Remediation failed during execution, or ended without a result from the device |\n| `cancelled` | Remediation was rejected or cancelled |"
       },
       {
         "heading": "Approval Statuses",
@@ -9334,6 +9335,11 @@
         "heading": "Approvals that go stale",
         "anchor": "approvals-that-go-stale",
         "text": "An approved remediation is dispatched under its approver's authority. It returns to `pending_approval` (approval status `pending`) instead of running when:\n\n- the approver is no longer active or no longer holds `devices:execute`; or\n- it was approved more than 7 days ago and still has not been dispatched.\n\nSomeone with `devices:execute` and MFA must approve it again."
+      },
+      {
+        "heading": "Devices that are offline",
+        "anchor": "devices-that-are-offline",
+        "text": "A device that is offline can still receive an approved fix for up to 7 days after its approval; the fix stays `in_progress` while it waits, and it is cancelled if the person who requested it or the person who approved it is no longer active, or no longer holds `devices:execute` for the device, when the device checks in. A fix that waits is not changed or withdrawn when the baseline changes or a later scan passes. A fix whose device never checked in becomes `failed` and its `details.error` says that nothing was changed; if the device received the fix but never reported back, it says that the change may have been applied, so run a scan to check."
       },
       {
         "heading": "Listing Remediation Actions",
