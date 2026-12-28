@@ -16,8 +16,10 @@ export interface ArchivedOrganizationsApi {
   error?: string;
   /** Mirrors the list endpoint's `archivedTruncated` (archived rows are capped at the page limit, not paginated). */
   truncated: boolean;
-  /** True once any fetch has landed — the Archived filter chip shows its count from then on. */
+  /** True once any fetch has landed. */
   loaded: boolean;
+  /** The archived organizations read without a search, or null before such a read. `truncated` = there are more. */
+  all: { count: number; truncated: boolean } | null;
   /** Drop a row locally (after a restore) without waiting for a refetch. */
   remove: (orgId: string) => void;
 }
@@ -39,6 +41,7 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
   const [error, setError] = useState<string>();
   const [truncated, setTruncated] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [readAll, setReadAll] = useState<ArchivedOrganizationsApi['all']>(null);
   const requestIdRef = useRef(0);
 
   const fetchArchived = useCallback(
@@ -65,7 +68,9 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
           return body;
         }, { order: 'server' });
         if (requestId !== requestIdRef.current || all === null) return;
-        setArchivedOrgs(all.filter((org) => org.archived === true));
+        const rows = all.filter((org) => org.archived === true);
+        setArchivedOrgs(rows);
+        if (!term) setReadAll({ count: rows.length, truncated: wasTruncated });
         setTruncated(wasTruncated);
         setLoaded(true);
       } catch (err) {
@@ -86,7 +91,10 @@ export function useArchivedOrganizations({ enabled, search }: { enabled: boolean
     return () => clearTimeout(timer);
   }, [enabled, search, fetchArchived]);
 
-  const remove = useCallback((orgId: string) => setArchivedOrgs((prev) => prev.filter((o) => o.id !== orgId)), []);
+  const remove = useCallback((orgId: string) => {
+    setArchivedOrgs((prev) => prev.filter((o) => o.id !== orgId));
+    setReadAll((prev) => (prev ? { ...prev, count: Math.max(0, prev.count - 1) } : prev));
+  }, []);
 
-  return { archivedOrgs, loading, error, truncated, loaded, remove };
+  return { archivedOrgs, loading, error, truncated, loaded, all: readAll, remove };
 }

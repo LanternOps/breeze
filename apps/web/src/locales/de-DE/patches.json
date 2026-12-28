@@ -99,6 +99,7 @@
       "thirdParty": "Drittanbieter",
       "critical": "Kritisch",
       "lastActivity": "Letzte Aktivität",
+      "lastInstalled": "Letzte Patch-Installation",
       "reboot": "Neustart"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "vor {{count}} T."
     },
     "activity": {
+      "never": "Nie",
+      "neverHint": "Keine Patch-Installation mit Datum erfasst",
       "noActivity": "Keine Aktivität erfasst",
       "installed": "Installiert {{time}}",
       "scanned": "Gescannt {{time}}",
@@ -437,7 +440,6 @@
       "scanning": "Scan läuft...",
       "newRing": "Neuer Ring",
       "scan": "Scannen",
-      "close": "Schließen",
       "saving": "Wird gespeichert...",
       "creating": "Wird erstellt...",
       "saveChanges": "Änderungen speichern",
@@ -520,6 +522,7 @@
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
     "columns": {
       "name": "Job",
+      "organization": "Organisation",
       "status": "Status",
       "devices": "Geräte",
       "createdBy": "Erstellt von",
@@ -537,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} abgeschlossen",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} abgeschlossen, {{failed}} fehlgeschlagen",
     "createdBySystem": "System",
+    "unknownOrganization": "Unbekannte Organisation",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Zurück",
@@ -734,7 +738,6 @@
       "deferral": "Zurückstellung",
       "deadline": "Frist",
       "devices": "Geräte",
-      "compliance": "Compliance",
       "updated": "Aktualisiert",
       "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",

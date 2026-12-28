@@ -211,6 +211,20 @@ export default function EdrSummaryPanel() {
           </>
         )}
       </div>
+      {(showS1 || showHuntress) && (
+        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {showS1 && (
+            <a href="/security/edr#sentinelone" className="text-primary hover:underline">
+              {t("securityEdrSummaryPanel.openProvider", { provider: "SentinelOne" })}
+            </a>
+          )}
+          {showHuntress && (
+            <a href="/security/edr#huntress" className="text-primary hover:underline">
+              {t("securityEdrSummaryPanel.openProvider", { provider: "Huntress" })}
+            </a>
+          )}
+        </p>
+      )}
       {showCoverage && (
         <div
           className="mt-6 border-t pt-4"

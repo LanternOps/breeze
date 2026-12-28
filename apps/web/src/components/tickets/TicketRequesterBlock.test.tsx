@@ -4,9 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketRequesterBlock from './TicketRequesterBlock';
 
 const fetchMock = vi.hoisted(() => vi.fn());
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }>, scope: 'partner' }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchMock(...a),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u-1', permissions: auth.permissions } }),
 }));
+vi.mock('../../lib/authScope', async (orig) => ({ ...(await orig<object>()), useJwtClaims: () => ({ status: 'resolved', claims: { scope: auth.scope, orgId: null, partnerId: 'p-1' } }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => toastMock(...a) }));
@@ -326,5 +330,31 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
     expect(words('ticket-requester-assist-contact-hint')).toBe(`Best way to reach them: ${hint}`);
     expect(hintLine.className).toContain('break-words');
     expect(line.className).toContain('break-words');
+  });
+});
+
+describe('the way to the requester', () => {
+  const show = (over: object) => render(
+    <TicketRequesterBlock ticket={{ ...(ticket(null) as object), orgName: 'Contoso', ...over } as never} merged={false} canEdit canWriteOrg callerRevision={0}
+      onCallerChanged={vi.fn()} onSave={vi.fn()} onContactConfirmed={vi.fn()} />,
+  );
+
+  beforeEach(() => { auth.permissions = [{ resource: 'organizations', action: 'read' }]; auth.scope = 'partner'; });
+
+  it('a requester who is a contact has a link to the contacts of the organization', () => {
+    show({});
+    expect(screen.getByRole('link', { name: 'Contacts of Contoso' })).toHaveAttribute('href', '/organizations/org-1#contacts');
+  });
+
+  it.each([['without the permission', [], 'partner'], ['signed in to one organization', [{ resource: 'organizations', action: 'read' }], 'organization']])(
+    'no link for a person who cannot open the organization (%s)', (_name, permissions, scope) => {
+      Object.assign(auth, { permissions, scope });
+      show({});
+      expect(screen.queryByTestId('ticket-workbench-requester-contacts')).toBeNull();
+    });
+
+  it('a typed requester is no contact: no link', () => {
+    show({ requesterContactId: null });
+    expect(screen.queryByTestId('ticket-workbench-requester-contacts')).toBeNull();
   });
 });

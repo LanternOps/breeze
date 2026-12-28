@@ -339,6 +339,14 @@ Scheduled patch jobs are reliable across restarts. If a job's scheduled run is e
 
 From v0.133.0, **Fleet → Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
 
+To see when each device last had a patch installed, open **Columns** on that list and turn on **Last patch installed**. The column is added after the ones you already show; move it with the arrows in the same menu. Point at a value for the exact date and time.
+
+- **Never** means no installation with a date is on record. Not every source gives a date, and installed Linux packages are not listed (see [Install dates](#install-dates)).
+- A dash means the device has sent no patch data.
+- With an update ring selected, only patches approved for that ring count.
+
+You can sort by the column in both directions; devices without a date come last each way. The CSV export holds the exact time in UTC, or an empty cell. winget and Chocolatey record only the day, so their time reads as midnight UTC. **Last Activity** is different: it shows the later of the last install and the last scan.
+
 To act on the devices behind one patch, click its number of devices on the **Patches** tab and choose **Open as a list**: the Compliance tab then lists only the devices that are missing that patch, and the address can be shared. **Install patches** there still installs every approved patch a device is due, not only that one, and it leaves that patch out if it is not approved.
 
 | Action | Devices at a time | What it does |
@@ -362,6 +370,8 @@ Skipped devices join no job:
 The API equivalent is `POST /patches/install` with `{ "deviceIds": [...] }` (1–100 IDs; needs `devices:execute` and MFA). The response lists the created jobs and, for each device, `queued` (with its `jobId` and `patchCount`) or `skipped` (with its `reason`). Each device's result is on `GET /patches/jobs/:id`.
 
 ### Monitoring Jobs
+
+In the dashboard, open **Fleet → Patches → Jobs**. With all organizations selected, each job names its organization. Click a job to see its result on each device; the address then names the job, so you can send the link to a colleague.
 
 ```bash
 GET /patches/jobs?status=running

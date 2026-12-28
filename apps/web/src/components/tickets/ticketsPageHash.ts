@@ -180,15 +180,15 @@ export function canonicalQueueHash(hash: string, queue?: Tab): string {
 }
 
 /** Fields whose values belong to one organization. */
-const ORG_FIELDS: readonly string[] = ['category', 'assignee'];
+const ORG_FIELDS: readonly string[] = ['category', 'assignee', 'device'];
 
 /**
  * What of the hash means the same in another organization (no leading `#`), or
  * null: the tab, the sort, the search, "Show merged" and the conditions on
- * anything but a category or an assignee. The site, the open ticket and keys
+ * anything but a category, an assignee or a device. The site, the open ticket and keys
  * nobody here knows stay behind. A filter that holds the list, because it
  * cannot be read or is no flat list of conditions, is kept as it is: it goes on
- * holding. One held only for its category or assignee is let go with it.
+ * holding. One held only for one of those is let go with it.
  */
 export function hashAcrossOrgSwitch(hash: string): string | null {
   const { queue, sort, filter, unreadableFilter, search, showMerged } = parseQueueHash(hash);

@@ -9,6 +9,7 @@ const { scopeState, claimsState, showToast } = vi.hoisted(() => ({
     isPartnerScope: true,
     defaultOwnerScope: 'organization' as 'organization' | 'partner',
     canManagePartnerWide: true,
+    canWriteTickets: true,
   },
   claimsState: { scope: 'partner' as 'partner' | 'organization', orgId: null as string | null },
   showToast: vi.fn(),
@@ -18,6 +19,9 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: (sel: (s: unknown) => unknown) =>
     sel({ user: { canManagePartnerWide: scopeState.canManagePartnerWide } }),
+}));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => `${resource}:${action}` !== 'tickets:write' || scopeState.canWriteTickets }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const state = {
@@ -162,6 +166,7 @@ beforeEach(async () => {
   scopeState.isPartnerScope = true;
   scopeState.defaultOwnerScope = 'organization';
   scopeState.canManagePartnerWide = true;
+  scopeState.canWriteTickets = true;
   claimsState.scope = 'partner';
   claimsState.orgId = null;
   rules = [ORG_A, ORG_B, ORG_NOACT, PARTNER_ALL, PARTNER_LIMITED];
@@ -262,9 +267,25 @@ describe('TicketRoutingTab — hash selection', () => {
     expect(window.location.hash).toBe('#routing/a1');
     const drawer = await screen.findByTestId('routing-rule-drawer');
     expect((within(drawer).getByTestId('routing-rule-name') as HTMLInputElement).value).toBe('Rule a1');
-    fireEvent.click(screen.getByTestId('routing-rule-close'));
+    fireEvent.click(screen.getByTestId('routing-rule-drawer-close'));
     expect(window.location.hash).toBe('#routing');
     await waitFor(() => expect(screen.queryByTestId('routing-rule-drawer')).not.toBeInTheDocument());
+  });
+
+  it('opens a rule over the page, and asks before it drops an edit', async () => {
+    render(<TicketRoutingTab />);
+    fireEvent.click(await screen.findByTestId('routing-rule-open-a1'));
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer).toHaveAttribute('aria-modal', 'true');
+    fireEvent.change(within(drawer).getByTestId('routing-rule-name'), { target: { value: 'Half typed' } });
+
+    fireEvent.keyDown(drawer, { key: 'Escape' });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(within(drawer).getByTestId('routing-rule-name')).toHaveValue('Half typed');
+
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('routing-rule-drawer')).toBeNull());
+    expect(window.location.hash).toBe('#routing');
   });
 
   it('opens the drawer from a #routing/<id> deep link', async () => {
@@ -413,6 +434,32 @@ describe('TicketRoutingTab — drawer', () => {
 });
 
 describe('TicketRoutingTab — scope gating', () => {
+  it('without tickets:write the rules can be read, and every change is off with the reason', async () => {
+    scopeState.canWriteTickets = false;
+    window.location.hash = '#routing/new';
+    render(<TicketRoutingTab />);
+    await screen.findByTestId('routing-rule-row-a1');
+    expect(screen.queryByTestId('routing-rule-drawer')).toBeNull();
+    const reason = 'Changing routing rules requires permission to edit tickets. You have view-only access.';
+    for (const id of ['routing-rule-create', 'routing-rule-enabled-a1', 'routing-rule-drag-a1']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.getByTestId(id)).toHaveAccessibleDescription(reason);
+    }
+    expect(screen.getByTestId('routing-rule-row-a1')).toHaveAttribute('draggable', 'false');
+    fireEvent.click(screen.getByTestId('routing-rule-open-a1'));
+    const drawer = await screen.findByTestId('routing-rule-drawer');
+    expect(within(drawer).getByTestId('routing-rule-name')).toBeDisabled();
+    expect(within(drawer).queryByTestId('routing-rule-save')).toBeNull();
+    expect(within(drawer).queryByTestId('routing-rule-delete')).toBeNull();
+  });
+
+  it('gives no reason to somebody who can change the rules', async () => {
+    render(<TicketRoutingTab />);
+    await screen.findByTestId('routing-rule-row-a1');
+    expect(screen.queryByTestId('routing-readonly')).toBeNull();
+    expect(screen.getByTestId('routing-rule-create')).toBeEnabled();
+  });
+
   it('partner scope shows the fallback assignee editor', async () => {
     render(<TicketRoutingTab />);
     expect(await screen.findByTestId('routing-fallback-assignee')).toBeInTheDocument();

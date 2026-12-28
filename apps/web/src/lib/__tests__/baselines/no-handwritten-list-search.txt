@@ -32,7 +32,6 @@ components/remote/ScheduledTasks.tsx
 components/remote/ServicesManager.tsx
 components/remote/SessionHistory.tsx
 components/scripts/ExecutionHistory.tsx
-components/security/AdminAuditPage.tsx
 components/security/HuntressIncidentList.tsx
 components/security/S1ThreatList.tsx
 components/sensitiveData/FindingsTab.tsx
@@ -42,7 +41,6 @@ components/settings/CatalogItemsTab.tsx
 components/settings/CustomFieldsPage.tsx
 components/settings/OrgRemoteAccessSettings.tsx
 components/settings/RoleManager.tsx
-components/settings/SiteList.tsx
 components/settings/SsoProviderList.tsx
 components/settings/TdSynnexCatalogPanel.tsx
 components/settings/TdSynnexSftpPanel.tsx

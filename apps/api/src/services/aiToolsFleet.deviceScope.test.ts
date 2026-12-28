@@ -618,6 +618,8 @@ describe('manage_maintenance_windows get — device targets are narrowed', () =>
     mockWindow();
     const body = JSON.parse(await handlerFor('manage_maintenance_windows')({ action: 'get', windowId: 'w1' }, unrestrictedAuth()));
     expect(body.window.deviceIds).toEqual(['dev-1', 'dev-2']);
+    // The stored suppress options are on; the read says that they do nothing (#15483).
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i);
   });
 });
 

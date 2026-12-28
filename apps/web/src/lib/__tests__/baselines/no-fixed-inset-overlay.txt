@@ -35,17 +35,13 @@ components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptCategoryTree.tsx
 components/scripts/ScriptTagManager.tsx
 components/scripts/ScriptVersionHistory.tsx
-components/security/RecoveryKeysPanel.tsx
 components/settings/ApproverDevicesSection.tsx
 components/settings/CatalogDistributorDrawer.tsx
-components/settings/CatalogItemEditorDrawer.tsx
 components/settings/CustomFieldsPage.tsx
-components/settings/DeliverableTemplatesPage.tsx
 components/settings/InstallerDownloadDialog.tsx
 components/settings/OfficeAddinBindingsPage.tsx
 components/settings/Pax8CatalogDrawer.tsx
 components/settings/SsoProvidersPage.tsx
-components/settings/TicketChecklistTemplatesPage.tsx
 components/software/ComplianceDashboard.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx

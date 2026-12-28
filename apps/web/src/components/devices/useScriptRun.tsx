@@ -25,8 +25,8 @@ type PendingRun = {
 type Options = {
   /** What the devices belong to (organization, site, application). Another value closes the dialogs without sending. */
   scopeKey: string;
-  /** The one organization whose scripts are offered; absent for the switcher's. */
-  orgId?: string;
+  /** The one organization whose scripts are offered; null for those of every organization, absent for the switcher's. */
+  orgId?: string | null;
   /** The page's own check that these devices may still be acted on. */
   canAct?: (devices: ScriptTarget[]) => boolean;
   /** The page's one-action-at-a-time flag. */
@@ -171,9 +171,8 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
         orgId={orgId}
         onClose={() => setPicking(null)}
         onSelect={handleSelect}
-        deviceHostname={
-          picking?.length === 1 ? picking[0].hostname : picking ? `${picking.length} devices` : 'selected devices'
-        }
+        deviceHostname={picking?.length === 1 ? picking[0].hostname : undefined}
+        deviceCount={picking?.length}
         deviceOs={os}
       />
       {question && (

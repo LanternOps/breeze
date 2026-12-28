@@ -15,9 +15,6 @@ components/devices/DeviceInfoTab.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
-components/patches/PatchDetailsDrawer.tsx
-components/patches/UpdateRingList.tsx
-components/patches/patchHelpers.ts
 components/peripherals/PeripheralPoliciesList.tsx
 components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
@@ -32,9 +29,6 @@ components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentList.tsx
 components/software/SoftwareVersionManager.tsx
 components/topology/TopologyTemplateApply.tsx
-components/vulnerabilities/CveDrawer.tsx
-components/vulnerabilities/FindingStatus.tsx
-components/vulnerabilities/VulnEmptyState.tsx
 lib/dateTimeFormat.ts
 lib/hydration-safe.ts
 lib/utils.ts

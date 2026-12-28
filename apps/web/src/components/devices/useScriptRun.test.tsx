@@ -19,9 +19,9 @@ vi.mock('@/lib/navigation', async (importOriginal) => ({
   navigateTo,
 }));
 vi.mock('./ScriptPickerModal', () => ({
-  default: ({ isOpen, onClose, onSelect }: { isOpen: boolean; onClose: () => void; onSelect: (...args: unknown[]) => void }) =>
+  default: ({ isOpen, onClose, onSelect, deviceHostname, deviceCount }: { isOpen: boolean; onClose: () => void; onSelect: (...args: unknown[]) => void; deviceHostname?: string; deviceCount?: number }) =>
     isOpen ? (
-      <button type="button" onClick={() => { onSelect({ id: 's1', name: 'Cleanup' }, 'system', { days: 7 }); onClose(); }}>
+      <button data-hostname={deviceHostname} data-count={deviceCount} type="button" onClick={() => { onSelect({ id: 's1', name: 'Cleanup' }, 'system', { days: 7 }); onClose(); }}>
         Choose Cleanup
       </button>
     ) : null,
@@ -55,6 +55,17 @@ beforeEach(() => {
 });
 
 describe('useScriptRun', () => {
+  it('hands the picker the name of one device, and the number of several without words of its own', () => {
+    const { unmount } = render(<Host devices={[targets[0]!]} />);
+    fireEvent.click(screen.getByText('Open'));
+    expect(screen.getByText('Choose Cleanup')).toHaveAttribute('data-hostname', 'd1');
+    unmount();
+    render(<Host />);
+    fireEvent.click(screen.getByText('Open'));
+    expect(screen.getByText('Choose Cleanup')).toHaveAttribute('data-count', '2');
+    expect(screen.getByText('Choose Cleanup')).not.toHaveAttribute('data-hostname');
+  });
+
   it('sends the parameters of the script for several devices', async () => {
     render(<Host />);
     fireEvent.click(await ask());

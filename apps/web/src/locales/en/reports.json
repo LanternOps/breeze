@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "Last 30 days",
       "downtime": "Downtime {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Maintenance windows excluded",
+        "maintenanceApplied": "Configuration policy maintenance windows excluded",
         "maintenanceSkipped": "Maintenance windows not excluded: too many devices to check",
         "maintenanceUnavailable": "Maintenance windows not excluded: status unavailable",
         "none": "No exclusions",
@@ -180,7 +180,7 @@
       },
       "form": {
         "cancel": "Cancel",
-        "excludeMaintenance": "Exclude devices in a maintenance window",
+        "excludeMaintenance": "Exclude devices in a configuration policy maintenance window",
         "excludeWeekends": "Exclude weekends",
         "measurementWindow": "Measurement window",
         "name": "Name",

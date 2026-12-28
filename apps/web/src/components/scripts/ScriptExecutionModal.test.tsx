@@ -226,7 +226,7 @@ describe('ScriptExecutionModal device option paging', () => {
       />
     );
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('selector unavailable');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load devices.');
     expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
   });
 });
