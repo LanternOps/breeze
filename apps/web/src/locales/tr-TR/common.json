@@ -2968,7 +2968,7 @@
         "notAvailable": "Kullanılamıyor",
         "alertsNotReadable": "Rolünüz uyarıları okuyamaz.",
         "showDevices": "{{name}} cihazlarını göster ({{shown}})",
-        "showAlerts": "{{name}} açık uyarılarını göster ({{shown}})",
+        "showAlerts": "{{name}} açık uyarılarını göster",
         "noOrganizationMatches": "Bu aramayla eşleşen kuruluş yok.",
         "noOrganizations": "Henüz kuruluş yok.",
         "billingSummary": "Faturalandırma özeti",

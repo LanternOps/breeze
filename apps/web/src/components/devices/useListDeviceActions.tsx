@@ -29,7 +29,8 @@ export function useListDeviceActions({ context, scopeKey }: { context: DeviceLis
   const [pickedOrgId, setPickedOrgId] = useState<string | null>(null);
   const scriptRun = useScriptRun({
     scopeKey,
-    orgId: listOrgId ?? pickedOrgId ?? undefined,
+    // Null: devices of more than one organization, or of one that no page showed.
+    orgId: listOrgId ?? pickedOrgId,
     busy,
     setBusy,
   });

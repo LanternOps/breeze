@@ -2968,7 +2968,7 @@
         "notAvailable": "Non disponibile",
         "alertsNotReadable": "Il tuo ruolo non può leggere gli avvisi.",
         "showDevices": "Mostra i dispositivi di {{name}} ({{shown}})",
-        "showAlerts": "Mostra gli avvisi aperti di {{name}} ({{shown}})",
+        "showAlerts": "Mostra gli avvisi aperti di {{name}}",
         "noOrganizationMatches": "Nessuna organizzazione corrisponde a questa ricerca.",
         "noOrganizations": "Ancora nessuna organizzazione.",
         "billingSummary": "Riepilogo fatturazione",

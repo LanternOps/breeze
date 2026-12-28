@@ -2968,7 +2968,7 @@
         "notAvailable": "Não disponível",
         "alertsNotReadable": "Sua função não pode ler alertas.",
         "showDevices": "Mostrar os dispositivos de {{name}} ({{shown}})",
-        "showAlerts": "Mostrar os alertas abertos de {{name}} ({{shown}})",
+        "showAlerts": "Mostrar os alertas abertos de {{name}}",
         "noOrganizationMatches": "Nenhuma organização corresponde a esta pesquisa.",
         "noOrganizations": "Ainda não há organizações.",
         "billingSummary": "Resumo de faturamento",

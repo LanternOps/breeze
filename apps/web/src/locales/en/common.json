@@ -2968,7 +2968,7 @@
         "notAvailable": "Not available",
         "alertsNotReadable": "Your role cannot read alerts.",
         "showDevices": "Show the devices of {{name}} ({{shown}})",
-        "showAlerts": "Show the open alerts of {{name}} ({{shown}})",
+        "showAlerts": "Show the open alerts of {{name}}",
         "noOrganizationMatches": "No organizations match this search.",
         "noOrganizations": "No organizations yet.",
         "billingSummary": "Billing summary",

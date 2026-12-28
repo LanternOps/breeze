@@ -2968,7 +2968,7 @@
         "notAvailable": "No disponible",
         "alertsNotReadable": "Su rol no puede leer alertas.",
         "showDevices": "Mostrar los dispositivos de {{name}} ({{shown}})",
-        "showAlerts": "Mostrar las alertas abiertas de {{name}} ({{shown}})",
+        "showAlerts": "Mostrar las alertas abiertas de {{name}}",
         "noOrganizationMatches": "Ninguna organización coincide con esta búsqueda.",
         "noOrganizations": "Aún no hay organizaciones.",
         "billingSummary": "Resumen de facturación",

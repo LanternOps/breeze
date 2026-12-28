@@ -46,22 +46,11 @@ function EveryOrganizationLink({ href, className, testId, children }: {
   return <a href={href} className={className} data-testid={testId} onClick={onClick}>{children}</a>;
 }
 
-function Fact({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+/** One value with its name: the name on the left, the value on the right, at every width. */
+function Fact({ icon, label, children }: { icon: ReactNode; label: ReactNode; children: ReactNode }) {
   return (
-    <div className="min-w-0 rounded-md border bg-muted/30 p-3">
-      <div className="flex items-center gap-2 text-muted-foreground">
-        {icon}
-        <span className="min-w-0 break-words">{label}</span>
-      </div>
-      <div className="mt-2 text-sm font-semibold">{children}</div>
-    </div>
-  );
-}
-
-function Total({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/30 px-4 py-3 text-sm">
-      <div className="flex items-center gap-2 text-muted-foreground">
+    <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+      <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
         {icon}
         <span>{label}</span>
       </div>
@@ -214,7 +203,7 @@ export default function PartnerDashboard() {
                 label={t('longTail.partner.PartnerDashboard.sortFilterLabel')}
                 value={sortKey}
                 onChange={(event) => setSortKey(event.target.value as PartnerSortKey)}
-                className="h-10"
+                className="h-10 w-full max-w-full sm:w-auto"
               >
                 <option value="name">{t('longTail.partner.PartnerDashboard.sort.name')}</option>
                 <option value="devices">{t('longTail.partner.PartnerDashboard.sort.devices')}</option>
@@ -227,7 +216,7 @@ export default function PartnerDashboard() {
             {shown.map((org) => (
               <div key={org.id} className="min-w-0 rounded-lg border bg-background p-4" data-testid={`partner-organization-${org.id}`}>
                 <EntityLink kind="org" id={org.id} name={org.name} className="text-sm font-semibold" />
-                <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+                <div className="mt-4 grid gap-2">
                   <Fact icon={<Laptop className="h-3.5 w-3.5 shrink-0" />} label={t('longTail.partner.PartnerDashboard.devices')}>
                     {countLink(
                       devicesListHref({ orgId: org.id, cls: 'agent' }),
@@ -235,14 +224,21 @@ export default function PartnerDashboard() {
                       t('longTail.partner.PartnerDashboard.showDevices', { name: org.name, shown: formatNumber(org.deviceCount) }),
                     )}
                   </Fact>
-                  <Fact icon={<AlertTriangle className="h-3.5 w-3.5 shrink-0" />} label={t('longTail.partner.PartnerDashboard.openAlerts')}>
-                    {canReadAlerts
-                      ? countLink(
-                        `/alerts?orgId=${encodeURIComponent(org.id)}${OPEN_ALERTS_HASH}`,
-                        org.alertCount,
-                        t('longTail.partner.PartnerDashboard.showAlerts', { name: org.name, shown: formatNumber(org.alertCount) }),
-                      )
-                      : alertsUnavailable}
+                  {/* The name is the link, not the number: the Alerts page also lists alerts
+                      of removed devices, which the server leaves out of this number. */}
+                  <Fact
+                    icon={<AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+                    label={canReadAlerts ? (
+                      <a
+                        href={`/alerts?orgId=${encodeURIComponent(org.id)}${OPEN_ALERTS_HASH}`}
+                        aria-label={t('longTail.partner.PartnerDashboard.showAlerts', { name: org.name })}
+                        className={ENTITY_LINK_CLASS}
+                      >
+                        {t('longTail.partner.PartnerDashboard.openAlerts')}
+                      </a>
+                    ) : t('longTail.partner.PartnerDashboard.openAlerts')}
+                  >
+                    {canReadAlerts ? formatNumber(org.alertCount) : alertsUnavailable}
                   </Fact>
                   <Fact icon={<ShieldCheck className="h-3.5 w-3.5 shrink-0" />} label={t('longTail.partner.PartnerDashboard.securityScore')}>
                     {org.securityScore === null
@@ -307,25 +303,26 @@ export default function PartnerDashboard() {
             <h2 className="text-lg font-semibold">{t('longTail.partner.PartnerDashboard.portfolioSnapshot')}</h2>
             <p className="text-sm text-muted-foreground">{t('longTail.partner.PartnerDashboard.portfolioScope')}</p>
             <div className="mt-4 grid gap-3">
-              <Total icon={<Building2 className="h-4 w-4" />} label={t('longTail.partner.PartnerDashboard.organizations')}>
+              <Fact icon={<Building2 className="h-4 w-4" />} label={t('longTail.partner.PartnerDashboard.organizations')}>
                 <a href="/organizations" className={ENTITY_LINK_CLASS} data-testid="partner-total-organizations">
                   {formatNumber(organizations.length)}
                 </a>
-              </Total>
-              <Total icon={<Laptop className="h-4 w-4" />} label={t('longTail.partner.PartnerDashboard.totalDevices')}>
+              </Fact>
+              <Fact icon={<Laptop className="h-4 w-4" />} label={t('longTail.partner.PartnerDashboard.totalDevices')}>
                 <EveryOrganizationLink href={devicesListHref({ cls: 'agent' })} className={ENTITY_LINK_CLASS} testId="partner-total-devices">
                   {formatNumber(totalDevices)}
                 </EveryOrganizationLink>
-              </Total>
-              <Total icon={<AlertTriangle className="h-4 w-4" />} label={t('longTail.partner.PartnerDashboard.openAlerts')}>
-                {canReadAlerts ? (
-                  <EveryOrganizationLink href={`/alerts${OPEN_ALERTS_HASH}`} className={ENTITY_LINK_CLASS} testId="partner-total-alerts">
-                    {formatNumber(totalAlerts)}
+              </Fact>
+              <Fact
+                icon={<AlertTriangle className="h-4 w-4" />}
+                label={canReadAlerts ? (
+                  <EveryOrganizationLink href={`/alerts${OPEN_ALERTS_HASH}`} className={ENTITY_LINK_CLASS} testId="partner-total-alerts-link">
+                    {t('longTail.partner.PartnerDashboard.openAlerts')}
                   </EveryOrganizationLink>
-                ) : (
-                  <span data-testid="partner-total-alerts">{alertsUnavailable}</span>
-                )}
-              </Total>
+                ) : t('longTail.partner.PartnerDashboard.openAlerts')}
+              >
+                <span data-testid="partner-total-alerts">{canReadAlerts ? formatNumber(totalAlerts) : alertsUnavailable}</span>
+              </Fact>
             </div>
           </div>
         </div>

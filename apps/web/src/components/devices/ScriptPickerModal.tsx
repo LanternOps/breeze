@@ -7,6 +7,7 @@ import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../..
 import { usePermissions } from '../../lib/permissions';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from '../scripts/ScriptFormSchema';
 import ScriptParametersForm, { validateParameters } from '../scripts/ScriptParametersForm';
+import { fetchWithAuth } from '@/stores/auth';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -72,9 +73,10 @@ type ScriptPickerModalProps = {
   /**
    * The organization whose scripts are offered (#14310): a list pinned to an
    * organization other than the switcher's (an organization record) runs
-   * scripts on that organization's devices. Absent = the switcher's scope.
+   * scripts on that organization's devices. Null: a list over every
+   * organization, whatever the switcher names. Absent = the switcher's scope.
    */
-  orgId?: string;
+  orgId?: string | null;
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
@@ -189,7 +191,13 @@ export default function ScriptPickerModal({
 
       // #3301 — walk every page; a bare request returned only the first 50, so
       // a script past that could not be picked to run on a device.
-      const { data: scriptList } = await fetchAllScripts({ includeSystem: true, ...(orgId ? { orgId } : {}) });
+      const { data: scriptList } = await fetchAllScripts({
+        includeSystem: true,
+        ...(orgId ? { orgId } : {}),
+        ...(orgId === null
+          ? { fetcher: (url, init) => fetchWithAuth(url, { ...init, skipOrgIdInjection: true }) }
+          : {}),
+      });
       if (seq !== readSeq.current) return;
 
       // Transform scripts

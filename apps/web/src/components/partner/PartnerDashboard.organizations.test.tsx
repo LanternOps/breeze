@@ -135,7 +135,7 @@ describe('the states of /partner', () => {
   });
 });
 
-describe('the counts on /partner', () => {
+describe('the ways to the lists on /partner', () => {
   it('open the devices and the open alerts of that organization', async () => {
     serve();
     render(<PartnerDashboard />);
@@ -144,14 +144,16 @@ describe('the counts on /partner', () => {
     expect(devices.pathname).toBe('/devices');
     expect(readOrgIdFromHash(devices.hash)).toBe(ORG_A);
     expect(parseListHash(devices.hash).cls).toBe('agent');
-    const alerts = new URL(within(alpha).getByRole('link', { name: 'Show the open alerts of Alpha Org (3)' }).getAttribute('href')!, 'http://x');
+    const alerts = new URL(within(alpha).getByRole('link', { name: 'Show the open alerts of Alpha Org' }).getAttribute('href')!, 'http://x');
     expect(alerts.pathname).toBe('/alerts');
     expect(alerts.searchParams.get('orgId')).toBe(ORG_A);
     expect(parseAlertsHash(alerts.hash).filter).toMatchObject({
       conditions: [{ field: 'status', value: ['active', 'acknowledged'] }],
     });
-    // Nothing to open.
-    expect(within(await card(ORG_B)).queryByRole('link', { name: /Show the/ })).toBeNull();
+    // The number itself opens nothing: the Alerts page also lists alerts that the number leaves out.
+    expect(within(alpha).getByText('3').closest('a')).toBeNull();
+    // No devices to open.
+    expect(within(await card(ORG_B)).queryByRole('link', { name: /Show the devices/ })).toBeNull();
   });
 
   it('over all organizations leave the organization of the header first', async () => {
@@ -163,7 +165,7 @@ describe('the counts on /partner', () => {
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices#class=agent', expect.anything()));
     expect(useOrgStore.getState()).toMatchObject({ currentOrgId: null, allOrgs: true });
     expect(screen.getByTestId('partner-total-organizations')).toHaveAttribute('href', '/organizations');
-    expect(parseAlertsHash(new URL(screen.getByTestId('partner-total-alerts').getAttribute('href')!, 'http://x').hash).filter).not.toBeNull();
+    expect(parseAlertsHash(new URL(screen.getByTestId('partner-total-alerts-link').getAttribute('href')!, 'http://x').hash).filter).not.toBeNull();
   });
 
   it('say that alerts are not available to a reader without that permission, and offer no way to them', async () => {
@@ -212,5 +214,33 @@ describe('the devices on /partner', () => {
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     expect(await screen.findByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
     expect(screen.queryByTestId(`${LIST}-bulk-action-deploy-software`)).toBeNull();
+  });
+
+  it('offers the scripts of every organization for devices of more than one, not those of the header', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never);
+    serveDeviceList(
+      vi.mocked(fetchWithAuth),
+      () => ({ rows: [summary(1, { orgId: ORG_A }), summary(2, { orgId: 'cccccccc-0000-4000-8000-000000000001' })], total: 2 }),
+      (url) => json({ data: url.startsWith('/partner/dashboard') ? CUSTOMERS : [] }),
+    );
+    render(<PartnerDashboard />);
+    await screen.findByTestId(`${LIST}-table`);
+    const scriptReads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url).startsWith('/scripts?'));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(2)}`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
+    await waitFor(() => expect(scriptReads()).toHaveLength(1));
+    expect(scriptReads()[0]![0]).not.toContain('orgId=');
+    expect(scriptReads()[0]![1]).toMatchObject({ skipOrgIdInjection: true });
+  });
+
+  it('offers the scripts of the one organization whose devices are ticked', async () => {
+    serve();
+    render(<PartnerDashboard />);
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
+    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.some(([url]) =>
+      String(url).startsWith('/scripts?') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
   });
 });
