@@ -88,6 +88,8 @@ describe('Stopping several runs at once', () => {
     expect(cancelled().sort()).toEqual([['e1', 5], ['e3', 5]]);
     await waitFor(() => expect(screen.queryByTestId('script-runs-bulk')).toBeNull());
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The button that opened the question is gone: the keyboard goes on at the list.
+    await waitFor(() => expect(screen.getByTestId('script-runs-table')).toHaveFocus());
   });
 
   it('Force stop sends no grace period', async () => {

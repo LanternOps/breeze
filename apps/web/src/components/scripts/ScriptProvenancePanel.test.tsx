@@ -49,7 +49,7 @@ const headVersion: ScriptVersionDto = {
 describe('ScriptProvenancePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useAuthStore.setState({ user: { id: 'me', name: 'Sam Own', permissions: [{ resource: 'users', action: 'read' }] } } as never);
+    useAuthStore.setState({ user: { id: 'me', name: 'Sam Own', permissions: [{ resource: 'users', action: 'read' }, { resource: 'approvals', action: 'decide' }] } } as never);
   });
 
   it('renders the head version origin, review summary and approver', async () => {
@@ -165,10 +165,12 @@ describe('ScriptProvenancePanel', () => {
     });
 
     it('is the signed-in user without a question to the server', async () => {
-      useAuthStore.setState({ user: { id: 'user-1', name: 'Sam Own', permissions: [] } } as never);
+      useAuthStore.setState({ user: { id: 'user-1', name: 'Sam Own', permissions: [{ resource: 'users', action: 'read' }] } } as never);
       answer([nameless]);
       render(<ScriptProvenancePanel scriptId="s1" />);
       expect(await screen.findByTestId('script-provenance-approver')).toHaveTextContent('Sam Own');
+      // Nothing says that they may open the list of users.
+      expect(screen.queryByRole('link', { name: 'Sam Own' })).toBeNull();
       expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
     });
 
@@ -188,6 +190,18 @@ describe('ScriptProvenancePanel', () => {
       render(<ScriptProvenancePanel scriptId="s1" />);
       await waitFor(() => expect(screen.getByTestId('script-provenance-approver')).toHaveTextContent('Name not available'));
       expect(screen.getByTestId('script-provenance-approver')).not.toHaveTextContent('user-1');
+    });
+
+    it('one name that cannot be read does not take the others away', async () => {
+      const other = { ...nameless, id: 'v0', version: 0, approvedBy: 'user-2' };
+      fetchWithAuthMock.mockImplementation(async (url) => {
+        if (String(url) === '/users/user-2') throw new TypeError('Failed to fetch');
+        return String(url).startsWith('/users/') ? makeJsonResponse({ id: 'user-1', name: 'Robin Vale' }) : makeJsonResponse({ versions: [nameless, other] });
+      });
+      render(<ScriptProvenancePanel scriptId="s1" />);
+      fireEvent.click(await screen.findByTestId('script-versions-toggle'));
+      expect(await screen.findByRole('link', { name: 'Robin Vale' })).toBeInTheDocument();
+      expect(screen.getByTestId('script-version-row-0')).toHaveTextContent('Name not available');
     });
 
     it('the way it was approved is said in words, not in the code of the API', async () => {
@@ -248,6 +262,25 @@ describe('ScriptProvenancePanel', () => {
       const row = screen.getByTestId('script-version-row-1');
       expect(await within(row).findByRole('link', { name: 'Robin Vale' })).toBeInTheDocument();
       expect(within(row).getByRole('link', { name: 'Open the proposal' })).toHaveAttribute('href', '/ai-script-proposals/p1');
+    });
+
+    it('do not repeat the note that the server writes for a proposal, with its ids', async () => {
+      const promoted = v(1, { origin: 'ai_proposal', proposalId: 'p-77', changelog: 'Saved from AI proposal p-77 without a passing AI review, signed by user user-1' });
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ versions: [v(2), promoted] }));
+      render(<ScriptProvenancePanel scriptId="s1" />);
+      fireEvent.click(await screen.findByTestId('script-versions-toggle'));
+      const row = screen.getByTestId('script-version-row-1');
+      expect(row).not.toHaveTextContent('p-77');
+      expect(row).not.toHaveTextContent('user-1');
+      expect(row).toHaveTextContent('Not reviewed');
+    });
+
+    it('link no proposal for a person whom its page refuses', async () => {
+      useAuthStore.setState({ user: { id: 'me', permissions: [] } } as never);
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ versions: [headVersion] }));
+      render(<ScriptProvenancePanel scriptId="s1" />);
+      await screen.findByTestId('script-provenance-approver');
+      expect(screen.queryByRole('link', { name: 'Open the proposal' })).toBeNull();
     });
 
     it('are not offered when there is only one version', async () => {

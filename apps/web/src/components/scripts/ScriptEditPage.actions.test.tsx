@@ -129,7 +129,7 @@ describe('Leaving with unsaved changes', () => {
   it('after the answer the form holds nothing more to ask about, and the page goes to the list', async () => {
     await dirty();
     let discardedAtLeave: unknown;
-    vi.mocked(navigateTo).mockImplementation(async () => { discardedAtLeave = form().discarded; });
+    vi.mocked(navigateTo).mockImplementation(async () => { discardedAtLeave = form().discarded; return undefined as never; });
     act(() => form().onCancel());
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts'));
@@ -153,6 +153,19 @@ describe('Leaving with unsaved changes', () => {
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
     expect(calls('POST /scripts/s1/clone')).toHaveLength(1);
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Copy created. You are now editing the copy.' }));
+  });
+
+  it('what is typed while the copy is made is still asked about', async () => {
+    let answer: (r: Response) => void = () => {};
+    answers['POST /scripts/s1/clone'] = () => new Promise<Response>((resolve) => { answer = resolve; }) as never;
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(calls('POST /scripts/s1/clone')).toHaveLength(1));
+    act(() => form().onDirtyChange(true));
+    await act(async () => answer(json({ id: 's9' }, 201)));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
+    // The form keeps its guard, which asks before the page goes.
+    expect(form().discarded).toBe(false);
   });
 
   it('a copy that fails leaves the changes in the form', async () => {

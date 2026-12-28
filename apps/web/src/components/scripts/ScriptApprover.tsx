@@ -13,12 +13,21 @@ type Names = Record<string, string>;
 async function loadNames(ids: string): Promise<Names> {
   const names: Names = {};
   await Promise.all(ids.split(',').map(async (id) => {
-    const response = await fetchWithAuth(`/users/${id}`);
+    let response: Response;
+    try {
+      response = await fetchWithAuth(`/users/${id}`);
+    } catch (err) {
+      console.warn('[ScriptApprover] could not read the name of an approver', err);
+      return;
+    }
     if (response.status === 401) {
       void navigateTo('/login', { replace: true });
       throw loadErrorFromStatus(401, null);
     }
-    if (!response.ok) return;
+    if (!response.ok) {
+      if (response.status !== 403 && response.status !== 404) console.warn('[ScriptApprover] reading the name of an approver answered', response.status);
+      return;
+    }
     const user = (await response.json()) as { name?: string | null; email?: string | null };
     const name = user.name || user.email;
     if (name) names[id] = name;
@@ -45,6 +54,8 @@ export function useApproverNames(versions: ScriptVersionDto[]): (version: Script
 export function ScriptApprover({ version, name, testId }: { version: ScriptVersionDto; name?: string | null; testId?: string }) {
   const { t } = useTranslation(['scripts', 'common']);
   const { can } = usePermissions();
+  // The own name comes without a read, so nothing says that the list of users opens for this person.
+  const isMe = useAuthStore((s) => s.user?.id) === version.approvedBy;
   const { approvedBy, approvalMethod } = version;
   const method = approvalMethod && t(/* i18n-dynamic */ `scriptVersionHistory.approvalMethod.${approvalMethod}`);
   const person = approvedBy || name;
@@ -53,7 +64,7 @@ export function ScriptApprover({ version, name, testId }: { version: ScriptVersi
       <span className="font-medium">{t('provenance.approvedBy')}: </span>
       {!person ? (method || t('common:states.unknown')) : (
         <>
-          {name && approvedBy && can('users', 'read')
+          {name && approvedBy && !isMe && can('users', 'read')
             ? <a href={`/settings/users#${encodeURIComponent(approvedBy)}`} className={`${ENTITY_LINK_CLASS} text-primary`}>{name}</a>
             : name === null ? '…' : name ?? t('scriptVersionHistory.nameUnavailable')}
           {method ? ` (${method})` : ''}

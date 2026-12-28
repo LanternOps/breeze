@@ -385,8 +385,17 @@ export default function ExecutionHistory({
     } finally {
       setStoppingMany(false);
       setAskedMany(null);
+      answered.current = true;
     }
   };
+  // The button that opened the question goes with the ticks: the keyboard goes on at the list.
+  const tableRef = useRef<HTMLDivElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (askedMany || !answered.current) return;
+    answered.current = false;
+    if (!document.activeElement || document.activeElement === document.body) tableRef.current?.focus();
+  }, [askedMany]);
   const pageBox = useRef<HTMLInputElement>(null);
   const pageState = selection.pageState(stoppable);
   useEffect(() => { if (pageBox.current) pageBox.current.indeterminate = pageState === 'some'; });
@@ -449,7 +458,9 @@ export default function ExecutionHistory({
       )}
 
       {ticked.length > 0 && (
-        <div className="mt-4">
+        <>
+          {/* Not a wrapper around the bar: it sticks only as far as its parent goes. */}
+          <div className="h-4 max-sm:hidden" />
           <BulkBar
             selectedLabel={t('common:list.selection.announceSelected', { count: ticked.length, formatted: formatNumber(ticked.length) })}
             actions={[stopManyAction]}
@@ -459,14 +470,14 @@ export default function ExecutionHistory({
             unavailable={stoppingMany ? t('common:states.processing') : null}
             testId="script-runs-bulk"
           />
-        </div>
+        </>
       )}
       {mayStopMany && <span role="status" className="sr-only">{selection.announcement}</span>}
 
       <StateRegion label={t('scriptExecutionsPage.title')}>
       {insteadOfRows ? <div className="mt-4">{insteadOfRows}</div> : (
 
-      <div className="mt-4 overflow-x-auto rounded-md border">
+      <div ref={tableRef} tabIndex={-1} data-testid="script-runs-table" className="mt-4 overflow-x-auto rounded-md border focus:outline-hidden">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold text-muted-foreground">

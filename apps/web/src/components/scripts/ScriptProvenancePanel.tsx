@@ -5,6 +5,7 @@ import type { ScriptOrigin, ScriptVersionDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { ScriptApprover, useApproverNames } from './ScriptApprover';
 
@@ -181,7 +182,9 @@ function Origin({ version }: { version: ScriptVersionDto }) {
 
 function ProposalLink({ proposalId, testId }: { proposalId: string | null; testId?: string }) {
   const { t } = useTranslation('scripts');
-  if (!proposalId) return null;
+  const { can } = usePermissions();
+  // The proposal opens for those who decide on approvals.
+  if (!proposalId || !can('approvals', 'decide')) return null;
   return (
     <a
       data-testid={testId}
@@ -201,7 +204,9 @@ function EarlierVersion({ version, head, approver }: { version: ScriptVersionDto
         <span className="font-medium">{t('scriptVersionHistory.version', { number: version.version })}</span>
         <span className="text-muted-foreground">{formatDateTime(version.createdAt)} · <Origin version={version} /></span>
       </p>
-      {version.changelog && <p>{version.changelog}</p>}
+      {/* The note of a version from a proposal is written by the server, in English and with ids. */}
+      {version.changelog && !version.proposalId && <p>{version.changelog}</p>}
+      {version.proposalId && !version.reviewId && <p>{t('provenance.notReviewed')}</p>}
       {/* The digest is over the whole text. The text itself is not in the answer. */}
       <p className="text-muted-foreground">
         {version.contentDigest === head.contentDigest ? t('scriptVersionHistory.sameText') : t('scriptVersionHistory.differentText')}

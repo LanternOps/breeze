@@ -65,6 +65,8 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   const [duplicating, setDuplicating] = useState(false);
 
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const [running, setRunning] = useState<StoredScript | null>(null);
   const runSites = useRunSites(running);
   const [asksDelete, setAsksDelete] = useState(false);
@@ -222,6 +224,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   const handleDuplicate = async () => {
     if (!scriptId || duplicating) return;
     setDuplicating(true);
+    const gaveUp = dirtyRef.current;
     try {
       const cloned = await runAction<{ id: string }>({
         request: () => cloneScript(scriptId),
@@ -235,7 +238,9 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       // rather than assume the contract always holds.
       if (cloned?.id) {
         showToast({ message: t('scriptEditPage.toast.duplicated'), type: 'success' });
-        setLeaving({ to: `/scripts/${cloned.id}` });
+        // Typed while the copy was made: nobody gave that up, so the form's own guard asks.
+        if (dirtyRef.current && !gaveUp) void navigateTo(`/scripts/${cloned.id}`);
+        else setLeaving({ to: `/scripts/${cloned.id}` });
       } else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.duplicate'));
@@ -270,8 +275,6 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   useEffect(() => { void readCategories(); }, [readCategories]);
 
   const runAsked = useRef(false);
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
   const handleRun = async () => {
     if (!scriptId || runAsked.current) return;
     runAsked.current = true;
