@@ -23,19 +23,33 @@ type Props = {
   onContinue: () => void;
 };
 
-/** A preflight call, shared with the mappings step when it has no catalog yet. */
-export async function runPreflight(sourceId: string, t: ReturnType<typeof useTranslation>['t']): Promise<Preflight | null> {
-  const turns = order.get(sourceId) ?? { started: 0, answered: 0 };
-  order.set(sourceId, turns);
-  const seq = ++turns.started;
+/** The preflight on its way, per source: whoever asks meanwhile takes its answer. */
+const running = new Map<string, Promise<Preflight | null>>();
+/** Sources whose last preflight failed: the next one starts on a click only. */
+const failed = new Set<string>();
+export const lastPreflightFailed = (sourceId: string): boolean => failed.has(sourceId);
+
+/** A preflight call, shared with the mappings step when it has no catalog yet. One per source at a time. */
+export function runPreflight(sourceId: string, t: ReturnType<typeof useTranslation>['t']): Promise<Preflight | null> {
+  const started = running.get(sourceId);
+  if (started) return started;
+  const call = requestPreflight(sourceId, t).then((result) => {
+    running.delete(sourceId);
+    if (result) failed.delete(sourceId);
+    else failed.add(sourceId);
+    return result;
+  });
+  running.set(sourceId, call);
+  return call;
+}
+
+async function requestPreflight(sourceId: string, t: ReturnType<typeof useTranslation>['t']): Promise<Preflight | null> {
   try {
     const body = await runAction<{ data: Preflight }>({
       request: () => fetchWithAuth(`/ticket-imports/sources/${sourceId}/preflight`, { ...PARTNER_WIDE, method: 'POST' }),
       errorFallback: t('preflight.failed'),
       friendly: importFriendly(t),
     });
-    if (seq < turns.answered) return null;
-    turns.answered = seq;
     return body.data;
   } catch (err) {
     if (err instanceof ActionError && err.status === 401) return null;
@@ -43,9 +57,6 @@ export async function runPreflight(sourceId: string, t: ReturnType<typeof useTra
     return null;
   }
 }
-
-/** Per source: how many preflights were started, and the newest that answered. An older answer never replaces it. */
-const order = new Map<string, { started: number; answered: number }>();
 
 /** A connect or preflight warning in words; an unknown code shows as itself (with its detail). */
 export function connectWarningText(t: ReturnType<typeof useTranslation>['t'], code: string, detail?: string): string {

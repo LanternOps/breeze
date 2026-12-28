@@ -196,6 +196,8 @@
     "saving": "Guardando…",
     "saved": "Asignaciones guardadas.",
     "saveFailed": "No se pudieron guardar las asignaciones.",
+    "replacedText": "Las asignaciones guardadas se cambiaron después de que usted las abrió. Si guarda ahora, sus elecciones las reemplazan.",
+    "loadStored": "Descartar mis elecciones y cargar las asignaciones guardadas",
     "goneOrg": "ya no está en el origen",
     "goneOrgsHelp": "Asignaciones guardadas de organizaciones que el origen ya no lista. Se conservan salvo que las quite.",
     "removeMap": "Quitar esta asignación"

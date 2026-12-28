@@ -25,6 +25,7 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 
 import MappingsStep, { defaultPriority } from './MappingsStep';
+import PreflightStep from './PreflightStep';
 import { ORG_A, ORG_B, SOURCE_ID, json, preflight, sourceDetail } from './testFixtures';
 
 const CATEGORY = '66666666-6666-4666-8666-666666666666';
@@ -176,6 +177,37 @@ describe('MappingsStep (#8313 W6)', () => {
     await waitFor(() => expect(onPreflight).toHaveBeenCalledWith(expect.objectContaining({ objectStorage: { configured: true } })));
     expect(onPreflight).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/preflight'))).toHaveLength(1);
+  });
+
+  it('after a failure reads the catalog only on a click, also when the step is opened again', async () => {
+    route();
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith('/preflight') ? json(502, { error: 'down' }) : json(200, { data: [] })));
+    const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/preflight')).length;
+    const view = () => render(<MappingsStep source={sourceDetail({ id: 'source-that-is-down' })} preflight={null} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+    const first = view();
+    await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+    view();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked()).toBe(1);
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('ticket-import-mappings-load')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('ticket-import-mappings-load'));
+    await waitFor(() => expect(asked()).toBe(2));
+  });
+
+  it('takes the answer of a preflight that already runs in the Preflight step', async () => {
+    let answer = (_: Response) => {};
+    fetchMock.mockImplementation((url: string) => (url.endsWith('/preflight') ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(json(200, { data: [] }))));
+    const source = sourceDetail({ id: 'source-that-is-slow' });
+    const other = render(<PreflightStep source={source} preflight={null} onPreflight={vi.fn()} onContinue={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('ticket-import-preflight-run'));
+    other.unmount();
+    const onPreflight = vi.fn();
+    render(<MappingsStep source={source} preflight={null} onPreflight={onPreflight} onSaved={vi.fn()} onContinue={vi.fn()} />);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/preflight'))).toHaveLength(1);
+    answer(json(200, { data: preflight() }));
+    await waitFor(() => expect(onPreflight).toHaveBeenCalledTimes(1));
   });
 
   it('a save refused while a run started meanwhile says why', async () => {
@@ -348,5 +380,66 @@ describe('MappingsStep — choices that are not saved yet', () => {
     rerender(view({ updatedAt: '2026-11-02T10:00:00.000Z' }));
     expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue(ORG_B);
     orgState.organizations = before;
+  });
+  describe('when somebody changed the stored mappings meanwhile', () => {
+    const CHANGED = 'The saved mappings were changed after you opened them. If you save now, your choices replace them.';
+    const p = preflight();
+    const theirs = { mappings: { orgs: [{ sourceOrgKey: '1', sourceOrgName: 'Acme', orgId: ORG_B }], categories: [] }, updatedAt: '2026-11-02T10:00:00.000Z' };
+    const view = (over = {}, onSaved = vi.fn()) => <MappingsStep source={sourceDetail(over)} preflight={p} onPreflight={vi.fn()} onSaved={onSaved} onContinue={vi.fn()} />;
+    const chooseMine = () => fireEvent.change(screen.getByTestId('ticket-import-mappings-org-2'), { target: { value: ORG_B } });
+
+    it('says before the save that it would replace them, and loads the stored ones on request', async () => {
+      route();
+      const { rerender } = render(view());
+      chooseMine();
+      expect(screen.queryByText(CHANGED)).toBeNull();
+      rerender(view(theirs));
+      expect(screen.getByText(CHANGED)).toBeInTheDocument();
+      expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue(ORG_B);
+      fireEvent.click(screen.getByRole('button', { name: 'Discard my choices and load the saved mappings' }));
+      expect(screen.getByTestId('ticket-import-mappings-org-1')).toHaveValue(ORG_B);
+      expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue('');
+      expect(screen.queryByText(CHANGED)).toBeNull();
+      expect(putBody()).toBeNull();
+    });
+
+    it('still says so after a newer catalog, and takes the choices of the person who saves all the same', async () => {
+      route(() => json(200, { data: sourceDetail() }));
+      const { rerender } = render(view());
+      chooseMine();
+      rerender(view(theirs));
+      rerender(<MappingsStep source={sourceDetail(theirs)} preflight={preflight()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+      expect(screen.getByText(CHANGED)).toBeInTheDocument();
+      await saveReady();
+      fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
+      await waitFor(() => expect(putBody()).not.toBeNull());
+      expect(putBody().orgs.map((o: { orgId: string }) => o.orgId)).toEqual([ORG_A, ORG_B]);
+      await waitFor(() => expect(screen.queryByText(CHANGED)).toBeNull());
+    });
+
+    it('does not take the own save for a change by somebody else', async () => {
+      const mine = { mappings: { orgs: [{ sourceOrgKey: '1', sourceOrgName: 'Acme', orgId: ORG_A }, { sourceOrgKey: '2', sourceOrgName: 'Globex', orgId: ORG_B }], categories: [] }, updatedAt: '2026-11-03T10:00:00.000Z' };
+      route(() => json(200, { data: sourceDetail(mine) }));
+      const onSaved = vi.fn();
+      const { rerender } = render(view({}, onSaved));
+      chooseMine();
+      await saveReady();
+      fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      await saveReady();
+      // Changed again before the page has read what was saved.
+      fireEvent.change(screen.getByTestId('ticket-import-mappings-org-2'), { target: { value: '' } });
+      rerender(view(mine));
+      expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue('');
+      expect(screen.queryByText(CHANGED)).toBeNull();
+    });
+
+    it('says nothing when only something else of the source changed', () => {
+      route();
+      const { rerender } = render(view());
+      chooseMine();
+      rerender(view({ updatedAt: '2026-11-02T10:00:00.000Z', label: 'Renamed' }));
+      expect(screen.queryByText(CHANGED)).toBeNull();
+    });
   });
 });

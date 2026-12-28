@@ -4,12 +4,12 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { PARTNER_WIDE, readImport, type ImportSourceDetail, type Preflight } from './ticketImportApi';
-import { runPreflight } from './PreflightStep';
+import { lastPreflightFailed, runPreflight } from './PreflightStep';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
-import { ImportReadFailed, Notice, Panel, buttonPrimary, importFriendly, inputClass, labelClass } from './importUi';
+import { ImportReadFailed, Notice, Panel, buttonPrimary, buttonSecondary, importFriendly, inputClass, labelClass } from './importUi';
 import { usePartnerOrgs } from './usePartnerOrgs';
 
 /**
@@ -104,6 +104,9 @@ function initialForm(source: ImportSourceDetail, preflight: Preflight, orgs: Arr
   };
 }
 
+/** What is stored of the mappings, to see whether it changed. */
+const storedMappings = ({ mappings, options }: ImportSourceDetail): string => JSON.stringify([mappings, options]);
+
 /** `next`, a newly read form, with the choices of `current` wherever both have the row. */
 function withChoices(next: Form, current: Form): Form {
   const rows = <V,>(read: Record<string, V>, chosen: Record<string, V>) =>
@@ -188,6 +191,12 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   }, []);
   useEffect(() => { void loadCategories(); }, [loadCategories]);
   const seededFor = useRef<{ sourceId: string; preflight: Preflight } | null>(null);
+  /** The stored mappings that the form was made from, or that it saved itself. */
+  const base = useRef('');
+  const stored = storedMappings(source);
+  /** Somebody else changed them since, under choices that are not saved. */
+  const [replaced, setReplaced] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -195,13 +204,15 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     if (!preflight) return;
     // Choices that are not saved outlive a source, organizations or a catalog that are read again.
     const keep = dirty && seededFor.current?.sourceId === source.id;
+    if (!keep) base.current = stored;
+    setReplaced(base.current !== stored);
     if (keep && seededFor.current?.preflight === preflight) return;
     seededFor.current = { sourceId: source.id, preflight };
     const next = initialForm(source, preflight, orgs);
     setForm((current) => (keep && current ? withChoices(next, current) : next));
     setSaved(next);
     // Re-seed only when the source or its catalog changes, not on every org-store refresh.
-  }, [source.id, source.updatedAt, preflight, orgs.length]);
+  }, [source.id, source.updatedAt, stored, preflight, orgs.length]);
 
   const loadCatalog = async () => {
     setLoadingCatalog(true);
@@ -209,11 +220,12 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     setLoadingCatalog(false);
     if (result) onPreflight(result);
   };
-  // The catalog is not stored, so a reload arrives without it: read it once by itself. A failure leaves the button.
+  // The catalog is not stored, so a reload arrives without it: read it once by itself. After a failure only the button does.
   const askedFor = useRef<string | null>(null);
   useEffect(() => {
     if (preflight || !source.hasCredentials || askedFor.current === source.id) return;
     askedFor.current = source.id;
+    if (lastPreflightFailed(source.id)) return;
     void loadCatalog();
   }, [preflight, source.id, source.hasCredentials]);
 
@@ -242,11 +254,21 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   // unnoticed. A refusal does not pass: the notice says what is saved then.
   const awaitingCategories = preflight.catalog.groups.length > 0 && categories === null && categoriesError?.kind !== 'forbidden';
 
+  const loadStored = () => {
+    const next = initialForm(source, preflight, orgs);
+    base.current = stored;
+    setReplaced(false);
+    setForm(next);
+    setSaved(next);
+    // The button that was pressed is gone.
+    saveButton.current?.focus();
+  };
+
   const save = async (andContinue: boolean) => {
     if (!editable || awaitingCategories) return;
     setSaving(true);
     try {
-      await runAction({
+      const { data } = await runAction<{ data: ImportSourceDetail }>({
         request: () => fetchWithAuth(`/ticket-imports/sources/${source.id}/mappings`, {
           ...PARTNER_WIDE,
           method: 'PUT',
@@ -257,6 +279,8 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
         successMessage: t('mappings.saved'),
       });
       setSaved(form);
+      base.current = storedMappings(data);
+      setReplaced(false);
       onSaved();
       // Not when the person has gone elsewhere meanwhile.
       if (andContinue && mounted.current) onContinue();
@@ -440,8 +464,17 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
       </fieldset>
       </div>
 
+      {replaced && (
+        <div className="mt-6">
+          <Notice tone="warning" testId="ticket-import-mappings-replaced">
+            <p>{t('mappings.replacedText')}</p>
+            <button type="button" className={`${buttonSecondary} mt-2`} disabled={saving} onClick={loadStored}
+              data-testid="ticket-import-mappings-load-stored">{t('mappings.loadStored')}</button>
+          </Notice>
+        </div>
+      )}
       <div className="mt-6 flex flex-wrap gap-2">
-        <button type="button" className={buttonPrimary} disabled={!editable || saving || awaitingCategories} onClick={() => void save(true)}
+        <button ref={saveButton} type="button" className={buttonPrimary} disabled={!editable || saving || awaitingCategories} onClick={() => void save(true)}
           title={editable && awaitingCategories ? t('mappings.saveNeedsCategories') : undefined}
           data-testid="ticket-import-mappings-save">
           {saving ? t('mappings.saving') : t('mappings.saveAndContinue')}

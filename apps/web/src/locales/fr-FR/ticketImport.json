@@ -196,6 +196,8 @@
     "saving": "Enregistrement…",
     "saved": "Correspondances enregistrées.",
     "saveFailed": "Impossible d'enregistrer les correspondances.",
+    "replacedText": "Les correspondances enregistrées ont été modifiées après que vous les avez ouvertes. Si vous enregistrez maintenant, vos choix les remplacent.",
+    "loadStored": "Abandonner mes choix et charger les correspondances enregistrées",
     "goneOrg": "n'est plus dans la source",
     "goneOrgsHelp": "Correspondances enregistrées d'organisations que la source ne liste plus. Elles sont conservées sauf si vous les retirez.",
     "removeMap": "Retirer cette correspondance"

@@ -196,6 +196,8 @@
     "saving": "Salvataggio…",
     "saved": "Mappature salvate.",
     "saveFailed": "Impossibile salvare le mappature.",
+    "replacedText": "Le mappature salvate sono state modificate dopo che le hai aperte. Se salvi ora, le tue scelte le sostituiscono.",
+    "loadStored": "Scarta le mie scelte e carica le mappature salvate",
     "goneOrg": "non più nella sorgente",
     "goneOrgsHelp": "Mappature salvate di organizzazioni che la sorgente non elenca più. Restano, a meno che tu non le rimuova.",
     "removeMap": "Rimuovi questa mappatura"

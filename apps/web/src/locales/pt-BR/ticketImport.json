@@ -196,6 +196,8 @@
     "saving": "Salvando…",
     "saved": "Mapeamentos salvos.",
     "saveFailed": "Não foi possível salvar os mapeamentos.",
+    "replacedText": "Os mapeamentos salvos foram alterados depois que você os abriu. Se você salvar agora, suas escolhas os substituem.",
+    "loadStored": "Descartar minhas escolhas e carregar os mapeamentos salvos",
     "goneOrg": "não está mais na origem",
     "goneOrgsHelp": "Mapeamentos salvos de organizações que a origem não lista mais. Eles são mantidos, a menos que você os remova.",
     "removeMap": "Remover este mapeamento"

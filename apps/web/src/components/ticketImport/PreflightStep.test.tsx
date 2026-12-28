@@ -57,21 +57,28 @@ describe('PreflightStep (#8313 W6)', () => {
     expect(onPreflight).not.toHaveBeenCalled();
   });
 
-  it('an older answer does not replace a newer one', async () => {
+  it('sends one preflight per source at a time: a second click takes the answer that is on its way', async () => {
     const answers: Array<(r: Response) => void> = [];
     fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
     const onPreflight = vi.fn();
-    const view = () => render(<PreflightStep source={sourceDetail()} preflight={null} onPreflight={onPreflight} onContinue={vi.fn()} />);
+    const view = (id = SOURCE_ID) => render(<PreflightStep source={sourceDetail({ id })} preflight={null} onPreflight={onPreflight} onContinue={vi.fn()} />);
+    const run = () => fireEvent.click(screen.getByTestId('ticket-import-preflight-run'));
     const first = view();
-    fireEvent.click(screen.getByTestId('ticket-import-preflight-run'));
+    run();
     first.unmount();
-    view();
-    fireEvent.click(screen.getByTestId('ticket-import-preflight-run'));
-    const newer = preflight({ objectStorage: { configured: false } });
-    answers[1]!(json(200, { data: newer }));
-    await waitFor(() => expect(onPreflight).toHaveBeenCalledWith(newer));
-    answers[0]!(json(200, { data: preflight() }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(onPreflight).toHaveBeenCalledTimes(1);
+    const again = view();
+    run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    again.unmount();
+    // Another source does not wait.
+    view('another-source');
+    run();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answers.forEach((answer) => answer(json(200, { data: preflight() })));
+    await waitFor(() => expect(onPreflight).toHaveBeenCalledTimes(3));
+    // Once it answered, the next click asks again.
+    await waitFor(() => expect(screen.getByTestId('ticket-import-preflight-run')).toBeEnabled());
+    run();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

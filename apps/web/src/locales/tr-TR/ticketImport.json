@@ -196,6 +196,8 @@
     "saving": "Kaydediliyor…",
     "saved": "Eşlemeler kaydedildi.",
     "saveFailed": "Eşlemeler kaydedilemedi.",
+    "replacedText": "Kayıtlı eşlemeler siz açtıktan sonra değiştirildi. Şimdi kaydederseniz seçimleriniz onların yerine geçer.",
+    "loadStored": "Seçimlerimi sil ve kayıtlı eşlemeleri yükle",
     "goneOrg": "artık kaynakta değil",
     "goneOrgsHelp": "Kaynağın artık listelemediği kuruluşların kayıtlı eşlemeleri. Kaldırmadıkça korunurlar.",
     "removeMap": "Bu eşlemeyi kaldır"

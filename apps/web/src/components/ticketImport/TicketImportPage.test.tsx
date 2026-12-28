@@ -38,6 +38,7 @@ function route(over: { detail?: () => Response } = {}) {
     if (method === 'GET' && url === '/migration-windows') return json(200, { data: [migrationWindow({ status: 'closed', closedReason: 'closed_by_admin', closedAt: '2026-11-13T00:00:00.000Z' })] });
     if (method === 'GET' && url === '/partner-service-principals') return json(200, { data: [] });
     if (method === 'GET' && url === '/ticket-categories') return json(200, { data: [] });
+    if (method === 'POST' && url === `/ticket-imports/sources/${SOURCE_ID}/preflight`) return json(200, { data: preflight() });
     return json(404, { error: `unrouted ${method} ${url}` });
   });
 }

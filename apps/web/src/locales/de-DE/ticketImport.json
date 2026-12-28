@@ -196,6 +196,8 @@
     "saving": "Wird gespeichert…",
     "saved": "Zuordnungen gespeichert.",
     "saveFailed": "Die Zuordnungen konnten nicht gespeichert werden.",
+    "replacedText": "Die gespeicherten Zuordnungen wurden geändert, nachdem Sie sie geöffnet haben. Wenn Sie jetzt speichern, ersetzt Ihre Auswahl sie.",
+    "loadStored": "Meine Auswahl verwerfen und die gespeicherten Zuordnungen laden",
     "goneOrg": "nicht mehr in der Quelle",
     "goneOrgsHelp": "Gespeicherte Zuordnungen von Organisationen, die die Quelle nicht mehr auflistet. Sie bleiben erhalten, außer Sie entfernen sie.",
     "removeMap": "Diese Zuordnung entfernen"

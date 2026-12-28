@@ -196,6 +196,8 @@
     "saving": "Saving…",
     "saved": "Mappings saved.",
     "saveFailed": "Could not save the mappings.",
+    "replacedText": "The saved mappings were changed after you opened them. If you save now, your choices replace them.",
+    "loadStored": "Discard my choices and load the saved mappings",
     "goneOrg": "no longer in the source",
     "goneOrgsHelp": "Saved mappings of organizations the source no longer lists. They are kept unless you remove them.",
     "removeMap": "Remove this mapping"
