@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
@@ -36,14 +37,14 @@ async function show(...entries: unknown[]) {
   await screen.findByTestId('user-activity-total');
 }
 /** Answers each audit log request by its URL, and shows the report with all people chosen. */
-async function showByUrl(answers: Record<string, () => Response | Promise<Response>>) {
+async function showByUrl(answers: Record<string, () => Response | Promise<Response>>, onCommit: () => void = () => {}) {
   fetchMock.mockImplementation(async (url) => {
     if (String(url).startsWith('/users')) return answer(PEOPLE);
     const found = answers[String(url)];
     if (!found) throw new Error(`unexpected request ${String(url)}`);
     return found();
   });
-  render(<UserActivityReport timezone="UTC" />);
+  render(<Profiler id="report" onRender={onCommit}><UserActivityReport timezone="UTC" /></Profiler>);
   await screen.findByTestId('user-activity-total');
 }
 const choose = (value: string) => fireEvent.change(screen.getByRole('combobox'), { target: { value } });
@@ -171,6 +172,18 @@ describe('UserActivityReport: the chosen person', () => {
     expect(screen.getAllByText('DANA-01', { exact: false })).not.toHaveLength(0);
   });
 
+  it('never draws the numbers of one choice under the name of another', async () => {
+    const drawn: string[] = [];
+    await showByUrl({ [LIST]: all, [`${LIST}&userId=${LEE}`]: leeOnly }, () => {
+      const select = screen.queryByRole<HTMLSelectElement>('combobox');
+      const total = screen.queryByTestId('user-activity-total');
+      if (select && total) drawn.push(`${select.value}: ${total.textContent}`);
+    });
+    choose(LEE);
+    await waitFor(() => expect(text('user-activity-total')).toBe('2'));
+    expect([...new Set(drawn)]).toEqual(['all: 4', `${LEE}: 2`]);
+  });
+
   it.each([
     ['answer', () => leeOnly()],
     ['failure', () => refused(500)],
@@ -227,6 +240,8 @@ describe('UserActivityReport: the chosen person', () => {
     choose(LEE);
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));
     expect(screen.queryByTestId('user-activity-total')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status')).toBeInTheDocument();
   });
 
   it('reads the people again on retry when only they failed', async () => {

@@ -143,6 +143,12 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
   useEffect(() => { void loadPeople(); }, [loadPeople]);
   useEffect(() => { void loadActivity(); }, [loadActivity]);
 
+  /** Clears the read in the same render, so that no numbers stand under another name. */
+  const choosePerson = (userId: string) => {
+    setSelectedUserId(userId);
+    setActivityRead(null);
+  };
+
   /** Reads again what failed, and only that. */
   const retry = () => {
     if (isFailure(people)) void loadPeople();
@@ -235,7 +241,7 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
             <Users className="h-4 w-4 text-muted-foreground" />
             <select
               value={selectedUserId}
-              onChange={event => setSelectedUserId(event.target.value)}
+              onChange={event => choosePerson(event.target.value)}
               className="bg-transparent text-sm font-medium text-foreground outline-hidden"
             >
               {users.map(user => (
