@@ -68,7 +68,9 @@ Seen red first: the bulk question, its cancel and the skip reasons; the device t
 
 ## Refused calls
 
-None.
+None. The comment `@strix-security review` was sent with that text only, but GitHub shows it with a generated footer that was added on the way. If the review did not start, post the line again by hand.
+
+This branch has two commits, not one: the second adds this note.
 
 ## Release note
 
