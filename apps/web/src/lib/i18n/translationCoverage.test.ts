@@ -146,6 +146,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the Portuguese word).
     'reports.json': 42, // +1 (#11018): reportPreview.slaPerformance.priorities.normal ("Normal" is the Portuguese word).
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
     // +1: scriptProposalDetail.statusLabel — "Status" is the same cognate in
@@ -348,6 +349,7 @@ const namespaceDuplicateBaselines = {
     // +1: reports.series.recipients.ccPlaceholder (name@example.com, locale-invariant)
     'reports.json': 34, // +1 (#11018): reportPreview.slaPerformance.priorities.normal ("Normal" is the Spanish word).
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
     // +1: scriptForm.variables.button — "Variables" is the same word in Spanish
@@ -548,6 +550,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the French word).
     'reports.json': 49, // +5: reports.series ccPlaceholder + drilldown.columns.actions, drilldown.states.active, child.summary.type, child.summary.format (identical French cognates)
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
     // +1: scriptForm.variables.button — "Variables" is identical in French
@@ -767,6 +770,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the French word).
     'reports.json': 49, // +5: reports.series ccPlaceholder + drilldown.columns.actions, drilldown.states.active, child.summary.type, child.summary.format (identical French cognates)
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
     // +1: scriptForm.variables.button — "Variables" is identical in French
@@ -1001,6 +1005,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the German word).
     'reports.json': 56, // +2 (#11018): reportPreview.slaPerformance.median and .priorities.normal ("Median", "Normal" are the German words).
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     // +1: automationRunHistory.scriptOutput.stderr — a stream name, not
     // wording; intentionally identical in every catalog (#3162).
     // +1: scriptProposalDetail.statusLabel — "Status" is the standard
@@ -1184,6 +1189,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the Italian word).
     'reports.json': 52,
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
     'scripts.json': 62, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
@@ -1340,6 +1346,7 @@ const namespaceDuplicateBaselines = {
     // +1: reports.series.recipients.ccPlaceholder (name@example.com, locale-invariant)
     'reports.json': 33, // +1 (#11018): reportPreview.slaPerformance.priorities.normal ("Normal" is the Turkish word).
     'restorePoints.json': 0,
+    'scriptSchedule.json': 0,
     'scripts.json': 41, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     'security.json': 95, // +1 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, PUP); +1 #12699: dnsSecurityAddDnsIntegrationModal.providers.dnsfilter.label "DNSFilter" product name (was a corrupted string); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4
