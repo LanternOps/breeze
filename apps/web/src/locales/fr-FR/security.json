@@ -625,7 +625,7 @@
     "rotateNeedsCredentials": "Saisissez le nom d’utilisateur et le mot de passe FileVault, ou la clé de récupération actuelle.",
     "rotateRecoveryKey": "Renouveler la clé de récupération",
     "rotateVolume": "Volume concerné",
-    "statusActive": "Active",
+    "statusActive": "En vigueur",
     "statusSuperseded": "Remplacée",
     "thisAccessHasBeenRecordedInThe": "Cet accès a été enregistré dans la piste d’audit."
   },
@@ -1090,7 +1090,7 @@
     "reviewUserRiskScoresEvidenceAnd": "Examinez les scores de risque des utilisateurs, les preuves sur lesquelles ils reposent et vos étiquettes d’évaluation.",
     "scoreImpact": "{{value}} impact",
     "scoreBand": "Score de {{from}} à {{to}}",
-    "scoreFilterLabel": "Score",
+    "scoreFilterLabel": "Score de risque",
     "searchUsers": "Rechercher des utilisateurs",
     "scoringQuality_one": "Qualité du score, dernier {{count}} jour",
     "scoringQuality_other": "Qualité du score, {{count}} derniers jours",

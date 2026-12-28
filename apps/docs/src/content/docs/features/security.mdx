@@ -472,7 +472,7 @@ The admin audit identifies three categories of risk in local administrator accou
 | Issue Type | Description |
 |------------|-------------|
 | **`default_account`** | Built-in administrator accounts that are still enabled |
-| **`weak_password`** | Admin accounts with passwords older than 180 days |
+| **`weak_password`** | Admin accounts with passwords older than 180 days. While no device sends the age of a password, the page shows **Not reported** |
 | **`stale_account`** | Admin accounts with no login activity in 90+ days |
 
 A device that never sent its administrator list is **Not reported**, in the row, the summary and the filter (`issue=not_reported`). It is not counted as a device without issues.
@@ -536,6 +536,8 @@ Each recommendation can be in one of three states:
 | **`open`** | Active recommendation requiring attention |
 | **`completed`** | Marked as resolved by an administrator |
 | **`dismissed`** | Acknowledged but not acted upon |
+
+A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.
 
 Completing or dismissing a recommendation creates an audit log entry. To mark a recommendation:
 

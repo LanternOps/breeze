@@ -456,6 +456,8 @@ export default function UserRiskPage() {
       setLabelingBy(({ [person]: _done, ...rest }) => rest);
     }
   }
+  const eventTotal = detail?.recentEvents.length ?? 0;
+  const eventCounts = { shown: allEvents === selectedKey ? eventTotal : Math.min(eventTotal, EVENTS_SHOWN), total: eventTotal };
   if (loading) {
     return (
       <div
@@ -813,10 +815,9 @@ export default function UserRiskPage() {
                     ))}
                     {detail.recentEvents.length > EVENTS_SHOWN && (
                       <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="user-risk-events-shown">
-                        {t(
-                          detail.recentEvents.length >= EVENTS_MAX ? "securityUserRiskPage.eventsShownOfLatest" : "securityUserRiskPage.eventsShown",
-                          { shown: allEvents === selectedKey ? detail.recentEvents.length : EVENTS_SHOWN, total: detail.recentEvents.length },
-                        )}
+                        {detail.recentEvents.length >= EVENTS_MAX
+                          ? t("securityUserRiskPage.eventsShownOfLatest", eventCounts)
+                          : t("securityUserRiskPage.eventsShown", eventCounts)}
                         {allEvents !== selectedKey && (
                           <button type="button" onClick={() => setAllEvents(selectedKey)} className="text-primary hover:underline">
                             {t("securityUserRiskPage.showAllEvents")}
