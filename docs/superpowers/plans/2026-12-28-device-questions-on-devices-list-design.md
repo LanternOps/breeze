@@ -1,4 +1,8 @@
 ---
+tracking_issue: LanternOps/breeze#15690
+---
+
+---
 spec: docs/superpowers/specs/2026-12-28-device-questions-on-devices-list-design.md
 status: ready (2026-12-28), stage 1 only
 issues: "#14971, #14969, #14998, #15038"
