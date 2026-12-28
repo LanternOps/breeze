@@ -599,7 +599,8 @@ describe('UserRiskPage as a list of people', () => {
   it('searches on the server, keeps the search in the address, and never shows an older answer over a newer one', async () => {
     serve({ hold: 'slow' });
     render(<UserRiskPage />);
-    const box = await screen.findByTestId('user-risk-search');
+    await screen.findByRole('heading', { name: 'Alice Admin' });
+    const box = screen.getByTestId('user-risk-search');
     fireEvent.change(box, { target: { value: 'slow' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(held.slow).toBeDefined());
