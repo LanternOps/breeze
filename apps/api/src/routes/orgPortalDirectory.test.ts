@@ -31,6 +31,7 @@ const h = vi.hoisted(() => {
   return { store, db, ctx, calls, impls, record, authRef: { current: null as any }, routeAuditSpy: vi.fn() };
 });
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
     if (!h.authRef.current) return c.json({ error: 'Not authenticated' }, 401);

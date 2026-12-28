@@ -171,7 +171,7 @@ describe('security feature link auto-quarantine authority', () => {
     it('turning auto-quarantine off is allowed with devices:write and clears the stamp', async () => {
       const res = await send(app, 'PATCH', { inlineSettings: { autoQuarantine: false } });
       expect(res.status).toBe(200);
-      expect(updateFeatureLinkMock.mock.calls[0]![5]).toEqual({ executionAuthority: null });
+      expect(updateFeatureLinkMock.mock.calls[0]![5]).toEqual({ executionAuthority: null, onLockedPrevious: expect.any(Function) });
     });
   });
 });

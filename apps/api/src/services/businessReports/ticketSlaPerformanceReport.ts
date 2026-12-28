@@ -1,4 +1,5 @@
 import {
+  customerTicketNumber,
   emptyTicketSlaPerformanceSummary,
   TICKET_SLA_BREACH_CAP,
   type SlaPriority,
@@ -40,6 +41,7 @@ const NOTES = [
 type DecidedRow = {
   ticket_id: string;
   ticket_number: string;
+  internal_number?: string | null;
   subject: string | null;
   priority: SlaPriority;
   target: SlaTargetKind;
@@ -55,7 +57,8 @@ type OpenedRow = { priority: SlaPriority; opened: number; without_target: number
 function toDecidedTarget(r: DecidedRow): DecidedTarget {
   return {
     ticketId: r.ticket_id,
-    ticketNumber: r.ticket_number,
+    // The number the customer sees everywhere else (#12865).
+    ticketNumber: customerTicketNumber({ internalNumber: r.internal_number, ticketNumber: r.ticket_number }),
     subject: r.subject ?? null,
     priority: r.priority,
     target: r.target,

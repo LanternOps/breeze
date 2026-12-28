@@ -4,6 +4,27 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// #12726: every integration behind these fixtures' agent rows is connected.
+// The disconnected case runs on real Postgres in
+// edrCoverageDisconnectedIntegration.integration.test.ts.
+vi.mock('./uacInterceptionCount', () => ({ countUacInterception: vi.fn(async () => ({ windowsDevices: 0, enabledDevices: 0 })) }));
+vi.mock('./securityIntegrationDisconnect', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./securityIntegrationDisconnect')>()),
+  activeIntegrationIds: vi.fn(async (_vendor: string, ids: readonly string[]) => new Set(ids)),
+  activeIntegrationIdsByVendor: vi.fn(async (ids: { sentinelone?: readonly string[]; huntress?: readonly string[] }) => ({
+    sentinelone: new Set(ids.sentinelone ?? []),
+    huntress: new Set(ids.huntress ?? []),
+  })),
+  activeIntegrationIdsOfReadableAgents: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+  activeAgentIntegrationIdsForOrg: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+}));
+
 vi.mock('../db', () => ({ db: { select: vi.fn() } }));
 vi.mock('./securityComplianceReportVulnerabilities', () => ({
   loadOpenVulnerabilityCounts: vi.fn(async () => new Map()),
@@ -84,7 +105,8 @@ describe('posture report: EDR coverage', () => {
   it('asks for EDR coverage of exactly the in-scope devices', async () => {
     queue();
     await run();
-    expect(edrMocks.loadEdrDeviceCoverage).toHaveBeenCalledWith(ORG, ['dev-1', 'dev-2']);
+    // #12825: with the report's as-of time, the reference point of the freshness bound.
+    expect(edrMocks.loadEdrDeviceCoverage).toHaveBeenCalledWith(ORG, ['dev-1', 'dev-2'], expect.any(Date));
   });
 
   it('a device with only EDR coverage is managed and not reported as unprotected', async () => {

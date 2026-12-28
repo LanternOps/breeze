@@ -5,6 +5,7 @@ import { Node as TiptapNode } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
+import { canonicalizeHrefForSchemeCheck } from '@breeze/shared';
 
 // A hard schema-level cap: StarterKit's own Document node accepts `block+`
 // (any number of paragraphs), which would let a paste insert extra
@@ -44,7 +45,11 @@ export interface InlineRichTextEditorProps {
 // independent (this one must never grow a dependency that pulls in
 // block-level extensions).
 function isHttpOrHttpsUri(uri: string): boolean {
-  const trimmed = uri.trim();
+  // Browsers drop tabs, newlines and other characters at or below U+0020 when
+  // they parse a URL, so `java\tscript:` is a `javascript:` link. The scheme is
+  // read from the same canonical form the server's sanitizer uses, so the
+  // editor and the server accept and refuse the same links.
+  const trimmed = canonicalizeHrefForSchemeCheck(uri);
   if (trimmed.startsWith('//')) return false;
   const scheme = trimmed.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase();
   if (!scheme) return true;
@@ -59,14 +64,28 @@ function isHttpOrHttpsUri(uri: string): boolean {
 // paragraph/heading/list nodes, since Enter-swallowing only guards typing.
 // Block-level boundaries (p/div/li/headings) become a <br> so multi-line
 // pasted text doesn't collapse into one run-on word.
-function sanitizeToInlineHtml(html: string): string {
-  const container = document.createElement('div');
-  container.innerHTML = html;
+//
+// The markup is parsed with DOMParser into a separate document that has no
+// browsing context, so nothing in it loads (no image requests) or runs. Text
+// and the link address are HTML-encoded when the output string is rebuilt, so
+// markup that was text in the source stays text.
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// Exported for tests only.
+export function sanitizeToInlineHtml(html: string): string {
+  const container = new DOMParser().parseFromString(html, 'text/html').body;
 
   const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TR']);
 
   function walk(node: ChildNode, isLast: boolean): string {
-    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+    if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.textContent ?? '');
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
     const el = node as HTMLElement;
     const tag = el.tagName;
@@ -79,7 +98,7 @@ function sanitizeToInlineHtml(html: string): string {
     if (tag === 'U') return `<u>${inner}</u>`;
     if (tag === 'A') {
       const href = el.getAttribute('href');
-      return href && isHttpOrHttpsUri(href) ? `<a href="${href}">${inner}</a>` : inner;
+      return href && isHttpOrHttpsUri(href) ? `<a href="${escapeHtml(href)}">${inner}</a>` : inner;
     }
     // Any other tag (script/style included) is unwrapped to its inline
     // content — nothing outside the allowlist above is ever re-emitted.

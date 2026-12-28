@@ -27,13 +27,6 @@ const loginctlTimeout = 5 * time.Second
 // child that is still holding its output pipes open.
 const childWaitDelay = 5 * time.Second
 
-// maxEnumeratedSessions bounds how many logind sessions are QUERIED, as
-// distinct from how many graphical ones are returned (maxSessions). The two
-// differ on purpose: tty, ssh and greeter sessions are all enumerated and then
-// filtered out, so a single cap would let cheap non-graphical logins crowd the
-// real desktops out of the list.
-const maxEnumeratedSessions = 64
-
 // List enumerates the local graphical sessions a dialog may be shown in.
 //
 // Returns an empty slice with a nil error on a headless box — that is the
@@ -47,7 +40,7 @@ func List(ctx context.Context) ([]GraphicalSession, error) {
 		return nil, nil
 	}
 
-	ids, err := listSessionIDs(ctx, loginctl)
+	ids, _, err := listSessionIDs(ctx, loginctl)
 	if err != nil {
 		return nil, err
 	}
@@ -81,6 +74,22 @@ func List(ctx context.Context) ([]GraphicalSession, error) {
 			if socket := resolveWaylandSocket(s); socket != "" {
 				s.Display = socket
 			}
+		}
+		if s.Type == TypeWayland || s.Display == "" || s.XAuthority == "" {
+			display, xauthority := userManagerEnv(ctx, s)
+			if s.Type == TypeWayland {
+				s.XWaylandDisplay = display
+			} else if s.Display == "" {
+				s.Display = display
+			}
+			if s.XAuthority == "" {
+				s.XAuthority = xauthority
+			}
+		}
+		if s.Display == "" {
+			// An x11 session neither logind nor the user's manager could place:
+			// there is nothing to connect to.
+			continue
 		}
 		sessions = append(sessions, s)
 		if len(sessions) >= maxSessions {
@@ -136,28 +145,56 @@ func resolveWaylandSocket(s GraphicalSession) string {
 	return best
 }
 
-// listSessionIDs returns the ids `loginctl list-sessions` reports, capped.
-func listSessionIDs(ctx context.Context, loginctl string) ([]string, error) {
+// userManagerEnv asks the session user's systemd manager for DISPLAY and
+// XAUTHORITY. It runs as that user, through Command, so it reaches their
+// manager over their own bus with no root privilege. Best-effort: "" on failure.
+func userManagerEnv(ctx context.Context, s GraphicalSession) (display, xauthority string) {
+	ctx, cancel := context.WithTimeout(ctx, loginctlTimeout)
+	defer cancel()
+	cmd, err := s.Command(ctx, "systemctl", "--user", "show-environment")
+	if err != nil {
+		return "", ""
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return "", ""
+	}
+	return ParseUserManagerEnv(string(out))
+}
+
+// listSessionIDs returns the ids `loginctl list-sessions` reports, capped at
+// maxEnumeratedSessions; truncated is true when the cap cut the list short.
+func listSessionIDs(ctx context.Context, loginctl string) ([]string, bool, error) {
 	out, err := runLoginctl(ctx, loginctl, "list-sessions", "--no-legend", "--no-pager")
 	if err != nil {
-		return nil, fmt.Errorf("loginctl list-sessions: %w", err)
+		return nil, false, fmt.Errorf("loginctl list-sessions: %w", err)
 	}
-	var ids []string
-	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		ids = append(ids, fields[0])
-		// Capped at the ENUMERATION limit, not the graphical one. Capping the
-		// raw list at maxSessions would let a local user hide every real
-		// desktop behind eight tty or ssh logins, silently suppressing the
-		// reboot dialog for everyone else on the box.
-		if len(ids) >= maxEnumeratedSessions {
-			break
-		}
+	ids, truncated := parseSessionIDs(out)
+	return ids, truncated, nil
+}
+
+// ListForLock enumerates every local graphical session a lock should reach
+// (#14375), by the same rules as List but without List's cap of eight or its
+// display lookups: a lock needs only logind's session ID. The listing also
+// names the sessions that could not be read and whether logind reported more
+// sessions than the agent queries (maxEnumeratedSessions), so the caller never
+// reports every session locked when it may not have reached them all.
+func ListForLock(ctx context.Context) (LockListing, error) {
+	loginctl, err := ResolveSystemBinary("loginctl")
+	if err != nil {
+		return LockListing{}, fmt.Errorf("loginctl not found: %w", err)
 	}
-	return ids, nil
+	ids, truncated, err := listSessionIDs(ctx, loginctl)
+	if err != nil {
+		return LockListing{}, err
+	}
+	listing := LockableSessions(ids, func(id string) (string, error) {
+		return runLoginctl(ctx, loginctl, "show-session", id,
+			"-p", "Id", "-p", "Name", "-p", "User", "-p", "Type",
+			"-p", "Class", "-p", "State", "-p", "Display", "-p", "Remote")
+	})
+	listing.Truncated = truncated
+	return listing, nil
 }
 
 func runLoginctl(ctx context.Context, loginctl string, args ...string) (string, error) {

@@ -17,18 +17,17 @@
  * error with a retry instead of a toast.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  AiOperatorIdentityOnboardingTaskDraftDto,
-  AiOperatorIdentityTaskDraftDto,
-  AiOperatorWorkflowDto,
-  OperatorTaskDraftInput,
+import {
+  AI_AGENT_TOOL_ALLOWLIST_MAX,
+  type AiOperatorIdentityOnboardingTaskDraftDto,
+  type AiOperatorIdentityTaskDraftDto,
+  type AiOperatorWorkflowDto,
+  type OperatorTaskDraftInput,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { randomUuid } from '@/lib/randomUuid';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
-
-/** `updateAiAgentSchema.toolAllowlist`'s `.max(300)`. */
-export const AGENT_TOOL_ALLOWLIST_MAX = 300;
 
 export class WorkflowsLoadError extends Error {
   /**
@@ -159,7 +158,7 @@ export function parseStartedOperatorTask(data: unknown): { taskId: string; repla
 
 /** `createOperatorTaskSchema.clientIdempotencyKey` is 8–200 chars. */
 export function newClientIdempotencyKey(prefix: 'offboard' | 'onboard' = 'offboard'): string {
-  return `${prefix}-${crypto.randomUUID()}`;
+  return `${prefix}-${randomUuid()}`;
 }
 
 function syntheticJson(payload: unknown, status: number): Response {
@@ -201,11 +200,11 @@ export async function addToolsToAgent(agentId: string, toolNames: readonly strin
   }
   if (missing.length === 0) return syntheticJson({ data: { added: [] } }, 200);
   const next = [...(existing as string[]), ...missing];
-  if (next.length > AGENT_TOOL_ALLOWLIST_MAX) {
+  if (next.length > AI_AGENT_TOOL_ALLOWLIST_MAX) {
     return syntheticJson({
-      error: `This agent already allows ${existing.length} tools; adding ${missing.length} would pass the limit of ${AGENT_TOOL_ALLOWLIST_MAX}.`,
+      error: `This agent already allows ${existing.length} tools; adding ${missing.length} would pass the limit of ${AI_AGENT_TOOL_ALLOWLIST_MAX}.`,
       code: 'AGENT_TOOL_ALLOWLIST_FULL',
-      limit: AGENT_TOOL_ALLOWLIST_MAX,
+      limit: AI_AGENT_TOOL_ALLOWLIST_MAX,
       existing: existing.length,
       adding: missing.length,
     }, 422);

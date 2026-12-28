@@ -1,13 +1,27 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import NotificationChannelList, { type NotificationChannel } from '../NotificationChannelList';
 import NotificationChannelForm, { type NotificationChannelFormValues } from '../NotificationChannelForm';
 import { ActionError } from '../../../lib/runAction';
-import { runChannelDelete, runChannelSave, runChannelTest } from './deliveryActions';
+import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannelTest, type ChannelRoutingImpact } from './deliveryActions';
 import { formSecretValue } from '../../../lib/redactedSecret';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { Drawer } from '../../shared/Drawer';
+import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { useRecordForm } from './useDeliveryHash';
 
-type ModalMode = 'closed' | 'create' | 'edit' | 'delete';
+/** PagerDuty takes the key under either name, and uses `routingKey` when both are there. */
+function pagerDutyKeyInUse(config: Record<string, unknown>): 'routingKey' | 'integrationKey' {
+  return formSecretValue(config.routingKey).trim() ? 'routingKey' : 'integrationKey';
+}
+
+/** The API also takes one address as text, and the addresses under `to`. */
+function storedRecipients(config: Record<string, unknown>): string[] {
+  const stored = config.recipients || config.to;
+  const list = (Array.isArray(stored) ? stored : [stored]).filter((value): value is string => typeof value === 'string');
+  return list.length > 0 ? list : [''];
+}
 
 export default function ChannelsSection({ channels, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   channels: NotificationChannel[];
@@ -18,26 +32,40 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
   onUnauthorized: () => void;
 }) {
   const { t } = useTranslation('alerts');
-  const [modalMode, setModalMode] = useState<ModalMode>('closed');
-  const [selectedChannel, setSelectedChannel] = useState<NotificationChannel | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<NotificationChannel | null>(null);
+  // The channel whose form is open is in the address, so a link can open it.
+  const form = useRecordForm('channel', id => channels.find(channel => channel.id === id));
+  const editing = form.record;
+  const formOpen = creating || editing !== null;
+  const [dirty, setDirty] = useState(false);
+  const [askingDiscard, setAskingDiscard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
   const [channelOwnerScope, setChannelOwnerScope] = useState<'organization' | 'partner'>('organization');
+  // 'pending' and 'failed' keep the dialog from deleting silently before the routing check has answered (#12002).
+  const [impact, setImpact] = useState<{ channelId: string; result: ChannelRoutingImpact | 'pending' | 'failed' } | null>(null);
   const handleCreate = () => {
     setChannelOwnerScope(defaultOwnerScope);
-    setSelectedChannel(null);
-    setModalMode('create');
+    setError(undefined);
+    setCreating(true);
   };
 
   const handleEdit = (channel: NotificationChannel) => {
-    setSelectedChannel(channel);
-    setModalMode('edit');
+    setError(undefined);
+    form.open(channel.id);
   };
 
   const handleDelete = (channel: NotificationChannel) => {
-    setSelectedChannel(channel);
-    setModalMode('delete');
+    setError(undefined);
+    setDeleting(channel);
+    setImpact({ channelId: channel.id, result: 'pending' });
+    void fetchChannelRoutingImpact(channel.id).then((data) => setImpact({ channelId: channel.id, result: data ?? 'failed' }));
   };
+  const ruleNames = (rules: ChannelRoutingImpact['emptied']) =>
+    rules.map((rule) => (rule.isDefault ? t('deliveryPage.routing.everythingElse') : rule.name)).join(', ');
+  const impactResult = impact && impact.channelId === deleting?.id ? impact.result : 'pending';
+  const shownImpact = typeof impactResult === 'object' ? impactResult : null;
 
   const handleTest = async (channel: NotificationChannel) => {
     await runChannelTest(channel, {
@@ -46,10 +74,18 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
     });
   };
 
-  const handleCloseModal = () => {
-    setModalMode('closed');
-    setSelectedChannel(null);
+  const closeForm = () => {
+    setAskingDiscard(false);
+    setCreating(false);
+    setDirty(false);
+    form.close();
   };
+  const { setUnsaved } = form;
+  const handleDirtyChange = useCallback((value: boolean) => {
+    setDirty(value);
+    setUnsaved(value && !creating);
+  }, [creating, setUnsaved]);
+  const requestClose = () => { if (dirty) setAskingDiscard(true); else closeForm(); };
 
   const transformFormToPayload = (values: NotificationChannelFormValues) => {
     const base = {
@@ -79,7 +115,8 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         break;
       case 'pagerduty':
         config = {
-          integrationKey: values.pagerdutyIntegrationKey,
+          // The name under which the channel holds the key it uses; the other one stays as it is stored.
+          [creating || !editing ? 'integrationKey' : pagerDutyKeyInUse(editing.config)]: values.pagerdutyIntegrationKey,
           severity: values.pagerdutySeverity
         };
         break;
@@ -98,7 +135,9 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
           authType: values.webhookAuthType,
           authUsername: values.webhookAuthUsername,
           authPassword: values.webhookAuthPassword,
-          authToken: values.webhookAuthToken
+          authToken: values.webhookAuthToken,
+          // The form has no fields for an API key: it keeps the one that is stored.
+          ...(values.webhookAuthType === 'api_key' ? { apiKeyHeader: editing?.config.apiKeyHeader } : {})
         };
         break;
       case 'sms':
@@ -142,7 +181,9 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
       templates.alert_resolved = values.templateResolved.trim();
     }
 
-    return { ...base, config, ...(Object.keys(templates).length > 0 ? { templates } : {}) };
+    // Always sent, even when empty, so clearing both fields clears the stored
+    // templates (#14411).
+    return { ...base, config, templates };
   };
 
   const transformChannelToForm = (channel: NotificationChannel): Partial<NotificationChannelFormValues> => {
@@ -167,9 +208,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
 
     switch (channel.type) {
       case 'email':
-        base.emailRecipients = Array.isArray(config.recipients)
-          ? (config.recipients as string[]).map(v => ({ value: v }))
-          : [{ value: '' }];
+        base.emailRecipients = storedRecipients(config).map(value => ({ value }));
         break;
       case 'slack':
         base.slackWebhookUrl = formSecretValue(config.webhookUrl);
@@ -179,7 +218,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         base.teamsWebhookUrl = formSecretValue(config.webhookUrl);
         break;
       case 'pagerduty':
-        base.pagerdutyIntegrationKey = formSecretValue(config.integrationKey);
+        base.pagerdutyIntegrationKey = formSecretValue(config[pagerDutyKeyInUse(config)]);
         base.pagerdutySeverity = config.severity as 'critical' | 'error' | 'warning' | 'info';
         break;
       case 'webhook':
@@ -200,7 +239,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
                 value: formSecretValue(value),
               }))
             : [];
-        base.webhookAuthType = config.authType as 'none' | 'basic' | 'bearer';
+        base.webhookAuthType = config.authType as NotificationChannelFormValues['webhookAuthType'];
         base.webhookAuthUsername = config.authUsername as string;
         base.webhookAuthPassword = formSecretValue(config.authPassword);
         base.webhookAuthToken = formSecretValue(config.authToken);
@@ -232,8 +271,8 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
     setError(undefined);
 
     const payload = transformFormToPayload(values);
-    const isCreate = modalMode === 'create';
-    const url = isCreate ? '/alerts/channels' : `/alerts/channels/${selectedChannel?.id}`;
+    const isCreate = creating;
+    const url = isCreate ? '/alerts/channels' : `/alerts/channels/${editing?.id}`;
     const method = isCreate ? 'POST' : 'PUT';
     const partnerWideCreate = isCreate && isPartnerScope && channelOwnerScope === 'partner';
     const requestPayload = partnerWideCreate
@@ -248,7 +287,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         { onUnauthorized }
       );
       await onChanged();
-      handleCloseModal();
+      closeForm();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -261,13 +300,13 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
   };
 
   const handleConfirmDelete = async () => {
-    if (!selectedChannel) return;
+    if (!deleting) return;
 
     setSubmitting(true);
     try {
-      await runChannelDelete(selectedChannel, { onUnauthorized });
+      await runChannelDelete(deleting, { onUnauthorized });
       await onChanged();
-      handleCloseModal();
+      setDeleting(null);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -284,98 +323,81 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">{t('deliveryPage.sections.channels')}</h2>
         <button type="button" onClick={handleCreate} data-testid="delivery-new-channel"
-          className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90">
+          className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           <Plus className="h-4 w-4" />{t('notificationChannelsPage.newChannel')}
         </button>
       </div>
       <p className="text-sm text-muted-foreground">{t('notificationChannelsPage.newChannelsRequireRouting')}</p>
-      {error && modalMode === 'closed' && (
+      {error && !formOpen && !deleting && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
       )}
+      {form.missing && !creating && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
       <NotificationChannelList channels={channels} onEdit={handleEdit} onDelete={handleDelete} onTest={handleTest} onCreate={handleCreate} />
-      {/* Create/Edit Modal */}
-      {(modalMode === 'create' || modalMode === 'edit') && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-background/80 px-4 py-8">
-          <div className="w-full max-w-3xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-xl font-bold">
-                {modalMode === 'create' ? t('notificationChannelsPage.createNotificationChannel') : t('notificationChannelsPage.editNotificationChannel')}
-              </h2>
-            </div>
-            {error && (
-              <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {error}
-              </div>
-            )}
+      <Drawer
+        open={formOpen} onClose={requestClose} closeDisabled={submitting} width="max-w-3xl" dataTestId="channel-drawer"
+        title={creating ? t('notificationChannelsPage.createNotificationChannel') : t('notificationChannelsPage.editNotificationChannel')}
+      >
+        <NotificationChannelForm
+          key={creating ? 'new' : editing?.id}
+          onSubmit={handleSubmit}
+          onCancel={requestClose}
+          onDirtyChange={handleDirtyChange}
+          defaultValues={!creating && editing ? transformChannelToForm(editing) : undefined}
+          submitLabel={creating ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
+          loading={submitting}
+          lead={<>
+            {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
             {/* Ownership scope — partner-scope creators only, create-only (#2130) */}
-            {modalMode === 'create' && isPartnerScope && (
-              <fieldset className="mb-4 space-y-2 rounded-md border bg-card p-4" data-testid="notification-channel-owner">
+            {creating && isPartnerScope && (
+              <fieldset className="space-y-2 rounded-md border p-4" data-testid="notification-channel-owner">
                 <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">{t('notificationChannelsPage.scope')}</legend>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    checked={channelOwnerScope === 'partner'}
-                    onChange={() => setChannelOwnerScope('partner')}
-                    data-testid="notification-channel-owner-partner"
-                  />
-                  {t('notificationChannelsPage.allOrganizations')}
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    checked={channelOwnerScope === 'organization'}
-                    onChange={() => setChannelOwnerScope('organization')}
-                    data-testid="notification-channel-owner-org"
-                  />
-                  {t('notificationChannelsPage.thisOrganizationOnly')}
-                </label>
+                {(['partner', 'organization'] as const).map(scope => (
+                  <label key={scope} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      checked={channelOwnerScope === scope}
+                      onChange={() => setChannelOwnerScope(scope)}
+                      data-testid={`notification-channel-owner-${scope === 'partner' ? 'partner' : 'org'}`}
+                    />
+                    {scope === 'partner' ? t('notificationChannelsPage.allOrganizations') : t('notificationChannelsPage.thisOrganizationOnly')}
+                  </label>
+                ))}
               </fieldset>
             )}
-            <NotificationChannelForm
-              onSubmit={handleSubmit}
-              onCancel={handleCloseModal}
-              defaultValues={
-                modalMode === 'edit' && selectedChannel
-                  ? transformChannelToForm(selectedChannel)
-                  : undefined
-              }
-              submitLabel={modalMode === 'create' ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
-              loading={submitting}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedChannel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('notificationChannelsPage.deleteNotificationChannel')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('notificationChannelsPage.deleteChannelConfirm', { name: selectedChannel.name })}
+          </>}
+        />
+      </Drawer>
+      <DiscardQuestion
+        title={t('deliveryPage.discardTitle')} testId="channel-discard" unsaved={formOpen && dirty}
+        open={askingDiscard || form.left} onDiscard={closeForm}
+        onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
+      />
+      <ConfirmDialog
+        open={deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void handleConfirmDelete()}
+        isLoading={submitting} confirmDisabled={impactResult === 'pending'}
+        dialogTestId="channel-delete-dialog" confirmTestId="channel-delete-confirm"
+        title={t('notificationChannelsPage.deleteNotificationChannel')} confirmLabel={t('common:actions.delete')}
+        message={t('notificationChannelsPage.deleteChannelConfirm', { name: deleting?.name ?? '' })}
+      >
+        {(shownImpact || impactResult === 'failed' || error) && <div className="space-y-2 text-sm">
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {shownImpact && shownImpact.emptied.length > 0 && (
+            <p data-testid="channel-delete-emptied-rules" className="font-medium text-warning-ink">
+              {t('notificationChannelsPage.deleteEmptiesRoutingRules', { count: shownImpact.emptied.length, names: ruleNames(shownImpact.emptied) })}
             </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                data-testid="channel-delete-cancel"
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('notificationChannelsPage.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                data-testid="channel-delete-confirm"
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('notificationChannelsPage.deleting') : t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          )}
+          {impactResult === 'failed' && (
+            <p data-testid="channel-delete-impact-failed" className="font-medium text-warning-ink">
+              {t('notificationChannelsPage.deleteRoutingImpactFailed')}
+            </p>
+          )}
+          {shownImpact && shownImpact.reduced.length > 0 && (
+            <p data-testid="channel-delete-reduced-rules" className="text-muted-foreground">
+              {t('notificationChannelsPage.deleteReducesRoutingRules', { count: shownImpact.reduced.length, names: ruleNames(shownImpact.reduced) })}
+            </p>
+          )}
+        </div>}
+      </ConfirmDialog>
     </section>
   );
 }

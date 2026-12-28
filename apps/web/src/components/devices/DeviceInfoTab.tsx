@@ -3,7 +3,6 @@ import {
   Monitor,
   Cpu,
   Shield,
-  Tag,
   Info,
   ListChecks,
   Pencil,
@@ -23,9 +22,13 @@ import {
   vpnList,
   getVpnProviderLabel,
   getVpnProviderIcon,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
+import { fetchForOrg } from "@/lib/orgFetch";
+import { useRecordOrgId } from "@/hooks/useRecordOrg";
+import { LoadErrorState, readBody, useRead } from "../shared/states";
 import { formatUptime } from "../../lib/utils";
 import { runAction, ActionError } from "../../lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -43,13 +46,25 @@ import { formatDeviceDetailOsVersion } from "./osDisplay";
 import { formatOsBuild } from "./formatOsLabel";
 import DeviceTimeSection from "./time/DeviceTimeSection";
 import { derivePromptRenderer, helperInstallIssueKey } from "./promptRenderer";
-import { formatNumber } from "@/lib/i18n/format";
+import { formatDisk, formatRam } from "./hardwareFormat";
+import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { formatHardwareIdentityValue } from "./hardwareIdentity";
 import { dropdownChoiceLabel } from "../../lib/customFieldChoice";
+import DeviceTagsCard from "./DeviceTagsCard";
+import PurchaseDateRow from "./PurchaseDateRow";
+import DeviceWarrantyCard from "./DeviceWarrantyCard";
+import MaturityBadge from "../shared/MaturityBadge";
+import { maturityForOs } from "@/lib/maturityForOs";
 
 type DeviceInfoTabProps = {
   deviceId: string;
+  /** A record field was saved; the page refetches the device so the header's
+   *  display name matches. The Details tab is the one place these fields are edited. */
+  onSaved?: () => void;
+  /** A warranty lookup or refresh produced a new result. */
+  onWarrantyChanged?: () => void;
 };
 
 type CustomFieldDef = {
@@ -61,15 +76,19 @@ type CustomFieldDef = {
     choices?: Array<{ label: string; value: string }>;
     min?: number;
     max?: number;
+    minLength?: number;
     maxLength?: number;
     pattern?: string;
   } | null;
   required: boolean;
   defaultValue: unknown;
   deviceTypes: string[] | null;
+  /** Null for a field of all organizations. */
+  orgId?: string | null;
 };
 
 type DeviceInfo = {
+  orgId?: string | null;
   hostname?: string | null;
   displayName?: string | null;
   osType?: string | null;
@@ -96,6 +115,11 @@ type DeviceInfo = {
     errorClass: string;
     since: string | null;
   } | null;
+  /**
+   * #12729: non-null when the agent reported connecting to the server over
+   * plain http:// / ws:// to a non-loopback host.
+   */
+  plaintextServerConnection?: { observedAt: string } | null;
   /**
    * Control-plane block notice (#8868): a network filter, captive portal or
    * untrusted TLS interceptor answered in place of the server. Derived by the
@@ -139,6 +163,8 @@ type DeviceInfo = {
   deviceFunction?: string | null;
   deviceFunctionSource?: string | null;
   tags?: string[];
+  purchaseDate?: string | null;
+  purchaseDateSource?: "manual" | "vendor" | null;
   customFields?: Record<string, unknown>;
   tccPermissions?: TCCPermissions | null;
   desktopAccess?: DesktopAccessState | null;
@@ -160,32 +186,6 @@ type DeviceInfo = {
     motherboardProduct?: string | null;
     motherboardVersion?: string | null;
   } | null;
-};
-
-function formatRam(valueMb: number | null | undefined): string {
-  if (valueMb === null || valueMb === undefined) return "—";
-  const gb = valueMb / 1024;
-  return gb >= 1
-    ? `${formatNumber(gb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`
-    : `${formatNumber(valueMb)} MB`;
-}
-
-function formatDisk(valueGb: number | null | undefined): string {
-  if (valueGb === null || valueGb === undefined) return "—";
-  if (valueGb >= 1024)
-    return `${formatNumber(valueGb / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} TB`;
-  return `${formatNumber(valueGb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
-}
-
-const batteryChargingStateLabels: Record<
-  NonNullable<BatteryStatus["chargingState"]>,
-  string
-> = {
-  charging: "Charging",
-  discharging: "Discharging",
-  full: "Full",
-  not_charging: "Not charging",
-  unknown: "Unknown",
 };
 
 function formatBatteryDuration(minutes: number | null | undefined): string {
@@ -218,51 +218,19 @@ function formatOsType(raw: string | null | undefined): string {
   return osTypeLabels[raw.toLowerCase()] ?? raw;
 }
 
-function formatWatchdogVersion(raw: string | null | undefined): string {
-  const version = raw?.trim();
-  return version ? version : "Not Installed";
+function formatWatchdogVersion(raw: string | null | undefined, t: TFunction): string {
+  return raw?.trim() || t("recordWords.notInstalled");
 }
 
-function formatDesktopAccessMode(
-  mode: DesktopAccessState["mode"] | undefined,
-): string {
-  switch (mode) {
-    case "user_session":
-      return "Ready After User Login";
-    case "login_window":
-      return "Ready At Login Window";
-    case "unavailable":
-      return "Unavailable";
-    default:
-      return "Unknown";
-  }
+const DESKTOP_MODES = ["user_session", "login_window", "unavailable"];
+
+function formatDesktopAccessMode(mode: DesktopAccessState["mode"] | undefined, t: TFunction): string {
+  const word = mode && DESKTOP_MODES.includes(mode) ? mode : "unknown";
+  return t(/* i18n-dynamic */ `recordWords.desktopMode.${word}`);
 }
 
-function formatDesktopAccessReason(
-  reason: DesktopAccessState["reason"] | undefined | null,
-): string {
-  switch (reason) {
-    case "missing_permission":
-      return "Missing Permission";
-    case "missing_entitlement":
-      return "Missing Entitlement";
-    case "helper_not_connected":
-      return "Helper Not Connected";
-    case "virtual_display_unavailable":
-      return "Virtual Display Unavailable";
-    case "manual_install":
-      return "Manual Install";
-    case "no_display_session":
-      return "No Display Session";
-    case "wayland_unsupported":
-      return "Wayland Unsupported";
-    case "x11_connect_failed":
-      return "X11 Connection Failed";
-    case "x11_auth_failed":
-      return "X11 Authentication Failed";
-    default:
-      return "—";
-  }
+function formatDesktopAccessReason(reason: DesktopAccessState["reason"] | undefined | null, t: TFunction): string {
+  return reason ? t(/* i18n-dynamic */ `recordWords.desktopReason.${reason}`, { defaultValue: "—" }) : "—";
 }
 
 function AssistStatusRow({
@@ -290,6 +258,9 @@ function AssistStatusRow({
         break;
       case "unmanagedInstall":
         reason = t("deviceInfoTab.assistStatus.reason.unmanagedInstall");
+        break;
+      case "noDesktopSession":
+        reason = t("deviceInfoTab.assistStatus.reason.noDesktopSession");
         break;
       case "awaitingServerOffer":
         reason = t("deviceInfoTab.assistStatus.reason.awaitingServerOffer");
@@ -400,6 +371,40 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
         className="text-primary underline"
       >
         {t("deviceInfoTab.controlPlaneBlock.howToFix")}
+      </a>
+    </div>
+  );
+}
+
+const PLAINTEXT_SERVER_CONNECTION_DOCS_URL = `${DOCS_BASE_URL}/agents/installation/#configuration-file`;
+
+/**
+ * Plaintext server connection notice (#12729): the agent reported that its
+ * server_url is http:// (a plain ws:// WebSocket) to a non-loopback host.
+ * Renders nothing when the API sends null/undefined.
+ */
+function PlaintextServerConnectionNotice({
+  connection,
+}: {
+  connection: DeviceInfo["plaintextServerConnection"];
+}) {
+  const { t } = useTranslation("devices");
+  if (!connection) return null;
+  return (
+    <div
+      data-testid="plaintext-server-connection-notice"
+      role="status"
+      className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+    >
+      <p className="font-medium">{t("deviceInfoTab.plaintextServerConnection.title")}</p>
+      <p>{t("deviceInfoTab.plaintextServerConnection.message")}</p>
+      <a
+        href={PLAINTEXT_SERVER_CONNECTION_DOCS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-primary underline"
+      >
+        {t("deviceInfoTab.plaintextServerConnection.howToFix")}
       </a>
     </div>
   );
@@ -564,45 +569,6 @@ function LogShippingRow({ logShipping }: { logShipping: DeviceInfo["logShipping"
   );
 }
 
-const hardwareIdentityPlaceholderValues = new Set([
-  "0",
-  "00000000",
-  "000000000000000",
-  "123456789",
-  "default string",
-  "none",
-  "null",
-  "n/a",
-  "na",
-  "not applicable",
-  "not available",
-  "not specified",
-  "o.e.m",
-  "oem",
-  "serial number",
-  "system manufacturer",
-  "system product name",
-  "system serial number",
-  "unknown",
-]);
-
-function formatHardwareIdentityValue(value: string | null | undefined): string {
-  const trimmed = value?.trim();
-  if (!trimmed) return "—";
-
-  const normalized = trimmed
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/\.+$/, "");
-  if (
-    hardwareIdentityPlaceholderValues.has(normalized) ||
-    normalized.includes("to be filled by")
-  ) {
-    return "—";
-  }
-  return trimmed;
-}
-
 function formatMotherboard(hw: DeviceInfo["hardware"]): string {
   const values = [
     formatHardwareIdentityValue(hw?.motherboardManufacturer),
@@ -662,10 +628,12 @@ function GpuInfoRow({ value }: { value: string | null | undefined }) {
 
 function Section({
   title,
+  badge,
   icon,
   children,
 }: {
   title: string;
+  badge?: React.ReactNode;
   icon: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -675,6 +643,7 @@ function Section({
       <div className="flex items-center gap-2 mb-4">
         {icon}
         <h2 className="text-sm font-semibold">{title}</h2>
+        {badge}
       </div>
       <dl className="divide-y">{children}</dl>
     </div>
@@ -688,13 +657,13 @@ const statusColors: Record<string, string> = {
   updating: "bg-info/15 text-info border-info/30",
 };
 
-export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
+export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: DeviceInfoTabProps) {
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
   const { t } = useTranslation(["devices", "remote"]);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
+  const desktopMaturity = maturityForOs(info?.osType);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [fieldDefs, setFieldDefs] = useState<CustomFieldDef[]>([]);
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -712,7 +681,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
     try {
       const response = await fetchWithAuth(`/devices/${deviceId}`);
       if (!response.ok) {
-        let detail = `Failed to fetch device details (HTTP ${response.status})`;
+        let detail = t("recordWords.role.fetchFailed", { status: response.status });
         try {
           const body = await response.json();
           if (body.error) detail = body.error;
@@ -738,24 +707,18 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
     fetchInfo();
   }, [fetchInfo]);
 
-  useEffect(() => {
-    fetchWithAuth("/custom-fields")
-      .then((r) => {
-        if (!r.ok) {
-          console.error(
-            `Failed to fetch custom field definitions (HTTP ${r.status})`,
-          );
-          return null;
-        }
-        return r.json();
-      })
-      .then((data) => {
-        if (data) setFieldDefs(asList(data));
-      })
-      .catch((err) => {
-        console.error("Failed to load custom field definitions:", err);
-      });
-  }, []);
+  // A device takes the fields of all organizations and those of its own; the
+  // server refuses any other. Waits for the device where nothing around names its organization.
+  const recordOrgId = useRecordOrgId();
+  const fieldOrgId = recordOrgId ?? info?.orgId ?? undefined;
+  const fields = useRead(
+    recordOrgId || info ? `/custom-fields ${fieldOrgId ?? ""}` : null,
+    async () =>
+      asList<CustomFieldDef>(await readBody<unknown>(await fetchForOrg(fieldOrgId, "/custom-fields"))).filter(
+        (def) => !def.orgId || !fieldOrgId || def.orgId === fieldOrgId,
+      ),
+  );
+  const fieldDefs = fields.data ?? [];
 
   const handleSaveRole = async () => {
     setSavingRole(true);
@@ -767,8 +730,8 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
             method: "PATCH",
             body: JSON.stringify({ deviceRole: selectedRole }),
           }),
-        errorFallback: "Failed to save device role",
-        successMessage: "Device role saved",
+        errorFallback: t("recordWords.role.saveFailed"),
+        successMessage: t("recordWords.role.saved"),
       });
       setInfo((prev) =>
         prev
@@ -776,6 +739,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
           : prev,
       );
       setEditingRole(false);
+      onSaved?.();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -806,7 +770,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
             method: "PATCH",
             body: JSON.stringify(payload),
           }),
-        errorFallback: "Failed to save display name",
+        errorFallback: t("recordWords.displayNameSaveFailed"),
         successMessage:
           payload.displayName === null
             ? t("deviceInfoTab.displayNameCleared")
@@ -816,6 +780,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         prev ? { ...prev, displayName: payload.displayName } : prev,
       );
       setEditingDisplayName(false);
+      onSaved?.();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return; // auth redirect handles UX
@@ -849,8 +814,21 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
             method: "PATCH",
             body: JSON.stringify({ customFields: { [fieldKey]: editValue } }),
           }),
-        errorFallback: `Failed to save "${fieldKey}"`,
-        successMessage: "Custom field saved",
+        errorFallback: t("recordWords.customField.saveFailed", { name: fieldDefs.find((d) => d.fieldKey === fieldKey)?.name ?? fieldKey }),
+        friendly: (_code, _message, body) => {
+          const def = fieldDefs.find((d) => d.fieldKey === fieldKey);
+          const reason = (body as { fields?: Array<{ reason?: string }> } | undefined)?.fields?.[0]?.reason;
+          if (!def || !reason) return undefined;
+          const text = t(/* i18n-dynamic */ `deviceInfoTab.fieldErrors.${reason}`, {
+            name: def.name,
+            min: def.options?.minLength,
+            max: def.options?.maxLength ?? 10000,
+            pattern: def.options?.pattern,
+            defaultValue: "",
+          });
+          return text || undefined;
+        },
+        successMessage: t("recordWords.customField.saved"),
       });
       setInfo((prev) =>
         prev
@@ -864,6 +842,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
           : prev,
       );
       setEditingField(null);
+      onSaved?.();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -1066,7 +1045,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
                     info?.displayName ? "" : "text-muted-foreground italic"
                   }
                 >
-                  {info?.displayName ?? "Not set"}
+                  {info?.displayName ?? t("recordWords.notSet")}
                 </span>
                 <button
                   type="button"
@@ -1215,6 +1194,30 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         </dl>
       </div>
 
+      {/* Warranty is administrative, so it lives here rather than on the
+          Hardware tab, as one section with the purchase date (the vendor
+          ship date often doubles as both). */}
+      <DeviceWarrantyCard
+        deviceId={deviceId}
+        purchaseDate={info?.purchaseDate ?? null}
+        onChanged={onWarrantyChanged}
+        purchase={
+          <PurchaseDateRow
+            deviceId={deviceId}
+            value={info?.purchaseDate ?? null}
+            source={info?.purchaseDateSource ?? null}
+            onSaved={(purchaseDate) => {
+              setInfo((prev) =>
+                prev
+                  ? { ...prev, purchaseDate, purchaseDateSource: purchaseDate ? "manual" : null }
+                  : prev,
+              );
+              onSaved?.();
+            }}
+          />
+        }
+      />
+
       <Section
         title={t("deviceInfoTab.operatingSystem")}
         icon={<Info className="h-4 w-4 text-muted-foreground" />}
@@ -1299,7 +1302,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
             label={t("deviceInfoTab.chargingState")}
             value={
               info.batteryStatus.chargingState
-                ? batteryChargingStateLabels[info.batteryStatus.chargingState]
+                ? t(/* i18n-dynamic */ `recordWords.battery.${info.batteryStatus.chargingState}`)
                 : t("deviceInfoTab.text")
             }
           />
@@ -1372,7 +1375,9 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
                         value={
                           vpn.active
                             ? t("deviceInfoTab.vpnConnected")
-                            : t("deviceInfoTab.vpnDisconnected")
+                            : isVpnTunnelStateUnknown(vpn)
+                              ? t("deviceInfoTab.vpnClientRunning")
+                              : t("deviceInfoTab.vpnDisconnected")
                         }
                       />
                       {vpn.interfaceName && (
@@ -1468,7 +1473,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         ) : null}
         <InfoRow
           label={t("deviceInfoTab.watchdogVersion")}
-          value={formatWatchdogVersion(info?.watchdogVersion)}
+          value={formatWatchdogVersion(info?.watchdogVersion, t)}
         />
         <InfoRow
           label={t("deviceInfoTab.helperVersion")}
@@ -1503,6 +1508,8 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
                   return t("deviceInfoTab.helperInstallIssue.crashLoop", { since });
                 case "unmanagedInstall":
                   return t("deviceInfoTab.helperInstallIssue.unmanagedInstall", { since });
+                case "noDesktopSession":
+                  return t("deviceInfoTab.helperInstallIssue.noDesktopSession", { since });
                 default:
                   return t("deviceInfoTab.helperInstallIssue.unknown", { since });
               }
@@ -1511,6 +1518,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         ) : null}
         <WatchdogInstallNotice watchdogInstall={info?.watchdogInstall} />
         <ControlPlaneBlockNotice block={info?.controlPlaneBlock} />
+        <PlaintextServerConnectionNotice connection={info?.plaintextServerConnection} />
         <LogShippingRow logShipping={info?.logShipping} />
         {info?.logsNotArriving ? (
           <div className="flex justify-between py-2">
@@ -1557,11 +1565,12 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
       {info?.osType === "macos" && info?.desktopAccess && (
         <Section
           title={t("deviceInfoTab.desktopAccess")}
+          badge={desktopMaturity ? <MaturityBadge feature={desktopMaturity} /> : null}
           icon={<Monitor className="h-4 w-4 text-muted-foreground" />}
         >
           <InfoRow
             label={t("deviceInfoTab.mode")}
-            value={formatDesktopAccessMode(info.desktopAccess.mode)}
+            value={formatDesktopAccessMode(info.desktopAccess.mode, t)}
           />
           <InfoRow
             label={t("deviceInfoTab.loginUiReachable")}
@@ -1594,7 +1603,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
             value={
               info.desktopAccess.reason === "unsupported_os"
                 ? t("deviceInfoTab.reasonLoginWindow")
-                : formatDesktopAccessReason(info.desktopAccess.reason)
+                : formatDesktopAccessReason(info.desktopAccess.reason, t)
             }
           />
           <InfoRow
@@ -1630,25 +1639,26 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         />
       )}
 
-      {tags.length > 0 && (
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
-          <div className="flex items-center gap-2 mb-4">
-            <Tag className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold">{t("deviceInfoTab.tags")}</h2>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center rounded-full border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+      <DeviceTagsCard
+        deviceId={deviceId}
+        tags={tags}
+        onSaved={(next) => {
+          setInfo((prev) => (prev ? { ...prev, tags: next } : prev));
+          onSaved?.();
+        }}
+      />
 
+      {fields.error && (
+        <section className="lg:col-span-2" aria-label={t("deviceInfoTab.customFields")}>
+          <LoadErrorState
+            error={fields.error}
+            onRetry={fields.reload}
+            title={t("deviceInfoTab.customFieldsLoadFailed")}
+            size="sm"
+            testId="device-custom-fields-error"
+          />
+        </section>
+      )}
       {applicableFields.length > 0 && (
         <div className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-2">
           <div className="flex items-center gap-2 mb-4">

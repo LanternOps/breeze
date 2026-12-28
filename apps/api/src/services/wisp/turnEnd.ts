@@ -25,6 +25,7 @@ import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import type { AiStreamEvent } from '@breeze/shared';
 import { wispEnabled } from '../../config/env';
 import { db, withDbAccessContext } from '../../db';
+import { runDetachedFromRequest } from '../../db/requestStatementBudget';
 import { aiMessages } from '../../db/schema/ai';
 import { safeErrorMessage } from '../aiModels/safeDbError';
 import { captureException } from '../sentry';
@@ -176,7 +177,18 @@ function report(op: string, err: unknown, orgId: string, captureId?: string): vo
   captureException(err, undefined, { op, org_id: orgId, ...(captureId ? { capture_id: captureId } : {}) });
 }
 
+/**
+ * Fire-and-forget work once a Wisp turn has ended (spend check, standing
+ * instruction capture). Independent of any response, so it runs detached from
+ * a request statement budget (requestStatementBudget.ts). Today its only caller
+ * already runs detached, so this changes no limit; it is kept so the work stays
+ * independent of the request if the call site ever moves.
+ */
 export function scheduleWispTurnEndAfterDone(session: Session, extras: WispDoneExtras): void {
+  runDetachedFromRequest(() => scheduleDetached(session, extras));
+}
+
+function scheduleDetached(session: Session, extras: WispDoneExtras): void {
   const grant = session.wispGrant;
   if (!grant) return;
   const orgId = session.orgId;

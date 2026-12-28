@@ -12,8 +12,15 @@ import { formatCurrency, formatNumber } from '@/lib/i18n/format';
 import RunArtifactsSection from './RunArtifactsSection';
 import RunWorkspaceSection from './RunWorkspaceSection';
 import RunChainSection, { analysisScopeLabel } from './RunChainSection';
-import { badgeClass, runStatusTone, verdictTone } from './statusBadge';
+import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
+import { DeviceCell } from '../shared/list';
+import { reportRunHref } from '../reports/series/listModel';
+import { RunTrigger } from './RunTrigger';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import {
   AI_SWEEP_KINDS,
   AI_SWEEP_SEVERITIES,
@@ -42,6 +49,8 @@ import type {
 import { TicketProposalCard } from './TicketProposalCard';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
+import { isStoppableRunStatus, stopReasonLabel, useStopRun } from './StopRunControl';
+import { runFailureReason } from './runFailureReason';
 
 interface RunDetailPageProps {
   runId: string;
@@ -89,7 +98,11 @@ function formatDuration(ms: number | null | undefined): string {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
-function verdictLabel(t: (key: string) => string, value: string | null): string {
+function verdictLabel(t: (key: string) => string, value: string | null, status?: string | null): string {
+  // #13285: never tell the reader a run that did not finish reviewed nothing-needed.
+  if (isUnreviewedTerminalStatus(status) && (value === null || value === 'no_action')) {
+    return t('aiAgentsPage.runs.verdicts.none');
+  }
   switch (value) {
     case 'remediated':
       return t('aiAgentsPage.runs.verdicts.remediated');
@@ -651,7 +664,7 @@ function PatchPlanItem({
         <span className="text-xs text-muted-foreground">{patchItemClassLabel(t, item.class)}</span>
         {item.deviceHostname && (
           <span className="text-xs font-medium" data-testid={`ai-agent-run-patch-item-${item.index}-device`}>
-            {item.deviceHostname}
+            <EntityLink kind="device" id={item.deviceId ?? ''} name={item.deviceHostname} tone="primary" />
           </span>
         )}
         {item.patchCount > 0 && (
@@ -983,15 +996,14 @@ function evidenceHostnameFallback(evidence: AiAgentRunSweepFindingDto['evidence'
 
 /** A finding's device, as a link to the device itself when the sweep resolved
  *  one — the id is otherwise a dead end (UI critique finding #2). */
-function SweepFindingDevice({ finding }: { finding: AiAgentRunSweepFindingDto }) {
-  const hostname = finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence);
-  if (!hostname) return <>—</>;
-  if (!finding.deviceId) return <>{hostname}</>;
-  return (
-    <a href={`/devices/${finding.deviceId}`} className="text-primary hover:underline">
-      {hostname}
-    </a>
+function SweepFindingDevice({ finding, className }: { finding: AiAgentRunSweepFindingDto; className?: string }) {
+  const name = deviceDisplayLabel(
+    finding.deviceDisplayName,
+    finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence),
   );
+  if (!name) return <>—</>;
+  if (!finding.deviceId) return <>{name}</>;
+  return <DeviceCell device={{ id: finding.deviceId, name, hostname: finding.deviceHostname }} showOrg={false} className={className} />;
 }
 
 /**
@@ -1172,9 +1184,9 @@ function SweepFindingCard({
           {sweepSeverityLabel(t, finding.severity)}
         </span>
         <span className="text-xs text-muted-foreground">{sweepKindLabel(t, finding.kind)}</span>
-        <span className="text-xs text-muted-foreground" data-testid={ids.device(index)}>
-          <SweepFindingDevice finding={finding} />
-        </span>
+        <div className="min-w-0 text-xs text-muted-foreground" data-testid={ids.device(index)}>
+          <SweepFindingDevice finding={finding} className="[&_.text-sm]:text-xs" />
+        </div>
       </div>
       <p className="mt-1.5 text-sm font-medium">{finding.title}</p>
       <p className="mt-0.5 text-sm text-muted-foreground">{finding.detail}</p>
@@ -1403,6 +1415,9 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
   const { t } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [run, setRun] = useState<AiAgentRunDetailDto | null>(null);
+  // When the shown run was read, and whether an update failed since.
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [notFound, setNotFound] = useState(false);
@@ -1451,6 +1466,8 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
         return;
       }
       setRun(body.data);
+      setReadAt(new Date().toISOString());
+      setRefreshFailed(false);
     } catch {
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       setError(stableT('aiAgentsPage.runs.detail.errors.load'));
@@ -1466,8 +1483,8 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
   /**
    * Background poll: refetches the run detail without touching `loading` (a
    * silent refresh — flipping `loading` here would blank the whole page on
-   * every tick). Best-effort: a failed poll just tries again next tick,
-   * leaving whatever is currently on screen alone. Shares `requestIdRef`
+   * every tick). A failed poll leaves what is on screen, says how old it is,
+   * and tries again next tick. Shares `requestIdRef`
    * with `load` (review finding P2-2) so an older response landing after a
    * newer one — from either function — is discarded instead of overwriting
    * fresher data; `mountedRef` guards against setting state after unmount.
@@ -1478,12 +1495,17 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     try {
       const response = await fetchWithAuth(`/ai/agents/runs/${runId}`);
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (!response.ok) return;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const body = (await response.json()) as { data?: AiAgentRunDetailDto };
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (body.data) setRun(body.data);
-    } catch {
-      // Best-effort background refresh; keep showing the last good data.
+      if (!body.data) throw new Error('run detail malformed');
+      setRun(body.data);
+      setReadAt(new Date().toISOString());
+      setRefreshFailed(false);
+    } catch (err) {
+      if (!mountedRef.current || requestId !== requestIdRef.current) return;
+      console.error('[run-detail] update failed', runId, err);
+      setRefreshFailed(true);
     }
   }, [runId]);
 
@@ -1494,6 +1516,13 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     }, DETAIL_POLL_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [run?.status, refreshSilently]);
+
+  // #12951 — Stop. Whatever the server answered (stopped, or already no
+  // longer live), re-read the run and show what it now says.
+  const handleStopSettled = useCallback(() => {
+    void refreshSilently();
+  }, [refreshSilently]);
+  const stopRun = useStopRun({ onSettled: handleStopSettled });
 
   /**
    * UI critique finding #7 — the browser tab title was a static "Run Detail"
@@ -1628,6 +1657,8 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     ? new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()
     : null;
   const runIsLive = isLiveRunStatus(run.status);
+  const showStop = stopRun.canStop && isStoppableRunStatus(run.status);
+  const stopReason = run.status === 'cancelled' ? stopReasonLabel(t, run.errorCode) : null;
 
   /**
    * UI critique finding #1c — everything this run left for a human to look
@@ -1690,20 +1721,40 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
 
   return (
     <div className="space-y-6" data-testid="run-detail-page">
+      {stopRun.dialog}
+      {refreshFailed && readAt && (
+        <ReadFailed
+          variant="warning"
+          message={t('aiAgentsRuns.detail.refreshFailed', { time: formatDateTime(readAt) })}
+          onRetry={refreshSilently}
+          testId="run-detail-refresh-failed"
+          retryTestId="run-detail-refresh-retry"
+        />
+      )}
       <a href="/ai-agents/runs" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" />
         {t('aiAgentsPage.runs.detail.back')}
       </a>
 
       <div data-testid="run-detail-header" className="rounded-lg border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Bot className="h-5 w-5 text-muted-foreground" />
-          {/* UI critique finding #7 — the h1 used to be the bare agent name
-              (indistinguishable from a device/org page's own h1), with no
-              visible sense of WHICH run this is beyond the URL. */}
-          <h1 className="text-xl font-semibold tracking-tight">
-            {t('aiAgentsRuns.detail.header.title', { agent: run.agentName ?? t('aiAgentsPage.runs.noAgent') })}
-          </h1>
+        {/* UI critique finding #7 — the title says it is a run and whose, so
+            it is not mistaken for a device or organization page. */}
+        <PageHeader
+          icon={<Bot className="h-5 w-5" />}
+          title={t('aiAgentsRuns.detail.header.title', { agent: run.agentName ?? t('aiAgentsPage.runs.noAgent') })}
+          actions={showStop && (
+          <button
+            type="button"
+            data-testid="run-stop-button"
+            onClick={() => stopRun.requestStop(run)}
+            disabled={stopRun.stoppingId !== null}
+            className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t('aiAgentsRuns.stop.action')}
+          </button>
+          )}
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-sm font-normal text-muted-foreground" data-testid="run-detail-header-started">
             <span className="sr-only">{t('aiAgentsRuns.detail.header.startedLabel')}</span>
             {run.startedAt ? formatTime(run.startedAt) : '—'}
@@ -1728,7 +1779,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
               </span>
             ) : (
               <span className={badgeClass(verdictTone(run.runVerdict ?? ''), { size: 'sm' })}>
-                {verdictLabel(t, run.runVerdict)}
+                {verdictLabel(t, run.runVerdict, run.status)}
               </span>
             )}
           </span>
@@ -1758,9 +1809,12 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
               findings above override". */}
           {verdictUnderstatesFindings && (
             <span data-testid="run-detail-verdict-secondary">
-              {t('aiAgentsRuns.detail.header.machineVerdict', { verdict: verdictLabel(t, run.runVerdict) })}
+              {t('aiAgentsRuns.detail.header.machineVerdict', { verdict: verdictLabel(t, run.runVerdict, run.status) })}
             </span>
           )}
+          {/* #12951 — why a stopped run stopped: a person, or its agent being
+              switched off. Any other cancellation reads as the badge alone. */}
+          {stopReason && <span data-testid="run-detail-stop-reason">{stopReason}</span>}
         </div>
 
         {/* UI critique finding #1 — the summary at `max-w-prose` inside the
@@ -1797,11 +1851,17 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
           >
             <div>
               <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.device')}</dt>
-              <dd>{run.deviceHostname ?? t('aiAgentsPage.runs.detail.labels.noDevice')}</dd>
+              <dd>
+                {run.deviceHostname
+                  ? <EntityLink kind="device" id={run.deviceId ?? ''} name={run.deviceHostname} />
+                  : t('aiAgentsPage.runs.detail.labels.noDevice')}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.trigger')}</dt>
-              <dd>{triggerLabel(t, run.triggerKind)}</dd>
+              <dd>
+                <RunTrigger label={triggerLabel(t, run.triggerKind)} record={run.triggerRecord} />
+              </dd>
             </div>
             {wispProvenance && (
               <div>
@@ -1877,6 +1937,20 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
             {t('aiAgentsPage.runs.detail.anomalyLink')}
             <ExternalLink className="h-3 w-3" />
           </a>
+        )}
+
+        {(run.status === 'failed' || run.status === 'blocked') && (
+          <div
+            className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            data-testid="run-detail-failure-reason"
+          >
+            <p className="font-medium">
+              {run.status === 'failed'
+                ? t('aiAgentsRuns.detail.failure.failedTitle')
+                : t('aiAgentsRuns.detail.failure.blockedTitle')}
+            </p>
+            <p>{runFailureReason(t, run.errorCode)}</p>
+          </div>
         )}
 
         {(run.budgetExceeded || run.wallClockExceeded || run.maxTurnsExceeded) && (
@@ -2118,7 +2192,9 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
           {run.narrative.reportRunId && (
             <div className="mt-3 flex flex-wrap items-center gap-4">
               <a
-                href="/reports"
+                href={run.narrative.reportId
+                  ? reportRunHref(run.narrative.reportId, run.narrative.reportRunId)
+                  : '/reports'}
                 data-testid="ai-agent-run-narrative-report-link"
                 className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
               >
@@ -2230,7 +2306,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
 
       <RunChainSection steps={run.chain} currentRunId={run.id} />
       <RunWorkspaceSection workspace={run.workspace} />
-      <RunArtifactsSection artifacts={run.artifacts} />
+      <RunArtifactsSection artifacts={run.artifacts} orgId={run.orgId ?? null} />
 
       <div className="rounded-lg border bg-card p-4">
         <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.trace.title')}</h2>

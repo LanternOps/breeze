@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
 import StepUpPrompt, { pickRegisterReauthTier, type RegisterReauthTier } from './StepUpPrompt';
+import { useUnsavedForm } from './unsavedForms';
 
 /**
  * Profile "Approval security" section (Breeze Authenticator Phase 2).
@@ -101,6 +103,10 @@ export default function ApproverDevicesSection({
   const [mutatingId, setMutatingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
+  const editingDevice = devices.find((device) => device.id === editingId);
+  // The trip to the identity provider is a step of adding this device: it does not ask.
+  useUnsavedForm((label.trim() !== '' && !isStartingSsoReauth)
+    || (editingDevice !== undefined && editingLabel.trim() !== deviceTitle(editingDevice).trim()));
   const tier: RegisterReauthTier = pickRegisterReauthTier(passkeyCount, mfaMethod, totpEnrolled, hasPassword);
   // #9007: the IdP trip is a full-page navigation that puts the user back at
   // the top of a long settings page. Bring the register form to them once, and
@@ -109,8 +115,7 @@ export default function ApproverDevicesSection({
   const registerBlockRef = useCallback((node: HTMLDivElement | null) => {
     if (!node || !landOnRegister || landingDone.current) return;
     landingDone.current = true;
-    // jsdom has no layout and so no `scrollIntoView`; optional-call it.
-    node.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    scrollWithinNearest(node, { block: 'center', behavior: 'smooth' });
     node.querySelector<HTMLButtonElement>('[data-testid="approver-device-register"]')?.focus();
   }, [landOnRegister]);
 
@@ -319,6 +324,7 @@ export default function ApproverDevicesSection({
       reauthValue={reauthValue}
       onChange={setReauthValue}
       disabled={isRegistering}
+      onSubmit={() => void handleRegister()}
       sso={{ verified: !!ssoReauthGrantId, starting: isStartingSsoReauth, onStart: onStartSsoReauth }}
     />
   );

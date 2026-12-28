@@ -68,6 +68,11 @@ export async function previewMerge(
     SELECT count(*)::int AS n FROM ticket_alert_links a
      WHERE a.ticket_id = ${s}::uuid
        AND NOT EXISTS (SELECT 1 FROM ticket_alert_links b WHERE b.ticket_id = ${d}::uuid AND b.alert_id = a.alert_id)`);
+  counts.assist_requests = await count(exec, sql`
+    SELECT count(*)::int AS n
+      FROM assist_requests r JOIN assist_requests source ON r.id = source.id OR r.folded_into_request_id = source.id
+     WHERE source.ticket_id = ${s}::uuid
+       AND EXISTS (SELECT 1 FROM assist_requests WHERE ticket_id = ${d}::uuid)`);
   counts.ticket_attachments = await count(exec, sql`SELECT count(*)::int AS n FROM ticket_attachments WHERE ticket_id = ${s}::uuid`);
   counts.ticket_email_links = await count(exec, sql`SELECT count(*)::int AS n FROM ticket_email_links WHERE ticket_id = ${s}::uuid`);
   counts.ticket_checklist_items = await count(exec, sql`SELECT count(*)::int AS n FROM ticket_checklist_items WHERE ticket_id = ${s}::uuid`);

@@ -7,6 +7,8 @@ const {
   messagesValuesMock,
   executionsValuesMock,
   dbInsertMock,
+  getOrgPolicyMock,
+  withDbAccessContextMock,
 } = vi.hoisted(() => {
   const messagesValues = vi.fn(() => Promise.resolve());
   const executionsValues = vi.fn(() => Promise.resolve());
@@ -18,6 +20,8 @@ const {
     executionsValuesMock: executionsValues,
     // First insert per handler call = ai_messages, second = ai_tool_executions
     dbInsertMock: vi.fn(),
+    getOrgPolicyMock: vi.fn(),
+    withDbAccessContextMock: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
   };
 });
 
@@ -32,9 +36,10 @@ vi.mock('./auditEvents', () => ({
   }),
 }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
+vi.mock('./clientAiPolicy', () => ({ getOrgPolicy: getOrgPolicyMock }));
 vi.mock('../db', () => ({
   db: { insert: dbInsertMock },
-  withDbAccessContext: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
+  withDbAccessContext: withDbAccessContextMock,
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
 }));
 
@@ -79,6 +84,7 @@ beforeEach(() => {
     return { values: call % 2 === 1 ? messagesValuesMock : executionsValuesMock };
   });
   passthroughDlp();
+  getOrgPolicyMock.mockResolvedValue({ writeApproval: 'ask' });
 });
 
 describe('makeClientToolHandler — readonly write-mode gate', () => {
@@ -114,6 +120,65 @@ describe('makeClientToolHandler — readonly write-mode gate', () => {
     const result = await handler({ address: 'A1' });
     expect(result.isError).toBeFalsy();
     expect(requestToolMock).toHaveBeenCalled();
+  });
+});
+
+describe('makeClientToolHandler — write approval read when a write is requested', () => {
+  it('reads the org write approval at the moment a write is requested, not the value cached on the session', async () => {
+    const { session } = makeSession();
+    (session as { clientWriteApproval?: string }).clientWriteApproval = 'allow_auto';
+    getOrgPolicyMock.mockResolvedValue({ writeApproval: 'ask' });
+    let approvalAtRequest: unknown;
+    requestToolMock.mockImplementation(async (s: { clientWriteApproval?: string }) => {
+      approvalAtRequest = s.clientWriteApproval;
+      return { status: 'success', output: { written: true } };
+    });
+    const handler = makeClientToolHandler('excel', 'write_range', () => session);
+
+    await handler({ address: 'A1', cells: [[1]] });
+
+    expect(getOrgPolicyMock).toHaveBeenCalledWith(ORG);
+    expect(withDbAccessContextMock).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'organization', orgId: ORG, accessibleOrgIds: [ORG] }),
+      expect.any(Function),
+    );
+    expect(approvalAtRequest).toBe('ask');
+  });
+
+  it('keeps allow_auto when the org still allows it', async () => {
+    const { session } = makeSession();
+    (session as { clientWriteApproval?: string }).clientWriteApproval = 'allow_auto';
+    getOrgPolicyMock.mockResolvedValue({ writeApproval: 'allow_auto' });
+    let approvalAtRequest: unknown;
+    requestToolMock.mockImplementation(async (s: { clientWriteApproval?: string }) => {
+      approvalAtRequest = s.clientWriteApproval;
+      return { status: 'success', output: { written: true } };
+    });
+    const handler = makeClientToolHandler('excel', 'write_range', () => session);
+    await handler({ address: 'A1', cells: [[1]] });
+    expect(approvalAtRequest).toBe('allow_auto');
+  });
+
+  it('reports ask when the policy read fails', async () => {
+    const { session } = makeSession();
+    (session as { clientWriteApproval?: string }).clientWriteApproval = 'allow_auto';
+    getOrgPolicyMock.mockRejectedValue(new Error('db down'));
+    let approvalAtRequest: unknown;
+    requestToolMock.mockImplementation(async (s: { clientWriteApproval?: string }) => {
+      approvalAtRequest = s.clientWriteApproval;
+      return { status: 'success', output: { written: true } };
+    });
+    const handler = makeClientToolHandler('excel', 'write_range', () => session);
+    await handler({ address: 'A1', cells: [[1]] });
+    expect(approvalAtRequest).toBe('ask');
+  });
+
+  it('does not read the policy for a read tool', async () => {
+    const { session } = makeSession();
+    requestToolMock.mockResolvedValue({ status: 'success', output: { cells: [['x']] } });
+    const handler = makeClientToolHandler('excel', 'read_range', () => session);
+    await handler({ address: 'A1' });
+    expect(getOrgPolicyMock).not.toHaveBeenCalled();
   });
 });
 
@@ -263,5 +328,119 @@ describe('makeClientToolHandler — rejection and timeout results', () => {
       expect.objectContaining({ action: 'ai.client_session.tool_execute', result: 'failure' }),
     );
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'tool_completed', status: 'timeout' }));
+  });
+});
+
+describe('makeClientToolHandler — DLP on error and timeout text', () => {
+  const CARD = '4111111111111111';
+  function redactCardsInText() {
+    applyDlpMock.mockImplementation(async (input: { text?: string; cells?: unknown[][] }) => {
+      if (input.text !== undefined && input.text.includes(CARD)) {
+        return {
+          action: 'allow',
+          text: input.text.split(CARD).join('[REDACTED:creditCard]'),
+          redactions: [{ rule: 'creditCard', count: 1, location: 'text' }],
+        };
+      }
+      return { action: 'allow', ...(input.text !== undefined ? { text: input.text } : {}), redactions: [] };
+    });
+  }
+
+  it('redacts a secret pattern in add-in error text before it is stored or returned to the model', async () => {
+    const { session, publish } = makeSession();
+    redactCardsInText();
+    requestToolMock.mockResolvedValue({ status: 'error', output: { error: `Cannot parse value ${CARD} in B2` } });
+    const handler = makeClientToolHandler('excel', 'write_range', () => session);
+
+    const result = await handler({ address: 'B2', cells: [[1]] });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('[REDACTED:creditCard]');
+    expect(result.content[0]!.text).not.toContain(CARD);
+    expect(JSON.stringify(messagesValuesMock.mock.calls)).not.toContain(CARD);
+    expect(JSON.stringify(executionsValuesMock.mock.calls)).not.toContain(CARD);
+    expect(messagesValuesMock).toHaveBeenCalledWith(expect.objectContaining({
+      contentBlocks: [{ type: 'dlp_redactions', redactions: [{ rule: 'creditCard', count: 1, location: 'text' }] }],
+    }));
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'tool_completed', status: 'error', redactions: [{ rule: 'creditCard', count: 1, location: 'text' }],
+    }));
+  });
+
+  it('redacts a secret pattern in timeout text', async () => {
+    const { session } = makeSession();
+    redactCardsInText();
+    requestToolMock.mockResolvedValue({ status: 'timeout', output: `timed out while reading ${CARD}` });
+    const handler = makeClientToolHandler('excel', 'read_range', () => session);
+
+    const result = await handler({ address: 'A1' });
+
+    expect(result.content[0]!.text).not.toContain(CARD);
+    expect(JSON.stringify(messagesValuesMock.mock.calls)).not.toContain(CARD);
+    expect(JSON.stringify(executionsValuesMock.mock.calls)).not.toContain(CARD);
+  });
+
+  it('replaces error text the policy blocks with the block notice and never stores the raw text', async () => {
+    const { session, publish } = makeSession();
+    requestToolMock.mockResolvedValue({ status: 'error', output: { error: `bad value ${CARD}` } });
+    applyDlpMock.mockResolvedValue({
+      action: 'block',
+      blockReason: 'dlp_blocked:creditCard',
+      redactions: [{ rule: 'creditCard', count: 1, location: 'text' }],
+    });
+    const handler = makeClientToolHandler('excel', 'read_range', () => session);
+
+    const result = await handler({ address: 'A1' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('dlp_blocked:creditCard');
+    expect(result.content[0]!.text).not.toContain(CARD);
+    expect(JSON.stringify(messagesValuesMock.mock.calls)).not.toContain(CARD);
+    expect(JSON.stringify(executionsValuesMock.mock.calls)).not.toContain(CARD);
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'tool_completed', status: 'error', blockReason: 'dlp_blocked:creditCard',
+    }));
+  });
+
+  it('scans the error text as written, so a rule naming quotes or a line break still matches', async () => {
+    const { session } = makeSession();
+    // A tenant literal containing a quote and a newline. JSON-escaping the
+    // error (" -> \", newline -> \n) would hide it from a literal rule.
+    const SECRET = 'Project "Falcon"\nbudget';
+    applyDlpMock.mockImplementation(async (input: { text?: string }) => {
+      if (input.text !== undefined && input.text.includes(SECRET)) {
+        return {
+          action: 'allow',
+          text: input.text.split(SECRET).join('[REDACTED:codename]'),
+          redactions: [{ rule: 'codename', count: 1, location: 'text' }],
+        };
+      }
+      return { action: 'allow', ...(input.text !== undefined ? { text: input.text } : {}), redactions: [] };
+    });
+    requestToolMock.mockResolvedValue({ status: 'error', output: { error: `Cannot write ${SECRET} to B2` } });
+    const handler = makeClientToolHandler('excel', 'write_range', () => session);
+
+    const result = await handler({ address: 'B2', cells: [[1]] });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]!.text)).toEqual({ error: 'Cannot write [REDACTED:codename] to B2' });
+    expect(executionsValuesMock).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed', errorMessage: 'Cannot write [REDACTED:codename] to B2',
+    }));
+    expect(JSON.stringify(messagesValuesMock.mock.calls)).not.toContain('Falcon');
+  });
+
+  it('leaves ordinary error text unchanged (honest path)', async () => {
+    const { session } = makeSession();
+    requestToolMock.mockResolvedValue({ status: 'error', output: { error: 'Sheet "Q4" does not exist' } });
+    const handler = makeClientToolHandler('excel', 'read_range', () => session);
+
+    const result = await handler({ address: 'Q4!A1' });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]!.text)).toEqual({ error: 'Sheet "Q4" does not exist' });
+    expect(executionsValuesMock).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed', errorMessage: 'Sheet "Q4" does not exist',
+    }));
   });
 });

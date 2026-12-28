@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { FlowDetailDto, FlowValidationResult } from '@breeze/shared';
+import { flowTriggerViews, type FlowDetailDto, type FlowIssue, type FlowValidationResult } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { enableFlow, type EnableFlowResult } from './api';
+import { dropShadowedIssues, useDescribeFlowIssue } from './flowIssueMessage';
+import { FlowTargetCount } from './FlowTargetCount';
 import { FleetMaxTargetsField, parseFleetMaxTargets } from './FleetMaxTargetsField';
 
 interface EnableErrorBody {
   error?: string;
-  validation?: { issues?: Array<{ code: string; message: string; severity?: string }> };
+  validation?: { issues?: FlowIssue[] };
   missing?: Array<{ stepId: string; permission: string }>;
   stepId?: string;
   reason?: string;
@@ -53,6 +55,7 @@ export function FlowEnableDialog({
   onClose,
   onEnabled,
   onStale,
+  onBusyChange,
 }: {
   open: boolean;
   flow: FlowDetailDto;
@@ -62,8 +65,11 @@ export function FlowEnableDialog({
   onEnabled: (result: EnableFlowResult) => void;
   /** Called on a 409 (version conflict / already enabled) so the caller can reload the flow. */
   onStale?: () => void;
+  /** Told when the request starts and when it has been answered. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation('flows');
+  const describeIssue = useDescribeFlowIssue();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [maxTargets, setMaxTargets] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -71,9 +77,10 @@ export function FlowEnableDialog({
 
   const tier3 = validation.steps.filter((s) => s.tier === 3);
   const eligibility = flow.preApprovalEligibility ?? {};
-  // A webhook run never honours a pre-approval (Flows spec §6.5), so a webhook
-  // flow offers none and sends none.
-  const isWebhook = flow.definition.trigger.type === 'webhook';
+  // A webhook run never honours a pre-approval (Flows spec §6.5), so a flow
+  // that only a webhook starts offers none and sends none.
+  const triggers = flowTriggerViews(flow.definition);
+  const isWebhook = triggers.every((trigger) => trigger.type === 'webhook');
   const partnerWide = flow.ownerScope === 'partner';
 
   // The one list both the payload and the Confirm gate are computed from: a
@@ -101,6 +108,7 @@ export function FlowEnableDialog({
   const submit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
+    onBusyChange?.(true);
     setError(null);
     try {
       const preApprovedStepIds = preApproved.map((p) => p.id);
@@ -113,6 +121,7 @@ export function FlowEnableDialog({
         preApprovedStepIds,
         ...(fleetPreApproved.length > 0 ? { fleetMaxTargets } : {}),
       });
+      onBusyChange?.(false);
       onEnabled(result);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -125,6 +134,7 @@ export function FlowEnableDialog({
         showToast({ type: 'error', message: t('enable.generic') });
       }
     } finally {
+      onBusyChange?.(false);
       setSubmitting(false);
     }
   };
@@ -137,8 +147,9 @@ export function FlowEnableDialog({
       <div className="space-y-4" data-testid="flow-enable-dialog">
         <h2 className="text-lg font-semibold">{t('enable.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('enable.body')}</p>
+        <FlowTargetCount flow={flow} orgId={flow.orgId ?? undefined} />
 
-        {flow.definition.trigger.type === 'event' && (
+        {triggers.some((trigger) => trigger.type === 'event') && (
           <p className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="flow-enable-event-scope">
             {t('enable.eventScope')}
           </p>
@@ -227,9 +238,10 @@ export function FlowEnableDialog({
               <div data-testid="flow-enable-validation">
                 <p>{t('enable.validationFailed')}</p>
                 <ul className="list-disc pl-5">
-                  {(error.validation?.issues ?? []).map((issue, i) => (
-                    <li key={`${issue.code}:${i}`}>{issue.message}</li>
-                  ))}
+                  {dropShadowedIssues(error.validation?.issues ?? []).map((issue, i) => {
+                    const { text, detail } = describeIssue(issue);
+                    return <li key={`${issue.code}:${i}`}>{text}{detail && ` (${detail})`}</li>;
+                  })}
                 </ul>
               </div>
             )}

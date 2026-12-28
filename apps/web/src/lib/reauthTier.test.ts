@@ -35,6 +35,15 @@ describe('discoverReauthTier', () => {
     factors({ mfaMethod: 'totp' }, { nope: true });
     await expect(discoverReauthTier()).rejects.toThrow();
   });
+
+  it('says when two-factor authentication is off on the server: the passkeys route answers 404', async () => {
+    fetchMock.mockImplementation(async (url: string) => (url === '/users/me' ? json(200, { mfaMethod: null }) : json(404, { error: 'Not Found' })));
+    const err = await discoverReauthTier().catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: 'ReauthDiscoveryError', twoFactorUnavailable: true });
+    // Any other failure is not that.
+    factors({ mfaMethod: 'totp' }, [], 500);
+    expect(await discoverReauthTier().catch((e: unknown) => e)).toMatchObject({ twoFactorUnavailable: false });
+  });
 });
 
 describe('useReauthTier', () => {

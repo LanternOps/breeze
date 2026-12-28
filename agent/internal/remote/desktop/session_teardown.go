@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // Bounded session teardown (#12624).
@@ -40,7 +42,7 @@ var (
 func holdTeardown(health *captureProcessHealth, done <-chan struct{}) {
 	health.beginTeardown()
 	grace := sessionSlowTeardownGrace
-	go func() {
+	go rtcguard.Func("session teardown grace", func() {
 		defer health.endTeardown()
 		timer := time.NewTimer(grace)
 		defer timer.Stop()
@@ -48,7 +50,7 @@ func holdTeardown(health *captureProcessHealth, done <-chan struct{}) {
 		case <-done:
 		case <-timer.C:
 		}
-	}()
+	})()
 }
 
 // recoverTeardownPanic logs a panic in a teardown goroutine instead of letting
@@ -119,11 +121,11 @@ func (t *loopTracker) describe() string {
 // runLoop runs fn as one of the session's goroutines: stop waits for it, and
 // names it if it does not exit.
 func (s *Session) runLoop(name string, fn func()) {
-	s.wg.Go(func() {
+	s.wg.Go(rtcguard.Func(name, func() {
 		token := s.loops.enter(name)
 		defer s.loops.exit(token)
 		fn()
-	})
+	}))
 }
 
 // setCleanupStage records what cleanup is doing, for the stuck-cleanup Warn.
@@ -144,21 +146,21 @@ func (s *Session) teardown() {
 	defer health.endTeardown()
 
 	loopsDone := make(chan struct{})
-	go func() {
+	go rtcguard.Func("session goroutines wait", func() {
 		s.wg.Wait()
 		close(loopsDone)
-	}()
+	})()
 	// Close the peer connection early to unblock any RTCP reads. Off this
 	// goroutine: pion waits for its callbacks, and one may be waiting on the
 	// goroutine that is stuck.
 	peerDone := make(chan struct{})
-	go func() {
+	go rtcguard.Func("peer connection close", func() {
 		defer close(peerDone)
 		defer s.recoverTeardownPanic("peer connection close")
 		if s.peerConn != nil {
 			_ = s.peerConn.Close()
 		}
-	}()
+	})()
 
 	timer := time.NewTimer(sessionLoopExitBound)
 	defer timer.Stop()
@@ -185,7 +187,7 @@ func (s *Session) teardown() {
 	health.noteAbandoned(s, stuck)
 	holdTeardown(health, loopsDone)
 	s.cleanupBounded(health, false)
-	go func() {
+	go rtcguard.Func("late pipeline release", func() {
 		defer s.recoverTeardownPanic("late pipeline release")
 		<-loopsDone
 		s.releasePipeline()
@@ -193,7 +195,7 @@ func (s *Session) teardown() {
 			health.clearAbandoned(s)
 			slog.Info("Stuck desktop session loop exited; its capture pipeline is released", "session", s.id)
 		}
-	}()
+	})()
 }
 
 // cleanupBounded runs doCleanup off this goroutine and waits at most
@@ -201,11 +203,11 @@ func (s *Session) teardown() {
 // released leaves the process holding it.
 func (s *Session) cleanupBounded(health *captureProcessHealth, releasePipeline bool) {
 	done := make(chan struct{})
-	go func() {
+	go rtcguard.Func("session cleanup", func() {
 		defer close(done)
 		defer s.recoverTeardownPanic("cleanup")
 		s.cleanup(releasePipeline)
-	}()
+	})()
 
 	timer := time.NewTimer(sessionCleanupBound)
 	defer timer.Stop()
@@ -230,13 +232,13 @@ func (s *Session) cleanupBounded(health *captureProcessHealth, releasePipeline b
 	}
 	health.noteAbandoned(s, "cleanup: "+stage)
 	holdTeardown(health, done)
-	go func() {
+	go rtcguard.Func("late cleanup watch", func() {
 		<-done
 		if s.pipelineReleased.Load() {
 			health.clearAbandoned(s)
 			slog.Info("Stuck desktop session cleanup finished; its capture pipeline is released", "session", s.id)
 		}
-	}()
+	})()
 }
 
 func isClosed(ch <-chan struct{}) bool {
@@ -252,14 +254,18 @@ func isClosed(ch <-chan struct{}) bool {
 // Only when no goroutine of the session can still be inside them.
 func (s *Session) releasePipeline() {
 	s.pipelineOnce.Do(func() {
+		s.dropKeptFrame() // the capture loop has ended
 		s.setCleanupStage("close encoder")
 		if enc := s.encoder.Load(); enc != nil {
 			if err := enc.Close(); err != nil {
 				slog.Warn("Failed to close the video encoder", "session", s.id, "error", err.Error())
 			}
 		}
+		// A monitor switch may still be opening its capturer. Do not wait for
+		// it: on some platforms it opens only once this one is closed.
+		// From here on it closes its own and leaves s.capturer alone.
 		s.mu.Lock()
-		s.captureClosed = true
+		s.capturersReleased = true
 		old, current := s.oldCapturers, s.capturer
 		s.oldCapturers = nil
 		s.mu.Unlock()
@@ -291,33 +297,15 @@ func (s *Session) releasePipeline() {
 // it is closed here and false is returned.
 func (s *Session) installCapturer(c ScreenCapturer) bool {
 	s.mu.Lock()
-	closed := s.captureClosed
+	closed := s.capturersReleased
 	if !closed {
 		s.capturer = c
 	}
 	s.mu.Unlock()
 	if closed {
-		_ = c.Close()
-	}
-	return !closed
-}
-
-// swapCapturer moves the session to a capturer for another display. The old
-// one is NOT closed here: the capture loop closes it after detecting the swap,
-// so Close never runs while a frame is in flight on it. If the session was
-// stopped meanwhile the new capturer is closed and false is returned.
-func (s *Session) swapCapturer(c ScreenCapturer, display int, cfg CaptureConfig) bool {
-	s.mu.Lock()
-	closed := s.captureClosed
-	if !closed {
-		s.oldCapturers = append(s.oldCapturers, s.capturer)
-		s.capturer = c
-		s.displayIndex = display
-		s.captureConfig = cfg
-	}
-	s.mu.Unlock()
-	if closed {
-		_ = c.Close()
+		if err := c.Close(); err != nil {
+			slog.Warn("Failed to close capturer opened for an ended session", "session", s.id, "error", err.Error())
+		}
 	}
 	return !closed
 }

@@ -4,6 +4,7 @@ import type { SQL } from 'drizzle-orm';
 
 const {
   addMock,
+  upsertMock,
   getRepeatableJobsMock,
   removeRepeatableByKeyMock,
   queueCloseMock,
@@ -20,6 +21,7 @@ const {
   capturedWorkerProcessor,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
+  upsertMock: vi.fn(),
   getRepeatableJobsMock: vi.fn(async () => []),
   removeRepeatableByKeyMock: vi.fn(),
   queueCloseMock: vi.fn(),
@@ -38,6 +40,7 @@ const {
 
 vi.mock('bullmq', () => ({
   Queue: class {
+    upsertJobScheduler = (...args: unknown[]) => upsertMock(...(args as []));
     add = (...args: unknown[]) => addMock(...(args as []));
     getRepeatableJobs = () => getRepeatableJobsMock();
     removeRepeatableByKey = (...args: unknown[]) => removeRepeatableByKeyMock(...(args as []));
@@ -174,6 +177,9 @@ const lockRowOverrides = new Map<string, LockedRow | null>();
  *  or an Error to make it throw. Keyed by call order. */
 const unconfirmedCounts: Array<number | Error> = [];
 const unconfirmedWheres: unknown[] = [];
+/** What each org's held-snapshot COUNT returns (default 0). Keyed by call order. */
+const heldCounts: number[] = [];
+const heldWheres: unknown[] = [];
 
 /** The device id bound into a `... WHERE id = $1 FOR UPDATE` statement. */
 function executedDeviceId(query: unknown): string | undefined {
@@ -204,7 +210,19 @@ function rigQueries(orgIds: string[], devicesByCall: DeviceRow[][]) {
   }
   let call = 0;
   let countCall = 0;
+  let heldCall = 0;
   dbSelectMock.mockImplementation((fields?: Record<string, unknown>) => {
+    if (fields && 'heldCount' in fields) {
+      const scripted = heldCounts[heldCall++] ?? 0;
+      const heldChain: Record<string, unknown> = {};
+      heldChain.from = () => heldChain;
+      heldChain.where = (cond: unknown) => {
+        heldWheres.push(cond);
+        return heldChain;
+      };
+      heldChain.then = (resolve: (v: unknown) => unknown) => resolve([{ heldCount: scripted }]);
+      return heldChain;
+    }
     if (fields && 'unconfirmedCount' in fields) {
       const scripted = unconfirmedCounts[countCall++] ?? 0;
       const countChain: Record<string, unknown> = {};
@@ -259,6 +277,8 @@ beforeEach(() => {
   lockRowOverrides.clear();
   unconfirmedCounts.length = 0;
   unconfirmedWheres.length = 0;
+  heldCounts.length = 0;
+  heldWheres.length = 0;
   purgeRemovedDeviceMock.mockResolvedValue(PURGED);
 });
 
@@ -347,6 +367,55 @@ describe('runRemovedDevicePurgeOnce', () => {
     // The skipped device gets no audit row — nothing was deleted.
     expect(createAuditLogMock).toHaveBeenCalledTimes(1);
     expect(createAuditLogMock.mock.calls[0]![0]).toMatchObject({ resourceId: 'dev-2' });
+  });
+
+  it('counts a BACKUP_PROTECTED refusal as its own skip, not a race', async () => {
+    rigQueries([ORG_A], [[device('dev-1'), device('dev-2')]]);
+    getOrgPurgeRemovedAfterDaysMock.mockResolvedValue(30);
+    purgeRemovedDeviceMock
+      .mockRejectedValueOnce(new DeviceLifecycleError('BACKUP_PROTECTED', 'held'))
+      .mockResolvedValueOnce(PURGED);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const result = await runRemovedDevicePurgeOnce();
+
+    expect(result.skippedBackupProtected).toBe(1);
+    expect(result.skippedRaced).toBe(0);
+    expect(result.purged).toBe(1);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('backup'))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('keeps devices with held or immutable snapshots out of the candidate query', async () => {
+    rigQueries([ORG_A], [[]]);
+    getOrgPurgeRemovedAfterDaysMock.mockResolvedValue(30);
+
+    await runRemovedDevicePurgeOnce(new Date('2026-03-01T00:00:00.000Z'));
+
+    const compiled = new PgDialect().sqlToQuery(deviceWheres[0] as never);
+    expect(compiled.sql).toMatch(/not exists\s*\(\s*select 1 from backup_snapshots/i);
+    expect(compiled.sql).toContain('legal_hold');
+    expect(compiled.sql).toContain('immutable_until');
+  });
+
+  it('counts the devices kept out of the candidates for a held or immutable snapshot, without marking the run incomplete', async () => {
+    rigQueries([ORG_A, ORG_B], [[device('dev-1')], []]);
+    heldCounts.push(2, 1);
+    getOrgPurgeRemovedAfterDaysMock.mockResolvedValue(30);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const result = await runRemovedDevicePurgeOnce();
+
+    expect(result.skippedBackupHeld).toBe(3);
+    expect(result.purged).toBe(1);
+    expect(recordRetentionRunMock).toHaveBeenCalledWith('removed_device_purge', { rowsDeleted: 1, incomplete: false });
+    expect(log.mock.calls.flat().join(' ')).toContain('backup-held=3');
+    const counted = new PgDialect().sqlToQuery(heldWheres[0] as never);
+    expect(counted.sql).toMatch(/exists\s*\(\s*select 1 from backup_snapshots/i);
+    expect(counted.sql).not.toMatch(/not exists\s*\(\s*select 1 from backup_snapshots/i);
+    expect(counted.sql).toContain('legal_hold');
+    expect(counted.sql).toContain('device_reattachments');
+    log.mockRestore();
   });
 
   // #11153 — a device whose agent never confirmed it came off is SKIPPED and
@@ -715,10 +784,10 @@ describe('removedDevicePurge worker registration', () => {
   it('registers on an allocated cron slot, not an epoch-aligned every:', async () => {
     await initializeRemovedDevicePurge();
 
-    expect(addMock).toHaveBeenCalledTimes(1);
-    const options = addMock.mock.calls[0]![2] as { repeat?: { pattern?: string; every?: number } };
-    expect(options.repeat?.pattern).toBe(jobSchedule('removed-device-purge'));
-    expect(options.repeat?.every).toBeUndefined();
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+    const repeat = upsertMock.mock.calls[0]![1] as { pattern?: string; every?: number };
+    expect(repeat.pattern).toBe(jobSchedule('removed-device-purge'));
+    expect(repeat.every).toBeUndefined();
     await shutdownRemovedDevicePurge();
   });
 
@@ -733,7 +802,7 @@ describe('removedDevicePurge worker registration', () => {
     await shutdownRemovedDevicePurge();
   });
 
-  it('clears stale repeatable entries before registering, so a changed cadence does not double-run', async () => {
+  it('clears stale repeatable entries, so a changed cadence does not double-run', async () => {
     getRepeatableJobsMock.mockResolvedValueOnce([{ key: 'stale-key' }] as never);
 
     await initializeRemovedDevicePurge();

@@ -57,6 +57,26 @@ describe('PSA HTTP safety', () => {
     );
   });
 
+  it('names a refused connection by kind only, keeping the original as cause and the errno code', async () => {
+    const original = Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+    vi.mocked(safeFetch).mockRejectedValueOnce(original);
+
+    const error = await psaFetch('https://psa.example.com/api').catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('the connection was refused');
+    expect(error.message).not.toContain('203.0.113.9');
+    expect(error.cause).toBe(original);
+    expect(error.code).toBe('ECONNREFUSED');
+  });
+
+  it('passes a policy refusal from safeFetch through unchanged', async () => {
+    const blocked = new SsrfBlockedError('resolved address is not allowed');
+    vi.mocked(safeFetch).mockRejectedValueOnce(blocked);
+
+    await expect(psaFetch('https://psa.example.com/api')).rejects.toBe(blocked);
+  });
+
   describe('on-prem (self-hosted) PSA base URLs', () => {
     it('ALLOWS http + RFC1918 PSA URLs when self-hosted', async () => {
       vi.spyOn(env, 'isHosted').mockReturnValue(false);

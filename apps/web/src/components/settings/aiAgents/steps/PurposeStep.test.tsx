@@ -83,3 +83,12 @@ describe('PurposeStep — model select (W05)', () => {
     expect(patch).toHaveBeenCalledWith({ offeringId: 'opus', offeringIdTouched: true });
   });
 });
+
+describe('PurposeStep — maturity label', () => {
+  it('shows the ai_helpdesk Beta badge on the help desk kind card only', () => {
+    setup();
+    const badge = screen.getByTestId('maturity-badge-ai_helpdesk');
+    expect(screen.getByTestId('ai-agent-kind-card-helpdesk')).toContainElement(badge);
+    expect(screen.getAllByTestId('maturity-badge-ai_helpdesk')).toHaveLength(1);
+  });
+});

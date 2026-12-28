@@ -8,7 +8,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const authorizationGate = vi.hoisted(() => ({
   hold: null as null | { entered: () => void; release: Promise<void> },
@@ -93,6 +93,15 @@ const start = (planId: string, orgId: string) =>
 async function executionsOf(planId: string) {
   return getTestDb().select().from(drExecutions).where(eq(drExecutions.planId, planId));
 }
+
+// The vm_restore_from_backup step type belongs to a hidden feature (backup_vm_restore_new);
+// starting a plan that uses it is refused unless previewed, so these cases preview it.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('starting a DR execution against real PostgreSQL', () => {
   runDb('holds the plan lock from capture through insert, so a group write waits and then refuses', async () => {

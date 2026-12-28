@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useId, useRef, useCallback, type ComponentType } from 'react';
-import { useForm, useFieldArray, Controller, type UseFormRegisterReturn } from 'react-hook-form';
+import { useForm, useFieldArray, Controller, type FieldErrors, type FieldPath, type UseFormRegisterReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Plus, Trash2, Sparkles, AlertTriangle, Braces } from 'lucide-react';
@@ -22,15 +22,16 @@ import type { ScriptFormBridge } from '@/stores/scriptAiStore';
 import type { OSType } from './ScriptList';
 import { useOrgStore } from '@/stores/orgStore';
 import { useAuthStore } from '@/stores/auth';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import {
   scriptSchema, languageOptions, categoryOptions,
   runAsOptions, parameterTypeOptions, severityOptions,
   rowsToMapping, parameterBindingKey, parameterSource, stripSecretParameterValueFields,
+  secretParameterRequired,
   type ScriptFormDefaults, type ScriptFormValues, type ScriptSubmitValues,
 } from './ScriptFormSchema';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
 
@@ -155,7 +156,9 @@ function TenantVariableBindingField({
 }
 
 type ScriptFormProps = {
-  onSubmit?: (values: ScriptSubmitValues, options?: { navigate?: boolean }) => void | Promise<void>;
+  onSubmit?: (values: ScriptSubmitValues) => void | Promise<void>;
+  /** After Save, once the form no longer asks about unsaved changes. Not after the save before a test run. */
+  onSaved?: () => void;
   onCancel?: () => void;
   defaultValues?: ScriptFormDefaults;
   submitLabel?: string;
@@ -171,6 +174,7 @@ type ScriptFormProps = {
 
 export default function ScriptForm({
   onSubmit,
+  onSaved,
   onCancel,
   defaultValues,
   submitLabel,
@@ -279,6 +283,7 @@ export default function ScriptForm({
     watch,
     getValues,
     setValue,
+    setFocus,
     reset,
     formState: { errors, isSubmitting, isDirty }
   } = useForm<ScriptFormValues>({
@@ -362,29 +367,12 @@ export default function ScriptForm({
     },
   }), [getValues, setValue, scriptId]);
 
-  // Warn before leaving with unsaved changes (browser close/refresh + Astro SPA nav)
-  const isDirtyRef = useRef(false);
-  const skipGuardRef = useRef(false);
-  isDirtyRef.current = isDirty;
-  useRegisterDirtyForm(isDirty);
-
-  useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirtyRef.current) e.preventDefault();
-    };
-    const onAstroNav = (e: Event) => {
-      if (skipGuardRef.current) { skipGuardRef.current = false; return; }
-      if (isDirtyRef.current && !window.confirm(stableT('scriptForm.unsavedConfirm'))) {
-        e.preventDefault();
-      }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    document.addEventListener('astro:before-preparation', onAstroNav);
-    return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      document.removeEventListener('astro:before-preparation', onAstroNav);
-    };
-  }, [stableT]);
+  // Set once a save went through, not while it runs: it can still fail, and the edits are then all there is.
+  const [saved, setSaved] = useState(false);
+  useUnsavedGuard(isDirty && !saved, t('scriptForm.unsavedConfirm'));
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  useEffect(() => { if (saved) onSavedRef.current?.(); }, [saved]);
 
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -404,6 +392,7 @@ export default function ScriptForm({
     return () => window.removeEventListener('keydown', handler);
   }, [togglePanel]);
 
+  const storedCategory = defaultValues?.category ?? '';
   const watchLanguage = watch('language');
   const watchOsTypes = watch('osTypes');
   const watchParameters = watch('parameters');
@@ -441,8 +430,8 @@ export default function ScriptForm({
   // don't need to pick; org-scope users always write to their own org and can't
   // re-scope (the backend 403s a non-partner re-scope and forces org on create).
   const { organizations } = useOrgStore();
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const isPartnerScope = jwtScope === 'partner' && !!jwtPartnerId;
+  const jwt = useJwtClaims();
+  const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
   const showAvailabilityPicker = isPartnerScope && organizations.length > 1 && !isSystemScript;
 
   const monacoLanguage = useMemo(() => {
@@ -471,6 +460,37 @@ export default function ScriptForm({
     }
   };
 
+  // #12669: a closed CollapsibleSection is `inert`, so RHF's own focus on an
+  // error inside it silently fails. Open the section, and focus only after the
+  // render that removes `inert`.
+  const [focusAfterOpen, setFocusAfterOpen] = useState<FieldPath<ScriptFormValues> | null>(null);
+  useEffect(() => {
+    if (!focusAfterOpen) return;
+    setFocus(focusAfterOpen);
+    setFocusAfterOpen(null);
+  }, [focusAfterOpen, setFocus]);
+
+  const onInvalid = useCallback((formErrors: FieldErrors<ScriptFormValues>) => {
+    // Errors arrive in schema order, which is on-screen order. When an
+    // always-visible field comes first, RHF's default focus already works.
+    const [first] = Object.keys(formErrors);
+    const openSection = ({
+      parameters: setParamsOpen,
+      timeoutSeconds: setSettingsOpen,
+      runAs: setSettingsOpen,
+      exitCodeSeverityMapping: setSeverityOpen,
+    } as Record<string, (open: boolean) => void>)[first];
+    if (!openSection) return;
+    let path = first;
+    for (let node = formErrors[first as keyof ScriptFormValues] as Record<string, unknown> | undefined; node && !('message' in node);) {
+      const [key] = Object.keys(node);
+      path += `.${key}`;
+      node = node[key] as Record<string, unknown> | undefined;
+    }
+    openSection(true);
+    setFocusAfterOpen(path as FieldPath<ScriptFormValues>);
+  }, []);
+
   // Save the form without navigating away — used by the test runner before a
   // run when the buffer is dirty, so the run always executes what's on screen.
   // Resolves false on validation or save failure. Marks the form pristine on
@@ -480,10 +500,7 @@ export default function ScriptForm({
       async values => {
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
-          await onSubmit?.(
-            { ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) },
-            { navigate: false }
-          );
+          await onSubmit?.({ ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) });
           // Baseline on the SAVED snapshot, keeping the live buffer: edits
           // typed while the PUT was in flight stay dirty (so the next run
           // re-saves them and the nav guard still protects them).
@@ -493,9 +510,12 @@ export default function ScriptForm({
           resolve(false);
         }
       },
-      () => resolve(false)
+      formErrors => {
+        onInvalid(formErrors);
+        resolve(false);
+      }
     )();
-  }), [handleSubmit, onSubmit, reset, getValues]);
+  }), [handleSubmit, onSubmit, reset, getValues, onInvalid]);
 
   const addParameter = () => {
     append({
@@ -537,12 +557,14 @@ export default function ScriptForm({
     set('fieldKey', '');
     set('builtinKey', next === 'builtin' ? SCRIPT_BUILTIN_PARAMETER_KEYS[0] : '');
     if (next === 'tenantSecret') {
-      // The secret arm is `{type:'string', required:true}` with NO defaultValue
-      // and NO options — the inputs are cleared here so switching back does not
+      // The secret arm is `{type:'string'}` with NO defaultValue and NO
+      // options — the inputs are cleared here so switching back does not
       // resurrect an abandoned value; `stripSecretParameterValueFields` is what
-      // keeps the resulting `''` out of the schema and off the wire. `required` is not reset when switching away: `true`
-      // is a legitimate value on every other arm, and clobbering it would throw
-      // away an intentional choice.
+      // keeps the resulting `''` out of the schema and off the wire. `required`
+      // starts ON (#12613: the author may clear it for an optional secret).
+      // It is not reset when switching away: `true` is a legitimate value on
+      // every other arm, and clobbering it would throw away an intentional
+      // choice.
       set('type', 'string');
       set('required', true);
       set('defaultValue', '');
@@ -573,9 +595,6 @@ export default function ScriptForm({
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
       onSubmit={handleSubmit(async values => {
-        // Allow the post-save navigation through the guard. Set BEFORE
-        // onSubmit so it's true before navigateTo dispatches the event.
-        skipGuardRef.current = true;
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
           const submitValues: ScriptSubmitValues = {
@@ -583,11 +602,11 @@ export default function ScriptForm({
             exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping),
           };
           await onSubmit?.(submitValues);
+          setSaved(true);
         } catch {
-          // Save failed — re-arm the nav guard so user doesn't lose work
-          skipGuardRef.current = false;
+          // Save failed: the page says why, and the form still asks before it is left.
         }
-      })}
+      }, onInvalid)}
       className="space-y-8 rounded-lg border bg-card p-6 shadow-xs"
     >
       {/* Availability picker — partner-scope users with >1 org. On create it
@@ -680,7 +699,8 @@ export default function ScriptForm({
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register('category')}
           >
-            {categoryOptions.map(cat => (
+            {/* A category typed in the list's bulk action is one of these too. */}
+            {(categoryOptions.includes(storedCategory) ? categoryOptions : [storedCategory, ...categoryOptions]).filter(Boolean).map(cat => (
               <option key={cat} value={cat}>
                 {cat}
               </option>
@@ -892,10 +912,11 @@ export default function ScriptForm({
             const row = watchParameters?.[index];
             const source = row ? parameterSource(row) : 'runtime';
             const isBound = source !== 'runtime';
-            // A secret parameter's type/required/default are fixed by the
-            // schema, so the inputs that would edit them are not rendered —
-            // offering a control whose every non-default value is a 400 is
-            // worse than not offering it.
+            // A secret parameter's type and default are fixed by the schema,
+            // so the inputs that would edit them are not rendered — offering a
+            // control whose every non-default value is a 400 is worse than not
+            // offering it. `required` IS editable (#12613), through its own
+            // checkbox below.
             const isSecretParam = source === 'tenantSecret';
             return (
             <div key={field.id} className="rounded-md border bg-muted/20 p-4">
@@ -987,6 +1008,39 @@ export default function ScriptForm({
                       {isBound ? t('scriptForm.fields.fallbackValue') : t('scriptForm.fields.defaultValue')}
                     </label>
                     <input placeholder={t('scriptForm.placeholders.defaultValue')} className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...register(`parameters.${index}.defaultValue`)} />
+                  </div>
+                  )}
+                  {/* #12613: an optional secret. Controlled (not `register`ed) so
+                      the box shows the same rule `stripSecretParameterValueFields`
+                      saves: a row with no stored flag is required. */}
+                  {isSecretParam && (
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor={`parameter-${index}-secret-required`}>{t('common:labels.required')}</label>
+                    <div className="flex items-center h-9">
+                      <input
+                        id={`parameter-${index}-secret-required`}
+                        type="checkbox"
+                        data-testid="script-parameter-secret-required"
+                        aria-describedby={`parameter-${index}-secret-required-help`}
+                        className="h-4 w-4 rounded border-border"
+                        checked={secretParameterRequired(row)}
+                        onChange={e => setValue(
+                          `parameters.${index}.required` as unknown as keyof ScriptFormValues,
+                          e.target.checked as never,
+                          { shouldDirty: true }
+                        )}
+                      />
+                      <span className="ml-2 text-sm">{t('common:labels.yes')}</span>
+                    </div>
+                    <p
+                      id={`parameter-${index}-secret-required-help`}
+                      data-testid="script-parameter-secret-required-help"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {t('scriptForm.parameterBinding.secretRequiredHelp', {
+                        env: scriptSecretEnvName(row?.name || 'name'),
+                      })}
+                    </p>
                   </div>
                   )}
                   {!isSecretParam && (

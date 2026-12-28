@@ -31,6 +31,7 @@
 import { createSdkMcpServer, type HookCallbackMatcher, type HookInput, type HookJSONOutput, type McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { findUnknownInputKeys, formatUnknownKeyFinding } from './aiToolUnknownKeys';
+import { WISP_PROMOTION_ROUTE_ONLY_MESSAGE } from './actionIntents/selfApprovalPolicy';
 import { captureException, captureMessage } from './sentry';
 
 type SdkServerOptions = Parameters<typeof createSdkMcpServer>[0];
@@ -65,8 +66,49 @@ function schemaMap(tools: ReadonlyArray<ToolDecl>): Map<string, z.ZodType> {
 export function createArgCheckedSdkMcpServer(options: SdkServerOptions): SdkServer {
   const server = createSdkMcpServer(options);
   // A test double of the SDK may hand back a non-object; there is nothing to key on.
-  if (server && typeof server === 'object') advertisedSchemas.set(server, schemaMap(options.tools ?? []));
+  if (server && typeof server === 'object') {
+    advertisedSchemas.set(server, schemaMap(options.tools ?? []));
+    advertisedTools.set(server, (options.tools ?? []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })));
+  }
   return server;
+}
+
+/** Server instance → the tools it advertises (name, description, input schema), in registration order. */
+const advertisedTools = new WeakMap<object, ReadonlyArray<AdvertisedTool>>();
+
+export interface AdvertisedTool {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+}
+
+/**
+ * #12421: what a server built here advertises, for the per-session tool
+ * surface fingerprint (aiToolSurfaceFingerprint.ts). Undefined for a server
+ * this module did not build.
+ */
+export function advertisedToolsOf(server: unknown): ReadonlyArray<AdvertisedTool> | undefined {
+  return server && typeof server === 'object' ? advertisedTools.get(server) : undefined;
+}
+
+/**
+ * Arguments a tool's validation schema accepts but the tool does not
+ * advertise, because only a server route may set them, with the sentence a
+ * model is given instead of the generic "unknown argument (accepted: ...)",
+ * which would invite it to retry without the key and file something else
+ * (#12956 B-1: a Wisp promotion is requested only from the trust section).
+ */
+const SERVER_ONLY_ARGUMENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  manage_ai_agents: { lane: WISP_PROMOTION_ROUTE_ONLY_MESSAGE },
+};
+
+function serverOnlyArgumentRefusal(toolName: string, input: unknown): string | null {
+  const keys = SERVER_ONLY_ARGUMENTS[toolName];
+  if (!keys || !input || typeof input !== 'object' || Array.isArray(input)) return null;
+  for (const [key, refusal] of Object.entries(keys)) {
+    if (Object.prototype.hasOwnProperty.call(input, key)) return refusal;
+  }
+  return null;
 }
 
 /** The refusal text for a call, or null when every argument is defined. */
@@ -88,11 +130,12 @@ function hooksFor(servers: Array<{ name: string; schemas: ReadonlyMap<string, z.
     // that happens to share the name is not ours to judge.
     if (input.mcp_server && input.mcp_server.source !== 'sdk') return {};
     const server = byPrefix.find((s) => input.tool_name.startsWith(s.prefix));
-    const schema = server?.schemas.get(input.tool_name.slice(server.prefix.length));
+    const toolName = server ? input.tool_name.slice(server.prefix.length) : '';
+    const schema = server?.schemas.get(toolName);
     if (!schema) return {};
     let refusal: string | null;
     try {
-      refusal = unknownToolArgsRefusal(schema, input.tool_input);
+      refusal = serverOnlyArgumentRefusal(toolName, input.tool_input) ?? unknownToolArgsRefusal(schema, input.tool_input);
     } catch (err) {
       // A throwing hook is non-blocking to the SDK: the call would run with the
       // keys stripped, the very failure this guards. Deny instead.

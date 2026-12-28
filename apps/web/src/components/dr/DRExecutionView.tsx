@@ -16,6 +16,7 @@ import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
@@ -299,13 +300,26 @@ export default function DRExecutionView({
 
   const onUnauthorized = useCallback(() => navigateTo('/login'), []);
 
+  // A fresh recovery code is a credential: the server may ask for a second
+  // factor first, and the prompt resubmits with a grant for this recovery.
+  const secondFactor = useSecondFactorStepUp();
+  const { run: runWithSecondFactor, cancel: cancelSecondFactor } = secondFactor;
+
+  // A prompt belongs to the execution it was raised for: closing the view or
+  // switching it to another execution drops an unanswered one.
+  useEffect(() => () => cancelSecondFactor(), [open, executionId, cancelSecondFactor]);
+
   const handleReissueCode = useCallback(
     async (recoveryId: string) => {
       setRecoveryBusy((current) => ({ ...current, [recoveryId]: 'reissue' }));
       try {
-        const code = await runAction<string>({
-          request: () => fetchWithAuth(`/backup/bmr/recoveries/${recoveryId}/reissue-code`, { method: 'POST' }),
+        const outcome = await runWithSecondFactor((secondFactorGrant) => runAction<string>({
+          request: () => fetchWithAuth(
+            `/backup/bmr/recoveries/${recoveryId}/reissue-code`,
+            secondFactorGrant ? { method: 'POST', body: JSON.stringify({ secondFactorGrant }) } : { method: 'POST' },
+          ),
           errorFallback: t('dRExecutionView.reissueCodeFailed'),
+          suppressErrorToast: suppressSecondFactorStepUpToast,
           parseSuccess: (data) => {
             const body = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
             const value = body?.code ?? (body?.data as Record<string, unknown> | undefined)?.code;
@@ -313,7 +327,9 @@ export default function DRExecutionView({
             return value;
           },
           onUnauthorized,
-        });
+        }));
+        if (!outcome.confirmed) return;
+        const code = outcome.value;
         setRevealedCodes((current) => ({ ...current, [recoveryId]: code }));
         setCopiedRecoveryId(null);
       } catch (err) {
@@ -327,7 +343,7 @@ export default function DRExecutionView({
         });
       }
     },
-    [onUnauthorized, t]
+    [onUnauthorized, runWithSecondFactor, t]
   );
 
   const handleCancelRecovery = useCallback(
@@ -410,6 +426,7 @@ export default function DRExecutionView({
               {error}
             </div>
           )}
+          {secondFactor.prompt}
           {haltReason ? (
             <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
               {haltReason}

@@ -189,6 +189,11 @@ export const alerts = pgTable('alerts', {
   activeCriticalIdx: index('idx_alerts_active_critical')
     .on(table.deviceId)
     .where(sql`status = 'active' AND severity = 'critical'`),
+  // Backs the device list's Critical filter, which also counts acknowledged
+  // alerts (services/deviceListQuery/listFields.ts; built CONCURRENTLY).
+  openCriticalIdx: index('idx_alerts_open_critical')
+    .on(table.deviceId)
+    .where(sql`status IN ('active', 'acknowledged') AND severity = 'critical'`),
   // Backs the suppression-expiry reaper's due-rows scan
   // (apps/api/src/jobs/suppressionExpiryReaper.ts).
   suppressedExpiryIdx: index('idx_alerts_suppressed_expiry')

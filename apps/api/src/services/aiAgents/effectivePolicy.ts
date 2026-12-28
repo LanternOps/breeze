@@ -30,6 +30,8 @@ import {
 import { aiAgents, type AiAgentRow } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import type { AuthContext } from '../../middleware/auth';
+import { wispServiceNamesMatch } from '../wisp/serviceNameMatch';
+import type { WispNameRule } from '../wisp/serviceNames';
 import { intersectToolRefs } from './toolAllowlist';
 
 type PolicyRowFields = Pick<
@@ -82,6 +84,58 @@ const intersectOptional = (a?: string[], b?: string[]): string[] | undefined =>
 // NOT here — it is a budget, and max-merging it would let an org WIDEN how
 // many machines a sweep may touch unattended, a real safety inversion.
 const MAX_MERGED_LIMIT_KEYS: ReadonlySet<keyof AiAgentLimits> = new Set(['promoteThreshold', 'sweepPromoteThreshold']);
+
+type ActAssets = AiAgentPolicy['actAssets'];
+
+/**
+ * Wisp autonomy ladder W03b (#12956, wave map C6): the two Wisp acting fields.
+ *
+ * - `wispActAllowed`: partner AND org, each `=== true`. Both layers must opt
+ *   in; this is NOT the org-row-only rule of `anomalyEnabled` /
+ *   `ticketAutonomousWrites`, and a partner value alone never enables an org.
+ * - `wispRestartServiceNames`: the PARTNER's entries that match some org
+ *   entry under a service-name rule (`wispServiceNamesMatch`, once per side),
+ *   kept in the partner's spelling; empty when either list is absent. The
+ *   rule is the TARGET DEVICE's when the caller knows it (C6:
+ *   `wispServiceNameRule(os_type)`): Windows case-insensitive, Linux one
+ *   `.service` removed then exact, macOS exact. Because each rule is an
+ *   equivalence on names, a service matches an entry of this list exactly
+ *   when it matches an entry of the partner list AND an entry of the org list
+ *   under that rule, so the eligibility function (C11 term 6) asks this list
+ *   and nothing else. With no device (a display or a stored snapshot) the
+ *   rule is `exact`: the names both layers spell the same after trim, which
+ *   every device rule also lists; a device's own rule may add aliases (case on
+ *   Windows, `nginx` / `nginx.service` on Linux).
+ *
+ * Both are independent of `mode` and `supervisedActionKeys`. With no org row
+ * (`org === null`) nothing was opted into: false and []. Absent on both
+ * sides stays absent (a row written before W03b), which every reader treats
+ * as off / empty, so a partner-only agent's actAssets stays a passthrough.
+ */
+function mergeWispActFields(
+  partner: ActAssets,
+  org: ActAssets | null,
+  rule: WispNameRule,
+): Pick<ActAssets, 'wispActAllowed' | 'wispRestartServiceNames'> {
+  const out: Pick<ActAssets, 'wispActAllowed' | 'wispRestartServiceNames'> = {};
+  if (partner.wispActAllowed !== undefined || org?.wispActAllowed !== undefined) {
+    out.wispActAllowed = partner.wispActAllowed === true && org?.wispActAllowed === true;
+  }
+  if (partner.wispRestartServiceNames !== undefined || org?.wispRestartServiceNames !== undefined) {
+    const orgNames = org?.wispRestartServiceNames ?? [];
+    out.wispRestartServiceNames = (partner.wispRestartServiceNames ?? [])
+      .filter((name) => orgNames.some((orgName) => wispServiceNamesMatch(name, orgName, rule)));
+  }
+  return out;
+}
+
+export interface MergeAgentPoliciesOptions {
+  /**
+   * W03b (C6): the target device's service-name rule, for the effective
+   * `wispRestartServiceNames`. Absent: `exact` (see mergeWispActFields).
+   */
+  wispServiceNameRule?: WispNameRule;
+}
 
 function mergeLimits(partnerLimits: AiAgentLimits, orgLimits: AiAgentLimits): AiAgentLimits {
   const partner = partnerLimits as unknown as Record<keyof AiAgentLimits, number | boolean>;
@@ -146,8 +200,10 @@ function partnerProvenance(): AiAgentPolicyProvenance {
 export function mergeAgentPolicies(
   partner: AiAgentPolicy,
   org: AiAgentPolicy | null,
+  opts: MergeAgentPoliciesOptions = {},
 ): { effective: AiAgentPolicy; provenance: AiAgentPolicyProvenance } {
   const provenance = partnerProvenance();
+  const wispRule: WispNameRule = opts.wispServiceNameRule ?? 'exact';
   if (!org) {
     return {
       // Wave 6 PR 4 follow-up (#3828) — `anomalyEnabled` is the one field on
@@ -170,6 +226,9 @@ export function mergeAgentPolicies(
       // must never blanket-enable unattended ticket writes for every org
       // under it. See AiAgentTriggers.ticketAutonomousWrites's docstring.
       //
+      // W03/W07 (#4176, W00 C7) — `ticketWorkRuns` and `ticketReplyMode`
+      // join it: with no org row the stage is off and replies are `draft`.
+      //
       // C3 (P2-5, release-blocking) — `actAssets.supervisedActionKeys` joins
       // that list: it resolves to `[]` here, not the partner's own list.
       // Partner `supervisedActionKeys` is a CEILING (what an org MAY be
@@ -189,11 +248,22 @@ export function mergeAgentPolicies(
       // (policyDecide.ts), so `undefined` and `[]` are equivalent at every
       // consumer. Leaving it untouched here keeps this fast path a true
       // passthrough for every other partner-only agent, unchanged by C3.
+      //
+      // W03b (#12956, C6) — `wispActAllowed` and `wispRestartServiceNames`
+      // join the list on the same terms: with no org row nothing was opted
+      // into, so a partner `true` / list resolves to `false` / `[]`, never
+      // inherited (mergeWispActFields). Absent on the partner stays absent.
       effective: {
         ...partner,
-        triggers: { ...partner.triggers, anomalyEnabled: undefined, ticketAutonomousWrites: undefined },
+        triggers: { ...partner.triggers, anomalyEnabled: undefined, ticketAutonomousWrites: undefined, ticketWorkRuns: undefined, ticketReplyMode: undefined },
         actAssets: partner.actAssets.supervisedActionKeys !== undefined
-          ? { ...partner.actAssets, supervisedActionKeys: [] }
+          || partner.actAssets.wispActAllowed !== undefined
+          || partner.actAssets.wispRestartServiceNames !== undefined
+          ? {
+              ...partner.actAssets,
+              ...(partner.actAssets.supervisedActionKeys !== undefined ? { supervisedActionKeys: [] } : {}),
+              ...mergeWispActFields(partner.actAssets, null, wispRule),
+            }
           : partner.actAssets,
       },
       provenance,
@@ -284,6 +354,13 @@ export function mergeAgentPolicies(
       // either direction. See AiAgentTriggers.ticketAutonomousWrites's
       // docstring (packages/shared) for the full rationale.
       ticketAutonomousWrites: org.triggers.ticketAutonomousWrites === true ? true : undefined,
+      // W03 (#4176, W00 C7) — the ticket work-run stage gate, same org-row-only
+      // rule. See AiAgentTriggers.ticketWorkRuns's docstring.
+      ticketWorkRuns: org.triggers.ticketWorkRuns === true ? true : undefined,
+      // W07 (#4176, W00 C7) — the reply mode, same org-row-only rule: only the
+      // org's own `review` turns it on; absent reads as `draft`. See
+      // AiAgentTriggers.ticketReplyMode's docstring.
+      ticketReplyMode: org.triggers.ticketReplyMode === 'review' ? 'review' : undefined,
     }, 'merged'),
     recipients: pick('recipients', {
       userIds: union(partner.recipients.userIds, org.recipients.userIds),
@@ -311,6 +388,8 @@ export function mergeAgentPolicies(
         partner.actAssets.supervisedActionKeys ?? [],
         org.actAssets.supervisedActionKeys ?? [],
       ),
+      // W03b (#12956, C6): partner AND org; see mergeWispActFields.
+      ...mergeWispActFields(partner.actAssets, org.actAssets, wispRule),
     }, 'merged'),
     instructions: pick(
       'instructions',

@@ -20,6 +20,7 @@ import { Spinner } from '../../components/Spinner';
 import { reportInternalError } from '../../lib/errorReporting';
 import { osLabel } from '../../lib/osLabel';
 import { relativeTime } from '../../lib/relativeTime';
+import { StartChatSheet } from './StartChatSheet';
 import { formatCountLabel, formatDetailValue, formatIpValue, formatOsVersionValue } from './deviceDetailFields';
 
 interface Props {
@@ -491,6 +492,7 @@ export function DeviceDetailScreen({ route }: Props) {
           />
         )}
       </View>
+      <StartChatSheet key={device.id} deviceId={device.id} hostname={device.hostname || device.name} offline={offline} />
     </ScrollView>
   );
 }

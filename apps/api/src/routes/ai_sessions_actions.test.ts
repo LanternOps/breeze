@@ -129,10 +129,13 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   isIntentBackedExecution: vi.fn(),
   getDecidedExecutionOutcome: vi.fn(),
   searchSessions: vi.fn(),
+}));
+
+vi.mock('../services/approvals/chatToolApproval', () => ({
+  decideChatToolExecution: vi.fn(),
 }));
 
 vi.mock('../services/aiCostTracker', () => ({
@@ -192,16 +195,16 @@ import {
   listSessions,
   closeSession,
   getSessionMessages,
-  handleApproval,
   isIntentBackedExecution,
   getDecidedExecutionOutcome,
   searchSessions,
 } from '../services/aiAgent';
+import { decideChatToolExecution } from '../services/approvals/chatToolApproval';
 import { getUsageSummary, updateBudget, getSessionHistory } from '../services/aiCostTracker';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } from '../services/aiAgentSdk';
 import { reserveAiBudget, releaseUnusedAiBudgetReservation } from '../services/aiBudgetReservations';
-import { withAuthDbAccessContext } from '../middleware/auth';
+import { authMiddleware, withAuthDbAccessContext } from '../middleware/auth';
 
 const ORG_ID = 'org-111';
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
@@ -698,7 +701,7 @@ describe('AI routes', () => {
 
     it('approves a tool execution', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(true);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'decided' });
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
         method: 'POST',
@@ -709,12 +712,12 @@ describe('AI routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.approved).toBe(true);
-      expect(handleApproval).toHaveBeenCalledWith(EXEC_ID, true, expect.any(Object), SESSION_ID);
+      expect(decideChatToolExecution).toHaveBeenCalledWith({ executionId: EXEC_ID, approved: true, auth: expect.any(Object), sessionId: SESSION_ID });
     });
 
     it('rejects a tool execution', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(true);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'decided' });
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
         method: 'POST',
@@ -725,7 +728,7 @@ describe('AI routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.approved).toBe(false);
-      expect(handleApproval).toHaveBeenCalledWith(EXEC_ID, false, expect.any(Object), SESSION_ID);
+      expect(decideChatToolExecution).toHaveBeenCalledWith({ executionId: EXEC_ID, approved: false, auth: expect.any(Object), sessionId: SESSION_ID });
     });
 
     it('returns 404 when session not found', async () => {
@@ -740,9 +743,31 @@ describe('AI routes', () => {
       expect(res.status).toBe(404);
     });
 
+    // An approve refused by the approval-security policy returns the decide
+    // core's own status and body (what POST /approvals/:id/approve answers),
+    // with the approval request id the card links to. No success, no audit.
+    it('returns the decide core refusal unchanged when the approval policy refuses the approve', async () => {
+      vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({
+        outcome: 'refused',
+        httpStatus: 403,
+        body: { error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-1' },
+      });
+
+      const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ approved: true }),
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-1' });
+      expect(isIntentBackedExecution).not.toHaveBeenCalled();
+    });
+
     it('returns 404 when execution not found', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(false);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'not_decidable' });
       vi.mocked(isIntentBackedExecution).mockResolvedValueOnce(false);
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
@@ -755,13 +780,13 @@ describe('AI routes', () => {
     });
 
     // CRITICAL-3 (whole-branch review): the web chat "Approve" button must
-    // never report success for a Tier-3 intent-backed execution — handleApproval
-    // refuses to flip it (four-eyes model), and the route must turn that
+    // never report success for a Tier-3 intent-backed execution — the chat
+    // decision refuses to flip it (four-eyes model), and the route must turn that
     // refusal into an honest "pending" response, not silently claim success
     // nor collapse it into the generic "not found" 404.
     it('never reports success for an intent-backed execution — returns an honest pending response', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(false);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'not_decidable' });
       vi.mocked(isIntentBackedExecution).mockResolvedValueOnce(true);
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
@@ -785,7 +810,7 @@ describe('AI routes', () => {
       'returns 409 approval_already_decided with outcome %s for an execution of this session that is no longer pending',
       async (outcome) => {
         vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-        vi.mocked(handleApproval).mockResolvedValueOnce(false);
+        vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'not_decidable' });
         vi.mocked(isIntentBackedExecution).mockResolvedValueOnce(false);
         vi.mocked(getDecidedExecutionOutcome).mockResolvedValueOnce(outcome);
 
@@ -804,4 +829,47 @@ describe('AI routes', () => {
     );
   });
 
+});
+
+describe('AI session routes on an API process that is not the AI slot (#13656 W4d)', () => {
+  let app: Hono;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+    app = new Hono();
+    app.route('/ai', aiRoutes);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['POST', '/ai/sessions'], ['GET', '/ai/sessions'], ['POST', `/ai/sessions/${SESSION_ID}/messages`],
+    ['POST', `/ai/sessions/${SESSION_ID}/interrupt`], ['POST', `/ai/sessions/${SESSION_ID}/pause`],
+    ['POST', `/ai/sessions/${SESSION_ID}/approve-plan`], ['POST', `/ai/sessions/${SESSION_ID}/abort-plan`],
+    ['GET', `/ai/sessions/${SESSION_ID}/stream`],
+    ['POST', `/ai/sessions/${SESSION_ID}/approve/22222222-2222-4222-8222-222222222222`],
+    ['POST', `/ai/sessions/${SESSION_ID}/continue`], ['GET', '/ai/sessions/search'],
+    ['DELETE', `/ai/sessions/${SESSION_ID}`], ['PATCH', `/ai/sessions/${SESSION_ID}`],
+  ])('%s %s is refused after authentication, before the route', async (method, path) => {
+    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' }, ...(method === 'POST' || method === 'PATCH' ? { body: '{}' } : {}) });
+    expect({ status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
+      .toEqual({ status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });
+    expect(authMiddleware).toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
+    expect(streamingSessionManager.interrupt).not.toHaveBeenCalled();
+  });
+
+  it('an unauthenticated caller gets the authentication answer of main', async () => {
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any) => c.json({ error: 'Unauthorized' }, 401));
+    const res = await app.request(`/ai/sessions/${SESSION_ID}/interrupt`, { method: 'POST' });
+    expect(res.status).toBe(401);
+  });
+
+  it('the AI slot serves them', async () => {
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-1');
+    vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
+    vi.mocked(streamingSessionManager.interrupt).mockResolvedValueOnce({ interrupted: true });
+    const res = await app.request(`/ai/sessions/${SESSION_ID}/interrupt`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+  });
 });

@@ -5,10 +5,12 @@ import '@/lib/i18n';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFlowsGate, useToolSourcesGate } from '../../stores/featuresStore';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { useWispEnabled } from '../../lib/wispVisibility';
 import { isNavGateVisible } from '../../lib/navGates';
+import { usePreviewFeatures } from '../../lib/featureMaturity';
+import MaturityBadge from '../shared/MaturityBadge';
 import { SETTINGS_CATALOG, SETTINGS_GROUPS, type SettingsGroup } from '../../lib/settingsCatalog';
 import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
 
@@ -23,11 +25,14 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
   const { t } = useTranslation(['common', 'pages', 'settings']);
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const permissions = useAuthStore((s) => s.user?.permissions);
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const autopayEnabled = useAutopayEnabled();
   const wispEnabled = useWispEnabled();
   const { enabled: toolSourcesEnabled } = useToolSourcesGate();
   const { enabled: flowsEnabled } = useFlowsGate();
+  // Hidden features the server previews (/config, loaded by the gates above).
+  const previewFeatures = usePreviewFeatures();
   const extensionNav = useExtensionNavigation();
   // An extension is loaded when its registry entry contributes navigation; the
   // hook only yields hrefs it validated as `/extensions/<name>/...`.
@@ -35,20 +40,24 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
     () => [...new Set(extensionNav.map((link) => link.href.split('/')[2]).filter(Boolean))],
     [extensionNav],
   );
+  const jwt = useJwtClaims();
+  const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const [query, setQuery] = useState('');
 
   const entries = useMemo(() => {
     const ctx = {
       isPlatformAdmin,
       permissions,
-      getScope: () => getJwtClaims().scope,
+      getScope: () => scope,
       autopayEnabled,
       toolSourcesEnabled,
       flowsEnabled,
       aiForOfficeEnabled: false,
       wispEnabled,
       serviceManagementMode,
+      canManagePartnerWide,
       loadedExtensions,
+      previewFeatures,
     };
     const q = query.trim().toLowerCase();
     return SETTINGS_CATALOG.filter((e) => !e.sidebarOnly && (!group || e.group === group) && isNavGateVisible(e, ctx))
@@ -58,7 +67,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
         description: e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : '',
       }))
       .filter((e) => !q || `${e.title} ${e.description}`.toLowerCase().includes(q));
-  }, [isPlatformAdmin, permissions, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, group, query, t]);
+  }, [isPlatformAdmin, permissions, canManagePartnerWide, scope, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, previewFeatures, group, query, t]);
 
   return (
     <div className="space-y-6" data-testid="settings-catalog">
@@ -103,7 +112,10 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
                   >
                     <Icon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="space-y-1">
-                      <span className="block font-medium">{e.title}</span>
+                      <span className="flex items-center gap-2 font-medium">
+                        <span>{e.title}</span>
+                        {e.feature && <MaturityBadge feature={e.feature} variant="tag" />}
+                      </span>
                       {e.description && (
                         <span className="block text-sm text-muted-foreground">{e.description}</span>
                       )}

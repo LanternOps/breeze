@@ -52,6 +52,7 @@ const BLOCK = '00000000-0000-4000-8000-000000000e01';
 const OTHER_SESSION = '00000000-0000-4000-8000-000000000a99';
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: GRANT,
   revisionId: REVISION,
   partnerId: PARTNER,

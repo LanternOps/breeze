@@ -33,6 +33,9 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // The server refused the link itself (used, expired, superseded or not
+  // issued by it): offer a new link instead of the password form.
+  const [linkInvalid, setLinkInvalid] = useState(false);
 
   const {
     register,
@@ -50,6 +53,8 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
 
     if (result.success) {
       setSuccess(true);
+    } else if (result.linkInvalid) {
+      setLinkInvalid(true);
     } else {
       setError(result.error || 'We couldn\'t reset your password. The link may have expired. Request a new one.');
     }
@@ -77,11 +82,13 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
     );
   }
 
-  if (!token) {
+  if (!token || linkInvalid) {
     return (
       <div className="space-y-6">
-        <div className="border-y border-border/70 py-12 text-center">
-          <h3 className="font-display text-lg font-semibold text-foreground">This link has expired</h3>
+        <div role={linkInvalid ? 'alert' : undefined} className="border-y border-border/70 py-12 text-center">
+          <h3 className="font-display text-lg font-semibold text-foreground">
+            {linkInvalid ? "This link doesn't work" : 'This link has expired'}
+          </h3>
           <p className="mx-auto mt-1 max-w-[38ch] text-sm text-muted-foreground">
             Reset links only work once. Request a fresh one and you'll be in
             within a minute.

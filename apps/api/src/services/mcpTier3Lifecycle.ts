@@ -29,6 +29,8 @@ import {
   type McpReleaseCorrelation,
   type McpRequestCorrelation,
 } from './mcpRequestCorrelation';
+import { resolveAiRecordOwner, type AiRecordOwner } from './aiRecordOwner';
+import { intentNamesItsOrg } from './actionIntents/intentTargetRelease';
 import type { McpApiKeyContext } from './mcpPrincipalAuth';
 import { summarizeToolInputForAudit } from './aiToolAuditInput';
 
@@ -91,13 +93,33 @@ export function buildMcpReleaseCorrelation(intent: {
   };
 }
 
+/**
+ * Whose trail an MCP tool call is recorded in. Resolve it BEFORE the call runs: a delete
+ * takes the row that says whose it was. The ledger keeps the execution org, which its
+ * tables require; that org is not proof of a target (`routes/mcpExecutionOrg.ts`). Only an
+ * external tool's call is recorded in it (`provenOrgId`): it has no target of ours to read.
+ */
+export function mcpToolRecordOwner(input: {
+  principal: Pick<McpLifecyclePrincipal, 'orgId'> | undefined;
+  auth: AuthContext;
+  toolName: string;
+  toolInput: Record<string, unknown>;
+  provenOrgId?: string | null;
+  deviceOrgId?: string | null;
+}): Promise<AiRecordOwner> | AiRecordOwner {
+  if (input.principal?.orgId) return { orgId: input.principal.orgId };
+  const { auth, toolName, toolInput, provenOrgId, deviceOrgId } = input;
+  return resolveAiRecordOwner({ auth, toolName, input: toolInput, provenOrgId, deviceOrgId });
+}
+
 export function writeMcpToolAuditEvent(
   audit: McpAuditSink | null,
   event: {
     principal?: McpLifecyclePrincipal;
     auth: AuthContext;
     correlation: McpLifecycleCorrelation;
-    orgId?: string | null;
+    /** Whose trail this row belongs to (`mcpToolRecordOwner`). */
+    owner: AiRecordOwner;
     toolName: string;
     /** Deprecated alias the client sent, when it differed from `toolName`. */
     requestedToolName?: string;
@@ -109,21 +131,21 @@ export function writeMcpToolAuditEvent(
     error?: unknown;
     /** See Tier3LifecycleContext.approvalBypassPrincipal. */
     approvalBypassPrincipal?: string | null;
+    /** See Tier3LifecycleContext.unattendedProposal. */
+    unattendedProposal?: { riskTier: string; ceiling: string } | null;
   },
 ): void {
   if (!audit || !event.principal) return;
   const principal = event.principal;
 
   const error = event.error instanceof Error ? event.error : undefined;
-  // event.orgId is the authoritative execution org (resolveMcpExecutionContext).
-  // NEVER fall back to a raw client-supplied toolInput.orgId here — doing so
-  // would let a partner-scoped caller forge cross-tenant audit_logs attribution
-  // (audit rows are written under the RLS-bypassed system context).
-  const orgId = event.orgId ?? principal.orgId ?? event.auth.orgId ?? null;
+  // NEVER take a raw client-supplied toolInput.orgId here: audit rows are written
+  // under the RLS-bypassed system context, and `event.owner` has checked access.
+  const { orgId } = event.owner;
   // #6268: per-tool input summary (ioc_hunt IOC values never reach audit_logs).
   const auditInput = summarizeToolInputForAudit(event.toolName, event.toolInput);
   audit({
-    orgId,
+    ...event.owner,
     actorType: 'api_key',
     actorId: principal.id,
     action: `mcp.tool.${event.toolName}`.slice(0, 100),
@@ -139,12 +161,15 @@ export function writeMcpToolAuditEvent(
       ...(event.approvalBypassPrincipal
         ? { approvalBypass: 'unattended_principal', approvalBypassPrincipal: event.approvalBypassPrincipal }
         : {}),
+      ...(event.unattendedProposal
+        ? { proposalRiskTier: event.unattendedProposal.riskTier, mcpUnattendedCeiling: event.unattendedProposal.ceiling }
+        : {}),
       oauthGrantId: principal.oauthGrantId ?? null,
       ...(principal.partnerServicePrincipalId
         ? { principalType: 'partner_service_principal', partnerServicePrincipalId: principal.partnerServicePrincipalId }
         : {}),
       partnerId: event.auth.partnerId ?? principal.partnerId ?? null,
-      orgId: orgId ?? null,
+      orgId,
       toolName: event.toolName,
       ...(event.requestedToolName && event.requestedToolName !== event.toolName
         ? { requestedToolName: event.requestedToolName, deprecatedToolAlias: true }
@@ -172,8 +197,10 @@ export interface McpTier3LifecycleContext {
   correlation: McpLifecycleCorrelation;
   /** Set on release: written to ai_tool_executions.intent_id. */
   intentId?: string;
-  /** Authoritative execution org (resolveMcpExecutionContext / bootstrap default). */
+  /** Execution org for the ledger (resolveMcpExecutionContext / bootstrap default). */
   orgId: string | null;
+  /** The org of the call's devices, when resolving the execution org looked them up. */
+  deviceOrgId?: string | null;
   toolName: string;
   /**
    * The name the CLIENT actually sent, when it was a deprecated alias that
@@ -190,6 +217,11 @@ export interface McpTier3LifecycleContext {
    * MCP_UNATTENDED_TIER3_PRINCIPALS: the principal ref that matched.
    */
   approvalBypassPrincipal?: string | null;
+  /**
+   * Set only for an unattended proposal run: the proposal's reviewed risk
+   * tier and the partner's MCP ceiling in force when the run was admitted.
+   */
+  unattendedProposal?: { riskTier: string; ceiling: string } | null;
 }
 
 export interface McpTier3ExecutionOutcome<R> {
@@ -275,6 +307,7 @@ export async function runMcpTier3Lifecycle<R>(
     if (!ledgerHandle) return responses.ledgerUnavailable();
   }
 
+  const owner = ctx.audit && ctx.principal ? await mcpToolRecordOwner(ctx) : null;
   const startedAt = Date.now();
   let outcome: McpTier3ExecutionOutcome<R>;
   try {
@@ -290,11 +323,12 @@ export async function runMcpTier3Lifecycle<R>(
       ledgerHandle,
       { status: 'failure', error: err, response: failureResponse },
       Date.now() - startedAt,
+      owner,
     );
     return failureResponse;
   }
 
-  await finalizeTier3ToolLifecycle(ctx, ledgerHandle, outcome, Date.now() - startedAt);
+  await finalizeTier3ToolLifecycle(ctx, ledgerHandle, outcome, Date.now() - startedAt, owner);
   return outcome.response;
 }
 
@@ -303,6 +337,7 @@ async function finalizeTier3ToolLifecycle<R>(
   ledgerHandle: McpToolExecutionLedgerHandle | null,
   outcome: McpTier3ExecutionOutcome<R>,
   durationMs: number,
+  owner: AiRecordOwner | null,
 ): Promise<void> {
   if (ledgerHandle) {
     await completeMcpToolExecutionLedger({
@@ -317,16 +352,18 @@ async function finalizeTier3ToolLifecycle<R>(
       captureException(err);
     });
   }
+  if (!owner) return;
   writeMcpToolAuditEvent(ctx.audit, {
     principal: ctx.principal,
     auth: ctx.auth,
     correlation: ctx.correlation,
-    orgId: ctx.orgId,
+    owner,
     toolName: ctx.toolName,
     requestedToolName: ctx.requestedToolName,
     tier: ctx.tier,
     toolInput: ctx.toolInput,
     approvalBypassPrincipal: ctx.approvalBypassPrincipal ?? null,
+    unattendedProposal: ctx.unattendedProposal ?? null,
     durationMs,
     status: outcome.status,
     result: outcome.status === 'success' ? outcome.ledgerResult : undefined,
@@ -385,6 +422,9 @@ export async function beginMcpReleaseLifecycle(
   };
   const handle = await beginTier3Ledger(ctx);
   if (!handle) return null;
+  // The intent's org only when its target is there: an intent whose target named none sits in
+  // the connection's default org.
+  const owner = await mcpToolRecordOwner({ ...ctx, provenOrgId: (await intentNamesItsOrg(intent)) ? intent.orgId : null });
   const startedAt = Date.now();
   let finished = false;
   return {
@@ -393,7 +433,7 @@ export async function beginMcpReleaseLifecycle(
       if (finished) return;
       finished = true;
       try {
-        await finalizeTier3ToolLifecycle(ctx, handle, { ...outcome, response: undefined }, Date.now() - startedAt);
+        await finalizeTier3ToolLifecycle(ctx, handle, { ...outcome, response: undefined }, Date.now() - startedAt, owner);
       } catch (err) {
         console.error('[MCP] Failed to finalize release lifecycle for intent', intent.id, err);
       }
@@ -429,6 +469,9 @@ export async function writeMcpIntentOutcomeAudit(
       .limit(1)));
     if (existing.length > 0) return;
     const grantId = intent.originPrincipalKind === 'oauth_grant' ? intent.originPrincipalId : null;
+    // The row stays with the intent, whose org may only be the connection's default: the
+    // arguments go on it only when they are about that org.
+    const aboutItsOrg = await intentNamesItsOrg(intent);
     systemAuditSink({
       orgId: intent.orgId,
       actorType: 'api_key',
@@ -446,7 +489,7 @@ export async function writeMcpIntentOutcomeAudit(
         orgId: intent.orgId,
         toolName: intent.actionName,
         tier: Math.max(3, intent.riskTier ?? 3),
-        target: summarizePayload(intent.arguments ?? {}, { maxStringLength: 512 }),
+        ...(aboutItsOrg ? { target: summarizePayload(intent.arguments ?? {}, { maxStringLength: 512 }) } : {}),
         correlation: {
           kind: 'intent_outcome',
           intentId: intent.id,

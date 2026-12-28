@@ -51,6 +51,7 @@ vi.mock('../../services/s3Storage', async (importOriginal) => ({
 
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { addTicketComment, moveTicketOrg } from '../../services/ticketService';
+import { deleteTicketAttachmentRow } from '../../services/ticketAttachmentRowDelete';
 import { openBytes, putBytes, selectBackend } from '../../services/ticketAttachmentStorage';
 import { reapPendingAttachments } from '../../jobs/ticketAttachmentReaper';
 import { ticketRoutes as portalTicketRoutes } from '../../routes/portal/tickets';
@@ -298,8 +299,8 @@ describe('portal attachment read path (REAL route, real Postgres)', () => {
   async function seedPortalUser(orgId: string): Promise<string> {
     const id = crypto.randomUUID();
     await getTestDb().execute(sql`
-      INSERT INTO portal_users (id, org_id, email, name)
-      VALUES (${id}::uuid, ${orgId}::uuid, ${`portal-${uid()}@example.test`}, 'Portal User')
+      INSERT INTO portal_users (id, org_id, email, name, browser_access)
+      VALUES (${id}::uuid, ${orgId}::uuid, ${`portal-${uid()}@example.test`}, 'Portal User', 'granted')
     `);
     return id;
   }
@@ -375,6 +376,52 @@ describe('portal attachment read path (REAL route, real Postgres)', () => {
 });
 
 describe('ticket_attachments org re-stamp on move', () => {
+  it('the attachment row delete reports its outcome: deleted in reach, out of reach once the ticket moved to another org', async () => {
+    const f = await seed();
+    const adminDb = getTestDb();
+    const rowExists = async (id: string) =>
+      (await adminDb.select({ id: ticketAttachments.id }).from(ticketAttachments).where(eq(ticketAttachments.id, id))).length === 1;
+
+    // Honest path: an org-A caller deletes an org-A attachment.
+    const kept = await seedAttachment({ orgId: f.orgA, ticketId: f.ticketA, uploadedBy: f.userId });
+    expect(await withDbAccessContext(orgContext(f.orgA, f.userId), () => deleteTicketAttachmentRow(f.ticketA, kept))).toBe('deleted');
+    expect(await rowExists(kept)).toBe(false);
+
+    // The ticket (and its attachment) moves to org B after the org-A caller's
+    // access check: the locked delete matches no row and says so.
+    const moved = await seedAttachment({ orgId: f.orgA, ticketId: f.ticketA, uploadedBy: f.userId });
+    await withSystemDbAccessContext(() => moveTicketOrg(f.ticketA, f.orgB, { kind: 'user' as const, userId: f.userId }));
+    expect(await withDbAccessContext(orgContext(f.orgA, f.userId), () => deleteTicketAttachmentRow(f.ticketA, moved))).toBe('out_of_reach');
+    expect(await rowExists(moved)).toBe(true);
+  });
+
+  it('a second delete of the same attachment that waited on the ticket lock while the first committed reports it already deleted', async () => {
+    const f = await seed();
+    const adminDb = getTestDb() as any;
+    const att = await seedAttachment({ orgId: f.orgA, ticketId: f.ticketA, uploadedBy: f.userId });
+
+    // Interleaving: the first delete holds the ticket lock and removes the
+    // row; the second (already past its access check) waits on the lock, then
+    // runs after the first commits.
+    let second: Promise<string> | undefined;
+    await adminDb.transaction(async (tx: any) => {
+      await tx.execute(sql`SELECT id FROM tickets WHERE id = ${f.ticketA} FOR UPDATE`);
+      second = withDbAccessContext(orgContext(f.orgA, f.userId), () => deleteTicketAttachmentRow(f.ticketA, att));
+      const deadline = Date.now() + 15_000;
+      for (;;) {
+        const waiting = await adminDb.execute(sql`
+          SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%from "tickets"%for update%'
+        `);
+        if (waiting.length > 0) break;
+        if (Date.now() > deadline) throw new Error('the second delete never waited on the ticket lock');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await tx.execute(sql`DELETE FROM ticket_attachments WHERE id = ${att}`);
+    });
+
+    expect(await second!).toBe('already_deleted');
+  });
+
   it('moveTicketOrg re-stamps org_id on the attachment row', async () => {
     const f = await seed();
     const att = await seedAttachment({ orgId: f.orgA, ticketId: f.ticketA, uploadedBy: f.userId });

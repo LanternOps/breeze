@@ -39,3 +39,6 @@ tauri-plugin-single-instance = "2"
 # (src/linux_webrtc.rs). Same crate and feature level wry already builds.
 [target."cfg(target_os = \"linux\")".dependencies]
 webkit2gtk = { version = "2", features = ["v2_38"] }
+# The first-connection question (src/first_use_prompt.rs). The same gtk
+# webkit2gtk and tao already build.
+gtk = "0.18"

@@ -179,7 +179,7 @@ function stepFocus(state: ApprovalsState, step: 1 | -1): void {
  * clear by any means (the classic "approved it in the browser, phone still
  * nags me" report).
  */
-const TERMINAL_DECISION_ERRORS = new Set(['ALREADY_DECIDED', 'EXPIRED']);
+const TERMINAL_DECISION_ERRORS = new Set(['ALREADY_DECIDED', 'EXPIRED', 'TARGET_REMOVED']);
 
 const slice = createSlice({
   name: 'approvals',

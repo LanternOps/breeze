@@ -3,16 +3,27 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import UserList, { type User } from './UserList';
 import UserInviteForm, { type RoleOption } from './UserInviteForm';
+import { showInviteDelivery, type InviteDelivery } from './inviteDelivery';
+import { toUserRow } from './userRow';
+import MoveUserToOrgDialog from './MoveUserToOrgDialog';
+import { useCanMoveToOrg } from './moveToOrg';
 import OrgAccessFields, { type OrgAccessLevel } from './OrgAccessFields';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { useJwtClaims } from '../../lib/authScope';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import AccessDenied from '../shared/AccessDenied';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
+import { useDiscardGuard } from './useDiscardGuard';
 
-type ModalMode = 'closed' | 'invite' | 'edit' | 'remove' | 'resetMfa';
+type ModalMode = 'closed' | 'invite' | 'edit' | 'remove' | 'resetMfa' | 'move';
 
 /**
  * #10111 — the user id in `#<userId>`. Wisp links a user as
@@ -46,8 +57,21 @@ export default function UsersPage() {
     jwt.status === 'resolved' && jwt.claims.scope === 'organization'
       ? '/settings/organization#security'
       : '/settings/partner#security';
+  // GET /users lists by the session's scope, never by the selected customer.
+  const listOwner =
+    jwt.status === 'resolved' && (jwt.claims.scope === 'partner' || jwt.claims.scope === 'organization')
+      ? jwt.claims.scope
+      : undefined;
   const currentUser = useAuthStore((s) => s.user);
   const organizations = useOrgStore((s) => s.organizations);
+  const canMoveToOrg = useCanMoveToOrg();
+  const { can } = usePermissions();
+  const canInvite = can('users', 'invite');
+  const canWrite = can('users', 'write');
+  const canDelete = can('users', 'delete');
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The row a move was started from goes away with the person.
+  const keepFocus = useFocusAfterAction(rootRef);
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,6 +82,8 @@ export default function UsersPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Edit-modal role choice; null while the role was not touched.
+  const [editRoleId, setEditRoleId] = useState<string | null>(null);
   // #7034: Edit-modal draft of the selected partner member's organization reach.
   const [editOrgAccess, setEditOrgAccess] = useState<OrgAccessLevel>('none');
   const [editOrgIds, setEditOrgIds] = useState<string[]>([]);
@@ -77,29 +103,18 @@ export default function UsersPage() {
     window.addEventListener('hashchange', applyHash);
     return () => window.removeEventListener('hashchange', applyHash);
   }, []);
-  // Shared toast helper (auto-dismisses). Only the manual-invite-link toast is
-  // sticky (duration 0) so the admin can still copy the link (#9603).
-  const addToast = useCallback((type: 'success' | 'warning' | 'error', message: string, inviteUrl?: string) => {
-    if (inviteUrl) {
-      showToast({
-        type,
-        message,
-        duration: 0,
-        copyValue: inviteUrl,
-        copyLabel: t('usersPage.toasts.copyLink'),
-        copiedLabel: t('usersPage.toasts.copied'),
-      });
-      return;
-    }
-    showToast({ type, message });
-  }, [t]);
 
-  const fetchUsers = useCallback(async () => {
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
+  /** `background`: what is on screen stays, with the dialog that asked for it. */
+  const fetchUsers = useCallback(async (background = false) => {
+    const read = ++readRef.current;
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
       setError(undefined);
       setForbidden(false);
       const response = await fetchWithAuth('/users');
+      if (read !== readRef.current) return;
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -112,30 +127,16 @@ export default function UsersPage() {
         throw new Error(t('usersPage.errors.fetchUsers'));
       }
       const data = await response.json();
-      const rows = (data.data ?? []).map((u: Record<string, unknown>) => ({
-        id: u.id as string,
-        name: (u.name as string) || '',
-        email: (u.email as string) || '',
-        role: (u.roleName as string) || '',
-        status: (u.status as string) || 'pending',
-        lastLogin: u.lastLoginAt
-          ? new Date(u.lastLoginAt as string).toLocaleDateString()
-          : t('usersPage.never'),
-        mfaEnabled: Boolean(u.mfaEnabled),
-        mfaProtected: Boolean(u.mfaProtected ?? u.mfaEnabled),
-        // #5690 — omitted entirely (undefined) on a legacy payload with no
-        // mfaStatus field, so UserList hides the column rather than mislabel it.
-        mfaStatus: u.mfaStatus as User['mfaStatus'],
-        mfaEnrollmentDeadline: (u.mfaEnrollmentDeadline as string | null | undefined) ?? null,
-        // #7034 — present only on partner-scope rows.
-        orgAccess: u.orgAccess as User['orgAccess'],
-        orgIds: (u.orgIds as string[] | null | undefined) ?? null,
-      }));
+      if (read !== readRef.current) return;
+      const rows = (data.data ?? []).map((u: Record<string, unknown>) =>
+        toUserRow(u, at => (at ? formatDate(at) : t('usersPage.never')))
+      );
       setUsers(rows);
     } catch (err) {
+      if (read !== readRef.current) return;
       setError(err instanceof Error ? err.message : t('usersPage.errors.generic'));
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, []);
 
@@ -168,6 +169,7 @@ export default function UsersPage() {
 
   const handleEdit = (user: User) => {
     setSelectedUser(user);
+    setEditRoleId(null);
     setEditOrgAccess(user.orgAccess ?? 'none');
     setEditOrgIds(user.orgIds ?? []);
     setEditOrgIdsError(undefined);
@@ -177,7 +179,15 @@ export default function UsersPage() {
   // Organization access is a partner-membership field (absent on org-scope
   // rows) and the API refuses changing your own, so the section is hidden then.
   const canEditOrgAccess = (user: User | null): user is User =>
-    Boolean(user && user.orgAccess !== undefined && user.id !== currentUser?.id);
+    Boolean(canInvite && user && user.orgAccess !== undefined && user.id !== currentUser?.id);
+
+  const orgAccessChanged = (user: User): boolean => {
+    if (!canEditOrgAccess(user)) return false;
+    if (editOrgAccess !== user.orgAccess) return true;
+    const previous = user.orgIds ?? [];
+    return editOrgAccess === 'selected' &&
+      (editOrgIds.length !== previous.length || editOrgIds.some(id => !previous.includes(id)));
+  };
 
   const handleRemove = (user: User) => {
     setSelectedUser(user);
@@ -187,6 +197,12 @@ export default function UsersPage() {
   const handleResetMfa = (user: User) => {
     setSelectedUser(user);
     setModalMode('resetMfa');
+  };
+
+  const handleMoveToOrg = (user: User) => {
+    keepFocus();
+    setSelectedUser(user);
+    setModalMode('move');
   };
 
   const handleConfirmResetMfa = async () => {
@@ -203,9 +219,9 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers();
+      await fetchUsers(true);
       handleCloseModal();
-      addToast('success', t('usersPage.toasts.mfaReset', { email: selectedUser.email }));
+      showToast({ type: 'success', message: t('usersPage.toasts.mfaReset', { email: selectedUser.email }) });
     } catch (err) {
       // runAction toasted the failure; the confirmation modal stays open.
       handleActionError(err, t('usersPage.errors.resetMfa'));
@@ -216,7 +232,7 @@ export default function UsersPage() {
 
   const handleResendInvite = async (user: User) => {
     try {
-      const body = await runAction<{ inviteEmailSent?: boolean; inviteUrl?: string } | null>({
+      const body = await runAction<InviteDelivery>({
         request: () =>
           fetchWithAuth('/users/resend-invite', {
             method: 'POST',
@@ -226,15 +242,7 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      if (body?.inviteEmailSent === false) {
-        addToast(
-          'warning',
-          t('usersPage.toasts.resendManual', { email: user.email }),
-          body.inviteUrl
-        );
-      } else {
-        addToast('success', t('usersPage.toasts.resent', { email: user.email }));
-      }
+      showInviteDelivery(t, 'resend', user.email, body);
     } catch (err) {
       handleActionError(err, t('usersPage.errors.resendInvite'));
     }
@@ -245,6 +253,17 @@ export default function UsersPage() {
     setSelectedUser(null);
   };
 
+  const currentRoleId = roles.find(r => r.name === selectedUser?.role)?.id;
+  const editDirty =
+    modalMode === 'edit' &&
+    selectedUser !== null &&
+    ((editRoleId !== null && editRoleId !== currentRoleId) || orgAccessChanged(selectedUser));
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: editDirty,
+    busy: submitting,
+    onClose: handleCloseModal,
+  });
+
   const handleInviteSubmit = async (values: InviteFormValues) => {
     setSubmitting(true);
     try {
@@ -254,18 +273,21 @@ export default function UsersPage() {
         roleId: values.roleId
       };
 
-      if (values.orgAccess) {
+      // Organization reach belongs to a partner member: the API refuses the
+      // field in a session of an organization.
+      const withOrgAccess = listOwner !== 'organization';
+      if (withOrgAccess && values.orgAccess) {
         payload.orgAccess = values.orgAccess;
       }
 
-      if (values.orgAccess === 'selected' && values.orgIds) {
+      if (withOrgAccess && values.orgAccess === 'selected' && values.orgIds) {
         payload.orgIds = values.orgIds
           .split(',')
           .map(id => id.trim())
           .filter(Boolean);
       }
 
-      const body = await runAction<{ inviteEmailSent?: boolean; inviteUrl?: string } | null>({
+      const body = await runAction<InviteDelivery>({
         request: () =>
           fetchWithAuth('/users/invite', {
             method: 'POST',
@@ -275,18 +297,10 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers();
+      await fetchUsers(true);
       handleCloseModal();
 
-      if (body?.inviteEmailSent === false) {
-        addToast(
-          'warning',
-          t('usersPage.toasts.inviteManual', { email: values.email }),
-          body.inviteUrl
-        );
-      } else {
-        addToast('success', t('usersPage.toasts.inviteSent', { email: values.email }));
-      }
+      showInviteDelivery(t, 'invite', values.email, body);
     } catch (err) {
       handleActionError(err, t('usersPage.errors.sendInvite'));
     } finally {
@@ -297,18 +311,10 @@ export default function UsersPage() {
   const handleEditSubmit = async (values: InviteFormValues) => {
     if (!selectedUser) return;
 
-    const orgAccessEditable = canEditOrgAccess(selectedUser);
-    if (orgAccessEditable && editOrgAccess === 'selected' && editOrgIds.length === 0) {
+    if (canEditOrgAccess(selectedUser) && editOrgAccess === 'selected' && editOrgIds.length === 0) {
       setEditOrgIdsError(t('userInviteForm.validation.orgRequired'));
       return;
     }
-    const previousOrgIds = selectedUser.orgIds ?? [];
-    const orgAccessChanged =
-      orgAccessEditable &&
-      (editOrgAccess !== selectedUser.orgAccess ||
-        (editOrgAccess === 'selected' &&
-          (editOrgIds.length !== previousOrgIds.length ||
-            editOrgIds.some(id => !previousOrgIds.includes(id)))));
 
     setSubmitting(true);
     let failureFallback = t('usersPage.errors.updateRole');
@@ -320,7 +326,6 @@ export default function UsersPage() {
       // UI and must not be sent through the system-only PATCH /users/:id route.
       // Only POST when the role actually changed to avoid an unnecessary
       // audit-log entry on no-op saves.
-      const currentRoleId = roles.find(r => r.name === selectedUser.role)?.id;
       if (values.roleId && values.roleId !== currentRoleId) {
         await runAction({
           request: () =>
@@ -343,7 +348,7 @@ export default function UsersPage() {
 
       // #7034: organization access has its own endpoint (partner scope only),
       // likewise only called when it actually changed.
-      if (orgAccessChanged) {
+      if (orgAccessChanged(selectedUser)) {
         failureFallback = t('usersPage.errors.updateOrgAccess');
         await runAction({
           request: () =>
@@ -361,7 +366,7 @@ export default function UsersPage() {
         });
       }
 
-      await fetchUsers();
+      await fetchUsers(true);
       handleCloseModal();
     } catch (err) {
       // The page `error` banner renders behind this z-50 modal (#3531), so the
@@ -387,7 +392,7 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers();
+      await fetchUsers(true);
       handleCloseModal();
     } catch (err) {
       // The page `error` banner renders behind the remove modal's z-50 scrim
@@ -419,7 +424,7 @@ export default function UsersPage() {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchUsers}
+          onClick={() => void fetchUsers()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('usersPage.actions.tryAgain')}
@@ -429,20 +434,22 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('usersPage.title')}</h1>
-        <p className="text-muted-foreground">{t('usersPage.description')}</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          <a
-            href={securityHref}
-            className="underline underline-offset-2 hover:text-foreground"
-            data-testid="users-session-timeout-pointer"
-          >
-            {t('usersPage.sessionTimeoutPointer')}
-          </a>
-        </p>
-      </div>
+    <div ref={rootRef} className="space-y-6">
+      <PageHeader
+        title={t('usersPage.title')}
+        description={
+          <>
+            {t('usersPage.description')}{' '}
+            <a
+              href={securityHref}
+              className="text-sm underline underline-offset-2 hover:text-foreground"
+              data-testid="users-session-timeout-pointer"
+            >
+              {t('usersPage.sessionTimeoutPointer')}
+            </a>
+          </>
+        }
+      />
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -456,7 +463,7 @@ export default function UsersPage() {
         <div
           role="status"
           data-testid="users-linked-user-missing"
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
         >
           {t('usersPage.linkedUserMissing')}
         </div>
@@ -464,15 +471,31 @@ export default function UsersPage() {
 
       <UserList
         users={users}
+        organizations={organizations}
+        owner={listOwner}
         highlightedUserId={linkedUserId}
         scrolledToUserIdRef={scrolledToUserIdRef}
         currentUserId={currentUser?.id}
-        onInvite={handleInvite}
-        onEdit={handleEdit}
-        onRemove={handleRemove}
-        onResendInvite={handleResendInvite}
-        onResetMfa={handleResetMfa}
+        onInvite={canInvite ? handleInvite : undefined}
+        onEdit={canWrite || (canInvite && listOwner === 'partner') ? handleEdit : undefined}
+        onRemove={canDelete ? handleRemove : undefined}
+        onResendInvite={canInvite ? handleResendInvite : undefined}
+        onResetMfa={canWrite ? handleResetMfa : undefined}
+        linkDevices={canWrite}
+        onMoveToOrg={canMoveToOrg ? handleMoveToOrg : undefined}
       />
+
+      {modalMode === 'move' && selectedUser && (
+        <MoveUserToOrgDialog
+          user={selectedUser}
+          onClose={handleCloseModal}
+          onMoved={() => {
+            handleCloseModal();
+            void fetchUsers(true);
+          }}
+          onListStale={() => void fetchUsers(true)}
+        />
+      )}
 
       {/* Invite Modal */}
       {modalMode === 'invite' && (
@@ -480,7 +503,7 @@ export default function UsersPage() {
           isOpen
           roles={roles}
           organizations={organizations.map(o => ({ id: o.id, name: o.name }))}
-          showOrgAccess={roles.some(r => r.scope === 'partner')}
+          showOrgAccess={listOwner !== 'organization' && roles.some(r => r.scope === 'partner')}
           onSubmit={handleInviteSubmit}
           onCancel={handleCloseModal}
           loading={submitting}
@@ -491,10 +514,17 @@ export default function UsersPage() {
 
       {/* Edit Modal */}
       {modalMode === 'edit' && selectedUser && (
-        <div className="fixed inset-0 z-50 flex overflow-y-auto bg-background/80 px-4 py-8">
-          <div className="m-auto w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('usersPage.edit.title')}
+          labelledBy="edit-user-title"
+          alignTop
+          dismissOnBackdrop={!editDirty}
+          className="my-auto p-6"
+        >
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">{t('usersPage.edit.title')}</h2>
+              <h2 id="edit-user-title" className="text-lg font-semibold">{t('usersPage.edit.title')}</h2>
               <p className="text-sm text-muted-foreground">
                 {t('usersPage.edit.description', { name: selectedUser.name })}
               </p>
@@ -503,11 +533,10 @@ export default function UsersPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const formData = new FormData(e.currentTarget);
                 await handleEditSubmit({
                   email: selectedUser.email,
                   name: selectedUser.name,
-                  roleId: formData.get('roleId') as string
+                  roleId: editRoleId ?? currentRoleId ?? ''
                 });
               }}
               className="mt-6 space-y-5"
@@ -532,15 +561,25 @@ export default function UsersPage() {
                 <select
                   id="edit-role"
                   name="roleId"
-                  defaultValue={roles.find(r => r.name === selectedUser.role)?.id ?? ''}
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  value={editRoleId ?? currentRoleId ?? ''}
+                  onChange={(e) => setEditRoleId(e.target.value)}
+                  aria-describedby={canWrite ? 'edit-role-hint' : undefined}
+                  disabled={!canWrite}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:bg-muted focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
+                  {/* A role that is not in the list must not look like, or save as, the first one. */}
+                  {!currentRoleId && <option value="" disabled>{selectedUser.role}</option>}
                   {roles.map(role => (
                     <option key={role.id} value={role.id}>
                       {role.name}
                     </option>
                   ))}
                 </select>
+                {canWrite && (
+                  <p id="edit-role-hint" className="text-xs text-muted-foreground">
+                    {t('usersPage.edit.roleHint')}
+                  </p>
+                )}
               </div>
 
               {canEditOrgAccess(selectedUser) && (
@@ -562,7 +601,8 @@ export default function UsersPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+                  disabled={submitting}
+                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {t('common:actions.cancel')}
                 </button>
@@ -575,69 +615,36 @@ export default function UsersPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
 
-      {/* Remove Confirmation Modal */}
-      {modalMode === 'remove' && selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('usersPage.remove.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('usersPage.remove.messagePrefix')} <span className="font-medium">{selectedUser.name}</span> ({selectedUser.email})?
-              {t('usersPage.remove.messageSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmRemove}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('usersPage.actions.removing') : t('common:actions.remove')}
-              </button>
-            </div>
-          </div>
-        </div>
+      {selectedUser && (
+        <>
+          <ConfirmDialog
+            open={modalMode === 'remove'}
+            onClose={requestClose}
+            onConfirm={() => void handleConfirmRemove()}
+            title={t('usersPage.remove.title')}
+            message={t('usersPage.remove.message', { name: selectedUser.name, email: selectedUser.email })}
+            confirmLabel={t('common:actions.remove')}
+            confirmTestId="user-remove-confirm"
+            isLoading={submitting}
+          />
+          <ConfirmDialog
+            open={modalMode === 'resetMfa'}
+            onClose={requestClose}
+            onConfirm={() => void handleConfirmResetMfa()}
+            variant="warning"
+            title={t('usersPage.resetMfa.title')}
+            message={t('usersPage.resetMfa.message', { name: selectedUser.name, email: selectedUser.email })}
+            confirmLabel={t('usersPage.resetMfa.confirm')}
+            confirmTestId="user-reset-mfa-confirm"
+            isLoading={submitting}
+          />
+        </>
       )}
 
-      {/* Reset MFA Confirmation Modal */}
-      {modalMode === 'resetMfa' && selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('usersPage.resetMfa.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('usersPage.resetMfa.messagePrefix')} <span className="font-medium">{selectedUser.name}</span> ({selectedUser.email})?
-              {t('usersPage.resetMfa.messageSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmResetMfa}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('usersPage.actions.resetting') : t('usersPage.resetMfa.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {discardDialog}
     </div>
   );
 }

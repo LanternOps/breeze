@@ -3,6 +3,7 @@ import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import ConnectedAppsList from '../../components/settings/ConnectedAppsList';
 import McpUrlCard from '../../components/shared/McpUrlCard';
 import { tServer } from '../../lib/i18n/server';
+import MaturityBadge from '../../components/shared/MaturityBadge.astro';
 
 const locale = Astro.locals.locale;
 ---
@@ -10,7 +11,12 @@ const locale = Astro.locals.locale;
 <DashboardLayout titleKey="titles.settingsConnectedApps">
   <div class="mx-auto w-full max-w-4xl space-y-6">
     <div>
-      <h1 class="text-2xl font-semibold tracking-tight">{tServer(locale, 'settingsConnectedAppsPage.heading')}</h1>
+      <h1 class="text-2xl font-semibold tracking-tight">
+        {tServer(locale, 'settingsConnectedAppsPage.heading')}
+        <span class="ml-2 align-middle">
+          <MaturityBadge feature="mcp_oauth" />
+        </span>
+      </h1>
       <p class="mt-1 text-sm text-muted-foreground">
         {tServer(locale, 'settingsConnectedAppsPage.description')}
       </p>

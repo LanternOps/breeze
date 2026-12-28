@@ -45,7 +45,7 @@ vi.mock('../db/schema', () => ({
 vi.mock('./aiAgentSystemPrompt', () => ({ AI_SYSTEM_PROMPT_BASE: 'base', AI_SYSTEM_PROMPT_TAIL: 'tail' }));
 vi.mock('./aiToolIndex', () => ({ composeStaticSystemPrompt: () => 'base\nindex\ntail', renderPageContextToolBlocks: () => '', resolveToolIndexMode: () => 'lazy' }));
 vi.mock('./aiAgentSdkTools', () => ({ listChatSurfaceToolNames: () => [] }));
-vi.mock('./brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn().mockResolvedValue([]) }));
+vi.mock('./brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn().mockResolvedValue({ entries: [], olderCount: 0 }) }));
 vi.mock('./llm/llmConfigResolver', () => ({
   LlmUnavailableError: class LlmUnavailableError extends Error {},
 }));
@@ -238,11 +238,21 @@ describe('createSession records the page-context org anchor server-side (#6675)'
     expect(snapshotOf(valuesSpy)).toEqual({ ...devicePageContext, orgAnchor: 'page_context' });
   });
 
-  it('does not mark the snapshot when the page device is not reachable (no default)', async () => {
+  it('marks the org as chosen by nobody when the page device is not reachable (no default)', async () => {
     selectMock.mockReturnValue(devSelect([{ orgId: 'cccccccc-1111-4222-8333-444455556666', siteId: null }]));
     const valuesSpy = expectInsert();
 
     await createSession(partnerAuth(), { pageContext: devicePageContext });
+
+    expect(snapshotOf(valuesSpy)).toEqual({ ...devicePageContext, orgAnchor: 'fallback' });
+  });
+
+  it('a caller with one org did not need to choose it', async () => {
+    selectMock.mockReturnValue(devSelect([{ orgId: 'cccccccc-1111-4222-8333-444455556666', siteId: null }]));
+    const valuesSpy = expectInsert();
+    const auth = partnerAuth();
+
+    await createSession({ ...auth, accessibleOrgIds: [auth.accessibleOrgIds![0]!] } as never, { pageContext: devicePageContext });
 
     expect(snapshotOf(valuesSpy)).toEqual(devicePageContext);
   });
@@ -264,7 +274,7 @@ describe('createSession records the page-context org anchor server-side (#6675)'
       pageContext: { ...devicePageContext, orgAnchor: 'page_context' } as never,
     });
 
-    expect(snapshotOf(valuesSpy)).toEqual(devicePageContext);
+    expect(snapshotOf(valuesSpy)).toEqual({ ...devicePageContext, orgAnchor: 'fallback' });
   });
 });
 

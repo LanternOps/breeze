@@ -40,4 +40,11 @@ describe('SecurityStatCard', () => {
     expect(screen.getByTestId('stat-card-skeleton')).toBeInTheDocument();
     expect(screen.queryByText('7')).toBeNull();
   });
+
+  it('breaks a label that is wider than the card instead of letting it out', () => {
+    render(card({ label: 'Unverschlüsselt' }));
+    const label = screen.getByText('Unverschlüsselt');
+    expect(label).toHaveClass('wrap-break-word', 'hyphens-auto');
+    expect(label.parentElement).toHaveClass('min-w-0', 'flex-1');
+  });
 });

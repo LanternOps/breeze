@@ -216,6 +216,10 @@ export type ClaimedSsoCallback =
       session: typeof ssoSessions.$inferSelect;
     }>
   | Readonly<{
+      kind: 'test';
+      session: typeof ssoSessions.$inferSelect;
+    }>
+  | Readonly<{
       kind: 'login';
       session: typeof ssoSessions.$inferSelect;
       capability: AuthIssuanceCapability;
@@ -229,7 +233,7 @@ export type ClaimedSsoCallback =
 export async function claimSsoCallbackIssuance(
   state: string,
 ): Promise<ClaimedSsoCallback | null> {
-  // Link and re-auth callbacks never mint a Breeze login session. Consume
+  // Link, re-auth and test callbacks never mint a Breeze login session. Consume
   // those modes atomically before looking for a browser-transition login so
   // they do not require (or accidentally reserve) login issuance authority.
   const [nonLogin] = await withSystemDbAccessContext(() =>
@@ -238,13 +242,19 @@ export async function claimSsoCallbackIssuance(
       .where(and(
         eq(ssoSessions.state, state),
         gt(ssoSessions.expiresAt, sql`now()`),
-        or(isNotNull(ssoSessions.linkUserId), isNotNull(ssoSessions.reauthUserId)),
+        or(
+          isNotNull(ssoSessions.linkUserId),
+          isNotNull(ssoSessions.reauthUserId),
+          isNotNull(ssoSessions.testUserId),
+        ),
       ))
       .returning()
   );
   if (nonLogin) {
     return Object.freeze({
-      kind: nonLogin.reauthUserId ? 'reauth' as const : 'link' as const,
+      kind: nonLogin.testUserId
+        ? 'test' as const
+        : nonLogin.reauthUserId ? 'reauth' as const : 'link' as const,
       session: nonLogin,
     });
   }

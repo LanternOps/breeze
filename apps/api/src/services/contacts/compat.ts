@@ -1,10 +1,19 @@
 import { and, asc, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import type { ContactCreatedVia } from '@breeze/shared';
 import { db } from '../../db';
 import { contacts } from '../../db/schema/contacts';
 import { contactRoles } from '../../db/schema/contactRoles';
-import { organizations, sites } from '../../db/schema/orgs';
+import { organizations } from '../../db/schema/orgs';
 import { recordDestinationChangeWithExecutor } from '../callerVerification/destinations';
 import { syncLegacyContactRoles } from './responsibilities';
+import {
+  addressChangeReachesScheduledReports,
+  ContactReceivesScheduledReportsError,
+  guardContactAddressChange,
+  guardContactSeriesRecipientGrowth,
+  type ReportRecipientAuthority,
+} from './reportRecipientAddress';
+import { updateSiteInOrg } from '../siteRowUpdate';
 
 /**
  * Dual-write bridge between the `contacts` table and the legacy
@@ -86,6 +95,48 @@ function isEmpty(fields: ContactFields): boolean {
   return fields.name === null && fields.email === null && fields.phone === null;
 }
 
+/** The site's primary contact row as it stands, and its fields after `patch`. */
+async function planSiteContactRow(
+  exec: ContactExecutor,
+  params: { orgId: string; siteId: string; patch: ContactBlob; replace: boolean },
+): Promise<{ existing: { id: string; mobile: string | null } | undefined; next: ContactFields }> {
+  const { orgId, siteId, patch, replace } = params;
+
+  // `mobile` is selected but never patched: the legacy blob has no key for it,
+  // so it can only ever have been set by a path that writes `contacts`
+  // directly. It still has to be read, because it decides whether a row with
+  // no name/email/phone left is empty — see the delete guard below.
+  const [existing] = await exec
+    .select({
+      id: contacts.id,
+      name: contacts.name,
+      email: contacts.email,
+      phone: contacts.phone,
+      mobile: contacts.mobile,
+    })
+    .from(contacts)
+    // The org predicate bounds the query itself to one org; the composite
+    // (site_id, org_id) FK already keeps a site's contacts in its org.
+    .where(and(eq(contacts.orgId, orgId), eq(contacts.siteId, siteId), eq(contacts.isPrimary, true)))
+    .limit(1);
+
+  const base: ContactFields = replace || !existing
+    ? { name: null, email: null, phone: null }
+    : { name: existing.name, email: existing.email, phone: existing.phone };
+
+  const next: ContactFields = {
+    name: patch.name === undefined ? base.name : clean(patch.name),
+    email: patch.email === undefined ? base.email : clean(patch.email),
+    phone: patch.phone === undefined ? base.phone : clean(patch.phone),
+  };
+  return { existing, next };
+}
+
+/** A whole-site-blob write deletes the row rather than leave it with no identifying field. */
+function siteContactRowIsDeleted(existing: { mobile: string | null } | undefined, next: ContactFields): boolean {
+  return isEmpty(next) && (existing?.mobile ?? null) === null;
+}
+
 /**
  * Apply a patch to a SITE's primary contact row.
  *
@@ -105,36 +156,12 @@ async function applyToSiteContactRow(
     siteId: string;
     patch: ContactBlob;
     replace: boolean;
+    createdVia: ContactCreatedVia;
     actorId?: string | null;
   },
 ): Promise<void> {
-  const { orgId, siteId, patch, replace, actorId } = params;
-
-  // `mobile` is selected but never patched: the legacy blob has no key for it,
-  // so it can only ever have been set by a path that writes `contacts`
-  // directly. It still has to be read, because it decides whether a row with
-  // no name/email/phone left is empty — see the delete guard below.
-  const [existing] = await exec
-    .select({
-      id: contacts.id,
-      name: contacts.name,
-      email: contacts.email,
-      phone: contacts.phone,
-      mobile: contacts.mobile,
-    })
-    .from(contacts)
-    .where(and(eq(contacts.siteId, siteId), eq(contacts.isPrimary, true)))
-    .limit(1);
-
-  const base: ContactFields = replace || !existing
-    ? { name: null, email: null, phone: null }
-    : { name: existing.name, email: existing.email, phone: existing.phone };
-
-  const next: ContactFields = {
-    name: patch.name === undefined ? base.name : clean(patch.name),
-    email: patch.email === undefined ? base.email : clean(patch.email),
-    phone: patch.phone === undefined ? base.phone : clean(patch.phone),
-  };
+  const { orgId, siteId, createdVia, actorId } = params;
+  const { existing, next } = await planSiteContactRow(exec, params);
 
   // "No identifying field left" has to be judged against contacts_identifiable_chk,
   // which accepts `mobile` alone — NOT against the three fields the blob models.
@@ -142,12 +169,15 @@ async function applyToSiteContactRow(
   // isEmpty(next) alone would destroy it (and cascade contact_external_links,
   // taking the re-import identity key with it). When mobile survives, fall
   // through and clear the three modelled fields instead.
-  if (isEmpty(next) && (existing?.mobile ?? null) === null) {
+  if (siteContactRowIsDeleted(existing, next)) {
     if (existing) await exec.delete(contacts).where(eq(contacts.id, existing.id));
     return;
   }
 
   if (existing) {
+    // These legacy writers carry no caller for the scheduled-report recipient
+    // rule, so they cannot move the address of a contact who receives one.
+    await guardContactAddressChange(exec, { orgId, contactId: existing.id, nextEmail: next.email });
     await exec
       .update(contacts)
       .set({ ...next, updatedAt: new Date() })
@@ -165,6 +195,7 @@ async function applyToSiteContactRow(
     roles: ['site'],
     isPrimary: true,
     createdBy: actorId ?? null,
+    createdVia,
   }).returning({ id: contacts.id, siteId: contacts.siteId, roles: contacts.roles });
   await syncLegacyContactRoles(exec, {
     contactId: created!.id, orgId, siteId: created!.siteId, roles: created!.roles,
@@ -307,6 +338,59 @@ export async function projectBillingContact(
   return blob;
 }
 
+/** The billing contact as it stands, its fields after `patch`, and whether the patch unassigns it. */
+async function planBillingContact(
+  exec: ContactExecutor,
+  params: { orgId: string; patch: ContactBlob; replace: boolean },
+): Promise<{ existing: { id: string } | undefined; next: ContactFields; unassign: boolean }> {
+  const { orgId, patch, replace } = params;
+
+  const [existing] = await exec
+    .select({ id: contacts.id, name: contacts.name, email: contacts.email, phone: contacts.phone })
+    .from(contacts)
+    .where(billingContactWhere(orgId))
+    .orderBy(...billingContactOrder(orgId))
+    .limit(1);
+
+  const base: ContactFields = replace || !existing
+    ? { name: null, email: null, phone: null }
+    : { name: existing.name, email: existing.email, phone: existing.phone };
+
+  const next: ContactFields = {
+    name: patch.name === undefined ? base.name : clean(patch.name),
+    email: patch.email === undefined ? base.email : cleanEmail(patch.email),
+    phone: patch.phone === undefined ? base.phone : clean(patch.phone),
+  };
+
+  return { existing, next, unassign: isEmpty(next) || (!replace && patch.email === null) };
+}
+
+/**
+ * A new billing contact is an org-level contact with the billing role, primary
+ * when the org has none: a series report rule can name it, so it is checked as
+ * a new recipient before it is written. Returns whether it would be primary.
+ */
+async function guardNewBillingContact(
+  exec: ContactExecutor,
+  orgId: string,
+  email: string | null,
+  authority: ReportRecipientAuthority | undefined,
+): Promise<boolean> {
+  const [primary] = await exec
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.orgId, orgId), isNull(contacts.siteId), eq(contacts.isPrimary, true)))
+    .limit(1);
+  const isPrimary = !primary;
+  await guardContactSeriesRecipientGrowth(exec, {
+    orgId,
+    contactId: null,
+    planned: { siteId: null, isPrimary, roles: [BILLING_ROLE], email },
+    authority,
+  });
+  return isPrimary;
+}
+
 /**
  * Apply a patch to the org's BILLING contact — never to any other contact.
  *
@@ -327,28 +411,14 @@ export async function projectBillingContact(
  */
 async function applyToBillingContact(
   exec: ContactExecutor,
-  params: { orgId: string; patch: ContactBlob; replace: boolean; actorId?: string | null },
+  params: {
+    orgId: string; patch: ContactBlob; replace: boolean; createdVia: ContactCreatedVia; actorId?: string | null;
+    authority?: ReportRecipientAuthority;
+  },
 ): Promise<string | null> {
-  const { orgId, patch, replace, actorId } = params;
+  const { orgId, createdVia, actorId } = params;
+  const { existing, next, unassign } = await planBillingContact(exec, params);
 
-  const [existing] = await exec
-    .select({ id: contacts.id, name: contacts.name, email: contacts.email, phone: contacts.phone })
-    .from(contacts)
-    .where(billingContactWhere(orgId))
-    .orderBy(...billingContactOrder(orgId))
-    .limit(1);
-
-  const base: ContactFields = replace || !existing
-    ? { name: null, email: null, phone: null }
-    : { name: existing.name, email: existing.email, phone: existing.phone };
-
-  const next: ContactFields = {
-    name: patch.name === undefined ? base.name : clean(patch.name),
-    email: patch.email === undefined ? base.email : cleanEmail(patch.email),
-    phone: patch.phone === undefined ? base.phone : clean(patch.phone),
-  };
-
-  const unassign = isEmpty(next) || (!replace && patch.email === null);
   if (unassign) {
     if (existing) {
       const [updated] = await exec
@@ -357,8 +427,17 @@ async function applyToBillingContact(
         .where(and(eq(contacts.id, existing.id), eq(contacts.orgId, orgId)))
         .returning({ id: contacts.id, siteId: contacts.siteId, roles: contacts.roles });
       if (updated) {
+        // Only the billing assignment goes. The legacy role list can name a
+        // role the contact holds no assignment for (data from before the
+        // canonical model); handing it to the sync would create that
+        // assignment, so the sync is given the assignments the contact holds.
+        const held = await exec
+          .select({ role: contactRoles.role })
+          .from(contactRoles)
+          .where(and(eq(contactRoles.contactId, updated.id), eq(contactRoles.orgId, orgId)));
+        const remaining = [...new Set(held.map((row) => row.role))].filter((role) => role !== BILLING_ROLE);
         await syncLegacyContactRoles(exec, {
-          contactId: updated.id, orgId, siteId: updated.siteId, roles: updated.roles,
+          contactId: updated.id, orgId, siteId: updated.siteId, roles: remaining,
         });
       }
     }
@@ -366,6 +445,7 @@ async function applyToBillingContact(
   }
 
   if (existing) {
+    await guardContactAddressChange(exec, { orgId, contactId: existing.id, nextEmail: next.email });
     await exec
       .update(contacts)
       .set({ ...next, updatedAt: new Date() })
@@ -378,19 +458,16 @@ async function applyToBillingContact(
     return existing.id;
   }
 
-  const [primary] = await exec
-    .select({ id: contacts.id })
-    .from(contacts)
-    .where(and(eq(contacts.orgId, orgId), isNull(contacts.siteId), eq(contacts.isPrimary, true)))
-    .limit(1);
+  const isPrimary = await guardNewBillingContact(exec, orgId, next.email, params.authority);
 
   const [created] = await exec.insert(contacts).values({
     orgId,
     siteId: null,
     ...next,
     roles: [BILLING_ROLE],
-    isPrimary: !primary,
+    isPrimary,
     createdBy: actorId ?? null,
+    createdVia,
   }).returning({ id: contacts.id, siteId: contacts.siteId, roles: contacts.roles });
   await syncLegacyContactRoles(exec, {
     contactId: created!.id, orgId, siteId: created!.siteId, roles: created!.roles,
@@ -414,12 +491,14 @@ export async function mergeBillingContact(
   exec: ContactExecutor,
   orgId: string,
   patch: ContactBlob,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
+  authority?: ReportRecipientAuthority,
 ): Promise<BillingContactProjection | null | undefined> {
   if (patch.name === undefined && patch.email === undefined && patch.phone === undefined) return undefined;
 
   await lockOrganizationForProjection(exec, orgId);
-  const keepContactId = await applyToBillingContact(exec, { orgId, patch, replace: false, actorId });
+  const keepContactId = await applyToBillingContact(exec, { orgId, patch, replace: false, createdVia, actorId, authority });
   return projectBillingContact(exec, orgId, { keepContactId });
 }
 
@@ -440,10 +519,61 @@ export async function syncBillingContactRow(
   exec: ContactExecutor,
   orgId: string,
   blob: unknown,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
+  authority?: ReportRecipientAuthority,
 ): Promise<BillingContactProjection | null> {
-  const keepContactId = await applyToBillingContact(exec, { orgId, patch: readContactBlob(blob), replace: true, actorId });
+  const keepContactId = await applyToBillingContact(exec, {
+    orgId, patch: readContactBlob(blob), replace: true, createdVia, actorId, authority,
+  });
   return projectBillingContact(exec, orgId, { keepContactId });
+}
+
+/**
+ * For a form that writes its own row before it mirrors the contact blob (the
+ * site PATCH writes `sites`, the organization PATCH writes `organizations`):
+ * refuses, before that first write, a blob that would move the address of a
+ * contact who receives a scheduled report. These writers carry no caller for
+ * the recipient rule, so such a change is always refused; the contact's own
+ * edit form is where it is made. Reads only; the mirror's own check still
+ * runs under its locks.
+ */
+export async function refuseSiteContactAddressChange(
+  exec: ContactExecutor,
+  orgId: string,
+  siteId: string,
+  blob: unknown,
+): Promise<void> {
+  const { existing, next } = await planSiteContactRow(exec, { orgId, siteId, patch: readContactBlob(blob), replace: true });
+  if (!existing || siteContactRowIsDeleted(existing, next)) return;
+  if (await addressChangeReachesScheduledReports(exec, { orgId, contactId: existing.id, nextEmail: next.email })) {
+    throw new ContactReceivesScheduledReportsError();
+  }
+}
+
+/**
+ * `refuseSiteContactAddressChange`, for the organization's billing contact
+ * blob. A blob that would create the billing contact is checked as a new
+ * series report recipient, with the caller's `authority`.
+ */
+export async function refuseBillingContactAddressChange(
+  exec: ContactExecutor,
+  orgId: string,
+  blob: unknown,
+  authority?: ReportRecipientAuthority,
+): Promise<void> {
+  const { existing, next, unassign } = await planBillingContact(exec, { orgId, patch: readContactBlob(blob), replace: true });
+  if (unassign) return;
+  if (!existing) {
+    // Organization first, then the report rows the recipient check locks: the
+    // order every billing writer takes.
+    await lockOrganizationForProjection(exec, orgId);
+    await guardNewBillingContact(exec, orgId, next.email, authority);
+    return;
+  }
+  if (await addressChangeReachesScheduledReports(exec, { orgId, contactId: existing.id, nextEmail: next.email })) {
+    throw new ContactReceivesScheduledReportsError();
+  }
 }
 
 /**
@@ -467,15 +597,13 @@ export async function replaceSiteContact(
   orgId: string,
   siteId: string,
   blob: unknown,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
 ): Promise<void> {
-  await exec
-    .update(sites)
-    .set({ contact: (blob ?? null) as never })
-    .where(eq(sites.id, siteId));
+  await updateSiteInOrg(exec, orgId, siteId, { contact: (blob ?? null) as never });
 
   await applyToSiteContactRow(exec, {
-    orgId, siteId, patch: readContactBlob(blob), replace: true, actorId,
+    orgId, siteId, patch: readContactBlob(blob), replace: true, createdVia, actorId,
   });
 }
 
@@ -488,9 +616,10 @@ export async function syncSiteContactRow(
   orgId: string,
   siteId: string,
   blob: unknown,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
 ): Promise<void> {
   await applyToSiteContactRow(exec, {
-    orgId, siteId, patch: readContactBlob(blob), replace: true, actorId,
+    orgId, siteId, patch: readContactBlob(blob), replace: true, createdVia, actorId,
   });
 }

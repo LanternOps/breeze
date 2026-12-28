@@ -111,7 +111,7 @@ func (s *Session) startStreaming() {
 		// window without IOHIDSystem). Send asynchronously because the control
 		// data channel may not be open yet at startStreaming time.
 		if !s.inputHandler.InputAvailable() {
-			s.runLoop("input status", s.sendInputStatus)
+			s.runLoop("input status notice", s.sendInputStatus)
 		}
 	})
 }

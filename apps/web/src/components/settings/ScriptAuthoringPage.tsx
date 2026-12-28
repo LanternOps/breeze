@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useState } from 'react';
+import MaturityBadge from '@/components/shared/MaturityBadge';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Save, ShieldAlert } from 'lucide-react';
 import type {
   EffectiveScriptPolicyDto,
@@ -21,12 +22,18 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ErrorState, StateRegion } from '../shared/states';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
 import { listField, numberField } from './aiAgents/agentFields';
 import { useStableT } from '@/lib/i18n/useStableT';
 import ModelDefaultsLink from './aiModels/ModelDefaultsLink';
+import McpProposalCeilingCard from './McpProposalCeilingCard';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 /**
  * Classes the unattended lane only executes on Windows (a restore checkpoint
@@ -149,7 +156,10 @@ interface PartnerGetResponse {
   partnerId?: string | null;
 }
 
-type LaneGrantOperation = 'ai_script_lane_grant' | 'ai_partner_script_ceiling_grant';
+/** Whether the caller may change the partner ceiling. `notRead`: nobody said, so the page says nothing about rights. */
+type PartnerAccess = 'manage' | 'readOnly' | 'notRead';
+
+type LaneGrantOperation = 'ai_script_lane_grant' | 'ai_partner_script_ceiling_grant' | 'ai_partner_mcp_proposal_ceiling';
 
 /** A save the server refused because it needs a step-up grant the request did
  *  not carry. The web never reads ENABLE_2FA, so this 403 — not a client-side
@@ -174,6 +184,16 @@ function draftValues(draft: OrgDraft | PartnerDraft): ScriptLaneEnableSaveBody {
   };
 }
 
+/** What a save of this draft would store, so that the order of the classes and blank lines do not count as edits. */
+function savedForm(draft: OrgDraft | PartnerDraft): string {
+  const { unattendedAllowedClasses: _classes, ...values } = draftValues(draft);
+  return JSON.stringify([
+    values,
+    [...draft.unattendedAllowedClasses].sort(),
+    'unattendedEnabled' in draft ? draft.unattendedEnabled : draft.unattendedAllowed,
+  ]);
+}
+
 /** The strongest available step-up factor (lib/reauthTier.ts, the same read
  *  the device dialogs use), or null when it cannot be read: this page (unlike
  *  those dialogs) needs the grant BEFORE the first submit rather than
@@ -194,6 +214,9 @@ export default function ScriptAuthoringPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Step-up and save errors sit beside the Save that caused them: the page banner is off screen on a long page.
+  const [orgError, setOrgError] = useState<string | null>(null);
+  const [partnerError, setPartnerError] = useState<string | null>(null);
 
   const [orgPolicy, setOrgPolicy] = useState<ScriptPolicyDto | null>(null);
   const [effective, setEffective] = useState<EffectiveScriptPolicyDto | null>(null);
@@ -219,8 +242,9 @@ export default function ScriptAuthoringPage() {
   const [orgWideningStepUpOpen, setOrgWideningStepUpOpen] = useState(false);
 
   const [partnerPolicy, setPartnerPolicy] = useState<ScriptPolicyDto | null>(null);
-  const [partnerCanManage, setPartnerCanManage] = useState(false);
-  const [partnerFetchFailed, setPartnerFetchFailed] = useState(false);
+  const [partnerAccess, setPartnerAccess] = useState<PartnerAccess>('notRead');
+  const [partnerReading, setPartnerReading] = useState(true);
+  const partnerCanManage = partnerAccess === 'manage';
   const [partnerDraft, setPartnerDraft] = useState<PartnerDraft | null>(null);
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerId, setPartnerId] = useState<string | null>(null);
@@ -230,56 +254,97 @@ export default function ScriptAuthoringPage() {
   const [partnerStepUpOpen, setPartnerStepUpOpen] = useState(false);
   const [partnerCode, setPartnerCode] = useState('');
 
+  // The organization chosen now, for a save that waits: its values must not reach another one.
+  const currentOrg = useRef(orgId);
+  currentOrg.current = orgId;
+  /** The organization whose settings the form holds. */
+  const formOrg = useRef<string | null>(null);
+  const clearOrg = useCallback(() => {
+    formOrg.current = null;
+    setOrgPolicy(null);
+    setEffective(null);
+    setPartnerCeilingPresent(true);
+    setLaneState(null);
+    setOrgDraft(null);
+    setOrgError(null);
+    setReauthCode('');
+    setOrgWideningStepUpOpen(false);
+    setResetCode('');
+    setResetStepUpOpen(false);
+  }, []);
+
+  // An answer for the organization chosen before must not fill the form of the current one.
+  const orgReadSeq = useRef(0);
+  const loadOrg = useCallback(async () => {
+    const seq = ++orgReadSeq.current;
+    if (formOrg.current !== orgId) clearOrg();
+    if (!orgId) return;
+    try {
+      const res = await fetchWithAuth('/ai/script-policy', { orgIdOverride: orgId });
+      const body = res.ok ? ((await res.json()) as OrgGetResponse) : null;
+      if (seq !== orgReadSeq.current) return;
+      if (!body) {
+        setError(stableT('scriptAuthoringPage.loadFailed'));
+        return;
+      }
+      formOrg.current = orgId;
+      setOrgPolicy(body.policy);
+      setEffective(body.effective);
+      setPartnerCeilingPresent(body.partnerCeilingPresent);
+      setLaneState(body.laneState);
+      setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
+    } catch {
+      if (seq !== orgReadSeq.current) return;
+      setError(stableT('scriptAuthoringPage.loadFailed'));
+    }
+  }, [orgId, clearOrg, stableT]);
+
+  // On its own, so that its Retry leaves the organization's unsaved edits alone.
+  const partnerReadSeq = useRef(0);
+  const loadPartner = useCallback(async () => {
+    const seq = ++partnerReadSeq.current;
+    setPartnerReading(true);
+    let body: PartnerGetResponse | null = null;
+    let access: PartnerAccess = 'notRead';
+    try {
+      const res = await fetchWithAuth('/partner/ai/script-policy');
+      if (res.ok) {
+        body = (await res.json()) as PartnerGetResponse;
+        access = body.canManage ? 'manage' : 'readOnly';
+      } else if (res.status === 403 || res.status === 400) {
+        // EXPECTED for an org-scoped token (403) and for a caller without a
+        // partner (400), and Retry would change neither: the card then shows
+        // the ceiling from the organization's own answer, read-only.
+        access = 'readOnly';
+      }
+    } catch (err) {
+      console.error('[ScriptAuthoringPage] the partner ceiling could not be read:', err);
+    }
+    if (seq !== partnerReadSeq.current) return;
+    setPartnerAccess(access);
+    setPartnerPolicy(body?.policy ?? null);
+    setPartnerId(body?.partnerId ?? null);
+    setPartnerDraft(body ? partnerDraftFromPolicy(body.policy) : null);
+    setPartnerReading(false);
+  }, []);
+
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
-    try {
-      const [orgRes, partnerRes] = await Promise.all([
-        orgId ? fetchWithAuth('/ai/script-policy') : Promise.resolve(null),
-        fetchWithAuth('/partner/ai/script-policy'),
-      ]);
-
-      if (orgRes && orgRes.ok) {
-        const body = (await orgRes.json()) as OrgGetResponse;
-        setOrgPolicy(body.policy);
-        setEffective(body.effective);
-        setPartnerCeilingPresent(body.partnerCeilingPresent);
-        setLaneState(body.laneState);
-        setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
-      } else if (orgRes) {
-        setError(stableT('scriptAuthoringPage.loadFailed'));
-      }
-
-      // A 403 here is EXPECTED for an org-scoped token — it never means
-      // "management access" for this session, so the partner card renders
-      // read-only from the org response's effective/ceiling data instead of
-      // surfacing an error.
-      if (partnerRes.ok) {
-        const body = (await partnerRes.json()) as PartnerGetResponse;
-        setPartnerPolicy(body.policy);
-        setPartnerCanManage(body.canManage);
-        setPartnerFetchFailed(false);
-        setPartnerId(body.partnerId ?? null);
-        setPartnerDraft(partnerDraftFromPolicy(body.policy));
-      } else {
-        setPartnerFetchFailed(true);
-        setPartnerCanManage(false);
-        setPartnerPolicy(null);
-        setPartnerId(null);
-        setPartnerDraft(null);
-      }
-    } catch {
-      setError(stableT('scriptAuthoringPage.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [orgId, orgScope.scope, stableT]);
+    await Promise.all([loadOrg(), loadPartner()]);
+    if (seq === loadSeq.current) setLoading(false);
+  }, [loadOrg, loadPartner]);
+  // For a save that ends after a switch: it reads the organization that is chosen by then.
+  const newestLoad = useRef(load);
+  newestLoad.current = load;
 
   useEffect(() => {
     void load();
-    // `load` is itself memoized on [orgId, orgScope.scope, stableT], and
-    // `stableT` never changes identity (#3632), so this re-runs only when the
-    // org or scope actually changes, not on a locale switch.
+    // `load` is itself memoized on [orgId, stableT], and `stableT` never
+    // changes identity (#3632), so this re-runs only when the org actually
+    // changes, not on a locale switch.
   }, [load]);
 
   const ensureReauthTier = useCallback(async (): Promise<ReauthTier | null> => {
@@ -319,13 +384,22 @@ export default function ScriptAuthoringPage() {
 
   /** Opens a save's step-up prompt after the server asked for one. Resolves
    *  the factor first so the code box (TOTP) or passkey note is what shows;
-   *  an account with neither gets told so instead of an unusable prompt. */
-  const revealStepUp = useCallback(async (open: () => void) => {
+   *  an account with neither gets told so instead of an unusable prompt.
+   *  The message goes to the page banner unless the caller passes `onBlocked`
+   *  to show it beside its own Save button (#12776). */
+  const revealStepUp = useCallback(async (
+    open: () => void,
+    onBlocked: (message: string, reason: 'noFactor' | 'discoveryFailed') => void = setError,
+  ) => {
     const tier = await ensureReauthTier();
-    if (!tier || tier === 'password') {
-      // null = factor discovery itself failed (network, /users/me error), which
-      // must not read as "your account has no factor".
-      setError(tier ? t('scriptAuthoringPage.stepUp.noFactor') : t('scriptAuthoringPage.saveFailed'));
+    // null = factor discovery itself failed (network, /users/me error), which
+    // must not read as "your account has no factor".
+    if (!tier) {
+      onBlocked(t('scriptAuthoringPage.saveFailed'), 'discoveryFailed');
+      return;
+    }
+    if (tier === 'password') {
+      onBlocked(t('scriptAuthoringPage.stepUp.noFactor'), 'noFactor');
       return;
     }
     open();
@@ -345,15 +419,24 @@ export default function ScriptAuthoringPage() {
         ? scriptLaneWideningGrantResource(orgId, orgPolicy, values)
         : null;
     if (resource && !isEnabling && reauthTier === 'totp' && reauthCode.length === 0) return;
+    const notSaved = () => showToast({ message: t('scriptAuthoringPage.orgCard.notSavedAfterSwitch'), type: 'warning' });
     setOrgSaving(true);
-    setError(null);
+    setOrgError(null);
     let stepUpGrant: string | undefined;
     try {
       if (resource) {
         try {
           stepUpGrant = await mintLaneGrant(resource, reauthCode);
         } catch (err) {
-          setError(err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed'));
+          if (currentOrg.current !== orgId) return;
+          const message = stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.saveFailed'));
+          setOrgError(message);
+          showToast({ message, type: 'error' });
+          setReauthCode('');
+          return;
+        }
+        if (currentOrg.current !== orgId) {
+          notSaved();
           return;
         }
       }
@@ -366,29 +449,41 @@ export default function ScriptAuthoringPage() {
         ...(stepUpGrant ? { stepUpGrant } : {}),
       };
       const result = await runAction<OrgGetResponse | { policy: ScriptPolicyDto }>({
-        request: () => fetchWithAuth('/ai/script-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        request: () => fetchWithAuth('/ai/script-policy', { orgIdOverride: orgId, method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
         errorFallback: t('scriptAuthoringPage.saveFailed'),
         successMessage: t('scriptAuthoringPage.saved'),
         // A widening save's first, grant-less attempt is how the prompt is
         // discovered — not an error worth a toast.
         suppressErrorToast: (status, code) => !stepUpGrant && status === 403 && code === 'STEP_UP_REQUIRED',
       });
+      // Another organization's form is on the page by now.
+      if (currentOrg.current !== orgId) return;
       setReauthCode('');
       setOrgWideningStepUpOpen(false);
       if ('policy' in result && result.policy) setOrgPolicy(result.policy);
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (currentOrg.current !== orgId) {
+        // Every other failure had its toast.
+        if (!stepUpGrant && isStepUpRequired(err)) notSaved();
+        return;
+      }
       // Only the FIRST grant-less 403 opens the prompt. A repeat one means the
       // page could not build a grant the server accepts (e.g. its copy of the
       // saved row is stale) — re-opening the same prompt would loop silently.
       if (!stepUpGrant && !isEnabling && !orgWideningStepUpOpen && isStepUpRequired(err)) {
-        await revealStepUp(() => setOrgWideningStepUpOpen(true));
+        const chosen = () => currentOrg.current === orgId;
+        await revealStepUp(
+          () => (chosen() ? setOrgWideningStepUpOpen(true) : notSaved()),
+          (message) => (chosen() ? setOrgError(message) : notSaved()),
+        );
         return;
       }
       if (isStepUpRequired(err) && !stepUpGrant) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
       if (!(err instanceof ActionError)) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
-      setError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
+      if (stepUpGrant) setReauthCode(''); // a spent code must not be retried
+      setOrgError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
     } finally {
       setOrgSaving(false);
     }
@@ -410,14 +505,17 @@ export default function ScriptAuthoringPage() {
       : null;
     if (resource && reauthTier === 'totp' && partnerCode.length === 0) return;
     setPartnerSaving(true);
-    setError(null);
+    setPartnerError(null);
     let stepUpGrant: string | undefined;
     try {
       if (resource) {
         try {
           stepUpGrant = await mintLaneGrant(resource, partnerCode, 'ai_partner_script_ceiling_grant');
         } catch (err) {
-          setError(err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed'));
+          const message = stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.saveFailed'));
+          setPartnerError(message);
+          showToast({ message, type: 'error' });
+          setPartnerCode('');
           return;
         }
       }
@@ -437,21 +535,22 @@ export default function ScriptAuthoringPage() {
       });
       setPartnerCode('');
       setPartnerStepUpOpen(false);
-      await load();
+      await newestLoad.current();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       // Only the FIRST grant-less 403 opens the prompt; see handleOrgSave.
       if (!stepUpGrant && !partnerStepUpOpen && isStepUpRequired(err)) {
-        await revealStepUp(() => setPartnerStepUpOpen(true));
+        await revealStepUp(() => setPartnerStepUpOpen(true), setPartnerError);
         return;
       }
       if (isStepUpRequired(err) && !stepUpGrant) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
       if (!(err instanceof ActionError)) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
-      setError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
+      if (stepUpGrant) setPartnerCode(''); // a spent code must not be retried
+      setPartnerError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
     } finally {
       setPartnerSaving(false);
     }
-  }, [partnerDraft, partnerPolicy, partnerId, partnerStepUpOpen, reauthTier, partnerCode, mintLaneGrant, revealStepUp, load, t]);
+  }, [partnerDraft, partnerPolicy, partnerId, partnerStepUpOpen, reauthTier, partnerCode, mintLaneGrant, revealStepUp, t]);
 
   const handleReset = useCallback(async () => {
     if (!orgId) return;
@@ -462,6 +561,7 @@ export default function ScriptAuthoringPage() {
     // A passkey approver needs no typed input — the browser ceremony is the
     // proof — so that tier goes straight through.
     const tier = await ensureReauthTier();
+    if (currentOrg.current !== orgId) return;
     if (tier === 'totp' && resetCode.length === 0) {
       setResetStepUpOpen(true);
       return;
@@ -472,25 +572,35 @@ export default function ScriptAuthoringPage() {
       try {
         stepUpGrant = await mintLaneGrant({ orgId, unattendedEnabled: true, reset: true }, resetCode);
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('scriptAuthoringPage.lane.resetFailed'));
+        if (currentOrg.current !== orgId) return;
+        setError(stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.lane.resetFailed')));
         return;
       }
+      if (currentOrg.current !== orgId) return;
       const result = await runAction<{ laneState: ScriptLaneStateDto }>({
-        request: () => fetchWithAuth('/ai/script-lane/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpGrant }) }),
+        request: () => fetchWithAuth('/ai/script-lane/reset', { orgIdOverride: orgId, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpGrant }) }),
         errorFallback: t('scriptAuthoringPage.lane.resetFailed'),
         successMessage: t('scriptAuthoringPage.lane.resetSuccess'),
       });
+      if (currentOrg.current !== orgId) return;
       setLaneState(result.laneState);
       setResetCode('');
       setResetStepUpOpen(false);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (currentOrg.current !== orgId) return;
       if (!(err instanceof ActionError)) showToast({ message: t('scriptAuthoringPage.lane.resetFailed'), type: 'error' });
       setError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.lane.resetFailed'));
     } finally {
       setResetting(false);
     }
-  }, [orgId, mintLaneGrant, ensureReauthTier, resetCode, t]);
+  }, [orgId, reauthTier, mintLaneGrant, ensureReauthTier, resetCode, t]);
+
+  const { register } = useUnsavedForms({
+    dirty:
+      (!!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective)))
+      || (partnerCanManage && !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerDraftFromPolicy(partnerPolicy))),
+  });
 
   if (loading) {
     return (
@@ -507,13 +617,14 @@ export default function ScriptAuthoringPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('scriptAuthoringPage.title')}</h1>
-        <p className="text-muted-foreground">{t('scriptAuthoringPage.subtitle')}</p>
-      </div>
+      <PageHeader
+        title={t('scriptAuthoringPage.title')}
+        badge={<MaturityBadge feature="script_ai" />}
+        description={t('scriptAuthoringPage.subtitle')}
+      />
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="script-authoring-error">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-authoring-error">
           {error}
         </div>
       )}
@@ -536,6 +647,7 @@ export default function ScriptAuthoringPage() {
                     reauthValue={resetCode}
                     onChange={setResetCode}
                     disabled={resetting}
+                    onSubmit={() => void handleReset()}
                   />
                 </div>
               )}
@@ -564,22 +676,30 @@ export default function ScriptAuthoringPage() {
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.partnerCard.description')}</p>
         </div>
 
-        {!partnerCanManage && (
+        {partnerAccess === 'readOnly' && (
           <p className="text-xs text-muted-foreground italic">{t('scriptAuthoringPage.partnerCard.readOnly')}</p>
         )}
 
-        {partnerFetchFailed || !partnerDraft ? (
-          effective && (
-            <PartnerCeilingSummary effective={effective} t={t} />
-          )
-        ) : (
-          <PartnerForm
-            draft={partnerDraft}
-            onChange={setPartnerDraft}
-            disabled={!partnerCanManage || partnerSaving}
-            t={t}
-          />
-        )}
+        <StateRegion className="space-y-4" label={t('scriptAuthoringPage.partnerCard.title')}>
+          {partnerAccess === 'notRead' && (
+            <ErrorState
+              title={t('scriptAuthoringPage.partnerCard.readFailed')}
+              onRetry={() => void loadPartner()}
+              busy={partnerReading}
+              testId="script-partner-read-error"
+            />
+          )}
+          {partnerDraft ? (
+            <PartnerForm
+              draft={partnerDraft}
+              onChange={setPartnerDraft}
+              disabled={!partnerCanManage || partnerSaving}
+              t={t}
+            />
+          ) : (
+            effective && <PartnerCeilingSummary effective={effective} t={t} />
+          )}
+        </StateRegion>
 
         {partnerCanManage && partnerDraft && showPartnerStepUp && (
           <div className="space-y-2 rounded-md border p-3" data-testid="script-partner-stepup">
@@ -590,10 +710,14 @@ export default function ScriptAuthoringPage() {
               reauthValue={partnerCode}
               onChange={setPartnerCode}
               disabled={partnerSaving}
+              onSubmit={() => void handlePartnerSave()}
             />
           </div>
         )}
 
+        {partnerError && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-partner-error">{partnerError}</div>
+        )}
         {partnerCanManage && partnerDraft && (
           <div className="flex items-center gap-3">
             <button
@@ -610,9 +734,28 @@ export default function ScriptAuthoringPage() {
         )}
       </div>
 
+      {partnerDraft && (
+        <UnsavedFormsContext.Provider value={register}>
+        <McpProposalCeilingCard
+          value={partnerPolicy?.mcpUnattendedProposalMaxRisk ?? 'none'}
+          canManage={partnerCanManage}
+          partnerId={partnerId}
+          reauthTier={reauthTier}
+          mintGrant={(resource, code) => mintLaneGrant(resource, code, 'ai_partner_mcp_proposal_ceiling')}
+          revealStepUp={revealStepUp}
+          onSaved={() => newestLoad.current()}
+        />
+        </UnsavedFormsContext.Provider>
+      )}
+
       <div className="rounded-lg border bg-card p-6 space-y-4" data-testid="script-authoring-org-card">
         <div>
           <h2 className="text-lg font-semibold">{t('scriptAuthoringPage.orgCard.title')}</h2>
+          {orgScope.org && (
+            <p className="text-sm" data-testid="script-authoring-org-name">
+              <EntityLink kind="org" id={orgScope.org.id} name={orgScope.org.name} />
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.orgCard.description')}</p>
         </div>
 
@@ -620,9 +763,9 @@ export default function ScriptAuthoringPage() {
           <p className="text-xs text-amber-600 dark:text-amber-400 italic">{t('scriptAuthoringPage.partnerCard.missing')}</p>
         )}
 
-        {!orgId || !orgDraft || !effective ? (
+        {!orgId ? (
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.orgCard.noOrgSelected')}</p>
-        ) : (
+        ) : !orgDraft || !effective ? null : (
           <>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -657,6 +800,7 @@ export default function ScriptAuthoringPage() {
                   reauthValue={reauthCode}
                   onChange={setReauthCode}
                   disabled={orgSaving}
+                  onSubmit={() => void handleOrgSave()}
                 />
               </div>
             )}
@@ -755,6 +899,9 @@ export default function ScriptAuthoringPage() {
               </div>
             </fieldset>
 
+            {orgError && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-org-error">{orgError}</div>
+            )}
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -806,7 +953,8 @@ function PartnerForm({
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   return (
-    <div className="space-y-3">
+    // Disables every field in it, the shared number and list fields too.
+    <fieldset disabled={disabled} className="min-w-0 space-y-3">
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -884,6 +1032,6 @@ function PartnerForm({
           {listField('script-partner-protected-devicetags', t('scriptAuthoringPage.fields.protectedDeviceTags'), draft.protectedResources.deviceTags, (v) => onChange({ ...draft, protectedResources: { ...draft.protectedResources, deviceTags: v } }))}
         </div>
       </fieldset>
-    </div>
+    </fieldset>
   );
 }

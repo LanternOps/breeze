@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiAgentDto, AiAgentKind } from '@breeze/shared';
 import ModeChoice from '../ModeChoice';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import AgentModelSelect from '../AgentModelSelect';
 import ResearchAgentFields from '../ResearchAgentFields';
 import { creatableKinds, freeKinds, firstFreeKind, type Draft } from '../agentDraft';
@@ -110,7 +111,10 @@ export default function PurposeStep({
                 }`}
                 data-testid={`ai-agent-kind-card-${kind}`}
               >
-                <span className="text-sm font-medium">{t(/* i18n-dynamic */ `aiAgentsPage.kinds.${kind}`)}</span>
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  {t(/* i18n-dynamic */ `aiAgentsPage.kinds.${kind}`)}
+                  {kind === 'helpdesk' && <MaturityBadge feature="ai_helpdesk" />}
+                </span>
                 <span className="text-xs text-muted-foreground">
                   {t(/* i18n-dynamic */ `aiAgentsPage.flow.kinds.${kind}.blurb`)}
                 </span>

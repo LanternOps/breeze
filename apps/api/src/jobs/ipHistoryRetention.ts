@@ -18,6 +18,8 @@ import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -55,9 +57,9 @@ export function createIPHistoryRetentionWorker(): Worker<RetentionJobData> {
     // each batch commits and releases its locks (see retentionBatch.ts).
     async (job: Job<RetentionJobData>) => {
       const startTime = Date.now();
-      const retentionDays = resolveRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
-      const batchSize = Math.max(1, job.data.batchSize ?? BATCH_SIZE);
-      const maxBatches = Math.max(1, job.data.maxBatches ?? MAX_BATCHES);
+      const retentionDays = jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
+      const batchSize = jobBatchBound(job.data.batchSize, BATCH_SIZE);
+      const maxBatches = jobBatchBound(job.data.maxBatches, MAX_BATCHES);
       // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
       const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
 

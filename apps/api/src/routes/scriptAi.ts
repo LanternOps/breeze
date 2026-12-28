@@ -5,6 +5,7 @@
  * Mounted at /api/v1/ai/script-builder
  */
 
+import { aiSessionRecordOwner } from '../services/aiRecordOwner';
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { streamSSE } from 'hono/streaming';
@@ -25,7 +26,7 @@ import {
 import { runPreFlightChecks, settleBlockedTurnForNewMessage } from '../services/aiAgentSdk';
 import { turnBindingFrom } from '../services/aiModels/turnBinding';
 import { streamingSessionManager } from '../services/streamingSessionManager';
-import { handleApproval } from '../services/aiAgent';
+import { decideChatToolExecution } from '../services/approvals/chatToolApproval';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
   createScriptBuilderSessionSchema,
@@ -54,6 +55,7 @@ import {
   releaseUnusedAiBudgetReservation,
   reserveAiBudget,
 } from '../services/aiBudgetReservations';
+import { aiProcessPin } from '../middleware/aiProcessPin';
 
 export const scriptAiRoutes = new Hono();
 const requireScriptAiRead = requirePermission(
@@ -66,6 +68,8 @@ const requireScriptAiWrite = requirePermission(
 );
 
 scriptAiRoutes.use('*', authMiddleware);
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+scriptAiRoutes.use('*', aiProcessPin());
 
 /**
  * Derive a short title from the user's first message.
@@ -121,7 +125,8 @@ scriptAiRoutes.post(
         action: 'ai.script_builder.session.create',
         resourceType: 'ai_session',
         resourceId: session.id,
-        resourceName: body.title ?? 'Script Builder',
+        // Free text, and the author may work on another organization: the session keeps it.
+        resourceName: (aiSessionRecordOwner(auth).orgId && body.title) || 'Script Builder',
       });
       return c.json(session, 201);
     } catch (err) {
@@ -503,8 +508,15 @@ scriptAiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
-    const success = await handleApproval(executionId, approved, auth, sessionId);
-    if (!success) {
+    // An approve is decided by the decide core and meets the approval-security
+    // policy the Approvals page applies; a refusal carries the core's own
+    // status and error code, plus the approval request id to finish it on the
+    // Approvals page. A deny is never gated.
+    const decision = await decideChatToolExecution({ executionId, approved, auth, sessionId });
+    if (decision.outcome === 'refused') {
+      return c.json(decision.body, decision.httpStatus as 403);
+    }
+    if (decision.outcome === 'not_decidable') {
       return c.json({ error: 'Execution not found or already processed' }, 404);
     }
 

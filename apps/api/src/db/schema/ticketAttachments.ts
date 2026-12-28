@@ -3,6 +3,7 @@ import { pgTable, uuid, varchar, text, integer, char, timestamp, index, uniqueIn
 import { tickets, ticketComments } from './portal';
 import { organizations } from './orgs';
 import { users, bytea } from './users';
+import { assistRequests } from './assistRequests';
 import { aiRunArtifacts } from './aiWorkspace';
 
 /**
@@ -19,6 +20,7 @@ export const ticketAttachments = pgTable('ticket_attachments', {
   orgId: uuid('org_id').notNull().references(() => organizations.id),
   ticketId: uuid('ticket_id').notNull().references(() => tickets.id, { onDelete: 'cascade' }),
   commentId: uuid('comment_id').references(() => ticketComments.id, { onDelete: 'cascade' }),
+  assistRequestId: uuid('assist_request_id').references(() => assistRequests.id, { onDelete: 'set null' }),
   uploadedByUserId: uuid('uploaded_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   storageBackend: varchar('storage_backend', { length: 8 })
     .$type<'s3' | 'db' | 'artifact'>().notNull(),
@@ -65,6 +67,7 @@ export const ticketAttachments = pgTable('ticket_attachments', {
   // these are declared for readers, not because a check enforces them.
   index('ticket_attachments_comment_idx').on(t.commentId).where(sql`${t.commentId} IS NOT NULL`),
   index('ticket_attachments_pending_idx').on(t.uploadedByUserId, t.createdAt).where(sql`${t.commentId} IS NULL`),
+  index('ticket_attachments_pending_request_idx').on(t.assistRequestId, t.createdAt).where(sql`${t.commentId} IS NULL`),
   index('ticket_attachments_org_idx').on(t.orgId),
   index('ticket_attachments_artifact_idx').on(t.artifactId).where(sql`${t.artifactId} IS NOT NULL`),
   // Built CONCURRENTLY by 2027-01-11-100100-ticket-import-attachment-indexes.sql.

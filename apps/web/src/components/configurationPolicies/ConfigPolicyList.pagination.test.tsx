@@ -35,9 +35,9 @@ describe('ConfigPolicyList server paging', () => {
 
     expect(rowNames()).toHaveLength(25);
     expect(screen.getByTestId('config-policy-range-summary')).toHaveTextContent('1-25 of 137 policies');
-    expect(screen.getByText(/Page\s*1\s*of\s*6/)).toBeInTheDocument();
-    expect(screen.getByTestId('config-policy-prev-page')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-next-page')).toBeEnabled();
+    expect(screen.getByRole('button', { name: /page 6/i })).toBeInTheDocument();
+    expect(screen.getByTestId('config-policy-pager-prev')).toBeDisabled();
+    expect(screen.getByTestId('config-policy-pager-next')).toBeEnabled();
   });
 
   it('reports the requested page and does not change rows by itself', async () => {
@@ -47,9 +47,9 @@ describe('ConfigPolicyList server paging', () => {
       <ConfigPolicyList policies={policies(25)} total={60} page={2} pageSize={25} onPageChange={onPageChange} />,
     );
 
-    await user.click(screen.getByTestId('config-policy-next-page'));
+    await user.click(screen.getByTestId('config-policy-pager-next'));
     expect(onPageChange).toHaveBeenLastCalledWith(3);
-    await user.click(screen.getByTestId('config-policy-prev-page'));
+    await user.click(screen.getByTestId('config-policy-pager-prev'));
     expect(onPageChange).toHaveBeenLastCalledWith(1);
     expect(rowNames()[0]).toContain('Policy 01');
   });
@@ -57,14 +57,14 @@ describe('ConfigPolicyList server paging', () => {
   it('disables Next on the last server page', () => {
     render(<ConfigPolicyList policies={policies(10)} total={60} page={3} pageSize={25} />);
 
-    expect(screen.getByTestId('config-policy-next-page')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-prev-page')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-next')).toBeDisabled();
+    expect(screen.getByTestId('config-policy-pager-prev')).toBeEnabled();
     expect(screen.getByTestId('config-policy-range-summary')).toHaveTextContent('51-60 of 60 policies');
   });
 
-  it('shows no pager when the total fits one page', () => {
+  it('shows no pager when the total fits the smallest page', () => {
     render(<ConfigPolicyList policies={policies(3)} total={3} page={1} pageSize={25} />);
-    expect(screen.queryByTestId('config-policy-next-page')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-pager-next')).not.toBeInTheDocument();
   });
 
   it('reports a status change without filtering the rows itself', async () => {

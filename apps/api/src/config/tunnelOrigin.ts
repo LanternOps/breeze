@@ -8,6 +8,7 @@
 import { isIP } from 'node:net';
 import { getDomain } from 'tldts';
 import { UUID_REGEX } from '../utils/uuid';
+import { breezeApiSlots } from './env';
 
 export type TunnelCookieContext = 'frame' | 'tab';
 
@@ -45,6 +46,8 @@ const TEMPLATE_RE = /^(https?):\/\/\{id\}\.([a-z0-9.-]+?)(?::(\d{1,5}))?$/;
 const LABEL_RE = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 const TEMPLATE_SHAPE =
   'must be exactly https://{id}.<suffix> — lowercase, {id} as the whole leftmost label, no userinfo, path, query, fragment or port';
+/** Schemes whose origins share browser site/cookie scope with an https tunnel origin. */
+const WEB_SCHEMES = new Set(['http:', 'https:', 'ws:', 'wss:']);
 
 function isLocalhostName(host: string): boolean {
   return host === 'localhost' || host.endsWith('.localhost');
@@ -154,6 +157,17 @@ export function parseTunnelOriginConfig(
       issues.push({ path: 'TUNNEL_ORIGIN_TEMPLATE', message: `cannot verify separation from ${source} entry "${raw}": not a parseable origin` });
       continue;
     }
+    // A custom-scheme app origin in CORS_ALLOWED_ORIGINS (`tauri://localhost`,
+    // `capacitor://localhost`, `chrome-extension://<id>`) cannot create the
+    // overlap this check guards against: browser site and cookie scoping are
+    // bound to the web schemes, so it is never same-site with an
+    // `https://<id>.<suffix>` tunnel origin. ws:/wss: share site/cookie scope
+    // with http(s), so they are still compared. Only CORS entries qualify: a
+    // single-valued app URL (PUBLIC_APP_URL, WEBAUTHN_ORIGIN, ...) with a
+    // non-web scheme is a typo and is compared as usual. The host check keeps a
+    // scheme-less typo such as `localhost:4321` (parsed as scheme `localhost:`
+    // with no host) failing closed below.
+    if (source === 'CORS_ALLOWED_ORIGINS' && !WEB_SCHEMES.has(parsed.protocol) && parsed.host !== '') continue;
     const host = parsed.hostname;
     if (!production && isLocalhostName(host)) continue;
     // An IP literal has no registrable domain and can never share one with a
@@ -195,8 +209,13 @@ export function __resetTunnelOriginConfigForTests(): void {
   cached = null;
 }
 
-export function buildTunnelOrigin(config: TunnelOriginConfig, tunnelId: string): string {
-  return `${config.scheme}://${tunnelId.toLowerCase()}.${config.suffix}${config.port ? `:${config.port}` : ''}`;
+/** Between the tunnel id and the slot in a tunnel host's leftmost label (services/apiSlots.ts). */
+const SLOT_SEPARATOR = '--';
+const UUID_LENGTH = 36;
+
+export function buildTunnelOrigin(config: TunnelOriginConfig, tunnelId: string, slot: string | null = null): string {
+  const label = `${tunnelId.toLowerCase()}${slot ? `${SLOT_SEPARATOR}${slot}` : ''}`;
+  return `${config.scheme}://${label}.${config.suffix}${config.port ? `:${config.port}` : ''}`;
 }
 
 export function buildTunnelEnterUrl(
@@ -204,15 +223,16 @@ export function buildTunnelEnterUrl(
   tunnelId: string,
   ticket: string,
   context: TunnelCookieContext = 'frame',
+  slot: string | null = null,
 ): string {
-  const url = new URL('/__bz/enter', buildTunnelOrigin(config, tunnelId));
+  const url = new URL('/__bz/enter', buildTunnelOrigin(config, tunnelId, slot));
   url.searchParams.set('t', ticket);
   if (context === 'tab') url.searchParams.set('mode', 'tab');
   return url.toString();
 }
 
-export function buildPathModeTicketUrl(tunnelId: string, ticket: string): string {
-  return `/api/v1/tunnel-http/${tunnelId}/?__bzt=${encodeURIComponent(ticket)}`;
+export function buildPathModeTicketUrl(tunnelId: string, ticket: string, slotUrl = ''): string {
+  return `${slotUrl}/api/v1/tunnel-http/${tunnelId}/?__bzt=${encodeURIComponent(ticket)}`;
 }
 
 function parseHost(hostHeader: string | undefined): { hostname: string; port: string } | null {
@@ -232,12 +252,23 @@ export function isTunnelDomainHost(hostHeader: string | undefined, config: Tunne
   return host.hostname === config.suffix || host.hostname.endsWith(`.${config.suffix}`);
 }
 
-/** The tunnel id for `<uuid>.<suffix>[:<configured port>]`, else null. */
-export function matchTunnelHost(hostHeader: string | undefined, config: TunnelOriginConfig): string | null {
+/**
+ * The tunnel id and slot of `<uuid>[--<slot>].<suffix>[:<configured port>]`,
+ * else null. A slot that is not configured (BREEZE_API_SLOTS) is no match.
+ */
+export function matchTunnelHost(
+  hostHeader: string | undefined,
+  config: TunnelOriginConfig,
+): { tunnelId: string; slot: string | null } | null {
   const host = parseHost(hostHeader);
   if (!host || !host.hostname.endsWith(`.${config.suffix}`)) return null;
   const portOk = config.port ? host.port === config.port : host.port === '' || host.port === '443';
   if (!portOk) return null;
   const label = host.hostname.slice(0, -(config.suffix.length + 1));
-  return UUID_REGEX.test(label) ? label.toLowerCase() : null;
+  const tunnelId = label.slice(0, UUID_LENGTH).toLowerCase();
+  if (!UUID_REGEX.test(tunnelId)) return null;
+  const rest = label.slice(UUID_LENGTH);
+  if (rest === '') return { tunnelId, slot: null };
+  const slot = rest.slice(SLOT_SEPARATOR.length);
+  return rest.startsWith(SLOT_SEPARATOR) && breezeApiSlots().includes(slot) ? { tunnelId, slot } : null;
 }

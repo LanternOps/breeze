@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, BellOff, Calendar, CheckCircle, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2, XCircle } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import HashLink from "../shared/HashLink";
@@ -7,7 +8,11 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { usePermissions } from "../../lib/permissions";
 import { useAlertActions } from "../alerts/useAlertActions";
-import SuppressAlertDialog from "../alerts/SuppressAlertDialog";
+import AlertActionDialogs from "../alerts/AlertActionDialogs";
+import { severityConfig, type AlertSeverity } from "../alerts/alertConfig";
+import AlertSuppressedUntil from "../alerts/AlertSuppressedUntil";
+import ResolveButton from "../alerts/ResolveButton";
+import { useTabFilters } from "./useTabFilters";
 
 type AlertItem = {
   id?: string;
@@ -19,6 +24,7 @@ type AlertItem = {
   status?: string;
   createdAt?: string;
   timestamp?: string;
+  suppressedUntil?: string | null;
 };
 
 type DeviceAlertHistoryProps = {
@@ -26,23 +32,38 @@ type DeviceAlertHistoryProps = {
   timezone?: string;
   showFilters?: boolean;
   limit?: number;
+  /** Told after an action on an alert: the number on the tab may be another now. */
+  onChanged?: () => void;
 };
 
-// Severity badges use the same semantic-token vocabulary as the device status
-// badge (DeviceDetails statusColors) and the warranty card — one consistent
-// `bg-X/15 text-X border-X/30` pattern across the whole device surface, instead
-// of three divergent raw-palette systems (#device-overview-polish).
-const severityStyles: Record<string, string> = {
-  critical: "bg-destructive/15 text-destructive border-destructive/30",
-  error: "bg-destructive/15 text-destructive border-destructive/30",
-  warning: "bg-warning/15 text-warning border-warning/30",
-  info: "bg-info/15 text-info border-info/30",
-};
+/** The statuses the route can be asked for. */
+const STATUSES = ["active", "acknowledged", "resolved", "dismissed"] as const;
+const PAGE = 50;
+
+/** How far the clock of a zone is ahead of UTC at a moment, in ms. */
+function zoneOffset(at: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+    hour: "numeric", minute: "numeric", second: "numeric",
+  }).formatToParts(at);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
+  return wall - Math.floor(at / 1000) * 1000;
+}
+
+/** The first or the last moment of a day in the zone the rows are written in; undefined for no day. */
+function dayBound(day: string, edge: "start" | "end", timeZone: string): string | undefined {
+  const wall = Date.parse(`${day}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`);
+  if (Number.isNaN(wall)) return undefined;
+  // Twice: the first answer may lie on the other side of a clock change.
+  const guess = wall - zoneOffset(wall, timeZone);
+  return new Date(wall - zoneOffset(guess, timeZone)).toISOString();
+}
 
 type ActionableItem = { id: string; title: string; status: string };
 
-function formatDateTime(value?: string, timezone?: string) {
-  if (!value) return "Not reported";
+function formatDateTime(value: string | undefined, timezone: string | undefined, missing: string) {
+  if (!value) return missing;
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
@@ -54,6 +75,7 @@ export default function DeviceAlertHistory({
   timezone,
   showFilters = true,
   limit,
+  onChanged,
 }: DeviceAlertHistoryProps) {
   const { t } = useTranslation("devices");
   const { t: ta } = useTranslation("alerts");
@@ -61,20 +83,32 @@ export default function DeviceAlertHistory({
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can("alerts", "acknowledge");
   const canWrite = can("alerts", "write");
-  const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [resolveNote, setResolveNote] = useState("");
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [siteTimezone, setSiteTimezone] = useState<string | undefined>(
     timezone,
   );
+  const [filters, setFilters] = useTabFilters("alerts", { alertStatus: "", alertFrom: "", alertTo: "" });
+  const status = STATUSES.find((s) => s === filters.alertStatus) ?? "";
+  // A day is asked for once it is whole and applied; until then it is only typed.
   const [startDateInput, setStartDateInput] = useState("");
   const [endDateInput, setEndDateInput] = useState("");
-  const [appliedRange, setAppliedRange] = useState({
-    startDate: "",
-    endDate: "",
-  });
+  useEffect(() => {
+    setStartDateInput(filters.alertFrom);
+    setEndDateInput(filters.alertTo);
+  }, [filters.alertFrom, filters.alertTo]);
+  const [size, setSize] = useState(PAGE);
+  const [more, setMore] = useState(false);
+  // "Show more" is being read: the rows stay on the page.
+  const [growing, setGrowing] = useState(false);
+  const growingRef = useRef(false);
+  const grow = (on: boolean) => {
+    growingRef.current = on;
+    setGrowing(on);
+  };
+  // The older ones could not be read; the rows already shown stay.
+  const [moreFailed, setMoreFailed] = useState(false);
 
   // Use provided timezone, fetched siteTimezone, or browser default
   const effectiveTimezone =
@@ -82,34 +116,52 @@ export default function DeviceAlertHistory({
     siteTimezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+  const start = dayBound(filters.alertFrom, "start", effectiveTimezone);
+  const end = dayBound(filters.alertTo, "end", effectiveTimezone);
+
+  // Only the newest read may draw: one that left before a later action or range
+  // would bring the old rows back. It also ends the spinner of the read it replaces.
+  const newestRead = useRef(0);
   const fetchAlerts = useCallback(
-    async (
-      range?: { startDate: string; endDate: string },
-      opts?: { silent?: boolean },
-    ) => {
+    async (opts?: { silent?: boolean }) => {
+      const read = ++newestRead.current;
       if (!opts?.silent) setLoading(true);
       if (!opts?.silent) setError(undefined);
+      if (!opts?.silent) setMoreFailed(false);
+      const grows = growingRef.current;
       try {
-        const params = new URLSearchParams();
-        const startDate = range?.startDate ?? appliedRange.startDate;
-        const endDate = range?.endDate ?? appliedRange.endDate;
-        if (startDate) params.set("startDate", startDate);
-        if (endDate) params.set("endDate", endDate);
+        // One more than is shown tells whether there are older ones.
+        const params = new URLSearchParams({ limit: String(size + 1) });
+        if (status) params.set("status", status);
+        if (start) params.set("startDate", start);
+        if (end) params.set("endDate", end);
         const response = await fetchWithAuth(
           `/devices/${deviceId}/alerts?${params}`,
         );
         if (!response.ok) throw new Error("Failed to fetch alert history");
         const json = await response.json();
+        if (read !== newestRead.current) return;
         const payload = json?.data ?? json;
-        setAlerts(Array.isArray(payload) ? payload : []);
+        const rows: AlertItem[] = Array.isArray(payload) ? payload : [];
+        setAlerts(rows.slice(0, size));
+        setMore(rows.length > size);
+        setMoreFailed(false);
         if (json?.timezone || json?.siteTimezone) {
           setSiteTimezone(json.timezone ?? json.siteTimezone);
         }
       } catch (err) {
+        if (read !== newestRead.current) return;
         // A silent post-action refetch must not replace an already-patched list
         // with the blocking error screen; the action itself succeeded.
         if (opts?.silent) {
           console.error("[device-alerts] post-action refetch failed", err);
+          // It took the place of the read of the older ones.
+          if (grows) setMoreFailed(true);
+          return;
+        }
+        if (grows) {
+          console.error("[device-alerts] older alerts could not be read", err);
+          setMoreFailed(true);
           return;
         }
         setError(
@@ -118,12 +170,17 @@ export default function DeviceAlertHistory({
             : t("deviceAlertHistory.failedToFetchAlertHistory"),
         );
       } finally {
-        if (!opts?.silent) setLoading(false);
+        if (read === newestRead.current) {
+          setLoading(false);
+          grow(false);
+        }
       }
     },
-    [appliedRange.endDate, appliedRange.startDate, deviceId],
+    [start, end, status, size, deviceId],
   );
 
+  // Other alerts are wanted: the rows on the page are no part of the answer.
+  useEffect(() => grow(false), [start, end, status, deviceId]);
   useEffect(() => {
     fetchAlerts();
   }, [fetchAlerts]);
@@ -132,22 +189,13 @@ export default function DeviceAlertHistory({
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }, []);
 
-  const {
-    submittingId,
-    suppressTarget,
-    acknowledge,
-    resolve,
-    requestSuppress,
-    cancelSuppress,
-    confirmSuppress,
-  } = useAlertActions<ActionableItem>({
+  const actions = useAlertActions<ActionableItem>({
     // Silent refetch: no full-tab spinner, the row updates in place.
-    refresh: () => fetchAlerts(undefined, { silent: true }),
-    patchAlert,
-    onResolveSettled: () => {
-      setResolvingId(null);
-      setResolveNote("");
+    refresh: () => {
+      onChanged?.();
+      return fetchAlerts({ silent: true });
     },
+    patchAlert,
   });
 
   const visibleAlerts = useMemo(() => {
@@ -155,46 +203,14 @@ export default function DeviceAlertHistory({
     return alerts.slice(0, limit);
   }, [alerts, limit]);
 
-  const handleApply = () => {
-    const range = { startDate: startDateInput, endDate: endDateInput };
-    setAppliedRange(range);
-    fetchAlerts(range);
-  };
+  const handleApply = () => setFilters({ alertFrom: startDateInput, alertTo: endDateInput });
 
   const handleClear = () => {
     setStartDateInput("");
     setEndDateInput("");
-    setAppliedRange({ startDate: "", endDate: "" });
-    fetchAlerts({ startDate: "", endDate: "" });
+    setFilters({ alertStatus: "", alertFrom: "", alertTo: "" });
   };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t("deviceAlertHistory.loadingAlertHistory")}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => fetchAlerts()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceAlertHistory.retry")}{" "}
-        </button>
-      </div>
-    );
-  }
+  const filtered = Boolean(status || filters.alertFrom || filters.alertTo);
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -209,10 +225,23 @@ export default function DeviceAlertHistory({
             controls, right-aligned. */}
         {showFilters && (
           <div className="flex flex-wrap items-center gap-2 text-sm sm:justify-end">
+            <select
+              aria-label={t("deviceAlertHistory.statusFilter")}
+              data-testid="device-alert-status-filter"
+              value={status}
+              onChange={(event) => setFilters({ alertStatus: event.target.value })}
+              className="h-9 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              <option value="">{t("deviceAlertHistory.anyStatus")}</option>
+              {STATUSES.map((value) => (
+                <option key={value} value={value}>{ta(/* i18n-dynamic */ `alertDetails.status.${value}`)}</option>
+              ))}
+            </select>
             <div className="relative">
               <Calendar className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="date"
+                aria-label={t("deviceAlertHistory.from")}
                 value={startDateInput}
                 onChange={(event) => setStartDateInput(event.target.value)}
                 className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -225,6 +254,7 @@ export default function DeviceAlertHistory({
               <Calendar className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="date"
+                aria-label={t("deviceAlertHistory.to")}
                 value={endDateInput}
                 onChange={(event) => setEndDateInput(event.target.value)}
                 className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -250,9 +280,29 @@ export default function DeviceAlertHistory({
       {/* #9030: one border — rows are a divided list inside the tab card, not
           bordered cards nested in it. */}
       <div className="mt-4 divide-y border-t">
-        {visibleAlerts.length === 0 ? (
+        {loading && !growing ? (
+          <div role="status" className="py-12 text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <p className="mt-3 text-sm text-muted-foreground">
+              {t("deviceAlertHistory.loadingAlertHistory")}
+            </p>
+          </div>
+        ) : error ? (
+          <div className="py-6 text-center">
+            <p className="text-sm text-destructive">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchAlerts()}
+              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              {t("deviceAlertHistory.retry")}
+            </button>
+          </div>
+        ) : visibleAlerts.length === 0 ? (
           <p className="pt-4 text-sm text-muted-foreground">
-            {t("deviceAlertHistory.noAlertsReportedForThisDevice")}
+            {filtered
+              ? t("deviceAlertHistory.noneMatch")
+              : t("deviceAlertHistory.noAlertsReportedForThisDevice")}
           </p>
         ) : (
           visibleAlerts.map((alert, index) => {
@@ -261,22 +311,19 @@ export default function DeviceAlertHistory({
               alert.level ||
               "info"
             ).toLowerCase();
-            const badgeStyle =
-              severityStyles[severity] ||
-              "bg-muted/40 text-muted-foreground border-muted";
+            const known = severityConfig[severity as AlertSeverity];
             const alertId = alert.id;
             const status = (alert.status || "").toLowerCase();
-            const title = alert.title || alert.summary || alert.message || "Alert reported";
+            const title = alert.title || alert.summary || alert.message || t("recordWords.alertReported");
             const actionable: ActionableItem | null = alertId
               ? { id: alertId, title, status }
               : null;
-            const isSubmitting = !!alertId && submittingId === alertId;
+            const isSubmitting = !!alertId && actions.submittingIds.has(alertId);
             const isOpen = status === "active" || status === "acknowledged";
             const showSuppress =
               status !== "suppressed" &&
               status !== "resolved" &&
               status !== "dismissed";
-            const resolveOpen = !!alertId && resolvingId === alertId;
             return (
               <div
                 key={
@@ -303,8 +350,16 @@ export default function DeviceAlertHistory({
                       {formatDateTime(
                         alert.createdAt || alert.timestamp,
                         effectiveTimezone,
+                        t("recordWords.notReported"),
                       )}
                     </p>
+                    {alertId && (
+                      <AlertSuppressedUntil
+                        status={status}
+                        suppressedUntil={alert.suppressedUntil}
+                        className="mt-1"
+                      />
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     {status && (
@@ -316,9 +371,12 @@ export default function DeviceAlertHistory({
                       </span>
                     )}
                     <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${badgeStyle}`}
+                      className={cn(
+                        "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
+                        known ? [known.bg, known.border, known.color] : "bg-muted/40 text-foreground",
+                      )}
                     >
-                      {severity}
+                      {ta(/* i18n-dynamic */ `alertList.severityLabel.${severity}`, { defaultValue: severity })}
                     </span>
                   </div>
                 </div>
@@ -332,7 +390,7 @@ export default function DeviceAlertHistory({
                           <button
                             type="button"
                             data-testid={`device-alert-ack-${actionable.id}`}
-                            onClick={() => void acknowledge(actionable)}
+                            onClick={() => void actions.acknowledge(actionable)}
                             aria-label={ta("alertList.acknowledgeAlert", { title })}
                             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                           >
@@ -341,71 +399,53 @@ export default function DeviceAlertHistory({
                           </button>
                         )}
                         {canWrite && isOpen && (
-                          <button
-                            type="button"
-                            data-testid={`device-alert-resolve-${actionable.id}`}
-                            onClick={() => {
-                              setResolveNote("");
-                              setResolvingId(actionable.id);
-                            }}
-                            aria-label={ta("alertList.resolveAlert", { title })}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-success hover:bg-success/10"
-                          >
-                            <CheckCircle className="h-3.5 w-3.5" />
-                            {ta("alertList.resolve")}
-                          </button>
+                          <ResolveButton
+                            alertTitle={title}
+                            look="row"
+                            testId={`device-alert-resolve-${actionable.id}`}
+                            onResolve={() => actions.requestResolve(actionable)}
+                          />
                         )}
                         {canWrite && showSuppress && (
                           <button
                             type="button"
                             data-testid={`device-alert-suppress-${actionable.id}`}
-                            onClick={() => requestSuppress(actionable)}
+                            onClick={() => actions.requestSuppress(actionable)}
                             aria-label={ta("alertList.suppressAlert", { title })}
                             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                           >
                             <BellOff className="h-3.5 w-3.5" />
-                            {ta("alertList.mute")}
+                            {ta("alertList.suppress")}
+                          </button>
+                        )}
+                        {canWrite && status === "suppressed" && (
+                          <button
+                            type="button"
+                            data-testid={`device-alert-unsuppress-${actionable.id}`}
+                            onClick={() => void actions.unsuppress(actionable)}
+                            title={ta("alertActions.endSuppressionHint")}
+                            aria-label={ta("alertActions.endSuppressionFor", { title })}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <Bell className="h-3.5 w-3.5" />
+                            {ta("alertActions.endSuppression")}
+                          </button>
+                        )}
+                        {canWrite && status !== "dismissed" && (
+                          <button
+                            type="button"
+                            data-testid={`device-alert-dismiss-${actionable.id}`}
+                            onClick={() => actions.requestDismiss(actionable)}
+                            title={ta("alertDetails.dismissHint")}
+                            aria-label={ta("alertList.dismissAlert", { title })}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            {ta("alertList.dismiss")}
                           </button>
                         )}
                       </>
                     )}
-                  </div>
-                )}
-                {actionable && resolveOpen && (
-                  <div className="mt-3 space-y-2">
-                    <label
-                      htmlFor={`device-alert-resolve-note-${actionable.id}`}
-                      className="text-xs font-medium"
-                    >
-                      {ta("alertDetails.resolutionNote")}
-                    </label>
-                    <textarea
-                      id={`device-alert-resolve-note-${actionable.id}`}
-                      data-testid={`device-alert-resolve-note-${actionable.id}`}
-                      value={resolveNote}
-                      onChange={(e) => setResolveNote(e.target.value)}
-                      placeholder={ta("alertDetails.describeHowTheIssueWasResolved")}
-                      rows={2}
-                      className="w-full rounded-md border bg-background px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setResolvingId(null)}
-                        className="h-8 rounded-md border px-3 text-xs font-medium hover:bg-muted"
-                      >
-                        {ta("alertDetails.cancel")}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`device-alert-resolve-confirm-${actionable.id}`}
-                        disabled={isSubmitting}
-                        onClick={() => void resolve(actionable, resolveNote)}
-                        className="h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                      >
-                        {ta("alertDetails.resolveAlert")}
-                      </button>
-                    </div>
                   </div>
                 )}
               </div>
@@ -413,6 +453,26 @@ export default function DeviceAlertHistory({
           })
         )}
       </div>
+      {!limit && (!loading || growing) && !error && more && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <span>{t("deviceAlertHistory.newestShown", { count: alerts.length })}</span>
+          {moreFailed && (
+            <span role="alert" className="text-destructive">{t("deviceAlertHistory.failedToFetchAlertHistory")}</span>
+          )}
+          <button
+            type="button"
+            disabled={growing}
+            onClick={() => {
+              grow(true);
+              if (moreFailed) void fetchAlerts();
+              else setSize((shown) => shown + PAGE);
+            }}
+            className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+          >
+            {moreFailed ? t("deviceAlertHistory.retry") : t("deviceAlertHistory.showMore")}
+          </button>
+        </div>
+      )}
       {limit && alerts.length > limit && (
         <HashLink
           hash="alerts"
@@ -423,13 +483,7 @@ export default function DeviceAlertHistory({
           <span aria-hidden="true">{t("deviceAlertHistory.text")}</span>
         </HashLink>
       )}
-      {suppressTarget && (
-        <SuppressAlertDialog
-          alertTitle={suppressTarget.title}
-          onCancel={cancelSuppress}
-          onConfirm={(until) => void confirmSuppress(suppressTarget, until)}
-        />
-      )}
+      <AlertActionDialogs actions={actions} />
     </div>
   );
 }

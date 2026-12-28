@@ -12,6 +12,7 @@ import { assertNoUnresolvedIsolation } from './networkIsolation/lifecycle';
 import { extractRowCount } from '../db/rowCount';
 import { resolveAlertsForRemovedComponents } from './hardwareHealth/retire';
 import { detachOriginDeviceTopologyAlerts } from './siteOwnedAlerts';
+import { lockLinkedDiscoveredAssets } from './deviceAssetLockOrder';
 import { deleteDeviceFixOutcomes } from './fixMemory/store';
 import {
   DEVICE_DETACH_DEVICE_ID_TABLES,
@@ -317,6 +318,11 @@ export async function deleteDeviceCascade(
   // null the source" would still transit the forbidden state and fail
   // identically. See DEVICE_LINK_DEPENDENT_COLUMNS for why the registry is
   // per-table rather than a flat column list.
+  //
+  // The discovered assets are locked first, in ascending id, so the detach
+  // below takes them in the server's one device-then-assets order
+  // (services/deviceAssetLockOrder.ts); the device row is already held.
+  await lockLinkedDiscoveredAssets(tx, deviceId);
   for (const linkedTable of DEVICE_LINKED_DEVICE_ID_TABLES) {
     const cleared = ['linked_device_id', ...(DEVICE_LINK_DEPENDENT_COLUMNS[linkedTable] ?? [])];
     const assignments = sql.join(

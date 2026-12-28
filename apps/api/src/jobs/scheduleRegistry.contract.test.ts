@@ -16,10 +16,11 @@
  * file under apps/api/src or ee/ fails it, and so does re-using an already
  * allocated cron slot.
  *
- * BOTH registration idioms are scanned — the legacy `queue.add(…, { repeat })`
- * and `queue.upsertJobScheduler(id, repeatOpts, …)`, which the codebase is
- * migrating toward and which puts the repeat options at the top level rather
- * than under a `repeat` key. A guard blind to the idiom everyone adopts next is
+ * ALL registration idioms are scanned — the legacy `queue.add(…, { repeat })`,
+ * `queue.upsertJobScheduler(id, repeatOpts, …)`, and the shared
+ * `registerScheduler(queue, id, repeatOpts, …)` the codebase is migrating
+ * toward. The last two put the repeat options at the top level rather than
+ * under a `repeat` key. A guard blind to the idiom everyone adopts next is
  * a guard with an expiry date.
  *
  * Anything the resolver cannot read statically is reported as UNRESOLVED and
@@ -70,13 +71,18 @@ interface RepeatSite {
   file: string;
   line: number;
   /** Which registration idiom this site uses. */
-  api: 'queue.add' | 'upsertJobScheduler';
+  api: 'queue.add' | 'upsertJobScheduler' | 'registerScheduler';
   /** Every candidate value the expression can take (>1 when `||` or a param). */
   patterns: string[];
   intervals: number[];
   /** Raw source of the unresolved sub-expression, when resolution failed. */
   unresolved: string | null;
 }
+
+/** Position of the repeat options in each scheduler call. */
+const REPEAT_ARGUMENT = { upsertJobScheduler: 1, registerScheduler: 2 } as const;
+/** Forwards its callers' repeat options, which are scanned at the call sites. */
+const HELPER_FILE = path.join(HERE, 'registerScheduler.ts');
 
 const UNRESOLVED = Symbol('unresolved');
 type Resolved = Array<string | number | typeof UNRESOLVED>;
@@ -285,12 +291,13 @@ function scanRepeatSites(roots: string[] = SCAN_ROOTS, includeFixtures = false):
 
   for (const file of files) {
     const text = readFileSync(file, 'utf8');
-    // Both registration idioms: the legacy `queue.add(..., { repeat })` and the
+    if (file === HELPER_FILE) continue;
+    // All registration idioms: the legacy `queue.add(..., { repeat })` and the
     // Job Scheduler API the codebase is migrating toward, which puts the repeat
     // options at the TOP level of its second argument rather than under a
     // `repeat` key (see jobs/fleetRemediationDispatch.ts and its comment on why
     // the legacy getRepeatableJobs() API leaks entries).
-    if (!text.includes('repeat:') && !text.includes('upsertJobScheduler')) continue;
+    if (!text.includes('repeat:') && !/upsertJobScheduler|registerScheduler/.test(text)) continue;
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const consts = collectFileConsts(source);
     const relative = path.relative(REPO_ROOT, file);
@@ -361,17 +368,17 @@ function scanRepeatSites(roots: string[] = SCAN_ROOTS, includeFixtures = false):
         keep(site);
       }
 
-      // ---- Job Scheduler API: `upsertJobScheduler(id, repeatOpts, …)` ------
-      if (
-        ts.isCallExpression(node)
-        && ts.isPropertyAccessExpression(node.expression)
-        && node.expression.name.text === 'upsertJobScheduler'
-      ) {
-        const site = newSite(node, 'upsertJobScheduler');
-        const options = node.arguments[1];
-        if (!options) site.unresolved = 'upsertJobScheduler() with no repeat argument';
-        else readOptions(options, site);
-        keep(site);
+      // ---- Job Scheduler API, called directly or through the helper --------
+      if (ts.isCallExpression(node)) {
+        const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression;
+        const api = callee.getText();
+        if (api === 'upsertJobScheduler' || api === 'registerScheduler') {
+          const site = newSite(node, api);
+          const options = node.arguments[REPEAT_ARGUMENT[api]];
+          if (!options) site.unresolved = `${api}() with no repeat argument`;
+          else readOptions(options, site);
+          keep(site);
+        }
       }
 
       ts.forEachChild(node, visit);
@@ -625,7 +632,7 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     const fixtureRoot = path.join(API_SRC, '__tests__/fixtures');
     const found = scanRepeatSites([fixtureRoot], true).filter((s) => s.file.includes('epochAlignedRepeat'));
 
-    expect(found.length, 'scanner found no sites in the fixture at all').toBe(3);
+    expect(found.length, 'scanner found no sites in the fixture at all').toBe(4);
 
     const legacy = found.find((s) => s.api === 'queue.add' && s.intervals.length);
     expect(legacy?.intervals, 'legacy `repeat: { every: 24h }` not discovered')
@@ -635,13 +642,17 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     expect(scheduler?.intervals, 'upsertJobScheduler repeat options not discovered')
       .toEqual([6 * 60 * 60 * 1000]);
 
+    const helper = found.find((s) => s.api === 'registerScheduler');
+    expect(helper?.intervals, 'registerScheduler repeat options not discovered')
+      .toEqual([12 * 60 * 60 * 1000]);
+
     const opaque = found.find((s) => s.unresolved !== null);
     expect(opaque?.unresolved, 'an opaque repeat option was skipped instead of flagged')
       .toBe('fixtureOpaqueRepeat');
 
     // And the coarse-interval rule really does reject them.
     const offenders = found.flatMap((s) => s.intervals.filter((ms) => ms >= COARSE_REPEAT_INTERVAL_MS));
-    expect(offenders).toHaveLength(2);
+    expect(offenders).toHaveLength(3);
   });
 
   it('never accepts an override the real cron parser would reject', () => {
@@ -655,6 +666,7 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
       '*/5 * * * *', '0 0 1 * *', '30 4 * * 1-5', '0 3 29 2 *',
       '15 2,14 * * *', '0 0 * * SUN', '5 4 * jan *', '*/15 9-17 * * 1-5',
       '0 */6 * * *', '0 0 * * 7', '30 */2 1-15 3,6,9,12 *',
+      '0 9 ? * MON', '0 9 1 * ?', '5/15 * * * *', '0 9 * * Fri-7',
     ];
     for (const pattern of shouldAccept) {
       let parserAccepts = true;
@@ -673,7 +685,7 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     const shouldReject = [
       'not a cron', '99 * * * *', '0 25 * * *', '0 0 32 * *', '0 0 * 13 *',
       '0 0 * * 9', '0 0 * * * * *', '5-1 * * * *', '0 0 * * mon-xyz',
-      '*/0 * * * *', '0 0 1 * * extra field',
+      '*/0 * * * *', '0 0 1 * * extra field', '0 0 * * fri-sun',
     ];
     for (const pattern of shouldReject) {
       expect(

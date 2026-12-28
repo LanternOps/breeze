@@ -4,6 +4,14 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { isUnknownOutcome } from '@/lib/unknownOutcome';
+import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
+import { usePermissions } from '@/lib/permissions';
+import { useScopeChange } from '@/hooks/useScopeChange';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
+import { showToast } from '../shared/Toast';
+import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
@@ -54,6 +62,9 @@ type Contact = {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  createdVia?: string | null;
+  requesterConfirmedBy?: string | null;
+  requesterConfirmedAt?: string | null;
 };
 
 type SiteOption = { id: string; name: string };
@@ -143,6 +154,8 @@ type ContactsCardProps = {
 };
 
 const VERIFICATION_HASH = /^contacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/verification$/i;
+const CONTACT_LINK = 'text-primary hover:underline';
+
 const verificationContactFromHash = (raw: string): string | null => VERIFICATION_HASH.exec(raw)?.[1] ?? null;
 
 export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardProps) {
@@ -160,6 +173,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(0);
   const [sites, setSites] = useState<SiteOption[]>([]);
+  /** False until the sites answered once: no name is missing before that. */
+  const [sitesSettled, setSitesSettled] = useState(false);
+  const canOpenSites = usePermissions().can('sites', 'read');
   const [page, setPage] = useState(1);
   const [siteFilter, setSiteFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -169,6 +185,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   /** Bumped by the sites retry button; the sites effect keys off it. */
   const [sitesAttempt, setSitesAttempt] = useState(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** The contact the open question names. */
+  const [deleting, setDeleting] = useState<{ id: string; label: string } | null>(null);
+  const deletingRef = useRef(false);
   const [showImport, setShowImport] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -178,6 +197,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   // portal-users list is reachable (partner/system scope).
   const portal = useContactPortalAccess(orgId);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [portalBusyId, setPortalBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [grantPortal, setGrantPortal] = useState(false);
@@ -192,15 +212,19 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const callerVerificationEnabled = useCallerVerificationEnabled();
   const [verifyingContactId, setVerifyingContactId] = useHashState<string | null>(null, verificationContactFromHash);
 
+  useScopeChange(() => {
+    setDeleting(null);
+    setFormOpen(false);
+    setEditing(null);
+  });
+
   const unauthorized = useCallback(() => { void navigateTo('/login', { replace: true }); }, []);
 
   /**
    * Site id → name, or null when this screen has no name for it. Reachable in
    * ordinary use, so the fallback copy must NOT read as a permission verdict:
-   * the list route already intersects the caller's allowed sites, and the picker
-   * above fetches `limit=100` without paging, so an organization's 101st site
-   * resolves to nothing here purely because the name was never fetched. A failed
-   * sites call (see `sitesError`) takes the same path.
+   * the list route already intersects the caller's allowed sites. A failed
+   * sites call (see `sitesError`) takes this path.
    */
   const siteName = useCallback(
     (siteId: string | null) => sites.find((s) => s.id === siteId)?.name ?? null,
@@ -272,21 +296,20 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetchWithAuth(`/orgs/sites?organizationId=${orgId}&limit=100`);
-        if (res.status === 401) return unauthorized();
-        if (!res.ok) throw new Error(`sites load failed: ${res.status}`);
-        const body = (await res.json()) as { data?: SiteOption[] } | SiteOption[];
-        const data = Array.isArray(body) ? body : (body.data ?? []);
+        const all = await fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${orgId}`, undefined, { strictShape: true });
         if (cancelled) return;
-        setSites(data.map((s) => ({ id: s.id, name: s.name })));
+        setSites(all.map((s) => ({ id: s.id, name: s.name })));
         setSitesError(false);
       } catch (err) {
+        if (err instanceof ListFetchError && err.status === 401) return unauthorized();
         // Site names are not decoration: they also populate the site FILTER and
         // the form's site select, so a silent failure looks like an organization
         // with no sites. Surfaced as a non-blocking notice — the contacts
         // themselves are organization-scoped and stay fully usable.
         console.warn('[ContactsCard] sites load failed', err);
         if (!cancelled) setSitesError(true);
+      } finally {
+        if (!cancelled) setSitesSettled(true);
       }
     })();
     return () => { cancelled = true; };
@@ -370,26 +393,37 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     }
   }
 
-  async function remove(contact: Contact) {
-    if (deletingId) return;
-    const label = contact.name ?? contact.email ?? contact.phone ?? contact.mobile ?? '';
-    if (!window.confirm(t('contactsCard.confirmDelete', { name: label }))) return;
-    setDeletingId(contact.id);
+  /** Deletes the contact the open question names, whatever the list shows by now. */
+  async function confirmDelete() {
+    if (!deleting || deletingRef.current) return;
+    const asked = deleting;
+    deletingRef.current = true;
+    setDeletingId(asked.id);
+    let unknown = false;
     try {
       await runAction({
-        request: () => fetchWithAuth(`/orgs/contacts/${contact.id}`, { method: 'DELETE' }),
+        request: () => fetchWithAuth(`/orgs/contacts/${asked.id}`, { method: 'DELETE' }),
         errorFallback: t('contactsCard.errors.delete'),
         successMessage: t('contactsCard.toasts.deleted'),
         onUnauthorized: unauthorized,
+        suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
       });
       notifyContactsChanged();
       await loadContacts();
     } catch (err) {
-      // Same contract as `save`: called through `void remove(c)`, so a rethrow
-      // would surface as an unhandled rejection instead of a toast.
-      handleActionError(err, t('contactsCard.errors.delete'));
+      if (unknown) {
+        showToast({ type: 'warning', message: t('contactsCard.deleteNotKnown', { name: asked.label }) });
+        notifyContactsChanged();
+        await loadContacts();
+      } else {
+        // Same contract as `save`: called through `void`, so a rethrow would
+        // surface as an unhandled rejection instead of a toast.
+        handleActionError(err, t('contactsCard.errors.delete'));
+      }
     } finally {
+      deletingRef.current = false;
       setDeletingId(null);
+      setDeleting((open) => (open === asked ? null : open));
     }
   }
 
@@ -421,6 +455,32 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       await Promise.all([portal.reload(), loadContacts()]);
     }
   }
+
+  // A contact made by email, AI or an unknown path is not a trusted requester
+  // until staff confirm it. Confirming only affects NEW tickets from it.
+  const requesterUnconfirmed = (c: Contact) =>
+    !isRequesterTrustedContact({ createdVia: (c.createdVia ?? null) as never, requesterConfirmedBy: c.requesterConfirmedBy ?? null });
+
+  async function confirmRequesters(ids: string[], url: string, body?: unknown) {
+    if (confirmBusy || ids.length === 0) return;
+    setConfirmBusy(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(url, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }),
+        errorFallback: t('contactsCard.requesterConfirm.failed'),
+        successMessage: t('contactsCard.requesterConfirm.confirmed'),
+        onUnauthorized: unauthorized,
+      });
+      setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+    } catch (err) {
+      handleActionError(err, t('contactsCard.requesterConfirm.failed'));
+    } finally {
+      setConfirmBusy(false);
+      await loadContacts();
+    }
+  }
+
+  const selectedUnconfirmedIds = contacts.filter((c) => selected.has(c.id) && requesterUnconfirmed(c)).map((c) => c.id);
 
   function toggleSelected(id: string) {
     setSelected((prev) => {
@@ -729,6 +789,21 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
+      {selectedUnconfirmedIds.length > 0 && (
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            data-testid="contacts-requester-confirm-selected"
+            onClick={() => void confirmRequesters(selectedUnconfirmedIds, `/orgs/organizations/${orgId}/contacts/confirm-requester`, { contactIds: selectedUnconfirmedIds })}
+            disabled={confirmBusy}
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {t('contactsCard.requesterConfirm.confirmSelected', { count: selectedUnconfirmedIds.length })}
+          </button>
+          <span className="text-xs text-muted-foreground">{t('contactsCard.requesterConfirm.hint')}</span>
+        </div>
+      )}
+
       {!loadError && contacts.length > 0 && (
         <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
           <table className="w-full text-sm" data-testid="org-contacts-table">
@@ -757,6 +832,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             <tbody>
               {contacts.map((c) => {
                 const pinned = siteName(c.siteId);
+                const missingSite = sitesSettled ? t('contactsCard.unknownSite') : '…';
+                const phone = c.phone ?? c.mobile;
                 const portalState = portal.available ? portal.statusFor(c) : null;
                 return (
                   <tr
@@ -777,6 +854,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     )}
                     <td className="px-3 py-2">
                       <span className="font-medium">{c.name ?? '—'}</span>
+                      {requesterUnconfirmed(c) && (
+                        <span
+                          data-testid="contact-requester-unconfirmed"
+                          className="ml-2 inline-flex rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs text-warning-ink"
+                        >
+                          {t('contactsCard.requesterConfirm.badge')}
+                        </span>
+                      )}
                       {c.isPrimary && (
                         <span
                           data-testid={`org-contacts-primary-${c.id}`}
@@ -785,14 +870,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           {c.siteId === null
                             ? t('contactsCard.primary.organization')
                             : t('contactsCard.primary.site', {
-                                site: pinned ?? t('contactsCard.unknownSite'),
+                                site: pinned ?? missingSite,
                               })}
                         </span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
-                      <div>{c.email ?? '—'}</div>
-                      <div>{c.phone ?? c.mobile ?? '—'}</div>
+                      <div>{c.email ? <a href={`mailto:${c.email}`} className={CONTACT_LINK}>{c.email}</a> : '—'}</div>
+                      <div>{phone ? <a href={`tel:${phone}`} className={CONTACT_LINK}>{phone}</a> : '—'}</div>
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{c.title ?? '—'}</td>
                     <td className="px-3 py-2" data-testid={`org-contacts-roles-${c.id}`}>
@@ -819,7 +904,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     <td className="px-3 py-2 text-muted-foreground" data-testid={`org-contacts-site-${c.id}`}>
                       {c.siteId === null
                         ? t('contactsCard.organizationLevel')
-                        : (pinned ?? t('contactsCard.unknownSite'))}
+                        : pinned
+                          ? <EntityLink kind="site" id={canOpenSites ? c.siteId : ''} name={pinned} tone="muted" />
+                          : missingSite}
                     </td>
                     <td className="px-3 py-2 text-right">
                       {portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited') && (
@@ -833,6 +920,18 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           {portalState.status === 'none'
                             ? t('contactsCard.portal.actions.give')
                             : t('contactsCard.portal.actions.resend')}
+                        </button>
+                      )}
+                      {requesterUnconfirmed(c) && (
+                        <button
+                          type="button"
+                          data-testid="contact-requester-confirm"
+                          title={t('contactsCard.requesterConfirm.hint')}
+                          onClick={() => void confirmRequesters([c.id], `/orgs/contacts/${c.id}/confirm-requester`)}
+                          disabled={confirmBusy}
+                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted disabled:opacity-50"
+                        >
+                          {t('contactsCard.requesterConfirm.confirm')}
                         </button>
                       )}
                       {callerVerificationEnabled && (
@@ -858,7 +957,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       <button
                         type="button"
                         data-testid={`org-contacts-delete-${c.id}`}
-                        onClick={() => void remove(c)}
+                        onClick={() => setDeleting({ id: c.id, label: c.name ?? c.email ?? c.phone ?? c.mobile ?? '' })}
                         disabled={deletingId !== null}
                         className="ml-1 rounded-md px-2 py-1 text-xs text-destructive underline hover:bg-muted disabled:opacity-50"
                       >
@@ -899,6 +998,19 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             </button>
           </span>
         </div>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleting(null)}
+          onConfirm={() => void confirmDelete()}
+          isLoading={deletingId !== null}
+          title={t('contactsCard.deleteTitle')}
+          message={t('contactsCard.confirmDelete', { name: deleting.label })}
+          confirmLabel={t('contactsCard.actions.delete')}
+          dialogTestId="org-contacts-delete-question"
+          confirmTestId="org-contacts-delete-confirm"
+        />
       )}
       {callerVerificationEnabled && verifyingContactId && (
         <ContactVerificationDrawer

@@ -53,6 +53,7 @@ exports[`agentToolCatalog contract > pins the unreachable set so a reachability 
   "run_topology_diagnostic",
   "search_c2c_items",
   "send_endpoint_message",
+  "ticket_ai_reply",
   "trigger_unifi_sync",
   "wisp_specialist_request",
 ]

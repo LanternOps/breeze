@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
@@ -13,11 +13,14 @@ import type { TicketDetail } from './ticketConfig';
 // column. Below 1024px the two become Conversation | Details tabs.
 
 type Perm = { resource: string; action: string };
+/** What a technician may do; a case with fewer or more sets its own. */
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions } }),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { id: string; name: string; permissions: Perm[] } | null }) => unknown) =>
+    selector({ user: { id: 'user-1', name: 'Test Agent', permissions: authState.permissions } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketPartsCard', () => ({ default: () => <div data-testid="ticket-parts-card-stub" /> }));
 vi.mock('./TicketChecklistCard', () => ({ default: () => <div data-testid="ticket-checklist-card-stub" /> }));
@@ -101,7 +104,7 @@ function setViewport(wide: boolean) {
 const originalMatchMedia = window.matchMedia;
 beforeEach(() => {
   vi.clearAllMocks();
-  authState.permissions = [];
+  authState.permissions = [...TECHNICIAN];
   endpoint.value = { state: { kind: 'loading' }, session: null, alerts: null };
   // Unsent drafts are module state; start each test without the last one's.
   runLogoutHooks();
@@ -114,6 +117,52 @@ const ONLINE_DEVICE = {
   desktopAccess: { mode: 'available' }, isHeadless: false, remoteAccessPolicy: null, helperLifecycleMode: null,
 };
 afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+describe('TicketWorkbench reply notifications', () => {
+  const withReply = () => makeTicket({
+    comments: [{
+      id: 'reply', userId: null, portalUserId: 'pu-1', authorName: 'Pat Smith',
+      authorType: 'portal', authorRole: 'requester', commentType: 'comment', isPublic: true,
+      content: 'Still broken', oldValue: null, newValue: null, createdAt: '2026-06-01T11:00:00Z',
+    }],
+  });
+  const readPosts = () => fetchMock.mock.calls.filter(([url, init]) =>
+    String(url) === '/tickets/tk-1/reply-notifications/read' && init?.method === 'POST');
+
+  beforeEach(() => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('marks a visible reply read once across renders of the same ticket', async () => {
+    setViewport(true);
+    mockApi(withReply());
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-comment-reply')).toBeVisible();
+    await waitFor(() => expect(readPosts()).toHaveLength(1));
+
+    // Reload the same reply so the visibility effect runs again before we check for duplicates.
+    mockApi({ ...withReply(), subject: 'Printer still down' });
+    await act(async () => rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />));
+    expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Printer still down');
+    expect(readPosts()).toHaveLength(1);
+  });
+
+  it('waits for Conversation when a reply arrives behind Details', async () => {
+    setViewport(false);
+    mockApi(makeTicket());
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-workbench-tab-details'));
+    mockApi(withReply());
+    await act(async () => rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />));
+    const reply = screen.getByTestId('ticket-comment-reply');
+    expect(reply).not.toBeVisible();
+    expect(readPosts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('ticket-workbench-tab-conversation'));
+    expect(reply).toBeVisible();
+    await waitFor(() => expect(readPosts()).toHaveLength(1));
+  });
+});
 
 describe('TicketWorkbench focus layout — below 1024px', () => {
   beforeEach(() => setViewport(false));
@@ -146,6 +195,12 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
 
     fireEvent.click(screen.getByTestId('ticket-workbench-tab-conversation'));
     expect(screen.getByTestId('ticket-composer-input')).toHaveValue('Half-written reply');
+  });
+
+  it('the header is no card: the pane has the frame', async () => {
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-focus-header')).not.toHaveClass('border');
   });
 
   it('keeps the worst live SLA in the header beside Status, at narrow width too', async () => {
@@ -213,6 +268,29 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     expect(select.className).not.toContain('min-w-[9rem]');
   });
 
+  it('phone width: the meta line wraps, so the org, requester, Wants a person and Imported fit 320px (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      orgName: 'Northwind Traders International Holdings Group',
+      submitterName: 'Dana Lopez-Fitzgerald',
+      migrationWindowId: '6f1c2b0a-5d4e-4f3a-8b2c-1d0e9f8a7b6c',
+      assist: { entryPoint: 'form', wantsPerson: true, blocking: false, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const meta = await screen.findByTestId('ticket-workbench-meta');
+    // A line that may not wrap overflows a 320px header once both chips sit beside the org.
+    expect(meta.className).toContain('flex-wrap');
+    const chip = screen.getByTestId('ticket-workbench-wants-person');
+    const imported = screen.getByTestId('ticket-workbench-imported');
+    expect(meta).toContainElement(chip);
+    expect(meta).toContainElement(imported);
+    // Each chip keeps its words together and is never wider than the line.
+    for (const el of [chip, imported]) {
+      expect(el.className).toContain('whitespace-nowrap');
+      expect(el.className).toContain('max-w-full');
+    }
+  });
+
   it('phone width: the header scrolls away with the thread; the tab bar and composer stay pinned', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
@@ -222,6 +300,64 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     const zone = screen.getByTestId('ticket-composer-zone');
     expect(zone.className).toContain('max-sm:sticky');
     expect(zone.className).toContain('max-sm:bottom-0');
+  });
+
+  it('phone width: a linked message lands clear of the pinned tab bar and composer (#14081)', async () => {
+    // jsdom has no layout: give the two pinned bars a height.
+    const heights: Record<string, number> = { 'ticket-workbench-tabs': 41, 'ticket-composer-zone': 118 };
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return heights[this.dataset.testid ?? ''] ?? 0;
+    });
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const root = await screen.findByTestId('ticket-workbench');
+    // scrollWithinNearest aims inside the scroller's scroll-padding.
+    await waitFor(() => expect(root.style.scrollPaddingTop).toBe('41px'));
+    expect(root.style.scrollPaddingBottom).toBe('118px');
+  });
+
+  it('phone width: Status and Priority size to their value, so a label never truncates mid-word (#14081)', async () => {
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    for (const id of ['ticket-workbench-status', 'ticket-workbench-priority']) {
+      const select = await screen.findByTestId(id);
+      expect(select.className).not.toMatch(/max-sm:w-\[/);
+      expect(select.className).toContain('max-sm:[field-sizing:content]');
+    }
+  });
+
+  it('phone width: the header is compact (at most two lines of subject, tighter padding) (#14081)', async () => {
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-focus-header')).closest('.border-b')!.className).toContain('max-sm:py-2');
+    expect(screen.getByTestId('ticket-workbench-subject').className).toContain('line-clamp-2');
+  });
+
+  it('reveals the conversation from Details only for a matching message anchor', async () => {
+    mockApi(makeTicket({
+      source: 'assist', description: 'Can I help?',
+      assist: {
+        entryPoint: 'technician', startedBy: { name: 'Sam' }, wantsPerson: false, blocking: false,
+        ownerDisplayName: 'Pat', deviceHostname: null, contactHint: null, hasConversation: true,
+      },
+      comments: [{
+        id: 'first', authorName: 'Sam', authorRole: 'technician', authorType: 'assist', userId: 'u1',
+        portalUserId: null, commentType: 'comment', content: 'Can I help?', isPublic: true,
+        oldValue: null, newValue: null, createdAt: '2026-06-01T10:00:00Z',
+      }],
+    }));
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-started-by')).toHaveTextContent('Sam started this request');
+    const first = screen.getByTestId('ticket-comment-first');
+    expect(first).toHaveTextContent('Sam');
+    expect(first).toContainElement(screen.getByText('Can I help?'));
+    expect(screen.queryByTestId('ticket-comment-requester-first')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-tab-details'));
+    rerender(<TicketWorkbench ticketId="tk-1" focusCommentId="missing" />);
+    expect(first).not.toBeVisible();
+    rerender(<TicketWorkbench ticketId="tk-1" focusCommentId="first" />);
+    expect(first).toBeVisible();
+    expect(first).toHaveAttribute('data-focused', 'true');
   });
 
   it('arrow keys move between the two tabs', async () => {
@@ -297,9 +433,34 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     expect(first.compareDocumentPosition(comment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('the focus header shows Wants a person once in the whole view (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      assist: { entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    const chip = await screen.findByTestId('ticket-workbench-wants-person');
+    expect(chip).toHaveTextContent('Wants a person');
+    expect(screen.getByTestId('ticket-workbench-meta')).toContainElement(chip);
+    expect(screen.getAllByText('Wants a person')).toHaveLength(1);
+    // The requester block keeps the rest of the request (blocking flag included).
+    expect(screen.getByTestId('ticket-requester-assist-blocking')).toBeInTheDocument();
+  });
+
+  it('the focus header shows no Wants a person chip when the request does not ask for one (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      assist: { entryPoint: 'form', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-requester-assist');
+    expect(screen.queryByTestId('ticket-workbench-wants-person')).toBeNull();
+  });
+
   it('header carries Status, Priority and Assignee inline; Type, Category and billing live in Details', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'invoices', action: 'write' }];
     mockApi(makeTicket());
-    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     render(<TicketWorkbench ticketId="tk-1" categories={[{ id: 'cat-1', name: 'Hardware' }]} />);
     const header = await screen.findByTestId('ticket-focus-header');
     expect(within(header).getByTestId('ticket-workbench-status')).toBeInTheDocument();
@@ -307,8 +468,8 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     expect(within(header).queryByTestId('ticket-workbench-type')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-category')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-create-invoice')).toBeNull();
-    expect(within(header).getByTestId('ticket-workbench-meta')).toHaveTextContent('Acme Corp');
-    expect(within(header).getByTestId('ticket-workbench-meta')).toHaveTextContent('Pat Smith');
+    expect(within(header).getByTestId('ticket-workbench-scope')).toHaveTextContent('Acme Corp');
+    expect(within(header).getByTestId('ticket-workbench-identity')).toHaveTextContent('Requester: Pat Smith');
 
     const props = screen.getByTestId('ticket-details-properties');
     expect(within(props).getByTestId('ticket-workbench-type')).toBeInTheDocument();
@@ -323,7 +484,7 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
 
   it('More holds Move to another org, Merge into and Delete (with its confirm)', async () => {
     mockApi(makeTicket());
-    authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
+    authState.permissions = [...TECHNICIAN, { resource: 'tickets', action: 'manage' }];
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-focus-header');
     expect(screen.queryByTestId('ticket-delete-button')).toBeNull();
@@ -345,7 +506,9 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
   it('hands the composer the requester email for its recipient line', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
-    expect(await screen.findByTestId('ticket-composer-recipient')).toHaveTextContent('Emails Pat Smith <pat@example.com>');
+    const line = await screen.findByTestId('ticket-composer-recipient');
+    expect(line).toHaveTextContent('Reply to Pat Smith · via email');
+    expect(line).toHaveAttribute('title', 'pat@example.com');
   });
 
   it('a resolved ticket reads as resolved in the header once (the Status select), with its resolution line', async () => {
@@ -391,7 +554,8 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
 
   it('Log time in the composer toolbar opens the time entry in the composer zone and saves it once', async () => {
     mockApi(makeTicket());
-    render(<TicketWorkbench ticketId="tk-1" />);
+    // Flush the ticket load and the composer's ticket-change reset before the click.
+    await act(async () => { render(<TicketWorkbench ticketId="tk-1" />); });
     const toggle = await screen.findByTestId('ticket-composer-log-time');
     expect(within(screen.getByTestId('ticket-composer-toolbar')).getByTestId('ticket-composer-log-time')).toBe(toggle);
     fireEvent.click(toggle);

@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -30,6 +31,7 @@ import { StrandedAccountsList } from './StrandedAccountsList';
 import { OrgDomainsSummaryRow } from './OrgDomainsSummaryRow';
 import { DirectoryDeprovisioningPanel } from './DirectoryDeprovisioningPanel';
 import { ScimProvisioningPanel } from './ScimProvisioningPanel';
+import { useReportDirty } from '../useReportDirty';
 import {
   confirmRequiredImpact,
   isConfirmRequiredStatus,
@@ -48,7 +50,9 @@ type ConfirmState = {
 
 type Props = {
   orgId: string;
-  onDirty: () => void;
+  onDirty: (dirty?: boolean) => void;
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
   onSave: () => void;
 };
 
@@ -77,7 +81,7 @@ function errorField(body: unknown): PortalAccessPolicyField | null {
  * partner default. A form card with its own Save, like the portal settings
  * editor above it; it PATCHes only the changed fields.
  */
-export default function OrgSignInRegistrationCard({ orgId, onDirty, onSave }: Props) {
+export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, onSave }: Props) {
   const { t } = useTranslation('settings');
   const [view, setView] = useState<PortalAccessPolicyView | null>(null);
   const [draft, setDraft] = useState<PortalAccessPolicyDraft>({});
@@ -91,6 +95,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSave }: Pr
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [strandedReload, setStrandedReload] = useState(0);
   const seq = useRef(0);
+  useReportDirty(formInvalid || Object.keys(draft).length > 0, onDirty);
 
   const loadPendingCount = useCallback(async (mine: number) => {
     try {
@@ -169,7 +174,8 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSave }: Pr
 
   const showRequests = () => {
     // The `#portal` hash already selects this tab; scroll instead of re-hashing.
-    document.getElementById('portal-access-requests')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const requests = document.getElementById('portal-access-requests');
+    if (requests) scrollWithinNearest(requests, { block: 'start', behavior: 'smooth' });
   };
 
   /** Opens (or refreshes) the confirmation; the stranded names load beside it. */
@@ -216,6 +222,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSave }: Pr
     // The needs-SSO copy names only what this deployment can run (Google needs `capabilities.google`).
     const providers = capabilityProviderSet(view.capabilities);
     setSaving(true);
+    onSaving?.();
     try {
       const body = await runAction<{ data: PortalAccessPolicyView }>({
         request: () => fetchWithAuth(withAcknowledge(policyUrl(orgId), acknowledge), {
@@ -241,7 +248,10 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSave }: Pr
       });
       setConfirm(null);
       setView(body.data);
-      setDraft({});
+      // What was saved is no draft any more; a choice made since stays one.
+      setDraft(current => Object.fromEntries(
+        Object.entries(current).filter(([field, value]) => value !== draft[field as keyof PortalAccessPolicyDraft]),
+      ));
       setFieldErrors({});
       onSave();
       if (sendInvites) void inviteStranded(effectiveProviderSet(body.data, {}));

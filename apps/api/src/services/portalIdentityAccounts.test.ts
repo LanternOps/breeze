@@ -109,14 +109,14 @@ describe('createIdentityOnlyAccount', () => {
     expect(where.params).toEqual(expect.arrayContaining([ORG, 'jane@acme.example']));
 
     expect(linkLoginToContact).toHaveBeenCalledWith(tx, {
-      orgId: ORG, email: 'jane@acme.example', name: 'Jane', actor: { userId: null }, roles: ['portal'], unionRoles: ['portal'],
+      orgId: ORG, email: 'jane@acme.example', name: 'Jane', actor: { userId: null }, createdVia: 'portal', roles: ['portal'], unionRoles: ['portal'],
     });
 
     const [account, identity] = inserts();
     expect(account!.args[0]).toBe(portalUsers);
     expect(firstArg(account, 'values')).toEqual({
       orgId: ORG, email: 'jane@acme.example', name: 'Jane', passwordHash: null, authMethod: 'entra',
-      entraTenantId: TID, entraOid: OID, status: 'active', browserAccess: 'granted', disabledBy: null, contactId: 'contact-1',
+      status: 'active', browserAccess: 'granted', disabledBy: null, contactId: 'contact-1',
     });
     expect(stepsOf(account, 'onConflictDoNothing')).toHaveLength(1);
     expect(identity!.args[0]).toBe(portalUserIdentities);
@@ -145,7 +145,7 @@ describe('createIdentityOnlyAccount', () => {
     expect(inserts()).toHaveLength(0);
   });
 
-  it('identity_linked when the login insert conflicts (legacy entra_* key): no identity insert', async () => {
+  it('identity_linked when the login insert conflicts: no identity insert', async () => {
     h.results.push([], []);
     expect(await createIdentityOnlyAccount(tx, instant())).toEqual({ kind: 'identity_linked' });
     expect(inserts()).toHaveLength(1);
@@ -159,10 +159,41 @@ describe('createIdentityOnlyAccount', () => {
 
   it('approved request: the decider is the contact actor and the identity carries no last_used_at', async () => {
     h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
-    await createIdentityOnlyAccount(tx, instant({ writer: 'sso_request_approved', actorUserId: DECIDER }));
-    expect(linkLoginToContact).toHaveBeenCalledWith(tx, expect.objectContaining({ actor: { userId: DECIDER } }));
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    await createIdentityOnlyAccount(tx, instant({ writer: 'sso_request_approved', actorUserId: DECIDER, reportRecipientAuthority: authority }));
+    // A staff approval is judged on the approver's own authority, never as a self-enrollment.
+    expect(linkLoginToContact).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
     expect(firstArg(inserts()[1], 'values')).not.toHaveProperty('lastUsedAt');
     expect(firstArg(inserts()[0], 'values')).toMatchObject({ status: 'active', browserAccess: 'granted' });
+  });
+
+  it('never hands an approval\'s contact link the own-address marker, even when a caller passes it', async () => {
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
+    await createIdentityOnlyAccount(tx, instant({
+      writer: 'sso_request_approved', actorUserId: DECIDER, reportRecipientAuthority: authority,
+      seriesRecipientGrowth: 'login_self_provisioned_address',
+    }));
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(tx, expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
+  });
+
+  it('hands the contact link the approver\'s recipient authority, or the sign-in\'s own-address marker', async () => {
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
+    await createIdentityOnlyAccount(tx, instant({ writer: 'sso_request_approved', actorUserId: DECIDER, reportRecipientAuthority: authority }));
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(tx, expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
+
+    h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
+    await createIdentityOnlyAccount(tx, instant({ seriesRecipientGrowth: 'login_self_provisioned_address' }));
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(tx, expect.objectContaining({
+      actor: { userId: null, seriesRecipientGrowth: 'login_self_provisioned_address' },
+    }));
   });
 
   it('google: auth_method google, google issuer, no entra_* columns', async () => {
@@ -197,7 +228,7 @@ describe('createIdentityOnlyAccount — SCIM', () => {
     expect(outcome).toEqual({ kind: 'created', portalUserId: 'pu-new', authEpoch: 1, identityId: 'identity-1' });
     const [account, identity] = inserts();
     expect(firstArg(account, 'values')).toMatchObject({
-      authMethod: 'entra', entraTenantId: TID, entraOid: OID, status: 'active', browserAccess: 'granted', disabledBy: null, contactId: null,
+      authMethod: 'entra', status: 'active', browserAccess: 'granted', disabledBy: null, contactId: null,
     });
     expect(firstArg(identity, 'values')).toEqual({
       orgId: ORG, portalUserId: 'pu-new', provider: 'entra', issuer: entraIssuer(TID), subject: OID, entraTenantId: TID,

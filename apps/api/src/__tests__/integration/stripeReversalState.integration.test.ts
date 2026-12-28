@@ -154,7 +154,8 @@ describe('Stripe financial reversal state (real PostgreSQL)', () => {
       .where(eq(invoicePayments.invoiceId, f.invoiceId)));
     expect(payments).toHaveLength(0);
     const [invoice] = await withSystemDbAccessContext(() => db.select().from(invoices).where(eq(invoices.id, f.invoiceId)));
-    expect(invoice).toMatchObject({ status: 'sent', balance: '100.00' });
+    // #3792: a full refund is terminal — the invoice never becomes payable again.
+    expect(invoice).toMatchObject({ status: 'refunded', balance: '0.00' });
   });
 
   runDb('does not emit a success audit when a later reversal step rolls back', async () => {
@@ -209,6 +210,29 @@ describe('Stripe financial reversal state (real PostgreSQL)', () => {
       .where(eq(stripeFinancialEvents.stripeEventId, 'evt_prelink')));
     expect(event!.status).toBe('applied');
     expect(payment!.amount).toBe('60.00');
+  });
+
+  runDb('a payment restored after a dispute is not dated before its invoice', async () => {
+    const f = await seed();
+    await ingestStripeFinancialEvent(financialEvent(f, {
+      stripeEventId: 'evt_day_out', eventType: 'charge.dispute.funds_withdrawn',
+      providerCreated: 300, refundedAmountMinor: null, disputeId: 'dp_day',
+      disputeAmountMinor: 10_000, disputeFundsWithdrawn: true,
+    }));
+    // A mapping without a stored payment day falls back to its UTC creation day;
+    // ahead of UTC the invoice can already carry the next one.
+    const [mapping] = await withSystemDbAccessContext(() => db.update(invoiceStripePayments).set({ paymentReceivedAt: null })
+      .where(eq(invoiceStripePayments.stripePaymentIntentId, f.paymentIntentId)).returning());
+    const issueDate = new Date(mapping!.createdAt.getTime() + 86_400_000).toISOString().slice(0, 10);
+    await withSystemDbAccessContext(() => db.update(invoices).set({ issueDate }).where(eq(invoices.id, f.invoiceId)));
+    await ingestStripeFinancialEvent(financialEvent(f, {
+      stripeEventId: 'evt_day_in', eventType: 'charge.dispute.funds_reinstated',
+      providerCreated: 301, refundedAmountMinor: null, disputeId: 'dp_day',
+      disputeAmountMinor: 10_000, disputeFundsWithdrawn: false,
+    }));
+    const restored = await withSystemDbAccessContext(() => db.select({ receivedAt: invoicePayments.receivedAt })
+      .from(invoicePayments).where(eq(invoicePayments.invoiceId, f.invoiceId)));
+    expect(restored).toEqual([{ receivedAt: issueDate }]);
   });
 
   runDb('dispute withdrawal reopens the invoice and reinstatement restores the payment', async () => {
@@ -420,10 +444,10 @@ describe('Stripe financial reversal state (real PostgreSQL)', () => {
 describe('C3 cumulative gross refunds allocate principal without drift', () => {
   const cases = [
     { name: 'fractional cent rounds half up', fee: '3.00', gross: 10300, refunds: [18], balances: ['0.17'] },
-    { name: 'successive cumulative refunds', fee: '3.00', gross: 10300, refunds: [18, 36, 103, 10299, 10300], balances: ['0.17', '0.35', '1.00', '99.99', '100.00'] },
+    { name: 'successive cumulative refunds', fee: '3.00', gross: 10300, refunds: [18, 36, 103, 10299, 10300], balances: ['0.17', '0.35', '1.00', '99.99', '0.00'] }, // #3792: the full refund is terminal
     { name: 'refund smaller than fee', fee: '3.00', gross: 10300, refunds: [100, 300], balances: ['0.97', '2.91'] },
     { name: 'combined refund and dispute clamp to gross', fee: '3.00', gross: 10300, refunds: [4000], balances: ['100.00'], dispute: 10000 },
-    { name: 'zero fee compatibility', fee: null, gross: 10000, refunds: [1, 10000], balances: ['0.01', '100.00'] },
+    { name: 'zero fee compatibility', fee: null, gross: 10000, refunds: [1, 10000], balances: ['0.01', '0.00'] }, // #3792: terminal
   ];
   for (const c of cases) runDb(c.name, async () => {
     const f = await seed(false);
@@ -820,7 +844,9 @@ runDb('a refund tells the client the amount refunded, the method and the invoice
   expect(notices).toHaveLength(2);
   text = (notices.find(row => row.dedupeKey.endsWith(':10000'))!.rendered as { text: string }).text;
   expect(text).toContain('Refunded: $60.00');
-  expect(text).toMatch(/after this refund: \$100\.00/);
+  // #3792: a full refund closes the invoice; the client is not told they owe it again.
+  expect(text).not.toMatch(/Balance due/);
+  expect(text).toMatch(/was refunded in full\. No payment is due\./);
 });
 
 // Batch 3b (#7897): a card dispute withdrawal raises a staff notice, as an ACH return does.

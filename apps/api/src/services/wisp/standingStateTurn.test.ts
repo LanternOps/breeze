@@ -43,6 +43,7 @@ import {
   forgetStandingStateFacts,
   markStandingStateSent,
   standingStateForTurn,
+  userClockForTurn,
 } from './standingStateTurn';
 
 const GRANT = '11111111-1111-4111-8111-111111111111';
@@ -373,6 +374,36 @@ describe('standingStateForTurn', () => {
     expect(h.captureException).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
+  });
+});
+
+describe('userClockForTurn', () => {
+  const denver = () => h.loadStandingStateFacts.mockResolvedValue(facts({ brief: { timeLocal: '08:00', timezone: 'America/Denver' } }));
+
+  it('gives the weekday, date and time where the user is', async () => {
+    denver();
+    expect(await userClockForTurn({ grantId: GRANT, revisionId: REV, auth, now: NOW }))
+      .toBe('Breeze: for the user it is Monday, February 1, 2027, 5:00 AM (America/Denver).');
+  });
+
+  it('comes with every turn, also when the standing state did not change', async () => {
+    denver();
+    const input = { grantId: GRANT, revisionId: REV, sessionId: SESSION, auth };
+    const first = await standingStateForTurn({ ...input, now: NOW });
+    await markStandingStateSent(SESSION, first!.hash);
+    expect(await standingStateForTurn({ ...input, now: later(1000) })).toBeNull();
+    expect(await userClockForTurn({ grantId: GRANT, revisionId: REV, auth, now: later(1000) })).toContain('Monday');
+    expect(h.loadStandingStateFacts).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads as UTC in a zone this server does not know', async () => {
+    h.loadStandingStateFacts.mockResolvedValue(facts({ brief: { timeLocal: null, timezone: 'Mars/Base' } }));
+    expect(await userClockForTurn({ grantId: GRANT, revisionId: REV, auth, now: NOW })).toContain('12:00 PM (UTC)');
+  });
+
+  it('says nothing when the facts cannot be read, and never throws', async () => {
+    h.loadStandingStateFacts.mockRejectedValue(new Error('db down'));
+    expect(await userClockForTurn({ grantId: GRANT, revisionId: REV, auth, now: NOW })).toBeNull();
   });
 });
 

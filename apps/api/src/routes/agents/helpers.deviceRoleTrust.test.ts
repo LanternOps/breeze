@@ -21,4 +21,11 @@ describe('shouldAutoApplyAgentReportedDeviceRole', () => {
   it('still applies a re-report of an already-privileged role (no elevation happening)', () => {
     expect(shouldAutoApplyAgentReportedDeviceRole('server', 'server')).toBe(true);
   });
+
+  // Per-role contract lines and role-targeted groups both read the stored
+  // role, so the agent's own report does not move a device out of `server`
+  // either; an admin pins the new role instead.
+  it.each(['workstation', 'nas', 'unknown'])('withholds an agent-reported flip from a privileged role to %s', (reported) => {
+    expect(shouldAutoApplyAgentReportedDeviceRole('server', reported)).toBe(false);
+  });
 });

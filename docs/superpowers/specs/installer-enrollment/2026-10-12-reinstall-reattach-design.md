@@ -128,7 +128,7 @@ Paths are under `apps/api/src/` unless they start with `agent/` or `apps/web/`; 
 | F11 | Peripheral policy reconciliation skips a device whose stored digest is unchanged. The agent reports a digest only in a policy command's result, never its current state on heartbeat, so a new install behind an unchanged stored digest would never receive the policy (fail-open). | `services/peripheralPolicyState.ts:130-136,385`; `agent/internal/peripheral/types.go:86`; `jobs/peripheralJobs.ts:516` |
 | F12 | Parked devices are confined to an allow-list (heartbeat, commands, rotate-token, uninstall-intent), command claims are narrowed to `self_uninstall`, and enqueue is refused. A classification test reads the real route table. The parked heartbeat reads only `agentVersion`, `role` and `watchdogState`, so it records no capabilities. | `middleware/agentAuthParked.ts:33-68`; `services/drainClaimAllowlist.ts:17`; `middleware/agentAuth.ts:1086`; `routes/agents/parkedRouteClassification.test.ts:13-17`; `routes/agents/heartbeatParked.ts:12-16` |
 | F13 | Leaving the pool is one-way through `assignParkedDevice` (`via:'pool_assignment'`), with `possessionConfirmed`, step-up and full partner access. The move guard refuses moving any row **into** the pool. The ledger `device_pool_assignment_events` CHECKs `event_type IN ('enrolled','assigned','expired','purged')` plus a per-type shape CHECK, blocks UPDATE by trigger (DELETE stays granted for partner erasure) and refuses non-system reads and writes with a RESTRICTIVE policy. Every holding-area change takes a per-partner advisory lock first, then the device row, then the `partners` row. | `services/unassignedPool/assignParkedDevice.ts:5-19,292`; `migrations/2026-11-08-190100-unassigned-pool-org-guards.sql:81-112`; `migrations/2026-11-08-190200-device-pool-assignment-events.sql:36-50,77-91`; `migrations/2026-11-08-190300-device-pool-assignment-events-system-only.sql:39`; `services/unassignedPool/holdingAreaLock.ts:9-18` |
-| F14 | **Deploy keys do not exist yet.** There is no table, hash or mint route. What exists around them: snapshot columns on the ledger, the partner switch `partners.deploy_key_enrollment_enabled`, the platform env flag, the incident route `POST /pre-assignment/deploy-keys/:id/expire-devices`, and fixed limits (14 days, 50 uses, parked cap 50, `DEPLOY_KEY_RATE` 10/600 s per key and 25/600 s per partner). Pool enrollment is dark: `enrollment.ts` passes `{ preAssignment: false }`. | `services/unassignedPool/limits.ts:7-31`; `services/unassignedPool/enrollmentRateBuckets.ts:1-58`; `db/schema/orgs.ts:63`; `config/env.ts:172`; `routes/preAssignment.ts:357`; `routes/agents/enrollment.ts:1207` |
+| F14 | **Deploy keys did not exist yet** (wave D-1 added them, §10 "Decided in wave D-1"). There was no table, hash or mint route. What exists around them: snapshot columns on the ledger, the partner switch `partners.deploy_key_enrollment_enabled`, the platform env flag, the incident route `POST /pre-assignment/deploy-keys/:id/expire-devices`, and fixed limits (a 14-day parked TTL, parked cap 50 per partner, `DEPLOY_KEY_RATE` 10/600 s per key and 25/600 s per partner; wave D-1 added the per-key ceilings: 365 days, 1000 uses, 20 parked). Pool enrollment is dark: `enrollment.ts` passes `{ preAssignment: false }`. | `services/unassignedPool/limits.ts:7-31`; `services/unassignedPool/enrollmentRateBuckets.ts:1-58`; `db/schema/orgs.ts:63`; `config/env.ts:172`; `routes/preAssignment.ts:357`; `routes/agents/enrollment.ts:1207` |
 | F15 | Org enrollment keys already allow a 365-day TTL (`MAX_TTL_MINUTES = 525_600`) and up to 100 000 uses (or unlimited, `maxUsage: null`); keys are stored peppered-hashed. | `routes/enrollmentKeys.ts:750,764-777`; `services/enrollmentKeySecurity.ts:51-56` |
 | F16 | The agent collects serial, manufacturer and model, but **no system UUID** on any OS; Linux `product_serial`/`sys_vendor` are not run through the placeholder cleaner. | `agent/internal/collectors/hardware.go:15-30,156-199`; `hardware_linux.go:35-41` |
 | F17 | `possible_replacement_of_device_id` is set only on the #2764 collision path (hostname + org + site) and cleared by the offline detector. The banner offers "View old device" and "Decommission old device"; no adopt or reattach. | `routes/agents/enrollment.ts:461-488,900`; `jobs/offlineDetector.ts:721-732`; `apps/web/src/components/devices/PossibleReplacementBanner.tsx:170-187` |
@@ -1119,8 +1119,9 @@ edge refuses agent traffic without one only after the WAF phase is enabled
 every agent route still needs a bearer token. It is a perimeter filter that keeps unauthenticated
 traffic from reaching the API.
 
-Where it is configured, every enroll issues one (`routes/agents/enrollment.ts:1066`), and a parked
-device can renew it (`/renew-cert` skips agent auth, `middleware/agentAuthParked.ts:20-27`). The
+Where it is configured, every enroll issues one (`issueMtlsCertForDevice` in
+`routes/agents/enrollment.ts`), and before wave D-1 a parked device could renew it (`/renew-cert`
+skips agent auth, `middleware/agentAuthParked.ts`). The
 image is effectively public, so the edge filter would be open to anyone holding the image.
 
 Proposed:
@@ -1144,6 +1145,7 @@ routes on certificates. §13 decision 9 confirmed the bounded certificate.
 - **Anomaly alert.** The partner is alerted when a key's enrollments exceed its expected rate, or
   when the key's sub-cap or the partner cap is reached.
 - **Expiry.** A warning goes out 30 days before a key expires.
+- How the alerts above are delivered, and to whom, is in "Decided in wave D-2".
 - **Optional source CIDRs.** These are for imaging that runs inside the partner's own network.
 - **Hint-only reattach of a key-parked device** always needs the typed confirmation (§8) and a
   full partner admin (§9.3).
@@ -1163,6 +1165,194 @@ routes on certificates. §13 decision 9 confirmed the bounded certificate.
 
 Collision lookup stays scoped to the key's own org and site, so a pool enrollment can never see a
 customer row. Install: `breeze-agent enroll <deploy-key>` for images and scripts.
+
+### Decided in wave D-1
+
+Where §10 was open or the code differed, wave D-1 (the API) settled it as follows. The web, the
+key-management UI and the alerts of §10.5 are wave D-2.
+
+- **No enrollment secret for a deploy key** (owner decision, 2026-11-27, in the review of wave
+  D-1). The production
+  secret gate of org-key enrollment (a per-key secret or `AGENT_ENROLLMENT_SECRET`) does not apply.
+  The key is embedded in an image and treated as public (§10.5), so the global secret would ship
+  inside every image and stop protecting org keys, and a per-key secret would sit next to the key
+  and add nothing. The controls are the ones after parking: the allow-list, the caps, the rate
+  buckets and a human assignment.
+- **Key format.** `bdk_` followed by 64 hex characters (32 random bytes), stored as the peppered
+  hash of the whole string (as org keys, F15); the plaintext is returned once, by mint and rotate.
+  The prefix routes enrollment to the deploy-key branch before any org-key lookup, so the agent
+  command and body stay as they are (`enrollmentKey`).
+- **The table** `partner_deploy_keys` is partner-axis (shape 3) with the §10.1 columns
+  (`source_cidrs cidr[]`), CHECKs for the §10.2 ceilings (365 days, 1000 uses, 20 parked), and the
+  ledger's RLS pair: the permissive partner-axis policy plus a RESTRICTIVE system-only policy. RLS
+  cannot tell a full partner admin from a technician limited to selected orgs, so every read and
+  write runs in a system context scoped to the partner the route resolved. The ledger's
+  `deploy_key_id` keeps no FK: it is a snapshot.
+- **Routes** `GET|POST /pre-assignment/deploy-keys`, `POST .../:deployKeyId/rotate` and
+  `POST .../:deployKeyId/revoke`, with the gates of the other pre-assignment routes (full partner
+  admin, interactive MFA-assured session). Mint and rotate open a way to enroll and need step-up
+  (`deploy_key_mint` bound to `{ partnerId, imageLabel }`, `deploy_key_rotate` bound to
+  `{ partnerId, deployKeyId }`, both also bound to the key's limits: lifetime, `maxUsage`,
+  `maxParked` and `sourceCidrs`, sorted, with an omitted rotate limit bound as inherited); revoke only closes one and needs none. "Active" for the two-keys
+  rule is `status = 'active' AND expires_at > now()`, image labels compare case-insensitively, and
+  the rule is checked under the holding-area lock. The label is free text, so a partner also holds
+  at most 50 active keys across all its labels (`DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER`, 409
+  `PARTNER_ACTIVE_KEY_LIMIT_REACHED`, same lock). The list returns at most 500 rows, active keys
+  first, so every key that still works is always listed. Rotate keeps the old key active (images in the
+  field still carry it) until it is revoked. Revoke marks the key, then runs the §10.3 expiry for
+  everything it parked; repeating it re-runs the expiry.
+- **Eligibility** is checked at mint, at rotate and on every enrollment, and starts with the
+  platform flag (owner decision, 2026-11-27): with `PRE_ASSIGNMENT_ENROLLMENT_ENABLED` off, mint
+  and rotate are refused (`DEPLOY_KEY_NOT_ELIGIBLE`, reason `platform_disabled`) and the partner
+  switch can be turned off but not on (409 `PRE_ASSIGNMENT_PLATFORM_DISABLED`), so no key or
+  switch can be staged while the platform is dark and go live when the flag flips.
+- **Order of the enrollment branch** (`routes/agents/enrollmentDeployKey.ts`), which differs from
+  §10.6 in one place: enrollment never creates the holding org. Mint creates it (with
+  `getOrCreateUnassignedPoolOrg`, before the key exists), and enrollment only reads it
+  (`findUnassignedPoolOrg`, before the device transaction), refusing with
+  `deploy_key_enrollment_unavailable` when it is missing, so a deploy key creates no org and no
+  site. The order is: the per-IP limit, the platform flag, the key in a short system context, the partner
+  switch, the key's state, the source CIDRs, the rate buckets outside any context, eligibility, the
+  holding org, the tenant gate, then
+  one transaction: the holding-area lock (with the partner cap), the key row `FOR UPDATE` and its
+  state again, eligibility again, the per-key `max_parked` (live devices whose latest `enrolled`
+  row names the key), the device write, the use claim (which stamps `last_used_at` and
+  `last_used_ip`) and the `enrolled` row. Both switches come before the key's state, so while
+  either is off every key, live or revoked, expired or exhausted, gets the same answer, no rate
+  bucket is spent and no audit row is written. Refusals do not say which switch or clause failed:
+  the agent gets `deploy_key_enrollment_unavailable` and, for eligibility, the audit row has the
+  detail.
+- **Scope of an enrollment.** The collision lookup is the holding org and site, without
+  decommissioned rows, so an expired parked device cannot come back through its old token. An
+  in-place re-enroll onto a parked row writes another `enrolled` row with the new key, so revoking
+  either key expires the device. Not run for a deploy key: Quick Support, the deployment-invite
+  match, the probation gate (eligibility already requires `trusted`), the licensed-device cap,
+  reinstall detection, warranty sync and the `device.enrolled` event, whose partner-wide
+  subscribers would see the parked device before assignment.
+- **Certificates** (§10.4, decision 9). A pool enrollment's certificate lives
+  `min(org policy, whole days left in the parked TTL)`, at least one day, so it can end up to a
+  day before the parked TTL does. All three renewal routes
+  refuse a holding-org device with `device_pending_assignment`, and the parked beat no longer
+  signals `renewCert`. Expiry (and so key revocation) moves the device's certificates to
+  `pending_revocation` and revokes them after commit; purge waits until they are revoked. Assignment
+  cannot hand certificate material to the agent, so it requests a renewal instead
+  (`devices.mtls_renewal_requested_serial`), which the next full beat signals. A certificate the
+  server asked to replace is renewed even when it has already expired (it ended inside the window,
+  or while the agent was offline) and the org's `expiredCertPolicy` is `quarantine`: the device
+  recovers with no manual approve; only that serial is exempt. Where the edge WAF
+  requires mTLS, a parked device that reaches its expiry cannot reach the API to collect
+  `self_uninstall`, which follows from decision 9.
+- **The agent.** A real agent enrolled with a deploy key keeps a 60-second parked beat, survives
+  the refusals of the routes outside the allow-list and resumes without a restart when assigned.
+  Its parked mode (pausing the loops that cannot succeed and re-sending the refused startup
+  inventory on assignment) is wave D-1a, an agent change.
+
+### Decided in wave D-2
+
+Wave D-2 is the web and the alerts of §10.5. Most of what it needed was already settled, by this
+spec, by #8318 or in the reviews of earlier waves. The first list names those points and where
+each is settled. The second list is what this wave chose where nothing said; three of those are
+product calls, marked open for review, and the conservative option was taken. The search covered
+#8318 and its comments, the spec PR #8529, every wave PR of #8318, and #7397, #2764 and #914.
+No GitHub Discussion is linked from any of them.
+
+**Already settled.**
+
+- **Who manages keys and who is alerted: full partner admins.** Deploy keys and both switches
+  stay with full partner admins (§9.2, §13 decision 7,
+  [#8529 comment](https://github.com/LanternOps/breeze/pull/8529#issuecomment-6199295707)). §10.5
+  says only that "the partner is alerted"; the alert follows who can act on it. So the key tab has the audience of the
+  pre-assignment routes. The alerts go to the same people: partner users with access to all orgs
+  whose role grants `devices:write` and `organizations:write`. Technicians limited to selected
+  orgs are not told, since they cannot revoke, rotate or expire.
+- **Where the keys and the switch live: the holding-area page.** The #8318 plan (step 3) asks for
+  "UI on the holding-area page". §9.1, approved with decision 7, puts the holding-area settings
+  "beside the deploy-key switch". The wave D-1 PR (#12757) left "the settings home of the
+  deploy-key switch and the keys" to this wave. #7397 made the Unassigned devices page the holding
+  area, for full partner admins only. So they are a second tab, **Deploy keys**, on the Unassigned devices page
+  (`/devices/unassigned#deploy-keys`), with the switch at its top. The page says it is the holding
+  area and the tab says it holds the image-key settings, the words the agent's enrollment errors
+  use (wave D-1a). Settings rule 9 for the switch:
+  - home: the key tab of the holding area;
+  - level: partner;
+  - resolver: `partners.deploy_key_enrollment_enabled`;
+  - the concept is configured in 0 places in the console before (API only) and 1 after.
+- **"Above the expected rate" is the rate bucket** (based on §14, not stated word for word). §14
+  (deploy-key availability) names the anomaly alert as the answer to a leaked key draining the
+  buckets: 10 enrollments in 600 s per key, 25 per partner. §10.2 and the maintainer's condition
+  on #8318 ([comment](https://github.com/LanternOps/breeze/issues/8318#issuecomment-6113796530))
+  keep `DEPLOY_KEY_RATE` unchanged. The alert fires when a bucket refuses an enrollment, and adds
+  no per-key rate setting. A refusal because Redis is unavailable (the buckets fail closed) is not an
+  anomaly and raises nothing.
+- **"The sub-cap or the partner cap is reached"** (§10.5) means the count gets there. The alert
+  fires on the enrollment that brings the key's parked devices to its `max_parked`, or the
+  partner's to its cap, and also on an enrollment either cap turns away. It is sent after commit.
+  An enrollment that leaves both below their caps raises nothing.
+- **The expiry warning is 30 days** before a key expires (§10.5). It is a daily job
+  (`deploy-key-expiry-warning`, 09:43 UTC). It warns each active key once: a rotation is a new key
+  with its own warning. Revoked and already expired keys are not warned, and nothing runs while
+  the platform flag is off.
+- **Mint and rotate need step-up bound to every limit; revoke needs none and always expires what
+  the key parked** ("Decided in wave D-1", §10.3; review of #12757,
+  [here](https://github.com/LanternOps/breeze/pull/12757#pullrequestreview-6104807681)). Mint,
+  rotate and turning the switch on are refused while the platform flag is off
+  ([review](https://github.com/LanternOps/breeze/pull/12757#pullrequestreview-6082570681)); turning
+  it off and revoke always work. The page holds the key itself only while
+  its dialog is open: the plaintext is returned once.
+- **The ceilings** (§10.2, §13 decision 8, and the per-partner 50 from the review of #12757) are
+  returned by the list, and the form cannot go past them. The list shows active keys first
+  (#12757), and each key shows its use count, last use and source (§10.5 Visibility).
+- **Web conventions from earlier waves** (reviews of
+  [#11886](https://github.com/LanternOps/breeze/pull/11886#pullrequestreview-5907792447) and
+  [#12641](https://github.com/LanternOps/breeze/pull/12641#issuecomment-7161249123)): mutations go
+  through `runAction`, dialogs are the shared `Dialog`, keys match across the eight locales, and
+  every interactive element has a `data-testid`. `docs/agents/ui-coherence.md` and
+  `docs/agents/settings.md` apply as written.
+
+**Chosen in this wave.**
+
+- **Open for review: alerts are in-app only.** Each alert is a partner-wide notification (org
+  NULL) linking to the key tab. There is no email in this wave; one can be added on the same
+  recipients and deduplication. Why not alert rules: the alert engine's alerts are about a device
+  in a customer org, and a parked device never raises one. The `agent.enroll` audit row stays the
+  always-on record of every refusal.
+- **Open for review: mint defaults.** §10.2 sets only the ceilings and says the admin picks a lower
+  value. The form starts at 180 days, 100 enrollments and 10 parked at once, and the admin can
+  raise each up to its ceiling.
+- **Open for review: revoke asks once,** in the destructive confirm dialog, with no typed
+  confirmation: revoke is the incident action and must stay quick. The spec asks for a typed
+  confirmation only for a hint-only reattach (§8, §10.5). UI coherence rules 9 and 14 ask for a
+  `ConfirmDialog` on what is destructive. The dialog says that every
+  device the key still holds parked expires and is told to uninstall, with the count.
+- **What the list returns.** `GET /pre-assignment/deploy-keys` also returns:
+  - each key's `parkedCount` (live devices whose latest `enrolled` row names it, the per-key cap's
+    own rule);
+  - the partner's `holdingArea` count and cap;
+  - `enrollment`: the switch, and whether mint and rotate would be accepted now, with the
+    `DEPLOY_KEY_NOT_ELIGIBLE` reason;
+  - the platform `limits`;
+  - the resolved `partnerId` the step-up grants are bound to.
+
+  Mint and rotate are disabled only for the reason the server would give, and say it.
+- **Rotate** keeps the image label and starts from the old key's limits and source networks. The
+  lifetime starts again. The page sends every limit, so the grant never binds one as inherited:
+  what the admin saw is what is bound.
+- **A revoke whose expiry did not finish** leaves a revoked key with parked devices. Its row then
+  offers **Expire remaining devices**, which repeats the revoke.
+- **The switch.** Turning it on needs step-up (`pre_assignment_enable`). Turning it off is the
+  kill switch, immediate and unconfirmed. While the platform flag is off, the on button is disabled
+  and says why.
+- **Deduplication.** A cap or rate alert goes out at most once per UTC day per key, or per partner
+  for the partner bucket and the partner cap. The day matches the 1440-minute cooldown of the
+  reinstall alert of wave 2-1 (#10918). There are two layers, as in the hour-block alerts:
+  - a Redis marker claimed before any database work, so a refusal storm costs one Redis call per
+    request after the first; the marker is released if delivery fails;
+  - the notification's dedupe key, which still holds when Redis is down.
+
+  The enrollment route never waits for an alert, and an alert never fails an enrollment or a
+  refusal.
+- **Copy.** The console strings are in every locale. The notification text is English, as every
+  server-written notification is.
 
 ## 11. Waves (reordered per #8318)
 

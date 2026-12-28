@@ -21,12 +21,15 @@
  *
  * Callers: the HTTP routes (routes/dr.ts) and the AI/MCP `manage_dr_plan` tool
  * (aiToolsDR.ts). Authorization of the caller and of the devices it names
- * stays with each caller; this module owns only the consistency of the write.
+ * stays with each caller; this module owns only the consistency of the write,
+ * which includes the form of the device list (drRecoveredDevices).
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import { isPgForeignKeyViolationCode } from '../utils/pgErrors';
 import { db, withDbTransaction } from '../db';
 import { drExecutions, drPlanGroups, drPlans } from '../db/schema';
+import { drRecoveredDevices } from './drGroupDevices';
+import { drStepTypeOf, isDrStepTypeHidden } from './drStepFeature';
 
 export const DR_PLAN_EXECUTION_IN_PROGRESS = 'dr_plan_execution_in_progress';
 export const DEPENDS_ON_GROUP_DENIED = 'dependsOnGroupId must reference another group in the same DR plan';
@@ -62,7 +65,9 @@ export type DrPlanWriteResult<T> =
   /** The predecessor is not another group of the same plan. */
   | { status: 'invalid_dependency' }
   /** Another group depends on the group being deleted. */
-  | { status: 'group_has_dependents' };
+  | { status: 'group_has_dependents' }
+  /** The group would be left on a step type whose feature is hidden and not previewed (drStepFeature.ts). */
+  | { status: 'step_type_unavailable' };
 
 type Refusal = Exclude<DrPlanWriteResult<never>, { status: 'written' }>;
 
@@ -121,6 +126,35 @@ async function assertDependencyInPlan(
     ))
     .limit(1);
   if (!predecessor) throw new DrPlanWriteRefused({ status: 'invalid_dependency' });
+}
+
+/**
+ * Refuse a change that moves a group TO a step type whose feature is hidden and
+ * not previewed. A group that already stores that step type keeps it, so a plan
+ * saved while the feature was previewed stays editable (name, devices, order and
+ * other config); execution start still refuses to run it. Runs under the plan
+ * lock, so the stored step type cannot change between this read and the write.
+ */
+async function assertStepTypeChangeAllowed(
+  restoreConfig: Record<string, unknown> | undefined,
+  planId: string,
+  orgId: string,
+  groupId: string,
+): Promise<void> {
+  if (restoreConfig === undefined || !isDrStepTypeHidden(restoreConfig)) return;
+  const [stored] = await db
+    .select({ restoreConfig: drPlanGroups.restoreConfig })
+    .from(drPlanGroups)
+    .where(and(
+      eq(drPlanGroups.id, groupId),
+      eq(drPlanGroups.planId, planId),
+      eq(drPlanGroups.orgId, orgId),
+    ))
+    .limit(1);
+  if (!stored) throw new DrPlanWriteRefused({ status: 'group_not_found' });
+  if (drStepTypeOf(stored.restoreConfig) !== drStepTypeOf(restoreConfig)) {
+    throw new DrPlanWriteRefused({ status: 'step_type_unavailable' });
+  }
 }
 
 /** The Postgres error code of a driver error, however it was wrapped. */
@@ -197,6 +231,7 @@ export async function addDrPlanGroup(input: {
   values: DrPlanGroupValues;
 }): Promise<DrPlanWriteResult<DrPlanGroupRow>> {
   return writeUnderPlanLock(input.planId, input.orgId, { status: 'plan_not_found' }, async () => {
+    if (isDrStepTypeHidden(input.values.restoreConfig)) throw new DrPlanWriteRefused({ status: 'step_type_unavailable' });
     await assertDependencyInPlan(input.values.dependsOnGroupId, input.planId, input.orgId);
     const [row] = await db
       .insert(drPlanGroups)
@@ -206,7 +241,7 @@ export async function addDrPlanGroup(input: {
         name: input.values.name,
         sequence: input.values.sequence ?? 0,
         dependsOnGroupId: input.values.dependsOnGroupId ?? null,
-        devices: input.values.devices ?? [],
+        devices: drRecoveredDevices(input.values.devices ?? []),
         restoreConfig: input.values.restoreConfig ?? {},
         estimatedDurationMinutes: input.values.estimatedDurationMinutes ?? null,
       })
@@ -223,9 +258,11 @@ export async function updateDrPlanGroup(input: {
 }): Promise<DrPlanWriteResult<DrPlanGroupRow>> {
   return writeUnderPlanLock(input.planId, input.orgId, { status: 'group_not_found' }, async () => {
     await assertDependencyInPlan(input.changes.dependsOnGroupId, input.planId, input.orgId, input.groupId);
+    await assertStepTypeChangeAllowed(input.changes.restoreConfig, input.planId, input.orgId, input.groupId);
+    const { devices } = input.changes;
     const [row] = await db
       .update(drPlanGroups)
-      .set(input.changes)
+      .set({ ...input.changes, ...(devices ? { devices: drRecoveredDevices(devices) } : {}) })
       .where(and(
         eq(drPlanGroups.id, input.groupId),
         eq(drPlanGroups.planId, input.planId),

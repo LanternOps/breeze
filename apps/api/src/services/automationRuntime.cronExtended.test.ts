@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { matchesCronField, isCronDue } from './automationRuntime';
+import { cronScheduleFault } from './cronDue';
 
 describe('matchesCronField (extended)', () => {
   // ============================================
@@ -190,24 +191,15 @@ describe('isCronDue (extended)', () => {
   // Invalid cron
   // ============================================
 
-  it('returns false for too few fields and logs a warning', () => {
+  it.each([
+    ['too few fields', '30 14 * *'],
+    ['too many fields', '30 14 * * * *'],
+    ['an empty string', ''],
+  ])('returns false for %s; cronScheduleFault says why, and nothing logs the stored text', (_label, cron) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(isCronDue('30 14 * *', 'UTC', new Date())).toBe(false);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid cron expression'));
-    warnSpy.mockRestore();
-  });
-
-  it('returns false for too many fields and logs a warning', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(isCronDue('30 14 * * * *', 'UTC', new Date())).toBe(false);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid cron expression'));
-    warnSpy.mockRestore();
-  });
-
-  it('returns false for empty string and logs a warning', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(isCronDue('', 'UTC', new Date())).toBe(false);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid cron expression'));
+    expect(isCronDue(cron, 'UTC', new Date())).toBe(false);
+    expect(cronScheduleFault(cron, 'UTC')).toBe('invalid_cron');
+    expect(warnSpy).not.toHaveBeenCalled();
     warnSpy.mockRestore();
   });
 
@@ -232,5 +224,27 @@ describe('isCronDue (extended)', () => {
     expect(isCronDue('*/15 */2 * * *', 'UTC', date)).toBe(true);
     const date2 = new Date('2026-02-17T03:30:00Z');
     expect(isCronDue('*/15 */2 * * *', 'UTC', date2)).toBe(false);
+  });
+});
+
+describe('schedule trigger five-field rule (shared with the job trigger list, #13837)', () => {
+  it('is the shared predicate, re-exported', async () => {
+    const runtime = await import('./automationRuntime');
+    const shared = await import('@breeze/shared');
+    expect(runtime.isFiveFieldCron).toBe(shared.isFiveFieldCron);
+  });
+
+  it('a standalone schedule trigger still refuses a six-field cron and accepts five fields', async () => {
+    const { normalizeAutomationTrigger, AutomationValidationError } = await import('./automationRuntime');
+    expect(() => normalizeAutomationTrigger({ type: 'schedule', cron: '0 0 6 * * *' })).toThrow(AutomationValidationError);
+    expect(() => normalizeAutomationTrigger({ type: 'schedule', cron: '0 0 6 * * *' })).toThrow('schedule trigger cron expression must have 5 fields');
+    expect(normalizeAutomationTrigger({ type: 'schedule', cron: ' 0 6 * * 1-5 ' })).toMatchObject({ type: 'schedule' });
+  });
+
+  it('a standalone schedule trigger refuses a cron over the length limit', async () => {
+    const { normalizeAutomationTrigger, AutomationValidationError } = await import('./automationRuntime');
+    const over = () => normalizeAutomationTrigger({ type: 'schedule', cron: `${'0,'.repeat(1_000)}0 6 * * *` });
+    expect(over).toThrow(AutomationValidationError);
+    expect(over).toThrow('schedule trigger cron expression must be at most 500 characters');
   });
 });

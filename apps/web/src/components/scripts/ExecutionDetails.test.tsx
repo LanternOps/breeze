@@ -345,3 +345,85 @@ describe('ExecutionDetails queued/pending delivery copy (#9563)', () => {
     expect(screen.getByText(/device is offline/i)).toBeInTheDocument();
   });
 });
+
+// #13159 — Execution Details for a run that was cancelled in Breeze before it
+// was ever delivered must not read as though it ran and was killed.
+describe('ExecutionDetails cancelled runs (#13159)', () => {
+  it('cancelled while queued: says it never reached the device, no duration, no exit code', () => {
+    renderExecution({
+      status: 'cancelled',
+      cancelState: 'confirmed',
+      cancelPrevStatus: 'queued',
+      deviceStatus: 'offline',
+      startedAt: '2026-12-04T09:00:00.000Z', // queue time
+      completedAt: '2026-12-04T09:00:23.000Z', // cancel time
+      exitCode: undefined,
+      stdout: undefined,
+    });
+
+    expect(screen.getByText('Cancelled before it reached the device — nothing ran')).toBeInTheDocument();
+    expect(screen.queryByText('Script was stopped on the device')).not.toBeInTheDocument();
+    expect(screen.getByText('Did not run')).toBeInTheDocument();
+    expect(screen.queryByText('23s')).not.toBeInTheDocument();
+  });
+
+  it('cancelled while running: keeps "stopped on the device" and the real duration/exit code', () => {
+    renderExecution({
+      status: 'cancelled',
+      cancelState: 'confirmed',
+      cancelPrevStatus: 'running',
+      deviceStatus: 'online',
+      startedAt: '2026-12-04T10:00:00.000Z',
+      completedAt: '2026-12-04T10:02:05.000Z',
+      exitCode: 137,
+    });
+
+    expect(screen.getByText('Script was stopped on the device')).toBeInTheDocument();
+    expect(screen.queryByText(/before it reached the device/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Did not run')).not.toBeInTheDocument();
+    expect(screen.getByText('2m 5s')).toBeInTheDocument();
+    expect(screen.getByText('137')).toBeInTheDocument();
+  });
+});
+
+describe('ExecutionDetails output states', () => {
+  it('without output, "No output" is for a finished run only', () => {
+    const { unmount } = renderExecution({ status: 'completed', stdout: undefined });
+    expect(screen.getByText('No output')).toBeInTheDocument();
+    unmount();
+
+    renderExecution({ status: 'running', stdout: undefined });
+    expect(screen.queryByText('No output')).toBeNull();
+    expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+  });
+
+  it('shows output that is already there while the run goes on', () => {
+    renderExecution({ status: 'running', stdout: 'half way' });
+    expect(screen.getByText('half way')).toBeInTheDocument();
+    expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+    expect(screen.queryByText('(empty)')).toBeNull();
+  });
+
+  it('says that a read failed also when some output is already there', () => {
+    renderExecution({ stdout: 'half way' }, { outputState: 'error' });
+    expect(screen.getByText('half way')).toBeInTheDocument();
+    expect(screen.getByTestId('execution-output-error')).toBeInTheDocument();
+  });
+
+  it('a purged run still says its output was removed', () => {
+    renderExecution({ stdout: undefined, outputPurgedAt: '2026-10-01T00:00:00.000Z' });
+    expect(screen.getByText(/Output removed after the retention window/)).toBeInTheDocument();
+  });
+
+  it('offers Retry on a failed read only where the host can read again', () => {
+    const { unmount } = renderExecution({ stdout: undefined }, { outputState: 'error' });
+    expect(screen.getByTestId('execution-output-error')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    unmount();
+
+    const onRetryOutput = vi.fn();
+    renderExecution({ stdout: undefined }, { outputState: 'error', onRetryOutput });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryOutput).toHaveBeenCalledTimes(1);
+  });
+});

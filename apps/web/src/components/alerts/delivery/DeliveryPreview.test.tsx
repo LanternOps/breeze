@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 import DeliveryPreview from './DeliveryPreview';
@@ -26,12 +26,28 @@ describe('DeliveryPreview', () => {
     fetchMock.mockResolvedValue(json({ ...answer, channelIds: [], skippedChannelIds: [
       { id: 'disabled-channel', reason: 'disabled' }, { id: 'foreign-channel', reason: 'unavailable' }, { id: 'gone-channel', reason: 'unavailable' },
     ] }));
-    render(<DeliveryPreview orgId="org-1" severity="high" />);
+    render(<DeliveryPreview orgId="org-1" severity="high" channels={[{ id: 'disabled-channel', name: 'Night mail' }]} />);
     const result = await screen.findByTestId('delivery-preview-result');
-    expect(result).toHaveTextContent('disabled-channel: disabled');
-    expect(result).toHaveTextContent('foreign-channel: unavailable');
-    expect(result).toHaveTextContent('gone-channel: unavailable');
+    expect(result).toHaveTextContent('Skipped Night mail: disabled');
+    expect(screen.getAllByText('Skipped a channel that is not in this list: unavailable')).toHaveLength(2);
+    expect(result).not.toHaveTextContent('foreign-channel');
     expect(result).toHaveTextContent('Escalates via On-call');
+  });
+  // #13382: with nothing matched the Everything else row still lands the alert in the inbox, as that row says.
+  it('names the Everything else row and Inbox only when no row matched', async () => {
+    fetchMock.mockResolvedValue(json({ ...answer, source: 'none', channelIds: [], escalationPolicyId: null,
+      description: { channels: [], escalationPolicy: null, owner: null } }));
+    render(<DeliveryPreview orgId="org-1" severity="low" />);
+    const result = await screen.findByTestId('delivery-preview-result');
+    expect(result).toHaveTextContent('Low → Inbox only');
+    expect(result).toHaveTextContent('Everything else');
+    expect(result).not.toHaveTextContent('Do not notify');
+  });
+  it('keeps Do not notify for a monitor set to no delivery', async () => {
+    fetchMock.mockResolvedValue(json({ ...answer, source: 'monitor_none', channelIds: [], escalationPolicyId: null,
+      description: { channels: [], escalationPolicy: null, owner: null } }));
+    render(<DeliveryPreview orgId="org-1" severity="low" monitorId="m-1" />);
+    expect(await screen.findByTestId('delivery-preview-result')).toHaveTextContent('Low → Do not notify');
   });
   it('shows the explicit draft escalation instead of the row escalation', async () => {
     render(<DeliveryPreview orgId="org-1" severity="critical" escalationOverride={{ id: 'draft', name: 'Weekend' }} />);

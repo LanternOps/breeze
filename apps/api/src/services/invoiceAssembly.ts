@@ -44,6 +44,12 @@ export interface MissingRateSpec {
   /** Hours, 2dp (the numeric(10,2) quantity schema). */
   quantity: string;
   currencyCode: string | null;
+  /** `YYYY-MM-DD`, the day the timesheet lists the entry under: the UTC day of
+   *  `started_at`, as `getTimesheet` buckets it. Not the partner-local work
+   *  date, so a link built from it opens the week that holds the entry. */
+  day?: string;
+  /** Whose timesheet the entry is on. */
+  technicianId?: string;
 }
 
 /** Result of gathering billables for a draft in `headerCurrency`. */
@@ -117,6 +123,8 @@ type TimeEntryRow = {
   /** #8603: source of `workDate`. Optional so callers that never select it
    *  (and pre-existing fixtures) produce a NULL date, never a fabricated one. */
   startedAt?: Date | null;
+  /** Source of `MissingRateSpec.technicianId`. */
+  userId?: string | null;
 };
 
 /** Billed quantity (§3.5): COALESCE(billable_minutes, duration_minutes), hours to 2 dp —
@@ -172,7 +180,9 @@ export function partitionTimeEntries(rows: TimeEntryRow[], headerCurrency: strin
     if (isMissingRateGap(r.hourlyRate, 'not_billed')) {
       missingRate.push({
         sourceType: 'time_entry', sourceId: r.id, ticketId: r.ticketId,
-        description: entryDescription(r), quantity: entryHours(r), currencyCode: r.currencyCode ?? null
+        description: entryDescription(r), quantity: entryHours(r), currencyCode: r.currencyCode ?? null,
+        ...(r.startedAt ? { day: r.startedAt.toISOString().slice(0, 10) } : {}),
+        ...(r.userId ? { technicianId: r.userId } : {})
       });
     } else {
       rated.push(r);
@@ -211,7 +221,7 @@ export async function gatherOrgTimeEntries(
     id: timeEntries.id, ticketId: timeEntries.ticketId, description: timeEntries.description,
     durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes, hourlyRate: timeEntries.hourlyRate, isApproved: timeEntries.isApproved,
     currencyCode: timeEntries.currencyCode, orgId: timeEntries.orgId, endedAt: timeEntries.endedAt,
-    startedAt: timeEntries.startedAt
+    startedAt: timeEntries.startedAt, userId: timeEntries.userId
   }).from(timeEntries).where(and(
     eq(timeEntries.orgId, orgId),
     eq(timeEntries.isBillable, true),
@@ -278,7 +288,7 @@ export async function gatherTicketBillables(
     id: timeEntries.id, ticketId: timeEntries.ticketId, description: timeEntries.description,
     durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes, hourlyRate: timeEntries.hourlyRate, isApproved: timeEntries.isApproved,
     currencyCode: timeEntries.currencyCode, orgId: timeEntries.orgId, endedAt: timeEntries.endedAt,
-    startedAt: timeEntries.startedAt
+    startedAt: timeEntries.startedAt, userId: timeEntries.userId
   }).from(timeEntries).where(and(
     eq(timeEntries.ticketId, ticketId), eq(timeEntries.isBillable, true), eq(timeEntries.billingStatus, 'not_billed'),
     // Explicit exclusions (redundant with = 'not_billed', kept for intent/future-proofing).

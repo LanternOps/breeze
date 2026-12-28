@@ -11,6 +11,7 @@ import { Counter } from 'prom-client';
 import type { FlowAdmissionRefusal } from '@breeze/shared';
 
 import { metricsRegistry } from '../metricsRegistry';
+import type { FleetSelectorName } from './builtins/runScriptOnTargets';
 
 // `code` is one of FLOW_ADMISSION_REFUSALS (bounded cardinality): the active
 // cap (W04) or a monthly cap (W05, #5220 Decision 15).
@@ -28,10 +29,29 @@ const eventAdmissionRefused = new Counter({
   registers: [metricsRegistry],
 });
 
+const eventCovered = new Counter({
+  name: 'flow_event_covered_total',
+  help: 'Events that started no run because another run of the flow has the device within its quiet period or is still active on it',
+  registers: [metricsRegistry],
+});
+
+const eventRateLimited = new Counter({
+  name: 'flow_event_rate_limited_total',
+  help: 'Events dropped because a flow already started its limit of event runs in one org this minute; the event is not retried for that flow',
+  registers: [metricsRegistry],
+});
 
 const chainDepthRefused = new Counter({
   name: 'flow_chain_depth_refused_total',
   help: 'Events that would have started a flow run past the maximum chain depth (loop guard)',
+  registers: [metricsRegistry],
+});
+
+// #12418 W02: `selector` is the step input key that named the devices (bounded: FleetSelectorName).
+const fleetStepAiCeilingRefused = new Counter({
+  name: 'flow_fleet_step_ai_ceiling_refused_total',
+  help: 'Fleet steps of AI-initiated flow runs refused because their selection was above the AI device ceiling',
+  labelNames: ['selector'] as const,
   registers: [metricsRegistry],
 });
 
@@ -43,6 +63,18 @@ export function recordFlowEventAdmissionRefused(code: FlowAdmissionRefusal): voi
   eventAdmissionRefused.inc({ code });
 }
 
+export function recordFlowEventCovered(): void {
+  eventCovered.inc();
+}
+
+export function recordFlowEventRateLimited(): void {
+  eventRateLimited.inc();
+}
+
 export function recordFlowChainDepthRefused(): void {
   chainDepthRefused.inc();
+}
+
+export function recordFleetStepAiCeilingRefused(labels: { selector: FleetSelectorName }): void {
+  fleetStepAiCeilingRefused.inc(labels);
 }

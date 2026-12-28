@@ -17,12 +17,18 @@
     "dashboard": "Tableau de bord",
     "devices": "Dispositifs et actifs",
     "alerts": "Alertes",
-    "approvals": "Approbations",
+    "approvals": "Approbations d'actions",
     "pendingApprovals": "{{count}} approbations en attente",
     "pendingApprovals_one": "{{count}} approbation en attente",
     "pendingApprovals_other": "{{count}} approbations en attente",
+    "activeAlerts": "{{shown}} alertes actives",
+    "activeAlerts_one": "{{shown}} alerte active",
+    "activeAlerts_other": "{{shown}} alertes actives",
+    "myOpenTickets": "{{shown}} tickets ouverts qui vous sont attribués",
+    "myOpenTickets_one": "{{shown}} ticket ouvert qui vous est attribué",
+    "myOpenTickets_other": "{{shown}} tickets ouverts qui vous sont attribués",
     "tickets": "Tickets",
-    "incidents": "Incidents de sécurité",
+    "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
     "scripts": "Scénarios",
     "patches": "Correctifs",
@@ -30,6 +36,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Réseau",
+    "printers": "Imprimantes",
     "jobs": "Tâches",
     "flows": "Flux",
     "previewTag": "Préversion",
@@ -71,8 +78,6 @@
     "toolSources": "Sources d’outils",
     "aiAgents": "Agents IA",
     "customFields": "Champs personnalisés",
-    "savedFilters": "Filtres enregistrés",
-    "moreSettings": "Plus de paramètres",
     "users": "Utilisateurs",
     "roles": "Rôles",
     "sso": "SSO",
@@ -92,30 +97,26 @@
     "aiKillSwitch": "Coupe-circuit IA",
     "wisp": "Wisp",
     "sectionAi": "IA",
-    "sectionFleetManagement": "Gestion de la flotte",
-    "sectionBilling": "Facturation",
+    "sectionFleetManagement": "Flotte",
+    "sectionBilling": "Service et facturation",
     "sectionAdministration": "Administration",
     "software": "Logiciels",
     "softwareInventory": "Inventaire logiciel",
     "softwarePolicies": "Politiques logicielles",
     "securityOverview": "Vue d’ensemble",
-    "aiRisk": "Risque IA",
+    "aiRisk": "Gouvernance de l'IA",
     "deviceBackup": "Sauvegarde des appareils",
-    "sectionServiceDesk": "Centre de services",
     "serviceManagement": "Gestion des services",
     "ticketing": "Billetterie",
     "deliverableTemplates": "Modèles de livrables",
     "securityScans": "Balayages IOC",
     "system": "Système",
     "monitorConversion": "Conversion des moniteurs",
+    "previewFeatures": "Fonctionnalités en aperçu",
     "timeSync": "Synchronisation de l’heure",
     "aiModels": "Modèles d'IA",
     "autopay": "Autopay",
     "payments": "Paiements",
-    "ticketsIncidents": "Incidents",
-    "ticketsServiceRequests": "Demandes de service",
-    "ticketsProblems": "Problèmes",
-    "ticketsChanges": "Changements",
     "endpointMessages": "Messagerie",
     "securityDetectionRules": "Règles de détection",
     "planAndFeatures": "Forfait et fonctionnalités",
@@ -127,7 +128,14 @@
     "findings": "Constats",
     "impact": "Impact",
     "aiKnowledgeSources": "Sources de connaissances",
-    "wispLockedServer": "Wisp fonctionne sur Breeze Cloud. Il n’est pas disponible sur ce serveur."
+    "wispLockedServer": "Wisp fonctionne sur Breeze Cloud. Il n’est pas disponible sur ce serveur.",
+    "patchAdvisories": "Avis de correctifs",
+    "headingManage": "Gérer",
+    "headingRun": "Exécuter",
+    "headingRespond": "Réagir",
+    "headingProtect": "Protéger",
+    "headingComply": "Conformité",
+    "headingRecords": "Journaux"
   },
   "documentTitles": {
     "dashboard": "Tableau de bord",
@@ -196,6 +204,8 @@
     "offline": "Hors ligne",
     "pending": "En attente",
     "unknown": "Inconnu",
+    "resultUnknown": "Aucune réponse n'est revenue, le résultat est donc inconnu. La page est relue : vérifiez-la avant de réessayer.",
+    "missingFields": "À remplir : {{fields}}",
     "processing": "Traitement...",
     "copied": "Copié",
     "resolving": "Résolution..."
@@ -220,6 +230,7 @@
     "required": "Obligatoire"
   },
   "runContext": {
+    "needsScriptWrite": "Pour exécuter un script sous une autre identité que celle enregistrée, vous devez avoir l’autorisation de modifier les scripts.",
     "label": "Exécuter en tant que",
     "scriptDefault": "Valeur par défaut du script",
     "scriptDefaultNamed": "Valeur par défaut du script ({{context}})",
@@ -230,6 +241,7 @@
     "userInSession": "Utilisateur connecté (session {{session}})",
     "sessionLabel": "Session cible",
     "sessionAny": "Toute session active",
+    "sessionForUserScripts": "La session s’applique aux scripts enregistrés pour s’exécuter en tant qu’utilisateur connecté.",
     "effectiveLabel": "Contexte d’exécution"
   },
   "shared": {
@@ -240,10 +252,6 @@
     },
     "help": "À l’aide",
     "more": "Plus",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "Cette fonctionnalité est en accès anticipé. Les fonctionnalités peuvent changer, et certaines opérations peuvent ne pas fonctionner comme prévu. Pas recommandé pour une utilisation en production sans test."
-    },
     "mcp": {
       "connecting": "Connecter un agent IA ?",
       "title": "Adressez votre agent IA ici",
@@ -273,6 +281,23 @@
       "searchPlaceholder": "Rechercher un fuseau horaire…",
       "noResults": "Aucun fuseau horaire correspondant",
       "invalidStored": "« {{value}} » n’est pas un fuseau horaire reconnu. Choisissez-en un dans la liste — ce paramètre ne peut pas être enregistré tant que ce n’est pas fait."
+    },
+    "sortableTh": {
+      "ascending": "Croissant",
+      "descending": "Décroissant",
+      "sortBy": "Trier par {{label}}",
+      "sortByWithDirection": "Trier par {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Emplacement : {{name}}",
+      "loading": "Chargement de l’emplacement…",
+      "remove": "Retirer le filtre d’emplacement",
+      "forbidden": "Vous n’avez pas accès à cet emplacement",
+      "notFound": "Cet emplacement est introuvable",
+      "error": "Impossible de charger cet emplacement",
+      "mismatch": "{{site}} ne fait pas partie de {{orgName}}",
+      "mismatchAll": "{{site}} ne fait pas partie de l’organisation sélectionnée",
+      "noRows": "Retirez le filtre d’emplacement pour voir la liste de cette organisation."
     }
   },
   "dashboard": {
@@ -297,14 +322,15 @@
     "refresh": "Actualiser le tableau de bord",
     "stats": {
       "totalDevices": "Nombre total d’appareils",
-      "warnings": "Avertissements",
       "critical": "Critique",
       "openTickets": "Tickets ouverts",
       "unassignedCount": "{{count}} non assignés",
       "unassignedCount_one": "{{count}} non assigné",
       "unassignedCount_other": "{{count}} non assignés",
       "patchCompliance": "Conformité aux correctifs",
-      "loadFailed": "Impossible de charger"
+      "loadFailed": "Impossible de charger",
+      "high": "Élevée",
+      "medium": "Moyenne"
     },
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
@@ -339,6 +365,17 @@
         "page": "Écran"
       }
     },
+    "groups": {
+      "title": "Groupes d’appareils",
+      "empty": "Affichez ici les groupes d’appareils que vous suivez.",
+      "emptyAction": "Ouvrir Groupes d’appareils",
+      "remove": "Retirer du tableau de bord",
+      "otherOrgs_one": "{{count}} de plus dans d’autres organisations",
+      "otherOrgs_other": "{{count}} de plus dans d’autres organisations",
+      "evaluated": "Évalué {{time}}",
+      "loadFailed": "Le nombre d’appareils de ces groupes n’a pas pu être chargé.",
+      "saveFailed": "Votre tableau de bord n’a pas pu être mis à jour."
+    },
     "alerts": {
       "title": "Alertes récentes",
       "viewAll": "Voir tout",
@@ -348,7 +385,8 @@
       "noDevicesTitle": "Aucun appareil ne transmet encore de données",
       "noDevicesHint": "Les alertes s'afficheront dès qu'un appareil sera inscrit.",
       "noActiveAlerts": "Aucune alerte active",
-      "deviceStatusUnavailable": "État des appareils indisponible : impossible de confirmer la couverture du parc."
+      "deviceStatusUnavailable": "État des appareils indisponible : impossible de confirmer la couverture du parc.",
+      "shownOfTotal": "{{shown}} sur {{total}}"
     },
     "customizer": {
       "title": "Customizer de tableau de bord",
@@ -429,7 +467,7 @@
       "title": "Conformité aux correctifs",
       "installed": "Installé",
       "failed": "Échec",
-      "devicesCompliant": "{{compliant}} appareils sur {{total}} entièrement patchés",
+      "devicesCompliant": "{{compliant}} appareils analysés sur {{total}} entièrement patchés",
       "criticalPending": "{{count}} correctifs critiques en attente",
       "criticalPending_one": "{{count}} correctif critique en attente",
       "criticalPending_other": "{{count}} correctifs critiques en attente",
@@ -443,7 +481,10 @@
       "devicesNeedPatches_other": "{{count}} appareils ont besoin de correctifs",
       "viewPendingDevices": "Voir les appareils avec des correctifs en attente",
       "viewFailedDevices": "Voir les appareils avec des correctifs échoués",
-      "viewCriticalDevices": "Voir les appareils avec des correctifs critiques"
+      "viewCriticalDevices": "Voir les appareils avec des correctifs critiques",
+      "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
+      "devicesNotScanned_one": "{{count}} appareil non analysé",
+      "devicesNotScanned_other": "{{count}} appareils non analysés"
     },
     "vuln": {
       "title": "Vulnérabilités",
@@ -471,7 +512,6 @@
     "refreshFailed": "Impossible d'actualiser — affichage de données plus anciennes"
   },
   "filters": {
-    "advanced": "Filtre avancé",
     "collapse": "Réduire",
     "computed": "Calculé",
     "match": "Correspondance",
@@ -484,9 +524,6 @@
     "conditionCount": "{{count}} conditions",
     "conditionCount_one": "{{count}} condition",
     "conditionCount_other": "{{count}} conditions",
-    "activeConditionCount": "{{count}} conditions actives",
-    "activeConditionCount_one": "{{count}} condition active",
-    "activeConditionCount_other": "{{count}} conditions actives",
     "selectField": "Sélection de champ",
     "searchFields": "Rechercher des champs...",
     "noFields": "Aucun champ ne correspond à votre recherche",
@@ -497,28 +534,6 @@
       "any": "N’importe quel (OR)",
       "remove": "Supprimer le groupe"
     },
-    "saved": {
-      "title": "Filtres enregistrés",
-      "edit": "Modifier le filtre",
-      "create": "Créer un filtre",
-      "new": "Nouveau filtre",
-      "nameRequired": "Le nom est requis",
-      "namePlaceholder": "par exemple, serveurs Windows",
-      "description": "Description (optionnelle)",
-      "descriptionPlaceholder": "Décrivez ce que ce filtre correspond",
-      "conditions": "Conditions",
-      "saveChanges": "Enregistrer les modifications",
-      "search": "Rechercher des filtres...",
-      "noMatches": "Aucun filtre ne correspond à votre recherche",
-      "empty": "Aucun filtre enregistré pour l’instant. Créez-en un à réutiliser entre groupes et déploiements.",
-      "createFirst": "Créez votre premier filtre",
-      "created": "Créé {{date}}",
-      "deleteConfirm": "Supprimer ce filtre ?",
-      "duplicate": "Duplique",
-      "saveFailed": "Impossible d'enregistrer le filtre",
-      "deleteFailed": "Impossible de supprimer le filtre",
-      "ownerOrgHint": "Les filtres enregistrés appartiennent à une organisation. Choisissez celle à laquelle ce filtre appartient."
-    },
     "targets": {
       "modes": {
         "all": "Tous les appareils",
@@ -527,17 +542,46 @@
         "filter": "Filtre avancé"
       },
       "allManaged": "Cible tous les appareils gérés",
-      "totalDevices": "{{count}} appareils au total",
-      "selectedDevices": "{{count}} dispositifs sélectionnés",
+      "selectedDevices": "{{count}} appareils sélectionnés",
       "searchDevices": "Rechercher des appareils...",
       "noDevices": "Aucun appareil trouvé",
       "selectedGroups": "{{count}} groupes sélectionnés",
       "noGroups": "Aucun groupe d’appareils disponible",
       "deviceCount": "{{count}} appareils",
-      "loadSaved": "Charger le filtre enregistré :",
-      "select": "Sélectionner",
       "dynamic": "Dynamique",
-      "refusedGroup": "Indisponible comme cible : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}})."
+      "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
+      "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",
+      "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici.",
+      "conditionRequired": "Ajoutez au moins une condition de filtre ou choisissez une autre cible.",
+      "conditionIncompleteNext": "Complétez ou retirez la condition « {{field}} » avant de continuer.",
+      "conditionGroupEmptyNext": "Ajoutez une condition au groupe de conditions vide ou retirez le groupe avant de continuer.",
+      "selectedGroups_one": "{{count}} groupe sélectionné",
+      "selectedGroups_other": "{{count}} groupes sélectionnés",
+      "selectedDevices_one": "{{count}} appareil sélectionné",
+      "selectedDevices_other": "{{count}} appareils sélectionnés",
+      "count": {
+        "label": "Nombre d’appareils",
+        "loading": "Comptage des appareils…",
+        "devices_one": "{{count}} appareil",
+        "devices_other": "{{count}} appareils",
+        "inOrganizations_one": "{{devices}} dans {{count}} organisation",
+        "inOrganizations_other": "{{devices}} dans {{count}} organisations",
+        "atLeastOrganizations": "Au moins {{devices}}, dans les organisations que vous pouvez voir",
+        "atLeastSites": "Au moins {{devices}}, dans les sites que vous pouvez voir",
+        "failed": "Impossible de charger le nombre d’appareils",
+        "chooseOrganization": "Choisissez une organisation pour voir combien d’appareils sont atteints.",
+        "refusedFields": "Ce filtre n’atteint aucun appareil lors de l’exécution : {{fields}} est signalé par l’appareil lui-même, une exécution ne l’utilise donc pas.",
+        "refusedGroup": "Ce filtre n’atteint aucun appareil lors de l’exécution : il utilise un groupe d’appareils qui ne peut pas être la cible d’une exécution.",
+        "runReaches": "Une exécution lancée maintenant atteint :"
+      },
+      "refusedFilter": "Ce filtre ne peut pas servir de cible : il repose sur des informations qu’un appareil signale sur lui-même ({{fields}}), un appareil pourrait donc décider seul s’il est une cible. Utilisez d’autres champs, comme l’emplacement ou le système d’exploitation, ou choisissez plutôt un groupe d’appareils.",
+      "groupsLoading": "Chargement des groupes d’appareils…",
+      "groupsFailed": "Impossible de charger les groupes d’appareils",
+      "ownerChange": {
+        "title": "Changer le propriétaire ?",
+        "message": "Les appareils, groupes d’appareils et sites choisis comme cible appartiennent au propriétaire actuel. Ils sont retirés et vous les choisissez à nouveau.",
+        "confirm": "Changer et retirer"
+      }
     },
     "preview": {
       "title": "Dispositifs de correspondance",
@@ -546,31 +590,33 @@
       "matchCount_one": "Correspondance de dispositifs",
       "matchCount_other": "Les dispositifs correspondent",
       "showing": "Affichage de {{shown}} sur {{total}}",
-      "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage"
+      "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage",
+      "loadFailed": "Impossible de charger les appareils correspondants",
+      "finishCondition": "Terminez la condition ouverte pour voir les appareils correspondants"
     },
     "operators": {
-      "equals": "égaux",
-      "notEquals": "ne vaut pas",
-      "greaterThan": "plus grand que",
-      "greaterThanOrEquals": "plus grand que ou égal",
-      "lessThan": "moins que",
-      "lessThanOrEquals": "inférieur ou égal",
+      "equals": "est",
+      "notEquals": "n’est pas",
+      "greaterThan": "supérieur à",
+      "greaterThanOrEquals": "supérieur ou égal à",
+      "lessThan": "inférieur à",
+      "lessThanOrEquals": "inférieur ou égal à",
       "contains": "contient",
       "notContains": "ne contient pas",
       "startsWith": "commence par",
       "endsWith": "se termine par",
       "matches": "Matches Regex",
-      "in": "est l’un des",
-      "notIn": "n’est pas l’un des",
+      "in": "est l’un de",
+      "notIn": "n’est aucun de",
       "hasAny": "Est-ce que l’un des",
       "hasAll": "a tout",
       "isEmpty": "est vide",
       "isNotEmpty": "n’est pas vide",
-      "isNull": "est vide",
-      "isNotNull": "n’est pas vide",
-      "before": "est avant",
-      "after": "est après",
-      "between": "est entre",
+      "isNull": "est nul",
+      "isNotNull": "n’est pas nul",
+      "before": "avant",
+      "after": "après",
+      "between": "entre",
       "withinLast": "dans la fin",
       "notWithinLast": "Pas dans la dernière",
       "below": "inférieure à",
@@ -587,6 +633,9 @@
       "hostnameExample": "Par exemple, SRV-Web-01",
       "softwareExample": "par exemple, Chrome",
       "enterValue": "Saisir la valeur",
+      "selectValue": "Sélectionner une valeur",
+      "unknownGroup": "Groupe inconnu",
+      "unknownSite": "Site inconnu",
       "units": {
         "minutes": "minutes",
         "hours": "Horaires",
@@ -598,7 +647,47 @@
         "decommissioned": "Retiré"
       },
       "softwareName": "Nom du logiciel",
-      "softwareVersion": "Version du logiciel"
+      "softwareVersion": "Version du logiciel",
+      "watchdogStatus": {
+        "connected": "Connecté",
+        "failover": "Basculement"
+      }
+    },
+    "groupExecution": {
+      "skip": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe.",
+      "skipFields": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : sa règle utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "skipFieldsReferenced": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : un groupe référencé par ses règles utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "reasons": {
+        "unavailable": "Ce groupe n'a pas pu être résolu : il n'existe plus ou n'est pas visible ici.",
+        "unavailableReferenced": "Un groupe référencé par les règles de ce groupe n'a pas pu être résolu : il n'existe plus ou n'appartient pas à la même organisation. Supprimez la référence ou pointez-la vers un groupe de la même organisation.",
+        "unavailableUnnamed": "Impossible de résoudre ce groupe : ce groupe, ou un groupe référencé par ses règles, ne vous est pas accessible ici. Vérifiez les groupes référencés par ses règles.",
+        "cycle": "Les règles de ce groupe référencent des groupes en une chaîne qui revient à l'un d'eux. Supprimez l'une des références.",
+        "limit": "Les règles de ce groupe référencent, directement ou via d'autres groupes, plus de groupes d'appareils qu'une cible ne le permet. Réduisez la profondeur des références.",
+        "unexplainedMembers": "Ce groupe contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unexplainedMembersReferenced": "Un groupe référencé contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unreadableRules": "Les règles de ce groupe sont illisibles. Ouvrez le groupe et enregistrez de nouveau ses règles.",
+        "unreadableRulesReferenced": "Les règles d'un groupe référencé sont illisibles. Ouvrez ce groupe et enregistrez de nouveau ses règles."
+      },
+      "policy": {
+        "fields": "La règle de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "fieldsReferenced": "Un groupe référencé par les règles de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "skips_one": "{{features}} ignorera ce groupe.",
+        "skips_other": "{{features}} ignoreront ce groupe.",
+        "applies_one": "{{features}} s'applique toujours.",
+        "applies_other": "{{features}} s'appliquent toujours."
+      },
+      "admissions": {
+        "runsOn_one": "S'exécute sur {{count}} appareil admis.",
+        "runsOn_other": "S'exécute sur {{count}} appareils admis.",
+        "runsOnNone": "S'exécute sur 0 appareil tant que des membres ne sont pas admis.",
+        "policyRunsOn_one": "Les scripts et automatisations de cette politique s'exécutent sur {{count}} appareil admis.",
+        "policyRunsOn_other": "Les scripts et automatisations de cette politique s'exécutent sur {{count}} appareils admis.",
+        "policyRunsOnNone": "Les scripts et automatisations de cette politique s'exécutent sur 0 appareil tant que des membres ne sont pas admis.",
+        "policyPeripheral": "Le contrôle des périphériques de cette politique s'applique entièrement une fois qu'un appareil est admis. D'ici là, il ne s'applique qu'aux classes d'appareils où il est plus strict.",
+        "proposed_one": "{{count}} proposition n'est pas admise.",
+        "proposed_other": "{{count}} propositions ne sont pas admises.",
+        "review": "Examiner"
+      }
     }
   },
   "account": {
@@ -700,7 +789,6 @@
   "layout": {
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
-    "redirectingToLogin": "Redirection vers la connexion...",
     "scope": {
       "catalogLine": "Catalogue — identique pour toutes les organisations",
       "fleetLine": "Toutes les organisations · {{count}}",
@@ -724,7 +812,8 @@
         "switched": "Changé pour {{name}}",
         "linkedOrgUnavailable": "L’organisation liée n’est pas disponible. Votre sélection actuelle est affichée à la place."
       },
-      "fleetView": "Vue flotte · {{count}} organisations",
+      "fleetView_one": "Vue flotte · {{count}} organisation",
+      "fleetView_other": "Vue flotte · {{count}} organisations",
       "noSelection": "Sélectionner une organisation",
       "searchOrganizations": "Rechercher des organisations…",
       "noMatches": "Aucune organisation ne correspond",
@@ -740,6 +829,7 @@
           "billing": "Facturation"
         },
         "offlineCount": "{{count}} hors ligne",
+        "noneOnline": "aucun en ligne",
         "openCount": "{{count}} ouverts",
         "criticalCount": "{{count}} critiques",
         "noCritical": "aucune",
@@ -752,6 +842,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Aide et documentation",
+      "ticketReply": "Réponse au billet",
       "helpTitle": "Aide & Documentation (Cmd+Shift+H)",
       "theme": "Thème",
       "themeOptions": {
@@ -794,9 +885,9 @@
     },
     "search": {
       "prompt": "Rechercher dans Breeze",
-      "placeholder": "Rechercher des appareils, scripts, alertes et paramètres...",
+      "placeholder": "Rechercher des appareils, billets, scripts, alertes et paramètres...",
       "searching": "Cherche...",
-      "startTyping": "Commencez à saisir du texte pour rechercher parmi les appareils, scripts, alertes et paramètres.",
+      "startTyping": "Commencez à saisir du texte pour rechercher parmi les appareils, billets, scripts, alertes et paramètres.",
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
       "navigationHint": "Utilisez des flèches pour naviguer, Entrée pour ouvrir",
       "closeHint": "Esc à la fin",
@@ -828,9 +919,16 @@
       },
       "numberHint": "{{mod}}1–9 pour ouvrir",
       "thisCustomerOnly": "Ce client seulement",
-      "partnerWide": "Tout le partenaire"
+      "partnerWide": "Tout le partenaire",
+      "siteTabs": {
+        "policies": "Politiques de configuration",
+        "details": "Détails"
+      }
     },
     "notifications": {
+      "replyToast": {
+        "open": "Ouvrir"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} non lu",
       "ariaUnread_one": "Notifications, {{count}} non lu",
@@ -872,7 +970,17 @@
       "closeMenu": "Fermer le menu",
       "recent": "Récents",
       "hideRecent": "Masquer les récents",
-      "showRecent": "Afficher les récents"
+      "showRecent": "Afficher les récents",
+      "pinned": "Épinglées",
+      "pinPage": "Épingler {{page}}",
+      "unpinPage": "Désépingler {{page}}",
+      "pinsFull": "Vous pouvez épingler jusqu’à {{count}} pages. Désépinglez-en une d’abord.",
+      "pinSaveFailed": "Impossible d’enregistrer vos pages épinglées",
+      "containsCurrentPage": "Contient la page actuelle",
+      "pinHint": "Pointez sur une page ci-dessous pour l’épingler.",
+      "approvalsUnknown": "Impossible de vérifier les approbations",
+      "alertsUnknown": "Impossible de vérifier les alertes",
+      "ticketsUnknown": "Impossible de vérifier les tickets"
     },
     "orgRequired": {
       "title": "Sélectionnez une organisation",
@@ -954,7 +1062,10 @@
         },
         "noResults": "Aucun article de catalogue assorti.",
         "placeholder": "Rechercher dans le catalogue par nom ou SKU",
-        "noPriceInCurrency": "Aucun prix en {{currency}}"
+        "noPriceInCurrency": "Aucun prix en {{currency}}",
+        "searching": "Recherche dans le catalogue…",
+        "searchFailed": "La recherche dans le catalogue a échoué.",
+        "more": "Affichage des {{count}} premiers résultats : continuez à taper pour affiner la recherche."
       },
       "PolishButton": {
         "actions": {
@@ -1006,16 +1117,14 @@
         "recentResults": {
           "response": "Réponse",
           "time": "Temps",
-          "title": "Résultats récents"
+          "title_one": "Dernier résultat",
+          "title_other": "{{count}} derniers résultats",
+          "title_many": "{{count}} derniers résultats"
         },
         "status": {
           "degraded": "Dégradé"
         },
         "time": {
-          "daysAgo": "{{count}}d",
-          "hoursAgo": "{{count}}h",
-          "justNow": "À l’instant",
-          "minutesAgo": "{{count}}m",
           "never": "Jamais"
         },
         "types": {
@@ -1050,9 +1159,13 @@
           "action": "Créer un moniteur.",
           "prefix": "Aucune vérification réseau."
         },
+        "emptySite": {
+          "filteredTitle": "Aucune vérification réseau à cet emplacement ne correspond aux autres filtres",
+          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni emplacement ni actif ne figurent pas ici.",
+          "title": "Aucune vérification réseau à afficher pour cet emplacement"
+        },
         "errors": {
           "fetchMonitors": "Impossible de récupérer les moniteurs",
-          "generic": "Une erreur s’est produite",
           "triggerCheck": "Impossible de déclencher le test"
         },
         "filters": {
@@ -1065,7 +1178,8 @@
           "response": "Réponse",
           "target": "Cible",
           "monitor": "Moniteur",
-          "openMonitor": "Ouvrir le moniteur"
+          "openMonitor": "Ouvrir le moniteur",
+          "asset": "Actif réseau"
         },
         "loading": "Chargement des moniteurs...",
         "messages": {
@@ -1075,10 +1189,6 @@
           "degraded": "Dégradé"
         },
         "time": {
-          "daysAgo": "{{count}}d",
-          "hoursAgo": "{{count}}h",
-          "justNow": "À l’instant",
-          "minutesAgo": "{{count}}m",
           "never": "Jamais"
         },
         "types": {
@@ -1087,7 +1197,9 @@
           "icmpPing": "Ping ICMP",
           "tcpPort": "Port TCP"
         },
-        "notConverted": "Non converti"
+        "notConverted": "Non converti",
+        "openAsset": "Ouvrir l’actif réseau",
+        "regionLabel": "Résultats des vérifications réseau"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} vérification réseau est à examiner.",
@@ -1129,7 +1241,8 @@
           "companyLinksUnverified": "Confirmez les liens d’entreprises pour cette instance du PSA.",
           "invalidConfig": "Les paramètres enregistrés des billets d’alertes ne sont pas valides. Vérifiez-les et enregistrez de nouveau.",
           "unsupportedProvider": "Les billets d’alertes ne sont pas offerts pour ce fournisseur de PSA.",
-          "credentialsUnusable": "Les identifiants de cette connexion sont incomplets ou illisibles. Modifiez la connexion et saisissez-les de nouveau."
+          "credentialsUnusable": "Les identifiants de cette connexion sont incomplets ou illisibles. Modifiez la connexion et saisissez-les de nouveau.",
+          "connectionPaused": "Cette connexion est en pause : aucun nouveau ticket d’alerte n’est créé. Reprenez la connexion pour en créer à nouveau."
         },
         "fields": {
           "enabled": "Activer les billets d’alertes",
@@ -1227,7 +1340,8 @@
           "username": "Nom d’utilisateur ou adresse courriel"
         },
         "help": {
-          "defaultQueue": "Optionnel. Utilisé lors de la création de tickets à partir des alertes Breeze."
+          "defaultQueue": "Optionnel. Utilisé lors de la création de tickets à partir des alertes Breeze.",
+          "providerFixed": "Le fournisseur d’une connexion enregistrée ne peut pas être modifié. Ajoutez une nouvelle connexion pour un autre fournisseur."
         },
         "keepExisting": "(laisser vide pour continuer à exister)",
         "placeholders": {
@@ -1259,13 +1373,10 @@
         "sections": {
           "basicInformation": "Informations de base",
           "connectionDetails": "Détails de la connexion",
-          "credentials": "Identifiants",
-          "syncSettings": "Synchronisation des tickets"
-        },
-        "sync": {
-          "unavailable": "La synchronisation des tickets n'est pas encore disponible. Les connexions peuvent être testées et servir à importer des entreprises comme organisations ; aucune donnée de ticket n'est échangée entre Breeze et votre PSA."
+          "credentials": "Identifiants"
         },
         "testDirtyHint": "Enregistrez d’abord — le test vérifie les identifiants stockés, et non vos modifications non enregistrées.",
+        "testAfterSave": "Vous pourrez tester la connexion depuis Modifier une fois qu’elle sera enregistrée.",
         "validation": {
           "nameRequired": "Le nom de connexion est requis",
           "validUrl": "Doit être un URL valide"
@@ -1309,7 +1420,9 @@
         "title": "Connexions PSA",
         "allOrgs": "Toutes les orgs",
         "partnerWideTitle": "Connexion à l'échelle du partenaire — partagée par toutes les organisations",
-        "partnerWideLocked": "Connexion à l'échelle du partenaire — la modification requiert un accès complet aux organisations du partenaire"
+        "partnerWideLocked": "Connexion à l'échelle du partenaire — la modification requiert un accès complet aux organisations du partenaire",
+        "pauseHelp": "La pause arrête les nouveaux tickets d’alerte. Les tickets existants continuent d’être mis à jour et fermés ; le test et l’import de sociétés fonctionnent toujours. À la reprise, les alertes de la pause reçoivent leurs tickets si elles sont encore ouvertes et ne dépassent pas la période de rattrapage définie dans les paramètres des tickets d’alerte.",
+        "pauseHelpNoTickets": "Ces connexions ne créent aucun ticket d’alerte : la pause n’arrête donc rien. Le test et l’import de sociétés fonctionnent toujours."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1334,7 +1447,8 @@
           "saveConnection": "Impossible d’enregistrer la connexion",
           "startSync": "Impossible de démarrer la synchronisation",
           "testFailed": "Test échoué",
-          "updateStatus": "Impossible de mettre à jour le statut de la connexion"
+          "updateStatus": "Impossible de mettre à jour le statut de la connexion",
+          "loadDetails": "Impossible de charger les détails de {{name}}, la modification n’est donc pas possible"
         },
         "loading": "Chargement des connexions PSA...",
         "modal": {
@@ -1344,14 +1458,20 @@
           "editTitle": "Modifier la connexion PSA"
         },
         "subtitle": "Testez vos connexions PSA et importez des entreprises comme organisations.",
+        "success": {
+          "created": "Connexion \"{{name}}\" ajoutée",
+          "updated": "Connexion \"{{name}}\" enregistrée",
+          "paused": "Connexion \"{{name}}\" suspendue",
+          "resumed": "Connexion \"{{name}}\" reprise",
+          "deleted": "Connexion \"{{name}}\" supprimée"
+        },
         "test": {
           "failedMessage": "Impossible de se connecter au fournisseur PSA.",
           "failedTitle": "Connexion défaillante",
           "successMessage": "Les références PSA sont valides.",
           "successTitle": "Connexion réussie",
-          "testing": "Test {{name}}",
-          "title": "Résultat du test de connexion",
-          "verifyHelp": "Vérifiez les identifiants et les permissions API pour cette connexion."
+          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion.",
+          "ticketsNotResumed": "Les identifiants fonctionnent, mais les tickets d’alerte sont toujours en pause. Testez à nouveau la connexion pour les reprendre."
         },
         "title": "Intégrations PSA"
       },
@@ -1373,7 +1493,11 @@
         "searchPlaceholder": "Rechercher des tickets",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "title": "Billets d’alerte",
-        "unlinked": "Non lié"
+        "unlinked": "Non lié",
+        "notCreated": "Non créé",
+        "notCreatedYet": "Pas encore créé",
+        "noTicketNumber": "Aucun numéro de billet",
+        "loadFailed": "Les tickets d’alerte n’ont pas pu être chargés"
       },
       "PsaAlertTicketingActivity": {
         "title": "Activité des billets",
@@ -1384,6 +1508,7 @@
         "actionFailed": "Impossible de mettre à jour l’activité des billets.",
         "actionSucceeded": "Activité des billets mise à jour.",
         "help": "Relancer reprend les créations échouées et les alertes sans entreprise liée. Marquer comme traité arrête le traitement sans modifier le billet PSA.",
+        "helpListedOnly": "Les billets refusés et les liens d’entreprise ambigus sont affichés, mais ne peuvent être ni relancés ni marqués comme traités ici.",
         "empty": "Aucun billet ne nécessite votre attention.",
         "viewAlert": "Voir l’alerte",
         "createAnyway": "Créer quand même",
@@ -1421,6 +1546,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} tentatives de livraison",
         "empty": "Aucune tentative de livraison pour l’instant.",
+        "emptyAfterRetention": "Aucune tentative de livraison à afficher. Les tentatives terminées sont supprimées après un certain temps (90 jours par défaut); les totaux de la liste peuvent donc inclure des tentatives qui ne sont plus conservées.",
         "headers": {
           "action": "Action",
           "event": "Événement",
@@ -1428,9 +1554,15 @@
           "timestamp": "Horodatage"
         },
         "retrying": "Essayer à nouveau...",
+        "attempts_one": "{{count}} tentative",
+        "attempts_other": "{{count}} tentatives",
+        "nextTry": "Prochaine tentative : {{time}}",
+        "organizationNotListed": "Organisation absente de votre liste",
+        "organizationNameUnavailable": "Nom de l’organisation non disponible",
         "status": {
           "failed": "Échec",
           "pending": "En attente",
+          "waiting": "En attente d’une nouvelle tentative",
           "success": "Succès"
         },
         "title": "Historique des livraisons"
@@ -1647,7 +1779,8 @@
           "noPayloadTemplate": "Aucun modèle de charge utile n’a encore été enregistré.",
           "payloadPreview": "Aperçu du modèle de charge utile",
           "testEvent": "Événement test",
-          "testEventHelp": "Envoie un exemple de charge utile pour l’événement sélectionné à ce point de terminaison.",
+          "testEventHelp": "Envoie le même message de test fixe pour tous les événements, sous le nom de l’événement sélectionné. Ses données contiennent uniquement message, timestamp et webhookId, et non les données d’un événement réel.",
+          "inactiveNote": "Ce webhook est désactivé. Activez-le pour envoyer un test ou relancer une livraison.",
           "title": "Détails sur le webhook"
         },
         "emptySelection": "Sélectionnez un webhook pour consulter l’historique de livraison et les outils de test.",
@@ -1697,13 +1830,9 @@
         },
         "consentSuccess": "Connexion Microsoft 365 créée",
         "errors": {
-          "fetchConnections": "Impossible de récupérer des connexions",
           "loadConnections": "Impossible de charger les connexions",
-          "fetchConfigs": "Impossible de récupérer les configurations",
           "loadConfigs": "Impossible de charger les configurations",
-          "fetchJobs": "Impossible de récupérer des tâches",
           "loadJobs": "Impossible de charger les tâches",
-          "fetchItems": "Impossible de récupérer des éléments",
           "loadItems": "Impossible de charger des éléments"
         },
         "tabs": {
@@ -1716,7 +1845,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Chargement des données de sauvegarde infonuagique...",
         "alphaDisclaimer": "La sauvegarde infonuagique à infonuagique est offerte en accès anticipé. La configuration des connexions peut être évaluée, mais les tâches de synchronisation et de restauration ne sont pas encore disponibles.",
         "consentFailed": "Consentement M365 échoué : {{error}}",
         "title": "Sauvegarde infonuagique à infonuagique",
@@ -1741,10 +1869,60 @@
           "connections": "Aucune connexion configurée pour l’instant. Cliquez sur « Ajouter une connexion » pour commencer.",
           "configs": "Pas encore de configurations de sauvegarde. Ajoutez d’abord une connexion, puis configurez les sauvegardes.",
           "jobs": "Aucune tâche de synchronisation n’a encore été exécutée.",
-          "items": "Aucun élément trouvé. Faites une synchronisation pour remplir les éléments de sauvegarde."
+          "items": "Aucun élément trouvé. Les éléments apparaissent ici une fois qu’une sauvegarde infonuagique a été effectuée."
+        },
+        "jobsLimit": "Cette liste montre au plus les {{limit}} tâches les plus récentes. Il peut y en avoir de plus anciennes.",
+        "jobNames": {
+          "connection": "Connexion : {{name}}",
+          "connectionUnread": "Connexion {{id}} : son nom est inconnu",
+          "configUnread": "Configuration {{id}} : son nom n’a pas pu être lu",
+          "configNotListed": "Configuration {{id}} : elle n’est pas dans la liste des configurations"
+        },
+        "jobReasons": {
+          "none": "Aucune raison n’a été signalée",
+          "syncNotImplemented": "La synchronisation n’est pas encore offerte; rien n’a été sauvegardé.",
+          "restoreNotImplemented": "La restauration n’est pas encore offerte; rien n’a été restauré."
         },
         "syncNotImplemented": "Les tâches de synchronisation ne sont pas encore disponibles",
+        "connectionActions": {
+          "sync": "Synchroniser",
+          "syncName": "Synchroniser {{name}}",
+          "test": "Tester",
+          "testName": "Tester {{name}}",
+          "testFailed": "La connexion « {{name}} » n’a pas pu être testée",
+          "testUnknown": "Aucune réponse n’est arrivée pour le test de « {{name}} ». Le résultat est inconnu.",
+          "testNoMessage": "Le serveur n’a transmis aucun message.",
+          "resultFailed": "Le test a échoué : {{message}}",
+          "triedToken": "Breeze a vérifié s’il détient un jeton d’accès valide de Microsoft ou s’il peut en obtenir un nouveau. Aucune boîte aux lettres ni aucun fichier n’a été lu.",
+          "triedStatus": "Breeze a seulement regardé l’état enregistré. Il n’a pas communiqué avec le fournisseur ni essayé les identifiants.",
+          "checkedAt": "Vérifié : {{time}}",
+          "removeName": "Retirer {{name}}",
+          "removeTitle": "Retirer la connexion « {{name}} » ?",
+          "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès chez le fournisseur. Ce retrait est irréversible : pour l’utiliser de nouveau, vous devez ajouter la connexion une nouvelle fois.",
+          "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées : une configuration active reste active. Désactivez-les ou supprimez-les sous « {{tab}} » :",
+          "usesNone": "Aucune configuration ne l’utilise.",
+          "usesLoading": "Lecture des configurations qui l’utilisent…",
+          "usesUnknown": "On ne sait pas quelles configurations l’utilisent, car les configurations n’ont pas pu être lues. Aucune n’est modifiée ni supprimée : une configuration active reste active. Désactivez-les ou supprimez-les sous « {{tab}} ».",
+          "removed": "La connexion « {{name}} » est marquée comme révoquée",
+          "removeFailed": "La connexion « {{name}} » n’a pas pu être retirée",
+          "removeUnknown": "Aucune réponse n’est arrivée pour « {{name}} ». On ne sait pas si la connexion a été retirée; la liste est relue."
+        },
         "targetUsersCount": "{{count}} utilisateur(s)",
+        "targetUsersUnreadable": "Impossible à afficher",
+        "configActions": {
+          "new": "Nouvelle configuration",
+          "needsConnection": "Ajoutez d’abord une connexion : une configuration en exige une qui n’est pas révoquée.",
+          "connectionsUnread": "Les connexions n’ont pas pu être lues; aucune configuration ne peut être créée pour l’instant.",
+          "connectionRemoved": "Sa connexion « {{name}} » a été retirée.",
+          "switchOffRemoved": "Désactivez la configuration ou supprimez-la.",
+          "editName": "Modifier {{name}}",
+          "deleteName": "Supprimer {{name}}",
+          "deleteTitle": "Supprimer la configuration « {{name}} » ?",
+          "deleteMessage": "La configuration est supprimée et ne peut pas être récupérée. Si elle a déjà des tâches ou des éléments sauvegardés, le serveur refuse et rien n’est supprimé.",
+          "deleted": "La configuration « {{name}} » a été supprimée",
+          "deleteFailed": "La configuration « {{name}} » n’a pas pu être supprimée",
+          "deleteUnknown": "Aucune réponse n’est arrivée pour « {{name}} ». On ne sait pas si la configuration a été supprimée; la liste est relue."
+        },
         "searchItemsPlaceholder": "Rechercher des éléments...",
         "filters": {
           "allTypes": "Tous types"
@@ -1756,15 +1934,83 @@
           "contact": "Contact",
           "chat": "Conversation"
         },
-        "filterByUserEmail": "Filtrer par courriel d’utilisateur",
-        "restoreSelected": "Restaurer la sélection"
+        "filterByUserEmail": "Adresse courriel complète de l’utilisateur",
+        "browseItems": "Parcourir les éléments",
+        "userFilterHint": "Le filtre par utilisateur trouve seulement l’adresse complète, pas une partie de celle-ci.",
+        "olderRows": "Ces lignes proviennent d’une recherche antérieure."
+      },
+      "configForm": {
+        "editTitle": "Modifier la configuration « {{name}} »",
+        "connection": "Connexion",
+        "unknownConnection": "Absente de la liste des connexions ({{id}})",
+        "unreadConnection": "{{id}} (les connexions n’ont pas été lues; son nom est donc inconnu)",
+        "choose": "Choisir…",
+        "notSet": "Non défini",
+        "storedOption": "{{value}} (valeur enregistrée, absente de la liste)",
+        "storedOptionUnread": "{{value}} (valeur enregistrée)",
+        "scope": "Éléments à sauvegarder",
+        "scopes": {
+          "mail": "Courriels",
+          "calendar": "Calendrier",
+          "contacts": "Contacts",
+          "gcalendar": "Google Agenda",
+          "gcontacts": "Google Contacts"
+        },
+        "parts": {
+          "targetUsers": "Utilisateurs",
+          "schedule": "Calendrier d’exécution",
+          "retention": "Conservation"
+        },
+        "usersHint": "Une adresse courriel complète par ligne.",
+        "activeAtOnce": "Une nouvelle configuration est active dès sa création.",
+        "storage": "Stockage",
+        "storageUnread": "La liste des stockages n’a pas pu être lue.",
+        "storedKept": "Le choix enregistré est conservé.",
+        "frequencies": {
+          "hourly": "Toutes les heures",
+          "daily": "Quotidien",
+          "weekly": "Hebdomadaire"
+        },
+        "time": "Heure (UTC)",
+        "day": "Jour",
+        "weekdays": {
+          "0": "Dimanche",
+          "1": "Lundi",
+          "2": "Mardi",
+          "3": "Mercredi",
+          "4": "Jeudi",
+          "5": "Vendredi",
+          "6": "Samedi"
+        },
+        "keepDays": "Jours de conservation",
+        "keepVersions": "Versions à conserver",
+        "keptValue": "Le formulaire ne peut pas afficher la valeur enregistrée. Elle est conservée à l’enregistrement :",
+        "setNew": "Définir une nouvelle valeur",
+        "keepStored": "Conserver la valeur enregistrée",
+        "problems": {
+          "name": "Entrez un nom d’au plus 200 caractères.",
+          "connectionId": "Choisissez une connexion.",
+          "backupScope": "Choisissez les éléments à sauvegarder.",
+          "targetUsers": "« {{value}} » n’est pas une adresse courriel complète.",
+          "noUsers": "Entrez au moins une adresse.",
+          "frequency": "Choisissez la fréquence d’exécution.",
+          "time": "Entrez une heure.",
+          "dayOfWeek": "Choisissez un jour.",
+          "retention": "Entrez les jours ou les versions à conserver.",
+          "wholeNumber": "Entrez un nombre entier de 1 à {{max}} ou laissez le champ vide."
+        },
+        "saved": "La configuration « {{name}} » a été enregistrée",
+        "saveFailed": "La configuration « {{name}} » n’a pas pu être enregistrée",
+        "saveUnknown": "Aucune réponse n’est arrivée pour « {{name}} ». On ne sait pas si la configuration a été enregistrée.",
+        "checkFirst": "On ne sait pas si l’enregistrement a eu lieu. Fermez le formulaire et regardez la liste avant d’enregistrer de nouveau."
       },
       "C2CConnectionWizard": {
         "errors": {
           "generateConsentUrl": "Impossible de générer une URL de consentement",
           "noConsentUrl": "Aucune URL de consentement n’a été retournée",
           "initiateConsentFlow": "Impossible d’initier le flux de consentement",
-          "saveConnection": "Impossible d’enregistrer la connexion"
+          "saveConnection": "Impossible d’enregistrer la connexion",
+          "saveUnknown": "Aucune réponse n’est arrivée. On ne sait pas si la connexion a été enregistrée. Regardez la liste avant d’enregistrer de nouveau."
         },
         "steps": {
           "provider": "Fournisseur",
@@ -1799,6 +2045,7 @@
         "useOwnAppRegistration": "Ou utilisez votre propre inscription à l’application",
         "switchToManual": "Passer à la saisie manuelle des identifiants",
         "switchToGrantAccess": "Passer à l’octroi d’accès en un clic (recommandé)",
+        "platformCheckFailed": "Impossible de vérifier si l’accès à Microsoft 365 en un clic est offert.",
         "enterCredentials": "Saisissez vos identifiants de l’application {{provider}}.",
         "tenantId": "ID du locataire",
         "clientId": "ID client",
@@ -1821,17 +2068,11 @@
         "saveConnection": "Enregistrer la connexion"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
-          "loadBackupItems": "Impossible de charger les éléments de sauvegarde",
-          "loadRestoreTargets": "Impossible de charger les cibles de restauration",
-          "startRestore": "Impossible de démarrer la restauration"
+          "loadBackupItems": "Impossible de charger les éléments de sauvegarde"
         },
-        "title": "Restaurer des éléments infonuagiques",
-        "description": "Vous pouvez rechercher les éléments sauvegardés dès maintenant; l’exécution des restaurations n’est pas encore disponible.",
+        "title": "Parcourir les éléments infonuagiques",
+        "description": "La restauration n’est pas encore offerte. Vous pouvez rechercher et consulter les éléments sauvegardés.",
         "searchItems": "Rechercher des éléments",
         "searchPlaceholder": "Rechercher par objet ou nom de fichier",
         "allTypes": "Tous types",
@@ -1842,35 +2083,20 @@
           "contact": "Contact",
           "chat_message": "Conversation"
         },
-        "filterByUserEmail": "Filtrer par courriel d’utilisateur",
         "reset": "Réinitialiser",
         "selectItems": "Éléments sélectionnés",
-        "resultCount": "{{count}} résultats, {{selected}} sélectionnés",
-        "resultCount_one": "{{count}} résultat, {{selected}} sélectionné",
-        "resultCount_other": "{{count}} résultats, {{selected}} sélectionnés",
-        "restoreSetReady": "Ensemble de restauration prêt",
+        "shownOfTotal": "{{shown}} éléments affichés sur {{total}}, {{selected}} sélectionnés",
+        "shownTotalUnknown": "{{shown}} éléments affichés, {{selected}} sélectionnés. Il peut y en avoir d’autres.",
         "table": {
           "item": "élément",
           "path": "Chemin",
           "size": "Taille",
           "date": "Date"
         },
-        "loadingItems": "Chargement d’articles...",
         "emptySearch": "Aucun élément de sauvegarde ne correspondait à la recherche actuelle.",
         "untitledItem": "élément sans titre",
-        "restoreTarget": "Cible de restauration",
-        "restoreOriginalTenant": "Restaurer dans le tenant d’origine",
-        "restoreOriginalDescription": "Utilisez la connexion source qui protégeait à l’origine les éléments.",
-        "restoreAnotherConnection": "Restaurer vers une autre connexion",
-        "restoreAnotherDescription": "Redirigez les éléments sélectionnés vers une autre cible infonuagique active.",
-        "targetConnection": "Connexion cible",
-        "selectConnection": "Sélectionnez une connexion",
         "selectedItems": "Éléments sélectionnés",
-        "originalConnection": "Connexion d’origine",
-        "selectTarget": "Sélectionnez une cible",
-        "noUser": "Aucun utilisateur",
-        "restoreDisabled": "La demande de restauration est désactivée jusqu’à ce que la restauration infonuagique à infonuagique soit disponible.",
-        "restoreComingSoon": "Restauration bientôt disponible"
+        "noUser": "Aucun utilisateur"
       }
     },
     "time": {
@@ -1880,6 +2106,8 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Arrêter le minuteur",
+        "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
+        "openEntry": "Ouvrir l’entrée",
         "descriptionPlaceholder": "Sur quoi avez-vous travaillé ?",
         "billable": "Facturable",
         "stopAndSave": "Arrêter et enregistrer"
@@ -1890,6 +2118,8 @@
           "approvedImmutable": "Les entrées approuvées ne peuvent être modifiées que par un administrateur.",
           "notOwnEntry": "Vous ne pouvez modifier que vos propres entrées de temps.",
           "entryBilled": "Cette entrée a été facturée et ne peut pas être supprimée. Annulez d’abord la facture.",
+          "entryBilledEdit": "Cette entrée a été facturée. Seule sa description peut encore être modifiée.",
+          "entryDrawnByBlock": "Cette entrée a été déduite d’un bloc d’heures prépayées. Seule sa description peut encore être modifiée.",
           "notOwnEntryDelete": "Vous ne pouvez supprimer que vos propres entrées de temps.",
           "entryDeleteLost": "L’entrée a changé pendant sa suppression. Rechargez et réessayez.",
           "entryNotFound": "Cette entrée n’existe plus."
@@ -1897,7 +2127,8 @@
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
           "saveEntryFailed": "Impossible d’enregistrer l’entrée. Réessayez.",
-          "loadTimesheetFailed": "Impossible de charger la feuille de temps. Réessayez.",
+          "loadTimesheetFailed": "Impossible de charger la feuille de temps.",
+          "refreshTimesheetFailed": "Impossible d’actualiser la feuille de temps. Les entrées ci-dessous ne sont peut-être plus à jour.",
           "deleteEntryFailed": "Impossible de supprimer l’entrée. Réessayez."
         },
         "toasts": {
@@ -1905,10 +2136,23 @@
           "bulkApproved": "{{count}} approuvé",
           "bulkUnapproved": "{{count}} non approuvé",
           "entryUpdated": "Entrée mise à jour",
+          "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
+          "entryMovedNotKnown": "Aucune réponse n’est arrivée; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
+          "entryListed": "Entrée mise à jour. La feuille de temps la place au {{day}}.",
+          "approvalRemoved": "Son approbation a été retirée; elle doit donc être approuvée de nouveau.",
           "entryDeleted": "Entrée supprimée"
+        },
+        "skipped": {
+          "running_one": "{{count}} encore en cours",
+          "running_other": "{{count}} encore en cours",
+          "notFound_one": "{{count}} n’existe plus",
+          "notFound_other": "{{count}} n’existent plus",
+          "other_one": "{{count}} n’a pas pu être modifiée",
+          "other_other": "{{count}} n’ont pas pu être modifiées"
         },
         "title": "Feuille de temps",
         "selectTechnician": "Technicien sélectionné",
+        "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",
         "previousWeek": "Semaine précédente",
         "weekOf": "Semaine de {{week}}",
@@ -1922,16 +2166,33 @@
         "noEntries": "Aucune participation",
         "billable": "Facturable",
         "rate": "Taux",
-        "selectEntry": "Sélectionnez l’entrée {{id}}",
+        "selectEntry": "Sélectionner l’entrée {{entry}}",
+        "selectDay": "Tout sélectionner du {{day}}",
+        "selectWeek": "Sélectionner toutes les entrées de la semaine qui peuvent être approuvées",
+        "selectRunning": "Ce minuteur est encore en cours. Arrêtez-le pour approuver l’entrée.",
+        "tooManySelected": "{{max}} entrées au maximum peuvent être modifiées à la fois.",
         "noDescription": "Aucune description",
         "approved": "Approuvé",
         "nonBillable": "non facturable",
         "running": "En cours",
-        "editEntry": "Modifier l’entrée {{id}}",
+        "editEntry": "Modifier l’entrée {{entry}}",
+        "linkMissing": "L’entrée de ce lien ne se trouve pas dans cette semaine. Elle a peut-être été déplacée ou supprimée.",
+        "times": {
+          "start": "Début",
+          "end": "Fin",
+          "startDay": "Jour de début",
+          "startTime": "Heure de début",
+          "endDay": "Jour de fin",
+          "endTime": "Heure de fin",
+          "duration": "Durée : {{duration}}",
+          "missing": "Saisissez un jour et une heure.",
+          "skipped": "Cette heure n’existe pas ce jour-là, car les horloges sont avancées. Saisissez une autre heure.",
+          "endNotAfterStart": "La fin doit être postérieure au début."
+        },
         "total": "Total : {{duration}}",
         "billableTotal": "Facturable : {{duration}}",
         "billedVsWorked": "{{worked}} h travaillées · {{billed}} h facturées",
-        "deleteEntry": "Supprimer l’entrée {{id}}",
+        "deleteEntry": "Supprimer l’entrée {{entry}}",
         "deleteConfirmTitle": "Supprimer l’entrée de temps?",
         "deleteConfirmMessage": "Cette action supprime définitivement l’entrée de {{duration}} du billet {{ticket}}. Elle est irréversible.",
         "deleteConfirmMessageNoTicket": "Cette action supprime définitivement l’entrée de {{duration}}. Elle est irréversible.",
@@ -1971,11 +2232,11 @@
           "deviceType": "Commutateur de cœur",
           "description": "Commutateurs à haut débit avec plusieurs liaisons montantes",
           "oidName": "Disponibilité du système",
-          "oidDescription": "Ce que mesure cet OID"
+          "oidDescription": "Ce que mesure cet OID",
+          "oidSearch": "Par exemple 1.3.6.1.2.1.1.3.0 ou sysUpTime"
         },
         "oidList": "Liste OID",
         "oidListDescription": "Configurez les OID qui alimentent les métriques et les seuils.",
-        "importFromFile": "Importation à partir du fichier",
         "addOid": "Ajouter un OID",
         "emptyOids": "Aucun OID configuré. Cliquez sur « Ajouter un OID » pour commencer.",
         "oid": "OID",
@@ -1994,16 +2255,32 @@
         "searchByOidOrName": "Rechercher par OID ou nom",
         "loadingOidBrowser": "Chargement du navigateur OID...",
         "noMatchingOids": "Aucun OID correspondant trouvé.",
+        "oidBrowserMore": "{{shown}} OID affichés sur {{count}}. Précisez la recherche pour trouver les autres.",
         "noDescriptionProvided": "Aucune description fournie.",
         "validatingOids": "Validation des OIDs...",
         "saving": "Enregistrement...",
-        "saveTemplate": "Enregistrer modèle"
+        "saveTemplate": "Enregistrer modèle",
+        "saved": "Modèle « {{name}} » enregistré",
+        "builtInReadOnly": "Les modèles intégrés ne peuvent pas être modifiés. Faites une copie pour l’adapter.",
+        "readOnly": "Vous pouvez consulter les modèles SNMP, mais pas les modifier.",
+        "makeCopy": "Faire une copie",
+        "needsOrg": "Choisissez l’organisation à laquelle ce modèle appartient.",
+        "copyName": "{{name}} (copie)",
+        "unsaved": {
+          "title": "Abandonner les modifications non enregistrées ?",
+          "message": "Les modifications de « {{name}} » ne sont pas enregistrées. Ouvrir un autre modèle les abandonne.",
+          "messageNew": "Le nouveau modèle n’est pas enregistré. En ouvrir un autre l’abandonne.",
+          "discard": "Abandonner les modifications",
+          "keep": "Continuer la modification",
+          "leave": "Les modifications du modèle SNMP ne sont pas enregistrées. Quitter la page ?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Impossible de récupérer les modèles SNMP",
           "loadTemplates": "Impossible de charger les modèles SNMP",
-          "deleteTemplate": "Impossible de supprimer le modèle"
+          "deleteTemplate": "Impossible de supprimer le modèle",
+          "loadUsage": "L’utilisation des modèles n’a pas pu être lue",
+          "templateInUse": "« {{name}} » n'a pas été supprimé : des appareils SNMP l'utilisent encore. Choisissez d'abord un autre modèle pour ces appareils."
         },
         "toasts": {
           "templateDeleted": "Modèle « {{name}} » supprimé"
@@ -2022,7 +2299,9 @@
           "title": "Supprimer le modèle SNMP",
           "message": "Voulez-vous vraiment supprimer « {{name}} » ? Tout appareil utilisant ce modèle devra être réaffecté.",
           "confirmLabel": "Supprimer le modèle"
-        }
+        },
+        "usageUnknown": "L’utilisation n’a pas pu être lue",
+        "deleteHeld": "On ne sait pas combien d’appareils utilisent ce modèle : il ne peut pas être supprimé pour le moment"
       }
     },
     "monitoring": {
@@ -2034,16 +2313,8 @@
           "maintenance": "Maintenance",
           "unknown": "Inconnu"
         },
-        "relative": {
-          "never": "Jamais",
-          "justNow": "À l’instant",
-          "minutesAgo": "{{count}}m",
-          "hoursAgo": "{{count}}h",
-          "daysAgo": "{{count}}d"
-        },
         "errors": {
           "fetchAssets": "Impossible de récupérer les ressources de surveillance",
-          "generic": "Une erreur s’est produite",
           "loadDetails": "Impossible de charger les détails de surveillance",
           "update": "Impossible de mettre à jour",
           "disableMonitoring": "Impossible de désactiver la surveillance",
@@ -2057,9 +2328,6 @@
         "everyInterval": "chaque {{interval}}",
         "lastPolled": "Dernier sondage {{time}}",
         "configureMonitoring": "Configurer la surveillance",
-        "pauseSnmpPolling": "Pause SNMP sondage",
-        "resumeSnmpPolling": "Reprendre l’interrogation SNMP",
-        "disableSnmpMonitoring": "Désactiver la surveillance SNMP",
         "needsOrgSelection": "Les actifs de surveillance réseau sont limités à une seule organisation.",
         "loadingAssets": "Chargement des moyens de surveillance...",
         "showingAllDiscoveredAssets": "Affichage de tous les actifs découverts",
@@ -2068,10 +2336,13 @@
         "summary": {
           "configured": "Configuré",
           "snmpWarnings": "Avertissements SNMP",
-          "shown": "Présenté"
+          "shown": "Sans filtres"
         },
         "assets": "Actifs",
         "assetsDescription": "Vue unifiée des sondages et vérifications réseau de SNMP par actif découvert.",
+        "search": "Rechercher un nom ou une adresse IP",
+        "allTypes": "Tous les types",
+        "allStates": "Tous les états",
         "table": {
           "asset": "Actif",
           "overall": "Globalisation",
@@ -2082,6 +2353,11 @@
         "snmp": "SNMP",
         "networkChecks": "Contrôles réseau",
         "emptyAssets": "Aucun actif trouvé.",
+        "emptySite": {
+          "allTitle": "Aucun actif réseau à cet emplacement",
+          "monitoredHint": "Les actifs découverts à cet emplacement mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
+          "monitoredTitle": "Aucun actif surveillé à cet emplacement"
+        },
         "lastSeen": "Dernière vue {{time}}",
         "activeRatio": "{{active}}/{{total}} actif",
         "loadingDetails": "Chargement des détails de surveillance...",
@@ -2129,7 +2405,6 @@
         "yesDisable": "Oui, désactiver",
         "monitoringNotActive": "La surveillance n’est pas active pour cet actif.",
         "saving": "Enregistrement...",
-        "openSettings": "Paramètres…",
         "reachability": {
           "responding": "Répond",
           "notResponding": "Ne répond pas",
@@ -2146,6 +2421,7 @@
           "collecting": "Collecte en cours",
           "partial": "Partielle",
           "no_template": "Aucun modèle",
+          "no_agent": "Aucun agent sur l’emplacement",
           "failing": "En échec",
           "paused": "En pause",
           "never_polled": "Jamais interrogé",
@@ -2214,15 +2490,6 @@
       "FindingsFeed": {
         "title": "Constats du parc",
         "description": "Des tendances communes à plusieurs appareils qui méritent une seule action",
-        "filters": {
-          "orgLabel": "Filtrer par organisation",
-          "kindLabel": "Filtrer par type de constat",
-          "severityLabel": "Filtrer par gravité",
-          "statusLabel": "Filtrer par statut",
-          "allOrgs": "Toutes les organisations",
-          "allKinds": "Tous les types de constat",
-          "allSeverities": "Toutes les gravités"
-        },
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",
@@ -2241,7 +2508,6 @@
           "resolved": "Résolu"
         },
         "status": {
-          "active": "Ouverts et pris en charge",
           "dismissed": "Rejetés",
           "resolved": "Résolus"
         },
@@ -2252,8 +2518,9 @@
         "loadMore": "Charger plus",
         "empty": {
           "title": "Le parc est sain",
-          "noMatchesTitle": "Aucun constat correspondant",
-          "body": "Aucun constat ne correspond à ces filtres pour l'instant."
+          "orgTitle": "{{name}} n'a aucun constat",
+          "orgTitleNameless": "Cette organisation n'a aucun constat",
+          "bodyClean": "Aucun constat ouvert ou pris en compte pour le moment."
         },
         "errors": {
           "loadFailed": "Échec du chargement des constats du parc",
@@ -2277,9 +2544,8 @@
         "membersHeading": "Appareils touchés",
         "membersEmpty": "Aucun appareil n'est enregistré pour ce constat.",
         "table": {
-          "device": "Appareil",
           "source": "Provenance",
-          "lastSeen": "Dernière détection"
+          "memberLastSeen": "Dernière détection dans le constat"
         },
         "runsHeading": "Historique des correctifs",
         "runsEmpty": "Aucun correctif n'a encore été exécuté pour ce constat.",
@@ -2312,6 +2578,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "le signal sous-jacent a disparu"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalie de métrique",
+          "log_correlation": "Corrélation de journaux",
+          "device_reliability": "Fiabilité de l'appareil"
         }
       },
       "FixPicker": {
@@ -2394,9 +2665,7 @@
         "errors": {
           "fetchFailed": "Impossible de récupérer des incidents"
         },
-        "loading": "Incidents de chargement...",
-        "tryAgain": "Réessayer",
-        "title": "Incidents de sécurité",
+        "title": "Réponse de sécurité",
         "description": "Incidents suivis et constats EDR dans vos organisations.",
         "filters": {
           "tracked": "Suivis",
@@ -2404,13 +2673,13 @@
           "kindLabel": "Genre"
         },
         "emptyTitle": "Aucun incident trouvé",
-        "emptyFiltered": "Aucun incident ne correspond aux filtres actuels.",
         "emptyDescription": "Aucun incident suivi ni constat EDR n’a encore été enregistré.",
         "table": {
           "title": "Titre",
           "source": "Source",
           "severity": "Gravité",
-          "detected": "Détecté"
+          "detected": "Détecté",
+          "device": "Appareil"
         },
         "status": {
           "detected": "détecté",
@@ -2420,10 +2689,13 @@
           "closed": "fermé"
         },
         "viewInSource": "Vue en {{source}}",
+        "disconnectedIntegration": "Intégration déconnectée",
+        "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
         "promoteFromEdr": "Promouvoir du point de vue EDR",
         "pagination": "Page {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Précédent",
-        "genericEdrProvider": "Fournisseur EDR"
+        "genericEdrProvider": "Fournisseur EDR",
+        "anAffectedDevice": "Un appareil concerné"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2431,13 +2703,9 @@
           "user": "Technicien",
           "system": "Système"
         },
-        "errors": {
-          "notFound": "Incident non trouvé",
-          "fetchFailed": "Impossible de charger l’incident"
-        },
-        "loading": "Incident de chargement...",
-        "backToIncidents": "← Retour aux incidents",
-        "tryAgain": "Réessayer",
+        "backToIncidents": "Retour aux incidents",
+        "severity": "Gravité",
+        "assignedTo": "Assigné à",
         "dates": {
           "detected": "Détecté",
           "contained": "Contenu",
@@ -2445,32 +2713,113 @@
           "closed": "Fermé"
         },
         "tabs": {
+          "overview": "Vue d’ensemble",
           "timeline": "Chronologie",
           "evidence": "Preuves"
         },
         "status": {
-          "detected": "détecté",
-          "analyzing": "analyse",
-          "contained": "contenu",
-          "recovering": "Récupération",
-          "closed": "fermé"
+          "detected": "Détecté",
+          "analyzing": "En analyse",
+          "contained": "Contenu",
+          "recovering": "En rétablissement",
+          "closed": "Fermé"
+        },
+        "classification": {
+          "malware": "Logiciel malveillant",
+          "ransomware": "Rançongiciel",
+          "phishing": "Hameçonnage",
+          "data_breach": "Violation de données",
+          "unauthorized_access": "Accès non autorisé",
+          "denial_of_service": "Déni de service",
+          "insider_threat": "Menace interne",
+          "other": "Autre"
+        },
+        "steps": {
+          "analyzing": "Commencer l’analyse",
+          "contained": "Marquer comme contenu",
+          "containedConfirm": "Cette étape consigne que l’incident est contenu et n’a aucun effet sur les appareils. Vous ne pourrez plus revenir à l’analyse ensuite.",
+          "recovering": "Commencer le rétablissement",
+          "done": "État passé à {{status}}",
+          "failed": "L’état n’a pas pu être changé"
+        },
+        "close": {
+          "action": "Fermer l’incident",
+          "notYet": "Un incident ne peut être fermé que lorsqu’il est contenu ou en rétablissement.",
+          "already": "Cet incident est déjà fermé.",
+          "summaryHelp": "Ce qui s’est passé et ce qui a été fait, en au moins 3 caractères. Ce texte remplace le résumé de l’incident.",
+          "lessons": "Ce qui a été appris (facultatif)",
+          "done": "Incident fermé",
+          "failed": "L’incident n’a pas pu être fermé"
+        },
+        "note": {
+          "action": "Ajouter une note",
+          "kind": "Note",
+          "help": "Elle figure dans la chronologie avec votre nom et ne peut pas être modifiée ensuite.",
+          "done": "Note ajoutée",
+          "failed": "La note n’a pas pu être ajoutée"
+        },
+        "maybeSaved": "Aucune réponse n’est arrivée : le texte a peut-être été enregistré malgré tout. Fermez cette boîte et consultez la chronologie avant de l’envoyer à nouveau. Le texte reste ici.",
+        "report": {
+          "action": "Rapport",
+          "title": "Rapport d’incident",
+          "classification": "Catégorie",
+          "generated": "Rapport créé le {{date}}",
+          "actions": "{{total}} au total, {{completed}} terminées, {{failed}} échouées, {{reversible}} réversibles",
+          "loadFailed": "Le rapport n’a pas pu être chargé",
+          "download": "Télécharger le rapport",
+          "copy": "Copier le rapport",
+          "copied": "Rapport copié",
+          "copyFailed": "Le rapport n’a pas pu être copié. Téléchargez-le plutôt."
         },
         "summary": "Résumé",
+        "lessonsLearned": "Ce qui a été appris",
         "timeline": {
-          "empty": "Pas encore d’entrées dans la chronologie."
+          "empty": "Pas encore d’entrées dans la chronologie.",
+          "statusChanged": "État passé de {{from}} à {{to}}"
         },
         "actions": {
           "empty": "Aucune action enregistrée.",
           "action": "Action",
           "by": "Par",
-          "when": "Quand"
+          "when": "Quand",
+          "reversed": "Annulée",
+          "reversedAt": "Annulée le {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Arrêter le processus",
+          "network_isolation": "Isolement réseau",
+          "account_disable": "Désactiver le compte",
+          "usb_block": "Bloquer les appareils USB"
+        },
+        "actionStatus": {
+          "pending": "En attente",
+          "in_progress": "En cours",
+          "completed": "Terminée",
+          "failed": "Échouée",
+          "cancelled": "Annulée"
         },
         "evidence": {
           "empty": "Aucune preuve recueillie.",
           "collectedBy": "Recueilli par",
-          "hash": "Hachch"
+          "hash": "Hachch",
+          "hashNotCopied": "Le hachage n’a pas pu être copié"
+        },
+        "evidenceType": {
+          "file": "Fichier",
+          "log": "Journal",
+          "screenshot": "Capture d’écran",
+          "memory": "Mémoire",
+          "network": "Réseau"
+        },
+        "affectedDevices": {
+          "heading": "Appareils concernés que vous pouvez voir ({{total}})",
+          "none": "Aucun appareil concerné que vous puissiez voir pour cet incident.",
+          "gone": "Retiré ou impossible à afficher",
+          "shownOfTotal": "Affichage de {{shown}} sur {{total}}",
+          "showMore": "Afficher plus"
         }
-      }
+      },
+      "deviceNameUnavailable": "Appareil {{id}} (nom non disponible)"
     },
     "logs": {
       "LogSearch": {
@@ -2516,7 +2865,20 @@
         "empty": "Aucun journal ne correspondait aux filtres actuels.",
         "pageCount": "Page {{page}} de {{totalPages}}",
         "currentPage": "Page n° {{page}}",
-        "previous": "Précédent"
+        "previous": "Précédent",
+        "timeRange": "Période",
+        "endIsNow": "Maintenant, tant que vous ne définissez pas de fin",
+        "ranges": {
+          "lastHour": "Dernière heure",
+          "last24Hours": "24 dernières heures",
+          "last7Days": "7 derniers jours",
+          "last30Days": "30 derniers jours",
+          "custom": "Personnalisée"
+        },
+        "resultsCountEstimate": "{{shown}} affichés sur environ {{total}} (estimation)",
+        "pageCountEstimate": "Page {{page}} sur environ {{totalPages}}",
+        "exportShown_one": "Exporter la {{formattedCount}} ligne affichée (CSV)",
+        "exportShown_other": "Exporter les {{formattedCount}} lignes affichées (CSV)"
       }
     },
     "oauth": {
@@ -2524,7 +2886,8 @@
         "errors": {
           "requestFailed": "Demande échouée ({{status}})",
           "submissionFailed": "Soumission échouée ({{status}})",
-          "network": "Erreur réseau"
+          "network": "Erreur réseau",
+          "notThisBrowser": "Cette demande d'autorisation ne peut pas être terminée dans ce navigateur. Elle a été lancée dans un autre navigateur, remplacée par une demande plus récente lancée dans ce navigateur, ou la session dans laquelle elle a été lancée a pris fin ou a changé. Relancez la connexion à partir de ce navigateur."
         },
         "loading": "Demande d’autorisation de chargement...",
         "signInTitle": "Connectez-vous pour continuer",
@@ -2548,6 +2911,8 @@
         "approving": "Approuvant...",
         "approve": "Approuver",
         "deny": "Refuser",
+        "mfaNextStep": "Pour approuver, reconnectez-vous avec votre second facteur, ou configurez-en un d’abord :",
+        "mfaSetupAction": "Configurer un second facteur",
         "revokeHint": "Vous pouvez révoquer cet accès à tout moment depuis les paramètres → les applications connectées.",
         "scopeIntro": "Cela permettra à l’application de :",
         "scopes": {
@@ -2565,11 +2930,11 @@
         "steps": {
           "navigate": {
             "title": "Naviguez avec vos outils",
-            "description": "Vos outils les plus utilisés sont toujours visibles. Développez des sections comme Sécurité ou Opérations pour en savoir plus."
+            "description": "Vos pages quotidiennes sont toujours en haut. Épinglez les autres pages que vous utilisez souvent, ou ouvrez une section comme Flotte ou Sécurité pour en trouver davantage."
           },
           "search": {
             "title": "Rechercher n’importe quoi",
-            "description": "Appuyez sur Cmd+K pour trouver instantanément les appareils, scripts, alertes ou paramètres."
+            "description": "Appuyez sur Cmd+K pour trouver instantanément les appareils, billets, scripts, alertes ou paramètres."
           },
           "switchOrgs": {
             "title": "Changer d’organisation",
@@ -2863,6 +3228,71 @@
         "admin": "Gestion administrative",
         "ai": "Agents IA"
       }
+    },
+    "mcpToolListMode": {
+      "label": "Liste d’outils MCP",
+      "inherit": "Hériter (valeur par défaut du déploiement : {{mode}})",
+      "full": "Liste complète",
+      "progressive": "Liste progressive",
+      "mixed": "Plusieurs valeurs",
+      "effective": "Affichée actuellement : {{mode}} — {{source}}",
+      "effectiveUnsaved": "Sera affichée : {{mode}} — {{source}}",
+      "sourceKey": "définie sur cette clé",
+      "sourceConnection": "définie sur cette connexion",
+      "sourceDeploymentDefault": "valeur par défaut du déploiement",
+      "hint": "La liste complète affiche tous les outils. La liste progressive affiche un petit noyau plus la recherche d’outils, pour les clients qui n’ont pas de recherche d’outils propre. Elle change ce qui est affiché, jamais ce qui est autorisé.",
+      "perKey": "Définie par clé. Les organisations ne peuvent pas la remplacer.",
+      "perConnection": "Définie par connexion. Les organisations ne peuvent pas la remplacer.",
+      "allConnections": "S’applique à toutes vos connexions actives à cette application, pour tous les partenaires.",
+      "mixedHelp": "Vos connexions à cette application ont des valeurs différentes. Choisissez-en une à appliquer à toutes.",
+      "save": "Enregistrer la liste d’outils",
+      "saving": "Enregistrement…",
+      "saved": "Liste d’outils MCP enregistrée",
+      "saveFailed": "Impossible d’enregistrer la liste d’outils MCP"
+    },
+    "onedrive": {
+      "presetLabel": "Signale un état OneDrive",
+      "description": "OneDrive sur vos appareils : connexion, protection par le déplacement des dossiers connus et écarts de montage des bibliothèques.",
+      "emptyTitle": "Aucun appareil ne signale encore d’état OneDrive",
+      "empty": "Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils. Ils signaleront leur état au prochain heartbeat après l’application de la politique.",
+      "openPolicies": "Ouvrir les politiques de configuration",
+      "deviceLoading": "Chargement de l’état OneDrive…",
+      "deviceLoadFailed": "Impossible de charger l’état OneDrive",
+      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
+      "tiles": {
+        "devicesReporting": "Appareils qui signalent",
+        "devicesWithState": "appareils avec un état OneDrive",
+        "ofReporting": "sur {{total}} qui signalent",
+        "devicesWithDrift": "appareils avec écart de montage"
+      },
+      "columns": {
+        "signIn": "Connexion",
+        "filesOnDemand": "Fichiers à la demande",
+        "kfm": "Déplacement des dossiers connus",
+        "mounted": "Montées",
+        "entitled": "Autorisées",
+        "drift": "Écart",
+        "lastReported": "Dernier signalement"
+      },
+      "values": {
+        "signedIn": "Connecté",
+        "notSignedIn": "Non connecté",
+        "on": "Activé",
+        "off": "Désactivé",
+        "noFolders": "Aucun dossier",
+        "redirected": "{{redirected}}/{{total}} redirigés"
+      },
+      "filters": {
+        "kfmProtected": "Déplacement des dossiers connus : protégé",
+        "kfmGap": "Déplacement des dossiers connus : non protégé",
+        "hasDrift": "Avec écart",
+        "kfmFolders": "Déplacement des dossiers connus : dossiers signalés",
+        "kfmRedirected": "Déplacement des dossiers connus : dossiers redirigés"
+      },
+      "driftReasons": {
+        "not_mounted": "Non montée",
+        "not_mounted_ambiguous": "Non montée (plus d'une bibliothèque porte ce nom)"
+      }
     }
   },
   "whatsNew": {
@@ -2896,6 +3326,10 @@
     "noneConfigured": "Aucun {{source}} configuré",
     "overriding": "Remplace {{source}}",
     "overridingWithValue": "Remplace {{source}} ({{value}})"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Ceci est enregistré pour {{organization}}, même si l’en-tête affiche autre chose. Pour changer cela, choisissez ici une autre organisation.",
+    "listsFailed": "Tout ce que propose ce formulaire n’a pas pu être lu pour {{organization}}. L’enregistrement n’est donc pas possible pour le moment."
   },
   "fixMemoryPage": {
     "title": "Mémoire des correctifs",
@@ -2948,14 +3382,18 @@
       "retire": "Retirer les étapes",
       "success": "Étapes retirées.",
       "failed": "Impossible de retirer les étapes.",
-      "empty": "Aucune étape révisée pour l’instant. Enregistrez des étapes à partir d’une suggestion pour les voir ici."
+      "empty": "Aucune étape révisée pour l’instant. Enregistrez des étapes à partir d’une suggestion pour les voir ici.",
+      "newestOnly": "Seules les {{count}} étapes révisées les plus récentes sont affichées.",
+      "confirmTitle": "Retirer ces étapes?",
+      "confirmBody": "Les étapes retirées ne sont plus suggérées et quittent cette liste."
     },
     "empty": "Aucun correctif mémorisé pour l’instant. Les correctifs apparaissent ici après leur exécution et l’observation de leur résultat.",
     "loadMore": "Charger plus",
     "never": "Jamais",
     "retry": "Réessayer",
     "errors": {
-      "loadFailed": "Impossible de charger la mémoire des correctifs."
+      "loadFailed": "Impossible de charger la mémoire des correctifs.",
+      "loadMoreFailed": "Impossible de charger plus de correctifs. Ceux ci-dessus restent affichés."
     }
   },
   "islandError": {
@@ -2969,5 +3407,275 @@
   },
   "inheritChoice": {
     "inherit": "Hériter — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Tout sélectionner sur cette page",
+      "selectRow": "Sélectionner {{name}}",
+      "selectAllMatching": "Sélectionner les {{formatted}} résultats correspondants",
+      "selectAllMatching_one": "Sélectionner la ligne correspondante ({{formatted}})",
+      "selectAllMatching_other": "Sélectionner les {{formatted}} résultats correspondants",
+      "pageSelected": "Les {{formatted}} lignes de cette page sont sélectionnées.",
+      "pageSelected_one": "La ligne ({{formatted}}) de cette page est sélectionnée.",
+      "pageSelected_other": "Les {{formatted}} lignes de cette page sont sélectionnées.",
+      "clear": "Effacer la sélection",
+      "announceSelected": "{{formatted}} sélectionnées",
+      "announceSelected_one": "{{formatted}} sélectionnée",
+      "announceSelected_other": "{{formatted}} sélectionnées",
+      "announceAllMatching": "Tous les {{formatted}} résultats correspondants sont sélectionnés",
+      "announceCleared": "Sélection effacée, car le filtre a changé"
+    },
+    "bulk": {
+      "toolbarLabel": "Actions groupées",
+      "more": "Plus d’actions groupées",
+      "overCap": "{{action}} accepte au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "belowMin": "{{action}} nécessite au moins {{min}} lignes admissibles.",
+      "noneEligible": "{{action}} ne s’applique à aucune des lignes sélectionnées.",
+      "skipped": "{{skipped}} des {{selected}} lignes sélectionnées seront ignorées.",
+      "mixedOrg": "La sélection couvre plusieurs organisations.",
+      "unavailable": "Les actions groupées sont indisponibles tant que la liste n’est pas chargée.",
+      "counting": "Comptage des lignes admissibles…",
+      "countFailed": "Le nombre de lignes admissibles n’a pas pu être chargé. Effacez la sélection et refaites-la."
+    },
+    "row": {
+      "actionsHeader": "Actions de ligne",
+      "menuLabel": "Actions pour {{name}}"
+    },
+    "columns": {
+      "trigger": "Colonnes",
+      "title": "Colonnes",
+      "searchLabel": "Filtrer les colonnes",
+      "searchPlaceholder": "Filtrer les colonnes…",
+      "noMatches": "Aucune colonne ne correspond à « {{query}} »",
+      "shown": "Affichées, dans l’ordre",
+      "hidden": "Masquées",
+      "showColumn": "Afficher {{column}}",
+      "hideColumn": "Masquer {{column}}",
+      "alwaysShown": "Toujours affichée",
+      "moveUp": "Déplacer {{column}} vers le haut",
+      "moveDown": "Déplacer {{column}} vers le bas",
+      "reset": "Rétablir les valeurs par défaut"
+    },
+    "pager": {
+      "label": "Pagination",
+      "range": "{{from}}–{{to}} sur {{total}}",
+      "pageOnly": "Page {{page}}",
+      "first": "Première page",
+      "previous": "Page précédente",
+      "next": "Page suivante",
+      "last": "Dernière page",
+      "goTo": "Page {{page}}",
+      "pageSize": "Lignes par page"
+    },
+    "states": {
+      "emptyTitle": "Rien ici pour l’instant",
+      "clearFilters": "Effacer les filtres",
+      "errorTitle": "Impossible de charger la liste",
+      "timeoutTitle": "Le chargement de la liste a pris trop de temps",
+      "timeoutDescription": "Affinez le filtre ou réessayez."
+    },
+    "sort": {
+      "label": "Trier par",
+      "none": "Ordre par défaut",
+      "optionAsc": "{{column}}, croissant",
+      "optionDesc": "{{column}}, décroissant",
+      "refused": "La liste ne peut pas être triée ainsi ici. Elle est affichée dans son ordre par défaut."
+    },
+    "preset": {
+      "locked": "Ce filtre fait partie de la liste et ne peut pas être retiré."
+    },
+    "preferences": {
+      "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur."
+    },
+    "actionFailed": "L’action n’a pas pu être effectuée.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} modifiés",
+      "succeeded_one": "{{formatted}} modifié",
+      "succeeded_other": "{{formatted}} modifiés",
+      "partial": "{{changed}} sur {{total}} modifiés",
+      "nothingChanged": "Aucune modification : tous les éléments étaient déjà configurés ainsi",
+      "skippedReason": "{{formatted}} ignorés : {{reason}}",
+      "skippedReason_one": "{{formatted}} ignoré : {{reason}}",
+      "skippedReason_other": "{{formatted}} ignorés : {{reason}}",
+      "skipped": "{{formatted}} ignorés",
+      "skipped_one": "{{formatted}} ignoré",
+      "skipped_other": "{{formatted}} ignorés",
+      "failed": "{{formatted}} n’ont pas pu être modifiés",
+      "failed_one": "{{formatted}} n’a pas pu être modifié",
+      "failed_other": "{{formatted}} n’ont pas pu être modifiés",
+      "unchanged": "{{formatted}} déjà configurés ainsi",
+      "unchanged_one": "{{formatted}} déjà configuré ainsi",
+      "unchanged_other": "{{formatted}} déjà configurés ainsi",
+      "done": {
+        "deleted_one": "{{formatted}} supprimé",
+        "deleted_other": "{{formatted}} supprimés",
+        "enabled_one": "{{formatted}} activé",
+        "enabled_other": "{{formatted}} activés",
+        "disabled_one": "{{formatted}} désactivé",
+        "disabled_other": "{{formatted}} désactivés",
+        "moved_one": "{{formatted}} déplacé dans la catégorie",
+        "moved_other": "{{formatted}} déplacés dans la catégorie",
+        "deleted": "{{formatted}} supprimés",
+        "enabled": "{{formatted}} activés",
+        "disabled": "{{formatted}} désactivés",
+        "moved": "{{formatted}} déplacés dans la catégorie"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} sur {{total}} supprimés",
+        "enabled": "{{changed}} sur {{total}} activés",
+        "disabled": "{{changed}} sur {{total}} désactivés",
+        "moved": "{{changed}} sur {{total}} déplacés dans la catégorie"
+      },
+      "namesMore": "{{names}} et {{more}} de plus"
+    }
+  },
+  "stateParts": {
+    "loading": "Chargement…",
+    "error": {
+      "title": "Impossible de charger ce contenu",
+      "timeoutTitle": "Le chargement a pris trop de temps",
+      "timeoutHint": "Réessayez dans un instant.",
+      "retry": "Réessayer",
+      "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
+    },
+    "noMatch": {
+      "titleFor": "Aucune correspondance : {{object}}",
+      "description": "Essayez de retirer un filtre ou de modifier la recherche.",
+      "clearFilters": "Effacer les filtres"
+    },
+    "notFound": {
+      "title": "Introuvable : {{object}}",
+      "description": "L’élément a peut-être été supprimé, ou le lien n’est plus à jour.",
+      "home": "Aller à la liste"
+    },
+    "missing": {
+      "notReported": "Non rapporté",
+      "notApplicable": "Sans objet",
+      "unknown": "Inconnu",
+      "none": "Aucun"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "articles du catalogue",
+      "configurationPolicies": "politiques de configuration",
+      "peripheralPolicies": "politiques de périphériques",
+      "events": "événements",
+      "checks": "résultats de vérification",
+      "sessions": "sessions",
+      "tickets": "billets",
+      "deployments": "déploiements",
+      "packages": "paquets",
+      "threats": "menaces",
+      "incidents": "incidents",
+      "devices": "appareils",
+      "networkAssets": "actifs réseau",
+      "networkChecks": "vérifications réseau",
+      "recommendations": "recommandations",
+      "updateRings": "anneaux de mise à jour",
+      "installs": "installations",
+      "baselines": "références",
+      "remediations": "corrections",
+      "elevationRequests": "demandes d’élévation",
+      "findings": "constats",
+      "scripts": "scripts",
+      "backupJobs": "tâches de sauvegarde",
+      "monitors": "moniteurs",
+      "flows": "flux",
+      "applications": "logiciels",
+      "alerts": "alertes",
+      "deviceGroups": "groupes d’appareils"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Ajouter un filtre",
+    "advanced": "Avancé",
+    "clear": "Effacer les filtres",
+    "filters": "Filtres",
+    "filtersActive_one": "Filtres ({{formatted}} actif)",
+    "filtersActive_other": "Filtres ({{formatted}} actifs)",
+    "quickFilters": "Filtres rapides",
+    "scrollLeft": "Faire défiler les filtres vers la gauche",
+    "scrollRight": "Faire défiler les filtres vers la droite",
+    "remove": "Supprimer le filtre : {{filter}}",
+    "operator": "Mode de comparaison de {{field}}",
+    "or": "ou",
+    "values_one": "{{formatted}} valeur",
+    "values_other": "{{formatted}} valeurs",
+    "nested_one": "Groupe de {{formatted}} condition",
+    "nested_other": "Groupe de {{formatted}} conditions",
+    "openInAdvanced": "Ouvrir dans Avancé",
+    "notApplied": "{{field}} : aucune valeur pour l'instant",
+    "unknownField": "Champ inconnu : {{field}}",
+    "noValue": "Cette condition n'a pas de valeur",
+    "refused": "Non disponible ici :",
+    "announce": {
+      "added": "Filtre ajouté : {{filter}}",
+      "removed": "Filtre supprimé",
+      "cleared": "Filtres effacés"
+    },
+    "unreadable": {
+      "title": "Le filtre de ce lien ne peut pas être appliqué ici",
+      "description": "Rien n'a été chargé, afin de ne pas afficher des lignes que le filtre exclut. Effacez-le pour charger la liste, ou définissez un nouveau filtre.",
+      "chip": "Filtre illisible",
+      "notice": "Ce filtre contient des parties illisibles. Rien n'est chargé ni enregistré tant que vous ne le modifiez pas ou ne l'effacez pas.",
+      "missing": "Impossible à lire :",
+      "condition": "Une condition",
+      "group": "Un groupe de conditions"
+    },
+    "heldBack": "Pas encore appliqué :"
+  },
+  "fleetFindingFilters": {
+    "kind": "Type de constat",
+    "severity": "Gravité",
+    "object": "constats",
+    "organization": "Organisation",
+    "organizationNotKnown": "Organisation : nom inconnu",
+    "selectLoaded": "Sélectionner tous les constats chargés",
+    "newestOnly": "Seuls les {{formatted}} constats résolus les plus récents sont affichés.",
+    "refused": {
+      "nested": "Les conditions sur les constats ne peuvent être jointes que par ET, hors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "notHere": "La liste des constats ne peut pas être filtrée par ceci",
+      "organization": "Une organisation est choisie en haut de la page. Choisissez-y Toutes les organisations pour filtrer par une autre",
+      "resolvedAlone": "Les constats résolus ne peuvent être listés que seuls, sans autre état"
+    },
+    "dismiss": {
+      "action": "Rejeter",
+      "title_one": "Rejeter {{formatted}} constat?",
+      "title_other": "Rejeter {{formatted}} constats?",
+      "message": "Les constats rejetés quittent la liste des constats ouverts et pris en charge. Chacun peut être rouvert plus tard.",
+      "note": "Note (facultative)",
+      "noteOnEach": "La note est enregistrée sur chaque constat rejeté.",
+      "noteOneOrganization": "Les constats sélectionnés appartiennent à plusieurs organisations. Une note peut être ajoutée pour les constats d’une seule organisation.",
+      "onlyActive": "Seuls les constats ouverts et pris en charge peuvent être rejetés",
+      "done_one": "{{formatted}} constat rejeté",
+      "done_other": "{{formatted}} constats rejetés",
+      "partial": "{{dismissed}} constats rejetés sur {{total}}",
+      "noAnswer": "aucune réponse reçue, on ne sait donc pas s’il a été rejeté",
+      "failed": "il n’a pas pu être rejeté"
+    }
+  },
+  "recordPage": {
+    "moreActions": "Autres actions",
+    "tabsLabel": "Sections de cette fiche",
+    "scopeLine": "L'en-tête affiche {{currentOrg}}; cette page affiche {{orgName}}",
+    "scopeLineAll": "L'en-tête affiche toutes les organisations; cette page affiche {{orgName}}",
+    "refreshFailed": "Impossible d'actualiser cette page. Elle affiche les données chargées précédemment.",
+    "confirm": {
+      "message": "{{name}} : cette action est irréversible.",
+      "gone": "{{action}} n'est plus disponible pour {{name}}.",
+      "blocked": "{{action}} n'a pas été exécuté : {{reason}}"
+    },
+    "incidentObject": "incident de sécurité",
+    "siteObject": "site"
+  },
+  "stepUp": {
+    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+  },
+  "deviceConditionPicker": {
+    "search": "Rechercher des appareils",
+    "none": "Aucun appareil ne correspond",
+    "failed": "Impossible de charger les appareils",
+    "label": "Dispositif"
   }
 }

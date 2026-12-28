@@ -99,13 +99,21 @@ describe('webhooks partner ownership RLS', () => {
     const org = await createOrganization({ partnerId: partner.id });
     const webhookId = await withDbAccessContext(partnerContext(partner.id), () => insertWebhook(partner.id, null));
     await withDbAccessContext(SYSTEM, () => insertDelivery(webhookId, org.id));
-    for (const context of [partnerContext(partner.id), orgContext(org.id, partner.id), partnerContext(otherPartner.id)]) {
-      await withDbAccessContext(context, async () => {
+    const cases: Array<{ context: DbAccessContext; parents: number; children: number }> = [
+      { context: partnerContext(partner.id, [org.id]), parents: 1, children: 1 },
+      // The delivery names the event's org: the partner axis alone (a member
+      // without that org's access, or an OAuth client the org has blocked)
+      // reads the partner-wide webhook but not that org's delivery.
+      { context: partnerContext(partner.id), parents: 1, children: 0 },
+      { context: orgContext(org.id, partner.id), parents: 0, children: 0 },
+      { context: partnerContext(otherPartner.id), parents: 0, children: 0 },
+    ];
+    for (const c of cases) {
+      await withDbAccessContext(c.context, async () => {
         const parents = await db.execute(sql`SELECT id FROM webhooks WHERE id = ${webhookId}`);
         const children = await db.execute(sql`SELECT id FROM webhook_deliveries WHERE webhook_id = ${webhookId}`);
-        const expected = context.scope === 'partner' && context.accessiblePartnerIds?.includes(partner.id) ? 1 : 0;
-        expect(parents).toHaveLength(expected);
-        expect(children).toHaveLength(expected);
+        expect(parents).toHaveLength(c.parents);
+        expect(children).toHaveLength(c.children);
       });
     }
   });

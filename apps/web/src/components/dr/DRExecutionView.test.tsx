@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
 }));
 
 vi.mock('../shared/Dialog', () => ({
@@ -140,6 +141,98 @@ describe('DRExecutionView bare-metal recoveries', () => {
     fireEvent.click(screen.getByTestId('dr-device-recovery-code-copy'));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('ABC-DEF-GHJ'));
     expect(screen.getByTestId('dr-device-cancel-recovery')).toBeInTheDocument();
+  });
+
+  it('asks for a second factor before reissuing a code, then resubmits with the grant', async () => {
+    let reissues = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url === '/dr/executions/execution-2') return makeJsonResponse(makeExecution({ recoveryId: 'rec-1', recoveryStatus: 'media_booted' }));
+      if (url.startsWith('/devices/options?')) return makeJsonResponse(devicesPayload);
+      if (url === '/users/me') return makeJsonResponse({ mfaEnabled: true, mfaMethod: 'totp' });
+      if (url === '/auth/passkeys') return makeJsonResponse([]);
+      if (url === '/auth/mfa/step-up' && method === 'POST') return makeJsonResponse({ stepUpGrantId: 'grant-dr' });
+      if (url === '/backup/bmr/recoveries/rec-1/reissue-code' && method === 'POST') {
+        reissues += 1;
+        if (reissues === 1) {
+          return makeJsonResponse({
+            error: 'Confirm', code: 'MFA_STEP_UP_REQUIRED',
+            stepUp: { operation: 'recovery_credential_mint', resource: { kind: 'bmr_recovery_code', recoveryId: 'rec-1' } },
+          }, false, 403);
+        }
+        return makeJsonResponse({ id: 'rec-1', status: 'media_booted', code: 'ABC-DEF-GHJ' });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<DRExecutionView open executionId="execution-2" onClose={() => {}} />);
+    fireEvent.click(await screen.findByTestId('dr-device-reissue-code'));
+    fireEvent.change(await screen.findByTestId('second-factor-stepup-code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('second-factor-stepup-confirm'));
+
+    expect((await screen.findByTestId('dr-device-recovery-code')).textContent).toContain('ABC-DEF-GHJ');
+    const reissueBodies = fetchMock.mock.calls
+      .filter(([url]) => String(url) === '/backup/bmr/recoveries/rec-1/reissue-code')
+      .map(([, init]) => (init as RequestInit).body);
+    expect(reissueBodies[0]).toBeUndefined();
+    expect(JSON.parse(String(reissueBodies[1]))).toEqual({ secondFactorGrant: 'grant-dr' });
+    expect(screen.queryByText('Confirm')).toBeNull();
+  });
+
+  const stepUpFetch = (reissueUrls: string[]) => async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url === '/dr/executions/execution-2') return makeJsonResponse(makeExecution({ recoveryId: 'rec-1', recoveryStatus: 'media_booted' }));
+    if (url === '/dr/executions/execution-3') {
+      const other = makeExecution({ recoveryId: 'rec-2', recoveryStatus: 'media_booted' });
+      return makeJsonResponse({ data: { ...other.data, id: 'execution-3' } });
+    }
+    if (url.startsWith('/devices/options?')) return makeJsonResponse(devicesPayload);
+    if (url === '/users/me') return makeJsonResponse({ mfaEnabled: true, mfaMethod: 'totp' });
+    if (url === '/auth/passkeys') return makeJsonResponse([]);
+    if (url.endsWith('/reissue-code') && method === 'POST') {
+      reissueUrls.push(url);
+      return makeJsonResponse({
+        error: 'Confirm', code: 'MFA_STEP_UP_REQUIRED',
+        stepUp: { operation: 'recovery_credential_mint', resource: { kind: 'bmr_recovery_code', recoveryId: 'rec-1' } },
+      }, false, 403);
+    }
+    return makeJsonResponse({}, false, 404);
+  };
+
+  it('drops an unanswered second-factor prompt when the view closes, so reopening on another execution shows none', async () => {
+    const reissueUrls: string[] = [];
+    fetchMock.mockImplementation(stepUpFetch(reissueUrls));
+    const view = render(<DRExecutionView open executionId="execution-2" onClose={() => {}} />);
+    fireEvent.click(await screen.findByTestId('dr-device-reissue-code'));
+    await screen.findByTestId('second-factor-stepup');
+
+    view.rerender(<DRExecutionView open={false} executionId={null} onClose={() => {}} />);
+    view.rerender(<DRExecutionView open executionId="execution-3" onClose={() => {}} />);
+
+    await screen.findByTestId('dr-device-recovery-status');
+    expect(screen.queryByTestId('second-factor-stepup')).toBeNull();
+    expect(reissueUrls).toEqual(['/backup/bmr/recoveries/rec-1/reissue-code']);
+  });
+
+  it('drops an unanswered second-factor prompt when the open view switches to another execution', async () => {
+    const reissueUrls: string[] = [];
+    fetchMock.mockImplementation(stepUpFetch(reissueUrls));
+    const view = render(<DRExecutionView open executionId="execution-2" onClose={() => {}} />);
+    fireEvent.click(await screen.findByTestId('dr-device-reissue-code'));
+    await screen.findByTestId('second-factor-stepup');
+
+    view.rerender(<DRExecutionView open executionId="execution-3" onClose={() => {}} />);
+
+    await waitFor(() => expect(screen.queryByTestId('second-factor-stepup')).toBeNull());
+    expect(reissueUrls).toEqual(['/backup/bmr/recoveries/rec-1/reissue-code']);
+
+    // Back on the first execution, the abandoned reissue has settled: its button is usable again.
+    view.rerender(<DRExecutionView open executionId="execution-2" onClose={() => {}} />);
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u) === '/dr/executions/execution-2')).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('dr-device-reissue-code')).not.toBeDisabled());
+    expect(screen.queryByTestId('second-factor-stepup')).toBeNull();
   });
 
   it('shows no reissue or cancel button once the device has checked in', async () => {

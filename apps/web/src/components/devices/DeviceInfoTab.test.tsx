@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceInfoTab from './DeviceInfoTab';
@@ -7,6 +7,7 @@ import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 // runAction calls showToast; mock it so we can assert error surfaces without
@@ -16,6 +17,16 @@ vi.mock('../shared/Toast', () => ({
 }));
 
 vi.mock('./time/DeviceTimeSection', () => ({ default: () => null }));
+// The warranty section fetches on its own and is tested in DeviceWarrantyCard.test.tsx.
+// Stubbed: it has nothing to do with the saves tested here.
+vi.mock('./DeviceWarrantyCard', () => ({
+  default: ({ purchase, onChanged }: { purchase?: import('react').ReactNode; onChanged?: () => void }) => (
+    <section data-testid="device-warranty">
+      <dl>{purchase}</dl>
+      <button type="button" data-testid="warranty-changed" onClick={() => onChanged?.()}>Changed</button>
+    </section>
+  ),
+}));
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const showToastMock = vi.mocked(showToast);
 
@@ -55,6 +66,30 @@ function mockInitialLoad(displayName: string | null) {
     return makeJsonResponse({}, false, 404);
   });
 }
+
+/**
+ * Answers the next PATCH, and only that. `mockImplementationOnce` answers whatever
+ * request comes next, and on a slow machine that is a read the page still had to start.
+ */
+function answerNextSave(answer: () => Promise<Response>) {
+  const otherwise = fetchWithAuthMock.getMockImplementation();
+  let answered = false;
+  fetchWithAuthMock.mockImplementation(async (input, init) => {
+    if (init?.method !== 'PATCH' || answered) return otherwise!(input, init);
+    answered = true;
+    return answer();
+  });
+}
+
+describe('DeviceInfoTab — warranty section', () => {
+  it('tells the page when a warranty lookup produced a new result, so the header chip follows', async () => {
+    mockInitialLoad(null);
+    const onWarrantyChanged = vi.fn();
+    render(<DeviceInfoTab deviceId={deviceId} onWarrantyChanged={onWarrantyChanged} />);
+    fireEvent.click(await screen.findByTestId('warranty-changed'));
+    expect(onWarrantyChanged).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('DeviceInfoTab — headings and role copy (#9030)', () => {
   beforeEach(() => {
@@ -479,7 +514,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     await screen.findByText('Old Name');
 
     // Wire the PATCH response BEFORE the click.
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -504,7 +539,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing Name');
 
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -520,7 +555,9 @@ describe('DeviceInfoTab — display name inline edit', () => {
       expect(body).toEqual({ displayName: null });
     });
 
-    await waitFor(() => expect(screen.getByText('Not set')).toBeInTheDocument());
+    // Scoped to the display-name row: the purchase-date row also says "Not set".
+    const row = screen.getByTitle('Edit display name').closest('div') as HTMLElement;
+    await waitFor(() => expect(within(row).getByText('Not set')).toBeInTheDocument());
   });
 
   it('whitespace-only input is treated as clearing (trimmed → null)', async () => {
@@ -528,7 +565,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing');
 
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -566,7 +603,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
-    fetchWithAuthMock.mockImplementationOnce(async () =>
+    answerNextSave(async () =>
       makeJsonResponse({ error: 'Invalid display name' }, false, 400),
     );
 
@@ -589,7 +626,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
-    fetchWithAuthMock.mockImplementationOnce(async () =>
+    answerNextSave(async () =>
       makeJsonResponse({ error: 'Conflict — name already used' }, false, 409),
     );
 
@@ -682,7 +719,7 @@ describe('DeviceInfoTab — helper version display (#6751)', () => {
 
     render(<DeviceInfoTab deviceId={deviceId} />);
 
-    const label = await screen.findByText('Helper Version');
+    const label = await screen.findByText('Assist version');
     expect(label.parentElement).toHaveTextContent('0.69.4');
   });
 
@@ -693,7 +730,7 @@ describe('DeviceInfoTab — helper version display (#6751)', () => {
 
     render(<DeviceInfoTab deviceId={deviceId} />);
 
-    const label = await screen.findByText('Helper Version');
+    const label = await screen.findByText('Assist version');
     expect(label.parentElement).toHaveTextContent('—');
     expect(label.parentElement).not.toHaveTextContent('Not Installed');
   });
@@ -729,7 +766,7 @@ describe('DeviceInfoTab — role + custom-field mutations also use runAction', (
     await screen.findByText('TST-LAPTOP-01');
 
     // PATCH succeeds with 200.
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     const editRoleBtn = screen.getByTitle('Change role');
     fireEvent.click(editRoleBtn);
@@ -1243,5 +1280,120 @@ describe('DeviceInfoTab — control-plane block notice (#8868)', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Operating System');
     expect(screen.queryByTestId('control-plane-block-notice')).toBeNull();
+  });
+});
+
+// #12729 — plaintext server connection notice. The API sends
+// `plaintextServerConnection: { observedAt } | null`.
+describe('DeviceInfoTab — plaintext server connection notice (#12729)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function load(extra: Record<string, unknown>) {
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === `/devices/${deviceId}` && method === 'GET') {
+        return makeJsonResponse({ ...baseDeviceInfoPayload, ...extra });
+      }
+      if (url === '/custom-fields') return makeJsonResponse({ data: [] });
+      return makeJsonResponse({}, false, 404);
+    });
+  }
+
+  it('renders the warning with title and a docs link when the field is set', async () => {
+    load({ plaintextServerConnection: { observedAt: '2026-11-20T10:00:00Z' } });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const el = await screen.findByTestId('plaintext-server-connection-notice');
+    expect(el.getAttribute('role')).toBe('status');
+    expect(el.textContent).toContain('Agent connection is not encrypted');
+    const link = el.querySelector('a');
+    expect(link?.getAttribute('href')).toMatch(/\/agents\/installation\/#configuration-file$/);
+  });
+
+  it('renders nothing when the field is null', async () => {
+    load({ plaintextServerConnection: null });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    await screen.findByText('Operating System');
+    expect(screen.queryByTestId('plaintext-server-connection-notice')).toBeNull();
+  });
+
+  it('renders nothing when the field is absent', async () => {
+    load({});
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    await screen.findByText('Operating System');
+    expect(screen.queryByTestId('plaintext-server-connection-notice')).toBeNull();
+  });
+});
+
+describe('DeviceInfoTab — a custom field value the definition refuses', () => {
+  it('names the field and the rule that was broken', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/custom-fields') {
+        return makeJsonResponse({
+          data: [{ id: 'f1', name: 'Asset Tag', fieldKey: 'asset_tag', type: 'text', options: { minLength: 5 }, required: false, defaultValue: null, deviceTypes: null }],
+        });
+      }
+      if (url === `/devices/${deviceId}` && init?.method === 'PATCH') {
+        return makeJsonResponse(
+          { error: 'invalid', code: 'INVALID_CUSTOM_FIELD_VALUE', fields: [{ fieldKey: 'asset_tag', reason: 'too_short' }] },
+          false,
+          400,
+        );
+      }
+      if (url === `/devices/${deviceId}`) return makeJsonResponse({ ...baseDeviceInfoPayload, customFields: { asset_tag: 'A-100' } });
+      return makeJsonResponse({}, false, 404);
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const value = await screen.findByTestId('device-custom-field-value-asset_tag');
+    fireEvent.click(value.parentElement!.querySelector('button')!);
+    fireEvent.change(screen.getByDisplayValue('A-100'), { target: { value: 'A' } });
+    fireEvent.click(screen.getByTitle('Save'));
+    const message = '“Asset Tag” is too short: the minimum length is 5.';
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message }));
+  });
+});
+
+describe('DeviceInfoTab — custom fields of the device\'s organization', () => {
+  const field = (id: string, name: string, orgId: string | null) => ({
+    id, name, orgId, partnerId: orgId ? null : 'partner-1', fieldKey: id, type: 'text', options: null,
+    required: false, defaultValue: null, deviceTypes: null,
+  });
+  let fieldsAnswer: () => Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `/devices/${deviceId}`) return makeJsonResponse({ ...baseDeviceInfoPayload, orgId: 'org-device' });
+      if (url === '/custom-fields') return fieldsAnswer();
+      return makeJsonResponse({}, false, 404);
+    });
+  });
+
+  it('offers the fields of all organizations and of its own, not those of another one', async () => {
+    fieldsAnswer = () => makeJsonResponse({
+      data: [field('shared', 'Asset owner', null), field('own', 'Door code', 'org-device'), field('other', 'Vault code', 'org-other')],
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    expect(await screen.findByText('Asset owner')).toBeInTheDocument();
+    expect(screen.getByText('Door code')).toBeInTheDocument();
+    expect(screen.queryByText('Vault code')).toBeNull();
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/custom-fields', { orgIdOverride: 'org-device' });
+  });
+
+  it('says that the fields could not be read and reads them again', async () => {
+    fieldsAnswer = () => makeJsonResponse({}, false, 500);
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const failed = await screen.findByTestId('device-custom-fields-error');
+    expect(failed).toHaveTextContent('The custom fields could not be loaded');
+    fieldsAnswer = () => makeJsonResponse({ data: [field('shared', 'Asset owner', null)] });
+    fireEvent.click(within(failed).getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByText('Asset owner')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-custom-fields-error')).toBeNull();
   });
 });

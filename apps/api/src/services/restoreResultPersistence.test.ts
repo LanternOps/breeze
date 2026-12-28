@@ -116,6 +116,21 @@ describe('restore result persistence', () => {
     });
   });
 
+  // #12736: where the files were written, so a restore with no target path
+  // does not read as "completed" without saying they are in the staging folder.
+  it('keeps the folder a file restore wrote under', () => {
+    const metadata = buildRestoreResultMetadata(
+      'backup_restore',
+      { status: 'completed' },
+      {
+        status: 'completed',
+        filesRestored: 3,
+        restoredTo: 'C:\\ProgramData\\Breeze\\data\\backup\\restore-work\\restored\\snap-1',
+      },
+    );
+    expect(metadata.restoredTo).toBe('C:\\ProgramData\\Breeze\\data\\backup\\restore-work\\restored\\snap-1');
+  });
+
   it('bounds an unvalidated restricted-descriptor path list before persisting it', () => {
     const paths = Array.from({ length: 1_000 }, (_, i) => `/data/file_${i}`);
     const metadata = buildRestoreResultMetadata(
@@ -171,6 +186,11 @@ describe('restore result persistence', () => {
       // shows as the error summary.
       error: reason,
     });
+  });
+
+  it('keeps how many failed files had the place of another one', () => {
+    const metadata = buildRestoreResultMetadata('backup_restore', { status: 'failed' }, { status: 'partial', filesFailed: 2, filesClashed: 1 });
+    expect(metadata).toMatchObject({ filesFailed: 2, filesClashed: 1 });
   });
 
   it('omits the new fields for a result that does not carry them', () => {
@@ -239,6 +259,34 @@ describe('restore result persistence', () => {
 
     expect(metadata.error).toContain('[PRIVATE_KEY_REDACTED]');
     expect(metadata.error).not.toContain('BEGIN RSA PRIVATE KEY');
+  });
+
+  it('keeps progress counters when a failed restore has no result body', async () => {
+    const set = vi.fn(() => ({ where: () => ({ returning: async () => [{ id: 'restore-1' }] }) }));
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'restore-1', status: 'running' }, 'backup_restore', { status: 'timeout' });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(set.mock.calls[0]).not.toEqual([expect.objectContaining({ restoredFiles: null })]);
+    expect(set.mock.calls[0]).not.toEqual([expect.objectContaining({ restoredSize: null })]);
+  });
+
+  it('accepts final counts without reopening a cancelled file restore', async () => {
+    const set = vi.fn(() => ({ where: () => ({ returning: async () => [{ id: 'restore-1' }] }) }));
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'restore-1', status: 'cancelled' }, 'backup_restore', {
+      status: 'failed', result: { filesRestored: 42, bytesRestored: 900 },
+    });
+    expect(set).toHaveBeenCalledWith({ restoredFiles: 42, restoredSize: 900 });
+  });
+
+  it('keeps final counts when cancellation wins the race with the result', async () => {
+    const returning = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'restore-1' }]);
+    const set = vi.fn(() => ({ where: () => ({ returning }) }));
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'restore-1', status: 'running' }, 'backup_restore', {
+      status: 'failed', result: { filesRestored: 42, bytesRestored: 900 },
+    });
+    expect(set).toHaveBeenLastCalledWith({ restoredFiles: 42, restoredSize: 900 });
   });
 
   it('updates mutable restore jobs with the persisted restore summary', async () => {
@@ -417,5 +465,40 @@ describe('deriveRestoreStatus', () => {
     ['failed', 'completed', 'failed'],
   ] as const)('command %s + payload %s → %s', (command, payload, want) => {
     expect(deriveRestoreStatus(command, payload)).toBe(want);
+  });
+});
+
+// The helper answers a restore that is not complete with a FAILED command, and
+// says in the body how it ended.
+describe('a file restore the helper calls partial', () => {
+  const partial = { status: 'partial', filesRestored: 37, filesFailed: 5, warnings: ['5 files were left out'] };
+  const reply = (result: Record<string, unknown>) => ({
+    status: 'failed' as const, stderr: 'restore completed partially', error: 'restore completed partially', result,
+  });
+  const persistedStatus = async (commandType: string, result: Record<string, unknown>) => {
+    const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'r' }]) }) });
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'r', status: 'running', targetConfig: {} }, commandType, reply(result));
+    return (set.mock.calls[0]?.[0] as { status: string }).status;
+  };
+
+  it('is stored as partial when it ran to its end', async () => {
+    expect(await persistedStatus('backup_restore', partial)).toBe('partial');
+  });
+
+  it.each([
+    ['was stopped', 'backup_restore', { ...partial, error: 'operation cancelled: context canceled' }],
+    ['lost its storage session', 'backup_restore', { ...partial, code: 'storage_session_lost', error: 'restore stopped' }],
+    ['restored nothing', 'backup_restore', { ...partial, status: 'failed', filesRestored: 0 }],
+    ['is a restore of another kind', 'bmr_recover', partial],
+  ])('stays failed when it %s', async (_name, commandType, result) => {
+    expect(await persistedStatus(commandType, result)).toBe('failed');
+  });
+});
+
+it.each(['backup command failed: session closed while waiting for response', 'backup helper exited unexpectedly'])('explains an interrupted restore (%s)', error => {
+  expect(buildRestoreResultMetadata('backup_restore', { status: 'failed', error }, {})).toMatchObject({
+    error: 'The session with the backup helper ended early. Run the restore again.',
+    errorDetail: error,
   });
 });

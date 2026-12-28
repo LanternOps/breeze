@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { dbSelectMock, authRef, getScopedTicketOr404Mock, timeServiceMocks } = vi.hoisted(() => ({
+const { dbSelectMock, authRef, deniedPermissions, getScopedTicketOr404Mock, timeServiceMocks } = vi.hoisted(() => ({
   dbSelectMock: vi.fn(),
+  // `resource:action` pairs the caller lacks; requirePermission answers 403 for them.
+  deniedPermissions: new Set<string>(),
   authRef: {
     current: {
       scope: 'partner' as string,
@@ -39,8 +41,14 @@ vi.mock('../../middleware/auth', async () => ({
     }
     await next();
   },
-  requirePermission: () => async (_c: any, next: any) => next(),
+  requirePermission: (resource: string, action: string) => async (c: any, next: any) => {
+    if (deniedPermissions.has(`${resource}:${action}`)) {
+      return c.json({ error: 'Permission denied' }, 403);
+    }
+    await next();
+  },
   requireMfa: () => async (_c: any, next: any) => next(),
+  requireInteractiveSession: () => async (_c: any, next: any) => next(),
   siteAccessCheck: (await vi.importActual<typeof import('../../middleware/auth')>('../../middleware/auth')).siteAccessCheck,
 }));
 
@@ -140,6 +148,7 @@ const PART_ID   = 'aaaabbbb-cccc-dddd-eeee-ffff00001111';
 
 function resetMocks() {
   vi.clearAllMocks();
+  deniedPermissions.clear();
   authRef.current = {
     scope: 'partner',
     user: { id: 'u-1', name: 'Tess Tech', email: 'tess@msp.example', isPlatformAdmin: false },
@@ -351,6 +360,32 @@ describe('parts routes', () => {
     expect(res.status).toBe(404);
     expect(getScopedTicketOr404Mock).toHaveBeenCalledWith(authRef.current, TICKET_ID);
     expect(timeServiceMocks.listTimeEntries).not.toHaveBeenCalled();
+  });
+
+  it('GET /:id/billing-summary refuses a ticket reader without time_entries:read (403, no summary read)', async () => {
+    deniedPermissions.add('time_entries:read');
+    getScopedTicketOr404Mock.mockResolvedValue({ id: TICKET_ID, orgId: 'org-1', deviceId: null });
+    timeServiceMocks.getTicketBillingSummary.mockResolvedValue({ time: { totalMinutes: 0 }, parts: {} });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/billing-summary`);
+    expect(res.status).toBe(403);
+    expect(timeServiceMocks.getTicketBillingSummary).not.toHaveBeenCalled();
+  });
+
+  it('GET /:id/time-entries refuses a ticket reader without time_entries:read (403, no list read)', async () => {
+    deniedPermissions.add('time_entries:read');
+    getScopedTicketOr404Mock.mockResolvedValue({ id: TICKET_ID, orgId: 'org-1', deviceId: null });
+    timeServiceMocks.listTimeEntries.mockResolvedValue({ entries: [], total: 0 });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/time-entries`);
+    expect(res.status).toBe(403);
+    expect(timeServiceMocks.listTimeEntries).not.toHaveBeenCalled();
+  });
+
+  it('GET /:id/parts stays readable with tickets:read alone', async () => {
+    deniedPermissions.add('time_entries:read');
+    getScopedTicketOr404Mock.mockResolvedValue({ id: TICKET_ID, orgId: 'org-1', deviceId: null });
+    dbSelectMock.mockResolvedValueOnce([]);
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/parts`);
+    expect(res.status).toBe(200);
   });
 
   it('GET /:id/billing-summary 404s for out-of-scope ticket', async () => {

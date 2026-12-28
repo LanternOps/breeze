@@ -50,6 +50,7 @@ vi.mock('../db', () => ({
     select: vi.fn()
   },
   withDbAccessContext: vi.fn(async (_context, fn) => fn()),
+  withRequestDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
 

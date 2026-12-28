@@ -323,3 +323,80 @@ it('entra-setup renders per status and is reachable signed out', async () => {
   } finally { vi.unstubAllGlobals(); }
 });
 
+
+// The portal's server-side API calls come from the portal container, so the
+// API cannot see the browser's address on its own. The portal relays the peer
+// it saw and that request's client-address headers under its own names; the
+// API decides whether to believe them.
+describe('portal middleware — server-side API calls carry the end client', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function contextWithClient(
+    path: string,
+    { clientAddress, headers = {}, signedIn = true }: { clientAddress?: string; headers?: Record<string, string>; signedIn?: boolean }
+  ) {
+    const base = contextFor(path, { signedIn });
+    const request = new Request(base.url, {
+      headers: { host: 'portal.example', ...(signedIn ? { cookie: SESSION_COOKIE } : {}), ...headers }
+    });
+    return { ...base, request, clientAddress, cookies: { delete: vi.fn() } };
+  }
+
+  function outgoingHeaders(fetchMock: ReturnType<typeof vi.fn>, call = 0): Headers {
+    const init = fetchMock.mock.calls[call]?.[1] as RequestInit | undefined;
+    return new Headers(init?.headers);
+  }
+
+  it('relays the peer it saw and the forwarded client address on its API calls', async () => {
+    const fetchMock = activeAccountFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const context = contextWithClient('/dashboard', {
+      clientAddress: '172.30.0.11',
+      headers: { 'x-forwarded-for': '203.0.113.7' }
+    });
+
+    await onRequest(context as never, next);
+
+    const headers = outgoingHeaders(fetchMock);
+    expect(headers.get('x-breeze-ssr-peer')).toBe('172.30.0.11');
+    expect(headers.get('x-breeze-ssr-x-forwarded-for')).toBe('203.0.113.7');
+    // Never as the standard header: the API would treat the call as proxied.
+    expect(headers.has('x-forwarded-for')).toBe(false);
+  });
+
+  it('never passes on a relay header the browser sent itself', async () => {
+    const fetchMock = activeAccountFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const context = contextWithClient('/dashboard', {
+      headers: { 'x-breeze-ssr-peer': '192.0.2.99', 'x-breeze-ssr-x-forwarded-for': '192.0.2.98' }
+    });
+
+    await onRequest(context as never, next);
+
+    const headers = outgoingHeaders(fetchMock);
+    expect(headers.has('x-breeze-ssr-peer')).toBe(false);
+    expect(headers.has('x-breeze-ssr-x-forwarded-for')).toBe(false);
+  });
+
+  it('sends an unverified session cookie to /login after the first refusal instead of rendering the page', async () => {
+    const fetchMock = vi.fn(async (url: string | URL) =>
+      String(url).includes('/portal/branding/')
+        ? new Response(JSON.stringify({ error: 'Not found' }), { status: 404 })
+        : new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const context = contextWithClient('/dashboard', { clientAddress: '172.30.0.11' });
+    const pageRender = vi.fn(next);
+
+    const response = await onRequest(context as never, pageRender);
+
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).status).toBe(302);
+    expect((response as Response).headers.get('Location')).toBe(withBase('/login?next=%2Fdashboard'));
+    expect(context.cookies.delete).toHaveBeenCalledWith('breeze_portal_session', { path: '/' });
+    expect(pageRender).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+});

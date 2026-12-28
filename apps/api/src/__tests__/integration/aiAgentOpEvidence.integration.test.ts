@@ -267,7 +267,7 @@ async function accessTokenFor(s: Scenario): Promise<string> {
     orgId: s.orgId,
     partnerId: s.partnerId,
     scope: 'organization',
-    mfa: false,
+    mfa: true, // approving a high-risk intent needs the session MFA claim
     aep: 1,
     mep: 1,
     sid: randomUUID(),
@@ -549,6 +549,120 @@ describe('ai_agent_op_evidence — atomicity against a real transaction scope', 
     ).rejects.toBeInstanceOf(Rollback);
 
     expect(await evidenceFor(s.orgId)).toEqual([]);
+  });
+});
+
+// ===========================================================================
+// 2b. A released Wisp-origin intent earns no unverified evidence
+//     (#12956 W01, wave map C1c; spec §4.5, §8 decision 7)
+// ===========================================================================
+
+/**
+ * The fixture run carries no triggering alert, so before the Wisp arm every
+ * released agent intent from it fell through to `watchReleasedIntent`'s
+ * unconditional `verified` credit. A `wisp_assessment` intent must not: until
+ * W02's fix-watch exists it credits nothing. The NULL-trigger control runs the
+ * identical fixture and proves this test can see a `verified` row when one is
+ * written — without it, "zero rows" would also pass for a release that never
+ * reached the evidence code.
+ *
+ * The run is an ASSESSMENT run (`profile = 'assessment'`), as a real
+ * Wisp proposal's is. The intent is created and approved through the real
+ * path, then stamped with what a Wisp writer stamps at insert: `trigger_kind
+ * = 'wisp_assessment'` plus the level and reason
+ * `action_intents_assessment_autonomy_origin_chk` requires alongside it.
+ * Those columns are immutable after insert (`action_intents_block_content_update`),
+ * so the stamp goes through the superuser test pool with triggers suppressed
+ * for that one transaction; the CHECKs still apply.
+ */
+describe('ai_agent_op_evidence — a released Wisp-origin intent earns no unverified evidence', () => {
+  async function makeAssessmentRun(): Promise<void> {
+    await withSystemDbAccessContext(() =>
+      db.update(aiAgentRuns).set({ profile: 'assessment' }).where(eq(aiAgentRuns.id, s.runId)),
+    );
+  }
+
+  async function stampWispOrigin(intentId: string): Promise<void> {
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        UPDATE action_intents
+           SET trigger_kind = 'wisp_assessment',
+               assessment_autonomy = 'ask',
+               assessment_autonomy_reason = 'grant_default'
+         WHERE id = ${intentId}::uuid
+      `);
+    });
+    const row = await readIntent(intentId);
+    expect(row.triggerKind).toBe('wisp_assessment');
+    expect(row.status).toBe('approved');
+  }
+
+  async function verifiedRowsFor(intentId: string) {
+    return withSystemDbAccessContext(() =>
+      db
+        .select({ id: aiAgentOpEvidence.id })
+        .from(aiAgentOpEvidence)
+        .where(and(
+          eq(aiAgentOpEvidence.sourceId, intentId),
+          eq(aiAgentOpEvidence.metric, 'verified'),
+        )),
+    );
+  }
+
+  it('a released wisp_assessment intent writes its `executed` row and NO `verified` row', async () => {
+    await makeAssessmentRun();
+    const intentId = await createAndApproveAgentIntent(s);
+    await stampWispOrigin(intentId);
+    // #12956 W02 Task 7 (plan D6): a Wisp restart is sent only when monitoring
+    // shows the service stopped at release (a fresh `stopped` check, UTC).
+    // A Wisp proposal always names its device; the check reads it.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        UPDATE action_intents SET scope_kind = 'device', scope_device_id = ${s.deviceId}::uuid WHERE id = ${intentId}::uuid`);
+    });
+    await getTestDb().execute(sql`
+      INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+      VALUES (${s.orgId}, ${s.deviceId}, 'service', ${SERVICE_NAME}, 'stopped', (now() AT TIME ZONE 'UTC') - interval '1 minute')`);
+    // #12956 W02: a Wisp manage_services attempt completes only on the
+    // handler's typed report of an accepted agent result (the real handler
+    // reports through `reportDeviceCommand`); this fake makes the same report.
+    h.executeTool.mockImplementationOnce((async (...args: unknown[]) => {
+      const opts = args[3] as { reportDeviceCommand?: (r: unknown) => void } | undefined;
+      opts?.reportDeviceCommand?.({ provenance: 'agent_result', status: 'completed', commandId: randomUUID() });
+      return JSON.stringify({ ok: true });
+    }) as never);
+
+    await releaseApprovedIntent(intentId);
+
+    expect(h.executeTool).toHaveBeenCalledTimes(1);
+    expect((await readIntent(intentId)).status).toBe('completed');
+    expect(await verifiedRowsFor(intentId)).toHaveLength(0);
+    // The `executed` row (recordIntentTerminalEvidence) is unchanged.
+    expect(await evidenceFor(s.orgId)).toEqual([
+      {
+        namespace: 'policy_key',
+        opKey: EXPECTED_OP_KEY,
+        sourceKind: 'intent',
+        sourceId: intentId,
+        metric: 'executed',
+        runId: s.runId,
+        agentId: s.agentId,
+      },
+    ]);
+  });
+
+  it('control: the identical fixture with trigger_kind NULL still gets the `verified` credit', async () => {
+    await makeAssessmentRun();
+    const intentId = await createAndApproveAgentIntent(s);
+    expect((await readIntent(intentId)).triggerKind).toBeNull();
+
+    await releaseApprovedIntent(intentId);
+
+    expect(h.executeTool).toHaveBeenCalledTimes(1);
+    expect((await readIntent(intentId)).status).toBe('completed');
+    expect(await verifiedRowsFor(intentId)).toHaveLength(1);
   });
 });
 

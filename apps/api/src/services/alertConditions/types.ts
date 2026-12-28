@@ -42,6 +42,8 @@ export interface EventLogCondition {
   level: 'info' | 'warning' | 'error' | 'critical';
   sourcePattern?: string;
   messagePattern?: string;
+  /** Windows event IDs to count (#14799). Empty or absent = no ID filter. */
+  eventIds?: number[];
   countThreshold: number;
   windowMinutes: number;
 }
@@ -149,6 +151,8 @@ export interface ScriptMonitorCondition {
   monitorId: string;
   intervalMinutes: number;
   breachOnNonZeroExit: boolean;
+  /** Minutes between the oldest and the newest run of a failing streak before it is a breach. Absent: the newest run alone decides. */
+  durationMinutes?: number;
 }
 
 // Network check condition. `monitorId` is the MONITOR DEFINITION's id, not the
@@ -207,6 +211,13 @@ export interface ContainerImageCurrencyCondition {
   minDaysBehind: number;
 }
 
+// Disk space over time (#13090). Root-only subject monitor: one subject per
+// volume with a stored nightly forecast on device_volumes.
+export interface DiskRunwayCondition {
+  type: 'disk_runway';
+  withinDays: number;
+}
+
 // Union of all condition types
 export type AlertCondition =
   | ThresholdCondition
@@ -227,7 +238,8 @@ export type AlertCondition =
   | NetworkCheckCondition
   | HardwareHealthCondition
   | TimeSyncCondition
-  | ContainerImageCurrencyCondition;
+  | ContainerImageCurrencyCondition
+  | DiskRunwayCondition;
 
 // Compound condition with AND/OR logic
 export interface ConditionGroup {

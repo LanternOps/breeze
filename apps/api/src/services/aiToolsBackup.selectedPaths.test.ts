@@ -134,6 +134,26 @@ function arrangeRestore(storedPaths: string[]) {
 describe('restore_snapshot selectedPaths (#7210)', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('checks the authorized source snapshot for a dropped checkpoint before resolving paths', async () => {
+    seqSelect([[{ id: 'd1', orgId: ORG_B, siteId: 's1' }], [{
+      ...snapshotRow, coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: new Date(), fileIndexStatus: 'complete',
+    }]]);
+    const result = JSON.parse(await handlerFor('restore_snapshot')({
+      snapshotId: 's1', deviceId: 'd1', selectedPaths: ['/listed'],
+    }, partnerAuth()));
+    expect(result.code).toBe('checkpoint_not_ready');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a full checkpoint restore before dispatch', async () => {
+    seqSelect([[{ id: 'd1', orgId: ORG_B, siteId: 's1' }], [{
+      ...snapshotRow, coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
+    }]]);
+    const result = JSON.parse(await handlerFor('restore_snapshot')({ snapshotId: 's1', deviceId: 'd1' }, partnerAuth()));
+    expect(result.code).toBe('checkpoint_selective_only');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['drive-letter', 'C:/Users/alex/Documents/invoice.pdf', 'C:\\Users\\alex\\Documents\\invoice.pdf'],
     ['UNC', '//fileserver/share/finance/q3.xlsx', '\\\\fileserver\\share\\finance\\q3.xlsx'],
@@ -184,5 +204,35 @@ describe('restore_snapshot selectedPaths (#7210)', () => {
     expect(result.error).toBe(`Selected path is not available in this snapshot: ${selected}`);
     expect(mockDb.insert).not.toHaveBeenCalled();
     expect(vi.mocked(aiQueueCommandForExecution)).not.toHaveBeenCalled();
+  });
+});
+
+// #12638: a volume-root target writes every file back over its original. The
+// AI tool has no way to confirm that, so it is always refused, before
+// anything is read or created; a folder target is unaffected.
+describe('restore_snapshot volume-root target (#12638)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(['C:\\', 'C:/', '/', '\\\\?\\C:\\', '\\\\fileserver\\share'])('refuses %j', async (targetPath) => {
+    const result = JSON.parse(
+      await handlerFor('restore_snapshot')({ snapshotId: 's1', deviceId: 'd1', targetPath }, partnerAuth())
+    );
+    expect(result.code).toBe('restore_would_overwrite_originals');
+    expect(mockDb.select).not.toHaveBeenCalled();
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(vi.mocked(aiQueueCommandForExecution)).not.toHaveBeenCalled();
+  });
+
+  it('dispatches a folder target without the flag', async () => {
+    arrangeRestore(['C:\\Users\\alex\\Documents\\invoice.pdf']);
+    const result = JSON.parse(
+      await handlerFor('restore_snapshot')(
+        { snapshotId: 's1', deviceId: 'd1', targetPath: 'D:\\Restored', selectedPaths: ['C:/Users/alex/Documents/invoice.pdf'] },
+        partnerAuth()
+      )
+    );
+    expect(result.success).toBe(true);
+    const payload = vi.mocked(aiQueueCommandForExecution).mock.calls[0]![4] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('allowOverwriteOriginals');
   });
 });

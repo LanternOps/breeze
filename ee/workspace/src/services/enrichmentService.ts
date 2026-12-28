@@ -56,21 +56,29 @@ export type EnrichmentInvoke = (input: {
 
 export interface EnrichmentDeps {
   invoke: EnrichmentInvoke;
+  log?: (level: 'warn', message: string, fields?: Record<string, unknown>) => void;
 }
+
+/** A file that failed classification this many times stops being retried. */
+export const MAX_CLASSIFY_ATTEMPTS = 3;
 
 const MAX_TEXT_CHARS = 12_000;
 const MAX_PEOPLE = 12;
 
+// Over-long strings and lists are truncated, not rejected: the prompt asks for
+// "up to 12" people, so a 13th must not fail the whole file.
+const clip = (max: number) => z.string().transform((v) => v.slice(0, max));
+
 const resultSchema = z.object({
-  docType: z.string().min(1).max(120).nullable(),
-  projectKey: z.string().max(40).nullable(),
-  projectLabel: z.string().max(200).nullable(),
+  docType: clip(120).transform((v) => v.trim() || null).nullable(),
+  projectKey: clip(40).nullable(),
+  projectLabel: clip(200).nullable(),
   docDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   confidence: z.enum(['high', 'medium', 'low']),
   people: z.array(z.object({
-    name: z.string().min(1).max(120),
+    name: clip(120),
     kind: z.enum(['person', 'org']),
-  })).max(MAX_PEOPLE),
+  })).transform((v) => v.slice(0, MAX_PEOPLE)),
 });
 
 export type EnrichmentResult = z.infer<typeof resultSchema>;
@@ -131,12 +139,24 @@ interface PendingEnrichmentRow {
 export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentDeps) {
   const d = db;
 
-  async function classifyOne(
+  type Classified =
+    | { ok: true; result: EnrichmentResult & { model: string } }
+    | { ok: false; reason: string };
+
+  /** Short, document-free failure class: `no_json`, `parse`, `schema:<field>`, `invoke`. */
+  function failureReason(err: unknown): string {
+    if (err instanceof z.ZodError) return `schema:${err.issues[0]?.path.join('.') || 'root'}`;
+    if (err instanceof SyntaxError) return 'parse';
+    if (err instanceof Error && err.message.includes('no JSON object')) return 'no_json';
+    return 'invoke';
+  }
+
+  async function classify(
     orgId: string,
     relPath: string,
     text: string,
     projects: Array<{ key: string; label: string }>,
-  ): Promise<(EnrichmentResult & { model: string }) | null> {
+  ): Promise<Classified> {
     try {
       const result = await deps.invoke({
         orgId,
@@ -147,14 +167,28 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
         maxTokens: 1024,
       });
       // `model` is the model the host actually served (not an env-derived label).
-      return { ...resultSchema.parse(extractJson(result.text, 'workspace-enrich')), model: result.model };
+      return {
+        ok: true,
+        result: { ...resultSchema.parse(extractJson(result.text, 'workspace-enrich')), model: result.model },
+      };
     } catch (err) {
       // Provider/billing problems (broken BYOK key, exhausted budget, rate cap)
       // must abort the run, not burn a null-model row into every pending file —
       // rethrow past this fail-soft catch. `run()` wraps it as TransientIngestError.
       if (err instanceof ExtensionAiError) throw err;
-      return null; // fail-soft: an LLM/parse hiccup never breaks the batch
+      // fail-soft: an LLM/parse hiccup never breaks the batch
+      return { ok: false, reason: failureReason(err) };
     }
+  }
+
+  async function classifyOne(
+    orgId: string,
+    relPath: string,
+    text: string,
+    projects: Array<{ key: string; label: string }>,
+  ): Promise<(EnrichmentResult & { model: string }) | null> {
+    const c = await classify(orgId, relPath, text, projects);
+    return c.ok ? c.result : null;
   }
 
   return {
@@ -163,7 +197,8 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
     /**
      * Enrich up to `batch` extracted-but-unenriched files. Returns
      * {processed, remaining, errors} like the ingest runner. A file whose LLM
-     * call fails is recorded with model=null and stays re-enrichable.
+     * call fails is recorded with model=null and retried until it has failed
+     * MAX_CLASSIFY_ATTEMPTS times, then drops out of the pending set.
      */
     async run(orgId: string, batch: number): Promise<{
       processed: number;
@@ -186,7 +221,7 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
         WHERE c.org_id = ${orgId}
           AND c.status = 'extracted'
           AND fi.deleted_at IS NULL
-          AND (en.id IS NULL OR en.model IS NULL)
+          AND (en.id IS NULL OR (en.model IS NULL AND en.classify_attempts < ${MAX_CLASSIFY_ATTEMPTS}))
       `;
       const pending = await d.execute(sql`
         SELECT fi.id, fi.rel_path, c.extracted_text
@@ -203,9 +238,9 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
         const declaredLabel = declared
           ? (declared.label ?? projectByKey.get(declared.key) ?? null)
           : null;
-        let result: (EnrichmentResult & { model: string }) | null;
+        let classified: Classified;
         try {
-          result = await classifyOne(orgId, file.rel_path, file.extracted_text, projects);
+          classified = await classify(orgId, file.rel_path, file.extracted_text, projects);
         } catch (err) {
           // ExtensionAiError escaped classifyOne's fail-soft catch on purpose
           // (broken BYOK key / exhausted budget / provider rate cap): abort the
@@ -241,6 +276,9 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
           }
           throw err;
         }
+        const result = classified.ok ? classified.result : null;
+        const failure = classified.ok ? null : classified.reason;
+        if (failure) deps.log?.('warn', 'workspace enrichment: classification failed', { orgId, fileIndexId: file.id, reason: failure });
         const inferredKey = result?.projectKey ?? null;
         const inferredLabel = result?.projectLabel
           ?? (inferredKey ? projectByKey.get(inferredKey) ?? null : null);
@@ -250,12 +288,13 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
             INSERT INTO workspace_file_enrichment
               (org_id, file_index_id, inferred_project_key, inferred_project_label,
                inferred_doc_type, doc_date, declared_project_key, declared_project_label,
-               confidence, model, enriched_at)
+               confidence, model, classify_attempts, classify_error, enriched_at)
             VALUES
               (${orgId}, ${file.id}, ${inferredKey}, ${inferredLabel},
                ${result?.docType ?? null}, ${result?.docDate ?? null},
                ${declared?.key ?? null}, ${declaredLabel},
-               ${result?.confidence ?? null}, ${result ? result.model : null}, now())
+               ${result?.confidence ?? null}, ${result ? result.model : null},
+               ${failure ? 1 : 0}, ${failure}, now())
             ON CONFLICT (file_index_id) DO UPDATE SET
               inferred_project_key = EXCLUDED.inferred_project_key,
               inferred_project_label = EXCLUDED.inferred_project_label,
@@ -265,6 +304,9 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
               declared_project_label = EXCLUDED.declared_project_label,
               confidence = EXCLUDED.confidence,
               model = EXCLUDED.model,
+              classify_attempts = CASE WHEN ${failure}::text IS NULL THEN 0
+                ELSE workspace_file_enrichment.classify_attempts + 1 END,
+              classify_error = EXCLUDED.classify_error,
               enriched_at = now(),
               updated_at = now()
           `);
@@ -279,7 +321,7 @@ export function createEnrichmentService(db: WorkspaceDatabase, deps: EnrichmentD
             `);
           }
           if (!result) {
-            errors.push({ fileIndexId: file.id, relPath: file.rel_path, error: 'llm classification failed' });
+            errors.push({ fileIndexId: file.id, relPath: file.rel_path, error: `llm classification failed: ${failure}` });
           }
           processed += 1;
         } catch (error) {

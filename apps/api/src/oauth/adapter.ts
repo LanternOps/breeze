@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isCimdClientId } from './cimdHosts';
-import { errors } from 'oidc-provider';
-import type { McpGrantableDomain } from '@breeze/shared';
+import { Provider, errors } from 'oidc-provider';
+import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
 import { and, eq, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
@@ -36,6 +36,8 @@ import {
   type RefreshGrantRequest,
   type RotationGraceOutcome,
 } from './refreshRotationGrace';
+import { sharedStateUsesRedis } from '../services/sharedStateBackend';
+import { destroyRedisModel, findRedisModel, saveRedisModel } from './redisModelStore';
 
 // Grant-revocation marker TTL must outlive the longest-lived access token
 // minted under the grant. Kept in sync with `ACCESS_TOKEN_TTL_SECONDS` in
@@ -51,7 +53,93 @@ const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
 type OidcPayload = Record<string, unknown>;
 type StoredPayload = { payload: OidcPayload; expiresAt: Date | null };
 
+// The models with a Postgres table. The others are kept in Redis when Redis is
+// configured (redisModelStore.ts), otherwise in `inMemory` below.
+const POSTGRES_MODELS = new Set([
+  'Client', 'AuthorizationCode', 'RefreshToken', 'Session', 'Grant', 'Interaction',
+]);
+
 const inMemory = new Map<string, Map<string, StoredPayload>>();
+
+// Bounds for the store of the models that are not written to
+// Postgres (pushed authorization requests, replay-detection nonces and the
+// like). Some are written by unauthenticated requests, so the store is
+// swept of expired entries on a timer and each model is held under a cap.
+export const IN_MEMORY_MODEL_CAP = 10_000;
+const IN_MEMORY_SWEEP_INTERVAL_MS = 60_000;
+// Replay-detection entries are what refuse a replayed proof or assertion, so
+// a live one is never dropped to make room: that model is bounded by expiry
+// only (its entries live for seconds to minutes).
+const IN_MEMORY_NO_EVICTION_MODELS = new Set(['ReplayDetection']);
+let inMemorySweepTimer: ReturnType<typeof setInterval> | null = null;
+// An insert into a full model checks that model for expired entries at most
+// this often; in between, an evicting model drops its oldest entries and a
+// replay-detection model waits for the timer sweep. Keeps an insert at
+// capacity from walking every entry each time.
+const IN_MEMORY_CAPACITY_SCAN_MIN_INTERVAL_MS = 1_000;
+const lastCapacityScanAt = new Map<string, number>();
+
+/** Remove every expired in-memory entry; returns how many were removed. */
+export function sweepExpiredInMemoryEntries(now: Date = new Date()): number {
+  let removed = 0;
+  for (const store of inMemory.values()) {
+    for (const [id, stored] of store) {
+      if (stored.expiresAt && stored.expiresAt < now) {
+        store.delete(id);
+        removed += 1;
+      }
+    }
+  }
+  return removed;
+}
+
+function ensureInMemorySweep(): void {
+  if (inMemorySweepTimer) return;
+  inMemorySweepTimer = setInterval(() => {
+    sweepExpiredInMemoryEntries();
+  }, IN_MEMORY_SWEEP_INTERVAL_MS);
+  inMemorySweepTimer.unref?.();
+}
+
+function storeInMemory(model: string, id: string, entry: StoredPayload): void {
+  const modelStore = inMemory.get(model) ?? new Map<string, StoredPayload>();
+  inMemory.set(model, modelStore);
+  // Re-inserting moves the id to the newest position.
+  modelStore.delete(id);
+  if (modelStore.size >= IN_MEMORY_MODEL_CAP) {
+    const now = new Date();
+    const sinceScan = now.getTime() - (lastCapacityScanAt.get(model) ?? Number.NEGATIVE_INFINITY);
+    // A clock that stepped back (negative) also checks.
+    if (sinceScan < 0 || sinceScan >= IN_MEMORY_CAPACITY_SCAN_MIN_INTERVAL_MS) {
+      lastCapacityScanAt.set(model, now.getTime());
+      for (const [key, stored] of modelStore) {
+        if (stored.expiresAt && stored.expiresAt < now) modelStore.delete(key);
+      }
+    }
+    if (!IN_MEMORY_NO_EVICTION_MODELS.has(model)) {
+      // Still full: drop the oldest entries (Map keeps insertion order).
+      for (const key of modelStore.keys()) {
+        if (modelStore.size < IN_MEMORY_MODEL_CAP) break;
+        modelStore.delete(key);
+      }
+    }
+  }
+  modelStore.set(id, entry);
+  ensureInMemorySweep();
+}
+
+/** @internal Number of in-memory entries held for one model. */
+export function _inMemoryEntryCountForTests(model: string): number {
+  return inMemory.get(model)?.size ?? 0;
+}
+
+/** @internal Clear the in-memory store and stop its sweep timer. */
+export function _resetInMemoryStoreForTests(): void {
+  inMemory.clear();
+  lastCapacityScanAt.clear();
+  if (inMemorySweepTimer) clearInterval(inMemorySweepTimer);
+  inMemorySweepTimer = null;
+}
 
 // Breeze tenancy metadata attached to a Grant. oidc-provider's
 // Grant.IN_PAYLOAD allowlist (lib/models/grant.js) drops unknown fields on
@@ -69,6 +157,8 @@ type GrantBreezeMeta = {
   partner_id: string;
   org_id: string | null;
   mcp_domains: McpGrantableDomain[] | null;
+  /** #12429: null = follow the deployment default. Required: no caller may forget it. */
+  mcp_tool_list_mode: McpToolListMode | null;
 };
 
 export async function setGrantBreezeMeta(
@@ -85,7 +175,12 @@ export async function setGrantBreezeMeta(
   try {
     await asSystem(async () => {
       await db.update(oauthGrants)
-        .set({ partnerId: meta.partner_id, orgId: meta.org_id, mcpDomains: meta.mcp_domains })
+        .set({
+          partnerId: meta.partner_id,
+          orgId: meta.org_id,
+          mcpDomains: meta.mcp_domains,
+          mcpToolListMode: meta.mcp_tool_list_mode,
+        })
         .where(eq(oauthGrants.id, grantId));
     });
   } catch (err) {
@@ -124,6 +219,7 @@ export async function getGrantBreezeMetaAsync(
         partnerId: oauthGrants.partnerId,
         orgId: oauthGrants.orgId,
         mcpDomains: oauthGrants.mcpDomains,
+        mcpToolListMode: oauthGrants.mcpToolListMode,
       })
         .from(oauthGrants)
         .where(eq(oauthGrants.id, grantId));
@@ -145,6 +241,7 @@ export async function getGrantBreezeMetaAsync(
     partner_id: row.partnerId,
     org_id: row.orgId,
     mcp_domains: (row.mcpDomains as McpGrantableDomain[] | null) ?? null,
+    mcp_tool_list_mode: row.mcpToolListMode ?? null,
   };
 }
 
@@ -432,8 +529,24 @@ async function scrubStaleRotationSeals(clientId: string, now: Date): Promise<voi
   }
 }
 
+/**
+ * The access token this provider request already loaded (the revocation endpoint
+ * finds the token, then destroys it), or undefined outside such a request.
+ */
+function requestAccessToken(id: string): StoredPayload | undefined {
+  const ctx = Provider.ctx as unknown as { oidc?: { entities?: { AccessToken?: OidcPayload } } } | undefined;
+  const token = ctx?.oidc?.entities?.AccessToken;
+  if (!token || token.jti !== id) return undefined;
+  return { payload: { exp: token.exp, accountId: token.accountId }, expiresAt: null };
+}
+
 export class BreezeOidcAdapter {
   constructor(private readonly model: string) {}
+
+  /** Whether this model's records live in Redis. Read per call: the answer follows the environment only. */
+  private get inRedis(): boolean {
+    return !POSTGRES_MODELS.has(this.model) && sharedStateUsesRedis();
+  }
 
   async upsert(id: string, payload: OidcPayload, expiresIn?: number): Promise<void> {
     const expiresAt = expiresAtFrom(expiresIn);
@@ -442,6 +555,13 @@ export class BreezeOidcAdapter {
     // stored through the provider's registration path.
     if (this.model === 'Client' && isCimdClientId(id)) {
       throw new Error('refusing to store a client metadata document client through the adapter');
+    }
+    // Before asSystem(): no database transaction is held across a Redis call.
+    if (this.inRedis) {
+      return saveRedisModel(this.model, id, payload, {
+        expiresInSeconds: expiresIn,
+        cap: IN_MEMORY_NO_EVICTION_MODELS.has(this.model) ? null : IN_MEMORY_MODEL_CAP,
+      });
     }
     return asSystem(async () => {
       if (this.model === 'Client') {
@@ -527,7 +647,7 @@ export class BreezeOidcAdapter {
           set: { uid, accountId, payload, expiresAt: expiresAt!, lastUsedAt: new Date() },
         });
       } else if (this.model === 'Interaction') {
-        // Interaction is the short-lived (~1h) record bridging /authorize →
+        // Interaction is the short-lived (15 min) record bridging /authorize →
         // consent UI → resume. Persisted so an API restart mid-flow doesn't
         // 404 the user with "interaction expired or mismatched". The
         // interaction's session pointer (payload.session.accountId) starts
@@ -560,9 +680,7 @@ export class BreezeOidcAdapter {
           set: { payload, expiresAt: expiresAt! },
         });
       } else {
-        const modelStore = inMemory.get(this.model) ?? new Map<string, StoredPayload>();
-        modelStore.set(id, { payload, expiresAt });
-        inMemory.set(this.model, modelStore);
+        storeInMemory(this.model, id, { payload, expiresAt });
       }
     });
   }
@@ -572,6 +690,7 @@ export class BreezeOidcAdapter {
     // returning undefined makes oidc-provider re-resolve it through its
     // metadata-document cache and our allowClient on every use.
     if (this.model === 'Client' && isCimdClientId(id)) return undefined;
+    if (this.inRedis) return (await findRedisModel(this.model, id))?.payload;
     return asSystem(async () => {
       if (this.model === 'Client') {
         const [row] = await db.select().from(oauthClients).where(eq(oauthClients.id, id));
@@ -868,8 +987,17 @@ export class BreezeOidcAdapter {
     // up the payload here to extract `jti`/`exp` and write the cache entry
     // with the remaining TTL — bearer auth checks the cache on every request.
     if (this.model === 'AccessToken' || this.model === 'RefreshToken') {
+      const inRedis = this.inRedis;
+      // Only an AccessToken is ever in Redis here. Its record names the owner and
+      // the expiry of the revocation marker. Take them from the token the request
+      // already loaded: if Redis has failed since, the marker is still queued in
+      // Postgres below, and only then is the request refused. The read is for a
+      // caller without such a request.
+      const accessToken = inRedis
+        ? requestAccessToken(id) ?? await findRedisModel(this.model, id)
+        : undefined;
       const retryQueued = await asSystem(async () => {
-        const markerResults = await this.cacheRevocation(id);
+        const markerResults = await this.cacheRevocation(id, accessToken);
         if (this.model === 'RefreshToken') {
           await db
             .update(oauthRefreshTokens)
@@ -880,11 +1008,13 @@ export class BreezeOidcAdapter {
         }
         return markerResults.some((result) => result.status === 'retry_queued');
       });
+      if (inRedis) await destroyRedisModel(this.model, id);
       if (retryQueued) {
         throw new Error('OAuth revocation cache unavailable; durable retry queued');
       }
       return;
     }
+    if (this.inRedis) return destroyRedisModel(this.model, id);
     if (this.model === 'Client') {
       // Registration-management DELETE of a shared DCR client. Enumerate and
       // revoke EVERY grant family (writing grant + jti Redis markers so
@@ -924,7 +1054,7 @@ export class BreezeOidcAdapter {
    * the only mechanism that kills sibling access JWTs minted from the same
    * grant before their ~10-minute expiry. Either way, fail closed.
    */
-  private async cacheRevocation(id: string): Promise<OAuthRevocationMarkerResult[]> {
+  private async cacheRevocation(id: string, accessToken?: StoredPayload): Promise<OAuthRevocationMarkerResult[]> {
     try {
       let exp: number | undefined;
       let grantId: string | undefined;
@@ -962,8 +1092,8 @@ export class BreezeOidcAdapter {
           }
         }
       } else {
-        // AccessToken lives in the in-memory store; pull exp directly.
-        const stored = inMemory.get(this.model)?.get(id);
+        // An AccessToken has no row: its record is the caller's (Redis) or in memory.
+        const stored = accessToken ?? inMemory.get(this.model)?.get(id);
         const payloadExp = (stored?.payload as { exp?: number } | undefined)?.exp;
         if (typeof payloadExp === 'number') {
           exp = payloadExp;
@@ -1069,10 +1199,11 @@ export class BreezeOidcAdapter {
       }
       return found;
     }
-    // Fallback for models still in the in-memory store (Interaction,
-    // AccessToken, ReplayDetection, etc.). None of these are typically
-    // looked up by uid in our flow, but keep the scan as a safety net.
-    const store = inMemory.get(this.model);
+    // Fallback for models still in the in-memory store (AccessToken,
+    // ReplayDetection, etc.). The provider looks up only a Session by uid, so
+    // the scan is a safety net; the Redis store has no uid index and answers
+    // like an empty one.
+    const store = this.inRedis ? undefined : inMemory.get(this.model);
     if (!store) {
       logOauthDebug({
         errorId: ERROR_IDS.OAUTH_SESSION_NOT_FOUND_BY_UID,

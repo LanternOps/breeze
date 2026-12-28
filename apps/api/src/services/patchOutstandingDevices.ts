@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { devicePatches, devices, OUTSTANDING_DEVICE_PATCH_STATUSES } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
@@ -42,7 +42,7 @@ export type OutstandingDevice = {
  * The caller must already have checked `auth.canAccessOrg(orgId)`.
  */
 export function resolveOutstandingDeviceScope(
-  auth: Pick<AuthContext, 'orgCondition'>,
+  auth: Pick<AuthContext, 'orgCondition'> & { accessibleOrgIds?: string[] | null },
   opts: { orgId?: string; allowedSiteIds?: string[] },
 ): OutstandingDeviceScope | null {
   if (opts.allowedSiteIds && opts.allowedSiteIds.length === 0) return null;
@@ -54,9 +54,9 @@ export function resolveOutstandingDeviceScope(
   // that denormalized org invariant holds; it lets the "All organizations" count use
   // device_patches_org_status_idx (org_id, status) and read only the caller's
   // pending rows, not every tenant's.
-  const orgCond = auth.orgCondition(devices.orgId);
+  const orgCond = callerOrgCondition(auth, devices.orgId);
   if (orgCond) conditions.push(orgCond);
-  const patchOrgCond = auth.orgCondition(devicePatches.orgId);
+  const patchOrgCond = callerOrgCondition(auth, devicePatches.orgId);
   if (patchOrgCond) conditions.push(patchOrgCond);
   if (opts.orgId) {
     conditions.push(eq(devices.orgId, opts.orgId));
@@ -66,7 +66,37 @@ export function resolveOutstandingDeviceScope(
   return conditions;
 }
 
-const outstanding = () => inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]);
+/**
+ * `auth.orgCondition` binds one parameter per accessible org, and callers
+ * repeat this scope in several subqueries of one statement (the update-ring
+ * patch list reads it for visibility and for each identity field), so a
+ * partner with thousands of orgs ran past PostgreSQL's 65,535 bind-parameter
+ * limit. The same org list is bound here as one array parameter: the rows
+ * matched are those of `orgCondition`'s IN list. One org, no orgs and system
+ * scope keep `orgCondition` as is.
+ */
+function callerOrgCondition(
+  auth: Pick<AuthContext, 'orgCondition'> & { accessibleOrgIds?: string[] | null },
+  column: typeof devices.orgId | typeof devicePatches.orgId,
+): SQL | undefined {
+  const ids = auth.accessibleOrgIds;
+  if (Array.isArray(ids) && ids.length > 1) {
+    return sql`${column} = ANY(${sql.param([...ids])}::uuid[])`;
+  }
+  return auth.orgCondition(column);
+}
+
+/**
+ * The device still needs the patch: an outstanding row of a device that was not
+ * removed. The number leads to the device list filtered by `patch.missing`
+ * (services/deviceListQuery/projections/patch.ts), which shows no removed
+ * device either; the two are the same devices
+ * (deviceListPatchMissing.integration.test.ts).
+ */
+const outstanding = () => and(
+  inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]),
+  ne(devices.status, 'decommissioned'),
+);
 
 /**
  * Outstanding device count per patch id, for one page of the list. One grouped

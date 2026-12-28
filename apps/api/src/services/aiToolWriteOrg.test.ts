@@ -218,6 +218,7 @@ describe('withOwnerScopeOption (#11432)', () => {
 // registry, the REAL narrowing and the REAL checks together.
 describe('pre-filing checks on the shared registry, under a Wisp-narrowed auth (#11432)', () => {
   const ceiling: GrantCeiling = {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: 'g-1', revisionId: 'r-1', partnerId: 'p-1', grantorUserId: 'u-1', scopeOrgId: null, partnerWide: true,
     status: 'active', orgIds: new Set([ORG_A, ORG_B]), siteIds: null, permissionKeys: new Set(['devices:write', 'alerts:write']),
     toolAllowlist: null, deniedTools: new Set(), orgTerms: new Map(),

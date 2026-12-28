@@ -1,8 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TicketChecklistCard from './TicketChecklistCard';
@@ -201,10 +209,37 @@ describe('TicketChecklistCard', () => {
     });
   });
 
+  it('asks before it deletes a step, naming the step; Cancel deletes nothing', async () => {
+    fetchWithAuth.mockImplementation(fakeServer([item({ id: 'i-1', label: 'Swap the disk' })]));
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-i-1'));
+    expect(await screen.findByTestId('ticket-checklist-delete-dialog')).toHaveTextContent('Swap the disk');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('ticket-checklist-delete-dialog')).toBeNull());
+    expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit)?.method === 'DELETE')).toBe(false);
+  });
+
+  it('a step delete without an answer says that the result is not known and reads the steps again', async () => {
+    const server = fakeServer([item({ id: 'i-1' })]);
+    let reads = 0;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') throw new TypeError('Failed to fetch');
+      if (url === checklistUrl()) reads += 1;
+      return server(url, init);
+    });
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-i-1'));
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(await screen.findByTestId('ticket-checklist-item-i-1')).toBeInTheDocument();
+  });
+
   it('deletes a step', async () => {
     fetchWithAuth.mockImplementation(fakeServer([item({ id: 'i-1' })]));
     render(<TicketChecklistCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-checklist-delete-i-1'));
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-confirm'));
     await waitFor(() =>
       expect(fetchWithAuth).toHaveBeenCalledWith(itemUrl('i-1'), expect.objectContaining({ method: 'DELETE' })),
     );
@@ -448,6 +483,7 @@ describe('operator_task items (recipe spec §6.5)', () => {
     });
     render(<TicketChecklistCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-checklist-delete-it-op'));
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-confirm'));
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
         expect.objectContaining({ message: 'An AI task is still waiting on this step, so it can\'t be deleted. Tick it when the work is done, or stop the task first.' }),
@@ -612,5 +648,26 @@ describe('operator_task items (recipe spec §6.5)', () => {
       expect(await screen.findByTestId('ticket-checklist-error')).toBeTruthy();
       expect(screen.getByTestId('ticket-checklist-retry')).toBeTruthy();
     });
+  });
+});
+
+describe('TicketChecklistCard scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests nothing and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    fetchWithAuth.mockImplementation(fakeServer([item()], [template()]));
+    const { container } = render(<TicketChecklistCard ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-checklist-card"]')).toBeNull();
+  });
+
+  it('partner scope: still loads the checklist', async () => {
+    authToken.value = tokenFor('partner');
+    fetchWithAuth.mockImplementation(fakeServer([item()]));
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(checklistUrl()));
+    expect(await screen.findByTestId('ticket-checklist-card')).toBeInTheDocument();
   });
 });

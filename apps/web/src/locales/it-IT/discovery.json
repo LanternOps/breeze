@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Informazioni sull'asset",
     "confirmUnlink": "Scollegare questo dispositivo?",
-    "detailsUnavailableDescription": "Impossibile caricare il record di questo dispositivo. Potrebbe essere stato rimosso oppure potresti non disporre delle autorizzazioni necessarie.",
+    "detailsUnavailableDescription": "Impossibile caricare questa risorsa di rete. Potrebbe essere stata rimossa oppure potresti non avervi accesso.",
     "detailsUnavailableTitle": "Dettagli non disponibili",
-    "deviceDetailsTitle": "Dettagli dispositivo",
+    "deviceDetailsTitle": "Dettagli della risorsa di rete",
     "errors": {
       "generic": "Si è verificato un errore"
     },
@@ -17,7 +17,7 @@
       "tags": "Tag (separati da virgole)"
     },
     "lastSeen": "Ultimo rilevamento {{time}}",
-    "loadingDetails": "Caricamento dei dettagli del dispositivo…",
+    "loadingDetails": "Caricamento dei dettagli della risorsa di rete…",
     "networkDetailsTitle": "Dettagli di rete",
     "noOpenPorts": "Nessuna porta aperta rilevata.",
     "noSnmpData": "Non è stato raccolto alcun dato SNMP: il dispositivo potrebbe non aver risposto oppure il controllo SNMP potrebbe non essere stato eseguito. Verifica che il metodo SNMP sia abilitato e che la stringa community sia impostata nel profilo di rilevamento.",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Stesso dispositivo di {{name}}",
     "peek": {
       "manageTitle": "Gestisci questo asset",
-      "manageDescription": "Identità, monitoraggio, collegamento e rimozione si gestiscono nella pagina del dispositivo.",
-      "openDevicePage": "Apri la pagina del dispositivo",
+      "manageDescription": "Identità, monitoraggio, collegamento e rimozione si gestiscono nella pagina della risorsa.",
+      "openDevicePage": "Apri la risorsa di rete",
       "settings": "Impostazioni…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Ultimo rilevamento · {{source}} {{age}}",
@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Approva",
       "approveSelected": "Approva selezionati ({{count}})",
       "approving": "Approvazione in corso...",
       "clearAll": "Cancella tutto",
       "clearSelection": "Cancella selezione",
       "deselectAllVisible": "Deseleziona tutti quelli visibili",
-      "dismiss": "Ignora",
       "dismissSelected": "Ignora selezionati ({{count}})",
       "dismissing": "Operazione in corso...",
       "selectAllVisible": "Seleziona tutti quelli visibili",
       "selectAllVisibleAssets": "Seleziona tutti gli asset visibili",
       "selectAsset": "Seleziona asset {{asset}}",
-      "viewDetails": "Visualizza dettagli",
-      "settings": "Impostazioni…"
+      "viewDetails": "Visualizza dettagli"
     },
     "columns": {
       "approval": "Approvazione",
@@ -76,22 +73,41 @@
       "lastSeen": "Ultimo rilevamento"
     },
     "description": "Esamina gli asset rilevati nell'ambiente.",
+    "search": "Cerca per nome, indirizzo IP o MAC",
     "empty": "Nessun asset rilevato finora.",
     "emptyFiltered": "Nessun asset corrisponde ai filtri attuali.",
     "errors": {
       "approve": "Impossibile approvare l'asset",
       "bulkApprove": "Impossibile approvare gli asset selezionati",
+      "bulkApproveUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati approvati. L’elenco viene riletto: controllalo prima di riprovare.",
       "bulkDismiss": "Impossibile ignorare gli asset selezionati",
+      "bulkDismissUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati ignorati. L’elenco viene riletto: controllalo prima di riprovare.",
       "dismiss": "Impossibile ignorare l'asset",
       "fetch": "Impossibile recuperare gli asset rilevati",
       "generic": "Si è verificato un errore"
     },
     "filters": {
       "profile": "Profilo",
-      "subnet": "Sottorete"
+      "subnet": "Sottorete",
+      "noAddress": "Nessun indirizzo",
+      "otherSubnets": "Altre sottoreti"
     },
     "loading": "Caricamento degli asset rilevati...",
     "monitored": "Monitorato",
+    "neverSeen": "Nessun rilevamento registrato",
+    "tooManySelected": "Si possono modificare al massimo {{limit}} asset alla volta. {{count}} sono selezionati.",
+    "toasts": {
+      "approved": "{{count}} asset approvati",
+      "approved_one": "{{count}} asset approvato",
+      "approved_other": "{{count}} asset approvati",
+      "approvedSome": "{{changed}} asset approvati su {{total}}. Gli altri non sono stati modificati.",
+      "approvedUncounted": "Gli asset selezionati sono stati approvati",
+      "dismissed": "{{count}} asset ignorati",
+      "dismissed_one": "{{count}} asset ignorato",
+      "dismissed_other": "{{count}} asset ignorati",
+      "dismissedSome": "{{changed}} asset ignorati su {{total}}. Gli altri non sono stati modificati.",
+      "dismissedUncounted": "Gli asset selezionati sono stati ignorati"
+    },
     "title": "Asset rilevati",
     "tryAgain": "Riprova",
     "agentInstalled": "Agente"
@@ -100,6 +116,7 @@
     "actions": {
       "assets": "Asset",
       "cancelJob": "Annulla processo",
+      "cancelScanOf": "Annulla la scansione di {{name}}",
       "clearAll": "Cancella tutto",
       "clearFilter": "Cancella filtro",
       "viewDiscoveredAssets": "Visualizza asset rilevati"
@@ -114,11 +131,19 @@
       "scheduled": "Pianificato",
       "started": "Avviato"
     },
+    "confirmCancel": {
+      "title": "Annullare questa scansione?",
+      "message": "La scansione di \"{{name}}\" viene contrassegnata come annullata e i risultati non ancora arrivati non vengono salvati. Un agente che sta già eseguendo la scansione potrebbe comunque completarla. Gli asset già trovati restano.",
+      "confirm": "Annulla scansione",
+      "keep": "Continua la scansione"
+    },
     "description": "Monitora le scansioni in corso e pianificate.",
     "empty": "Nessun processo di rilevamento.",
     "emptyForProfile": "Nessun processo per questo profilo.",
+    "emptyFiltered": "Nessun processo corrisponde ai filtri attuali.",
+    "subnetUnknown": "Impossibile caricare i profili, quindi i processi di questa subnet non sono noti.",
     "errors": {
-      "cancel": "Impossibile annullare il processo",
+      "cancelNamed": "Impossibile annullare la scansione di \"{{name}}\"",
       "fetch": "Impossibile recuperare i processi di rilevamento",
       "generic": "Si è verificato un errore"
     },
@@ -127,6 +152,9 @@
       "subnet": "Sottorete"
     },
     "loading": "Caricamento dei processi di rilevamento...",
+    "toasts": {
+      "cancelled": "Scansione di \"{{name}}\" annullata"
+    },
     "status": {
       "scheduled": "Pianificato",
       "running": "In esecuzione",
@@ -137,7 +165,8 @@
     },
     "title": "Processi di rilevamento",
     "tryAgain": "Riprova",
-    "unknownProfile": "Profilo sconosciuto"
+    "unknownProfile": "Profilo sconosciuto",
+    "profileNameUnavailable": "Nome del profilo non disponibile"
   },
   "discoveryPage": {
     "actions": {
@@ -155,12 +184,13 @@
       "loadProfileDetails": "Impossibile caricare i dettagli del profilo",
       "loadProfileDetailsHttp": "Impossibile caricare i dettagli del profilo (HTTP {{status}})",
       "profileDeletedRefresh": "Questo profilo potrebbe essere stato eliminato. Aggiorna la pagina.",
-      "profileDetailsUnavailable": "Endpoint dei dettagli del profilo non disponibile. Le credenziali SNMP potrebbero non essere state caricate.",
       "runProfile": "Impossibile eseguire il profilo di rilevamento \"{{name}}\"",
       "saveProfile": "Impossibile salvare il profilo",
       "selectSite": "Seleziona un sito per questo profilo di rilevamento.",
       "snmpAuthPassphrase": "La passphrase di autenticazione SNMPv3 è obbligatoria.",
-      "snmpUsername": "Il nome utente SNMPv3 è obbligatorio."
+      "snmpUsername": "Il nome utente SNMPv3 è obbligatorio.",
+      "profileChanged": "Un'altra persona ha modificato questo profilo, quindi le tue modifiche non sono state salvate. Il modulo mostra ora ciò che è salvato: ripeti le modifiche.",
+      "profileChangedUnread": "Un'altra persona ha modificato questo profilo, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggere il profilo: chiudi questo modulo e riaprilo."
     },
     "modal": {
       "closeAria": "Chiudi la finestra delle impostazioni del profilo",
@@ -169,15 +199,16 @@
       "description": "Configura l'ambito di rete, i metodi di scansione e le impostazioni di pianificazione.",
       "editTitle": "Modifica profilo di rilevamento",
       "newTitle": "Nuovo profilo di rilevamento",
+      "unsaved": {
+        "title": "Eliminare le modifiche non salvate?",
+        "message": "Le modifiche al profilo di rilevamento «{{name}}» non sono salvate. Chiudendo il modulo vanno perse.",
+        "messageNew": "Il nuovo profilo di rilevamento non è salvato. Chiudendo il modulo va perso.",
+        "discard": "Elimina le modifiche",
+        "keep": "Continua a modificare",
+        "leave": "Le modifiche al profilo di rilevamento non sono salvate. Uscire dalla pagina?"
+      },
       "updateProfile": "Aggiorna profilo",
       "updating": "Aggiornamento in corso..."
-    },
-    "relative": {
-      "daysAgo": "{{count}} g fa",
-      "hoursAgo": "{{count}} h fa",
-      "justNow": "adesso",
-      "minutesAgo": "{{count}} min fa",
-      "monthsAgo": "{{count}} mesi fa"
     },
     "schedule": {
       "cron": "Pianificazione cron",
@@ -193,7 +224,7 @@
     "tabs": {
       "assets": "Asset",
       "baselines": "Baseline",
-      "changes": "Modifiche",
+      "changes": "Modifiche di rete",
       "jobs": "Processi",
       "profiles": "Profili",
       "topology": "Topologia"
@@ -205,8 +236,8 @@
       "profileUpdated": "Profilo di rilevamento \"{{name}}\" aggiornato",
       "profileDeleted": "Profilo di rilevamento \"{{name}}\" eliminato",
       "profileMoved": "Profilo spostato in {{site}}.",
-      "assetsMoved_one": "{{count}} dispositivo di rete spostato",
-      "assetsMoved_other": "{{count}} dispositivi di rete spostati",
+      "assetsMoved_one": "{{count}} risorsa di rete spostata",
+      "assetsMoved_other": "{{count}} risorse di rete spostate",
       "agentLinksRemoved_one": "{{count}} collegamento agente rimosso",
       "agentLinksRemoved_other": "{{count}} collegamenti agente rimossi",
       "monitorsReattached_one": "{{count}} monitor ricollegato",
@@ -222,6 +253,10 @@
       "friday": "Venerdì",
       "saturday": "Sabato",
       "sunday": "Domenica"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Mappa di rete",
+      "networkAssets": "Asset di rete"
     }
   },
   "discoveryProfileForm": {
@@ -238,7 +273,9 @@
       "hourly": "Ogni ora",
       "interval": "Intervallo personalizzato",
       "monthly": "Mensile",
-      "weekly": "Settimanale"
+      "weekly": "Settimanale",
+      "manual": "Manuale (solo se avviata a mano)",
+      "stored": "Mantieni: {{schedule}}"
     },
     "days": {
       "monday": "Lunedì",
@@ -290,19 +327,27 @@
     },
     "schedule": {
       "description": "Imposta quando devono essere eseguiti i processi di rilevamento.",
-      "title": "Pianificazione"
+      "title": "Pianificazione",
+      "manualHelp": "Questo profilo non ha una pianificazione. Esegue la scansione solo quando qualcuno la avvia.",
+      "storedHelp": "La pianificazione salvata è {{schedule}}. Questo modulo non ha campi per rappresentarla. Resta invariata finché non scegli un’altra frequenza."
     },
     "snmp": {
       "description": "Credenziali utilizzate per le sonde di rilevamento SNMP.",
-      "title": "Impostazioni SNMP"
+      "title": "Impostazioni SNMP",
+      "reentry": "Questo profilo eseguirà la scansione di indirizzi che prima non includeva. Inserisci di nuovo i segreti SNMP salvati, oppure rimuovili, prima di salvare.",
+      "reentryElsewhere": "Questo profilo eseguirà la scansione di indirizzi che prima non includeva, quindi i segreti SNMP salvati vanno inseriti di nuovo. Per alcuni di essi questo modulo non ha un campo: modifica le sottoreti o la sede tramite l’API, insieme ai segreti."
     },
     "subnetsHelp": "Inserisci intervalli CIDR separati da virgole o su righe distinte.",
     "validation": {
       "invalidCidr": "\"{{value}}\": intervallo CIDR o indirizzo IP non valido",
+      "nameRequired": "Inserisci un nome profilo.",
+      "timeRequired": "Inserisci un’ora di inizio.",
       "octet": "\"{{value}}\": il valore dell'ottetto supera 255",
       "prefix": "\"{{value}}\": la lunghezza del prefisso deve essere compresa tra 0 e 32",
       "subnetRequired": "È necessaria almeno una subnet o un indirizzo IP.",
-      "subnetTooLarge": "\"{{value}}\": la subnet è troppo grande. L’agente ignora le subnet con più di {{limit}} indirizzi (più grandi di una /16); suddividila in intervalli più piccoli"
+      "subnetTooLarge": "\"{{value}}\": la subnet è troppo grande. L’agente ignora le subnet con più di {{limit}} indirizzi (più grandi di una /16); suddividila in intervalli più piccoli",
+      "communityRequired": "Senza una community, queste impostazioni non raccolgono dati SNMP. Inseriscine una (molti dispositivi usano \"public\") oppure disattiva il metodo SNMP.",
+      "dayOfMonthRequired": "Inserisci un giorno da 1 a 28."
     },
     "actions": {
       "saveProfile": "Salva profilo"
@@ -314,17 +359,47 @@
       "portScan": "Scansione porte TCP"
     },
     "siteMove": {
-      "notice": "D'ora in poi questo profilo eseguirà la scansione dal nuovo sito. I dispositivi già rilevati restano nel sito attuale a meno che non li sposti.",
-      "moveAssets_one": "Sposta anche il {{count}} dispositivo di rete rilevato da questo profilo nel nuovo sito",
-      "moveAssets_other": "Sposta anche i {{count}} dispositivi di rete rilevati da questo profilo nel nuovo sito",
-      "moveAssetsUnknown": "Sposta anche i dispositivi di rete rilevati da questo profilo nel nuovo sito"
+      "notice": "D'ora in poi questo profilo eseguirà la scansione dal nuovo sito. Le risorse di rete già rilevate restano nel sito attuale a meno che non le sposti.",
+      "moveAssets_one": "Sposta anche la {{count}} risorsa di rete rilevata da questo profilo nel nuovo sito",
+      "moveAssets_other": "Sposta anche le {{count}} risorse di rete rilevate da questo profilo nel nuovo sito",
+      "moveAssetsUnknown": "Sposta anche le risorse di rete rilevate da questo profilo nel nuovo sito"
     },
     "scanAgentHelp": {
       "automatic": "Viene preferito un agente online di questa sede con un indirizzo in una delle subnet.",
       "pinned": "Le scansioni vengono eseguite solo da questo agente. Se è offline, la scansione non riesce invece di usare un altro agente.",
       "loadError": "Impossibile caricare gli agenti di questa sede. La selezione automatica è ancora disponibile."
     },
-    "subnetTopologyNote": "Le sottoreti indicate qui identificano anche le reti di questa sede nella mappa della topologia."
+    "subnetTopologyNote": "Le sottoreti indicate qui identificano anche le reti di questa sede nella mappa della topologia.",
+    "secret": {
+      "stored": "Salvato",
+      "communitiesStored_one": "{{count}} salvata",
+      "communitiesStored_other": "{{count}} salvate",
+      "replace": "Sostituisci",
+      "remove": "Rimuovi",
+      "keep": "Mantieni ciò che è salvato",
+      "willBeRemoved": "Ciò che è salvato verrà rimosso al salvataggio.",
+      "onePerLine": "Una per riga. Ogni scansione le prova in questo ordine.",
+      "communitiesWithV3": "La scansione prova ancora queste community dopo l'accesso SNMPv3. Rimuovile se deve usare solo SNMPv3.",
+      "empty": "Inserisci un nuovo valore oppure scegli \"Mantieni ciò che è salvato\".",
+      "keepAsWell": "Mantieni anche queste"
+    },
+    "kept": {
+      "title": "Impostazioni non mostrate in questo modulo",
+      "help": "Questo profilo ha anche queste impostazioni. Restano invariate quando salvi.",
+      "paused": "In pausa: la pianificazione non viene eseguita",
+      "description": "Descrizione",
+      "methods": "Altri metodi di rilevamento: {{methods}}",
+      "excludeIps": "Indirizzi esclusi: {{addresses}}",
+      "portRanges": "Intervalli di porte",
+      "network": "Limitato a una rete appresa",
+      "deepScan": "Scansione approfondita",
+      "identifyOs": "Rilevamento del sistema operativo",
+      "resolveHostnames": "Risoluzione dei nomi host",
+      "timeout": "Limite di tempo della scansione",
+      "concurrency": "Numero di indirizzi analizzati contemporaneamente",
+      "severalLogins": "Più accessi SNMP, provati uno dopo l’altro",
+      "loginFields": "Altri campi dell’accesso SNMP: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -334,6 +409,7 @@
       "runProfile": "Esegui {{name}}",
       "running": "Esecuzione in corso...",
       "runningProfile": "Esecuzione di {{name}}",
+      "showAll": "Mostra tutti i profili",
       "viewJobs": "Visualizza processi"
     },
     "columns": {
@@ -346,10 +422,13 @@
     "configuredCount_one": "{{count}} profilo configurato",
     "configuredCount_other": "{{count}} profili configurati",
     "empty": "Nessun profilo di rilevamento. Crea il primo profilo per iniziare la scansione.",
+    "emptySite": "Questo sito non ha alcun profilo di rilevamento. Rimuovi il filtro del sito per vedere i profili degli altri siti.",
     "lastRun": "Ultima esecuzione {{time}}",
     "loading": "Caricamento dei profili di rilevamento...",
     "nextRun": "Prossima: {{time}}",
     "notRunYet": "Mai eseguito",
+    "onlyProfile": "Viene mostrato solo il profilo {{name}}.",
+    "profileNotListed": "Il profilo aperto non è in questo elenco. Potrebbe essere stato eliminato o appartenere a un altro sito.",
     "scheduleHint": "Le pianificazioni vengono eseguite automaticamente o su richiesta",
     "status": {
       "active": "Attivo",
@@ -398,6 +477,7 @@
       "create": "Impossibile creare la baseline",
       "delete": "Impossibile eliminare la baseline",
       "load": "Impossibile caricare le baseline di rete",
+      "loadMore": "Impossibile caricare le baseline successive",
       "run": "Impossibile avviare la scansione della baseline",
       "save": "Impossibile salvare la baseline",
       "update": "Impossibile aggiornare la baseline"
@@ -425,12 +505,14 @@
       "updated": "Impostazioni della baseline aggiornate."
     },
     "next": "Prossima: {{time}}",
+    "shownOf": "{{shown}} baseline mostrate su {{total}}",
+    "shownMore": "{{shown}} baseline mostrate, ce ne sono altre",
     "options": {
       "selectSite": "Seleziona sito"
     },
     "paused": "In pausa",
     "scheduleBlocked": "Scansione ricorrente in pausa: è necessaria una nuova approvazione",
-    "permissionManage": "Le azioni di modifica sono disabilitate dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `devices:write`.",
+    "permissionManage": "Il server ha rifiutato l’ultima modifica, quindi qui non è possibile creare, modificare, eseguire o eliminare le baseline. Il tuo ruolo potrebbe non consentire di modificare i dispositivi.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -454,6 +536,7 @@
       "linking": "Collegamento in corso..."
     },
     "alreadyAcknowledged": "Questo evento è già stato confermato.",
+    "alertRaised": "È stato generato un avviso",
     "currentState": "Stato attuale",
     "errors": {
       "acknowledge": "Impossibile confermare l'evento",
@@ -463,24 +546,39 @@
     "eventDetailsTitle": "Dettagli evento",
     "fields": {
       "acknowledgedAt": "Confermato il",
-      "alertId": "ID avviso",
+      "alert": "Avviso",
       "assetType": "Tipo di asset",
       "linkedDevice": "Dispositivo collegato",
       "subnet": "Subnet"
     },
     "linkManagedDeviceTitle": "Collega dispositivo gestito",
     "noNotes": "Nessuna nota registrata.",
+    "noStates": "Non è stato registrato nulla su questo dispositivo prima o dopo la modifica.",
     "notLinked": "Non collegato",
     "notesTitle": "Note",
     "options": {
       "selectDevice": "Seleziona dispositivo"
     },
-    "permissionAcknowledge": "Nascosto dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `alerts:acknowledge`.",
-    "permissionLinkDevice": "Nascosto dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `devices:write`.",
+    "openAlert": "Apri avviso",
     "placeholders": {
       "ackNotes": "Note di conferma facoltative"
     },
     "previousState": "Stato precedente",
+    "stateColumns": {
+      "field": "Campo"
+    },
+    "stateFields": {
+      "approvalStatus": "Approvazione",
+      "hostname": "Nome host",
+      "ipAddress": "Indirizzo IP",
+      "isOnline": "Visto dalla scansione",
+      "lastSeen": "Ultimo rilevamento",
+      "macAddress": "Indirizzo MAC",
+      "manufacturer": "Produttore",
+      "openPorts": "Porte aperte"
+    },
+    "stateNotRecorded": "Non registrato",
+    "statesTitle": "Cosa è cambiato",
     "status": {
       "acknowledged": "Confermato",
       "unacknowledged": "Non confermato"
@@ -490,12 +588,17 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Conferma",
+      "allBaselines": "Mostra tutte le modifiche",
       "acknowledgeSelected": "Conferma selezionati",
       "acknowledging": "Conferma in corso...",
       "details": "Dettagli",
       "goToProfiles": "Vai ai profili",
       "link": "Collega",
-      "resetFilters": "Reimposta filtri"
+      "resetFilters": "Reimposta filtri",
+      "clearFilters": "Cancella filtri",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento di altri...",
+      "showAcknowledged": "Mostra anche quelli confermati"
     },
     "columns": {
       "detected": "Rilevato",
@@ -511,7 +614,8 @@
       "noProfilesDescription": "Gli eventi di modifica della rete vengono creati dai profili di rilevamento. Crea un profilo e abilita gli avvisi per registrare dispositivi nuovi, modificati o scomparsi.",
       "noProfilesTitle": "Configura un profilo di rilevamento della rete per iniziare a monitorare le modifiche.",
       "profileAlertingDisabled": "Le scansioni di rilevamento per “{{profile}}” non registreranno le modifiche finché gli avvisi non verranno abilitati nel profilo.",
-      "enableAlertingSuffix": "nelle impostazioni del profilo (scheda Profili) per iniziare a monitorare le modifiche della rete."
+      "enableAlertingSuffix": "nelle impostazioni del profilo (scheda Profili) per iniziare a monitorare le modifiche della rete.",
+      "noneUnacknowledged": "Nessun evento di modifica non confermato."
     },
     "errors": {
       "acknowledgeEvent": "Impossibile confermare l'evento",
@@ -520,7 +624,8 @@
       "loadChanges": "Impossibile caricare le modifiche della rete",
       "loadDevices": "Impossibile caricare i dispositivi",
       "loadMetadata": "Impossibile caricare i metadati di rete",
-      "loadProfileFilters": "Impossibile caricare i filtri dei profili"
+      "loadProfileFilters": "Impossibile caricare i filtri dei profili",
+      "loadMore": "Impossibile caricare gli eventi successivi"
     },
     "eventsLoaded": "{{count}} eventi caricati",
     "fields": {
@@ -537,13 +642,15 @@
     },
     "noMac": "Nessun MAC",
     "notLinked": "Non collegato",
+    "onlyBaseline": "Vengono mostrate solo le modifiche della baseline {{subnet}}.",
+    "onlyOneBaseline": "Vengono mostrate solo le modifiche di una baseline.",
     "options": {
       "allProfiles": "Tutti i profili",
       "allSites": "Tutti i siti",
       "allTypes": "Tutti i tipi"
     },
-    "permissionAcknowledge": "Le azioni di conferma sono disabilitate dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `alerts:acknowledge`.",
-    "permissionLink": "Il collegamento dei dispositivi è disabilitato dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `devices:write`.",
+    "permissionAcknowledge": "Il server ha rifiutato l’ultima conferma, quindi qui la conferma è disattivata. Il tuo ruolo potrebbe non consentire di confermare gli avvisi.",
+    "permissionLink": "Il server ha rifiutato di collegare il dispositivo, quindi qui il collegamento è disattivato. Il tuo ruolo potrebbe non consentire di modificare i dispositivi.",
     "placeholders": {
       "bulkNotes": "Note facoltative per la conferma in blocco"
     },
@@ -553,7 +660,9 @@
       "unacknowledged": "Non confermato"
     },
     "title": "Modifiche della rete",
-    "unknownHost": "Host sconosciuto"
+    "unknownHost": "Host sconosciuto",
+    "eventsLoadedOf": "{{shown}} eventi caricati su {{total}}",
+    "eventsLoadedMore": "{{shown}} eventi caricati, ce ne sono altri"
   },
   "networkEvents": {
     "type": {
@@ -632,6 +741,9 @@
       "layoutSaved": "Layout salvato",
       "nodeAdded": "Nodo aggiunto",
       "nodeRemoved": "Nodo rimosso"
+    },
+    "status": {
+      "warning": "Avviso"
     },
     "title": "Topologia di rete",
     "tryAgain": "Riprova",

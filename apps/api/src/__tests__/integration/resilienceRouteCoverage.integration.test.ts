@@ -2,13 +2,14 @@ import './setup';
 
 import { Hono } from 'hono';
 import { and, count, eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import {
   backupChains,
   backupConfigs,
   backupJobs,
+  backupSnapshotAttestations,
   backupSnapshots,
   bareMetalRecoveries,
   deviceCommands,
@@ -318,6 +319,15 @@ function deniedRouteCases(f: Fixture): MountedRouteCase[] {
   ];
 }
 
+// Instant boot and the Hyper-V engine of restore-as-VM are hidden features (feature maturity
+// registry); these cases preview them so they keep testing site authorization.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('mounted recovery route site authorization against real PostgreSQL', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -369,6 +379,70 @@ describe('mounted recovery route site authorization against real PostgreSQL', ()
       expect(response.status, path).toBe(200);
       const body = await response.json() as { data: Array<{ id: string }> };
       expect(body.data.every((row) => row.id !== f.sourceB && row.id !== f.targetB), path).toBe(true);
+    }
+  });
+
+  runDb('returns checkpoint coverage without an open series on the same-site list and detail', async () => {
+    const f = await seedFixture();
+    allowedSiteIds = [f.siteA];
+    const app = makeApp(f);
+    await getTestDb().update(backupSnapshots).set({ coverageKind: 'seed_checkpoint' })
+      .where(eq(backupSnapshots.id, f.snapshotA));
+    const list = await request(app, { name: 'snapshots', method: 'GET', path: '/snapshots' });
+    const detail = await request(app, { name: 'snapshot', method: 'GET', path: `/snapshots/${f.snapshotA}` });
+    const checkpoint = { id: f.snapshotA, coverageKind: 'seed_checkpoint' };
+    expect(await list.json()).toMatchObject({ data: [checkpoint] });
+    expect(await detail.json()).toMatchObject(checkpoint);
+    const {sumStoredSnapshotBytes} = await import('../../services/backupStoredBytes');
+    expect(await withSystemDbAccessContext(() => sumStoredSnapshotBytes(eq(backupSnapshots.id, f.snapshotA))))
+      .toMatchObject({count: 1});
+  });
+
+  runDb('keeps a private checkpoint out of restore, search, downloads and recovery media', async () => {
+    const f = await seedFixture();
+    allowedSiteIds = [f.siteA];
+    const app = makeApp(f);
+    await getTestDb().update(backupSnapshots).set({ coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(),
+      metadata: {privateSeedCheckpoint: true} }).where(eq(backupSnapshots.id, f.snapshotA));
+    for (const path of ['/snapshots', '/bmr/media', '/bmr/tokens']) {
+      const res = await request(app, {name: path, method: 'GET', path});
+      expect(await res.json(), path).toMatchObject({data: []});
+    }
+    await withSystemDbAccessContext(async () => {
+      const {readableIndexCondition} = await import('../../services/backupRestoreIntegrity');
+      const readable = () => getTestDb().select({id: backupSnapshots.id}).from(backupSnapshots)
+        .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+        .where(and(eq(backupSnapshots.id, f.snapshotA), readableIndexCondition()));
+      expect(await readable()).toEqual([]);
+      await getTestDb().update(backupSnapshots).set({metadata: {}}).where(eq(backupSnapshots.id, f.snapshotA));
+      expect(await readable()).toEqual([{id: f.snapshotA}]);
+      await getTestDb().update(backupSnapshots).set({metadata: {privateSeedCheckpoint: true}})
+        .where(eq(backupSnapshots.id, f.snapshotA));
+      const {sumStoredSnapshotBytes} = await import('../../services/backupStoredBytes');
+      const {runBackupVerification} = await import('../../routes/backup/verificationService');
+      expect(await sumStoredSnapshotBytes(eq(backupSnapshots.id, f.snapshotA))).toMatchObject({count: 0});
+      const {resolveStorageSessionObjects, renewStorageSession} = await import('../../services/backupStorageSessions');
+      const session = {id: crypto.randomUUID(), scope: 'snapshot_read', snapshotId: f.snapshotA} as Parameters<typeof renewStorageSession>[0];
+      const refusal = {status: 410, error: expect.stringContaining('complete backup')};
+      expect(await resolveStorageSessionObjects(session, ['manifest.json'])).toMatchObject(refusal);
+      expect(await renewStorageSession(session)).toMatchObject(refusal);
+      const [snapshot] = await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.id, f.snapshotA));
+      await getTestDb().update(backupJobs).set({snapshotId: snapshot!.snapshotId, status: 'checkpointed'})
+        .where(eq(backupJobs.id, snapshot!.jobId));
+      for (const target of [{snapshotId: f.snapshotA}, {backupJobId: snapshot!.jobId}]) {
+        await expect(runBackupVerification({...target, orgId: f.orgId, deviceId: f.sourceA,
+          source: 'manual', verificationType: 'test_restore'})).rejects.toThrow('complete backup');
+      }
+    });
+    const cases = deniedRouteCases({...f, snapshotB: f.snapshotA, tokenB: f.tokenA, mediaB: f.mediaA});
+    for (const item of cases.filter(c => ['snapshot by ID', 'snapshot browse', 'snapshot search',
+      'snapshot file index rebuild', 'restore create source', 'restore as VM source', 'instant boot source',
+      'VM estimate source', 'MSSQL restore source', 'BMR token create source', 'BMR token by ID',
+      'BMR media create', 'BMR media by ID',
+      'BMR media download', 'BMR media signature', 'MSSQL verify source'].includes(c.name))) {
+      const res = await request(app, item);
+      expect(res.status, item.name).toBe(409);
+      expect(await res.json()).toMatchObject({error: expect.stringContaining('complete backup')});
     }
   });
 

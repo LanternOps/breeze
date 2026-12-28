@@ -157,6 +157,8 @@ function toCsvRow(row: BackupHealthRow): Record<string, string | number | boolea
     verifiedBootable: verifiedBootableState(row),
     verifiedBootableAt: row.verifiedBootableAt,
     verifiedBootableFailedChecks: (row.verifiedBootableFailedChecks ?? []).join('; '),
+    lastTestRestoreAt: row.lastTestRestoreAt ?? null,
+    lastTestRestoreStatus: row.lastTestRestoreStatus ?? null,
   };
 }
 

@@ -3,7 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -16,8 +18,12 @@ function ok(body: unknown) {
 const emptyCoverage = { summary: [], data: [], pagination: { limit: 50, offset: 0, total: 0 } };
 
 // Route by URL + method — never positional (effect-load vs click race).
-function routeFetch(map: { s1?: unknown; huntress?: unknown }) {
+function routeFetch(map: { s1?: unknown; huntress?: unknown; s1Active?: boolean | 'error' }) {
   fetchWithAuth.mockImplementation((url: string) => {
+    if (url.startsWith('/s1/device-status')) {
+      if (map.s1Active === 'error') return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) } as Response);
+      return Promise.resolve(ok({ data: { deviceId: 'dev-1', active: map.s1Active ?? false } }));
+    }
     if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
     if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: map.s1 ?? [], pagination: { total: 0, limit: 50, offset: 0 } }));
     if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: map.huntress ?? [], total: 0, limit: 50, offset: 0 }));
@@ -49,10 +55,55 @@ describe('DeviceEdrPanel', () => {
   });
 });
 
+describe('DeviceEdrPanel legacy SentinelOne isolate buttons (#12789)', () => {
+  it('asks the API whether THIS device has an active SentinelOne integration', async () => {
+    routeFetch({ s1Active: true });
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    expect(await screen.findByTestId('edr-isolate-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('edr-unisolate-btn')).toBeInTheDocument();
+    expect(fetchWithAuth).toHaveBeenCalledWith('/s1/device-status?orgId=org-1&deviceId=dev-1');
+  });
+
+  it('a device covered only by another vendor shows no SentinelOne isolate buttons', async () => {
+    routeFetch({ s1Active: false });
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/s1/device-status?orgId=org-1&deviceId=dev-1'));
+    expect(screen.queryByTestId('edr-isolate-btn')).toBeNull();
+    expect(screen.queryByTestId('edr-unisolate-btn')).toBeNull();
+  });
+
+  it('a failed status lookup fails closed (no buttons)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    routeFetch({ s1Active: 'error' });
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/s1/device-status?orgId=org-1&deviceId=dev-1'));
+    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    expect(screen.queryByTestId('edr-isolate-btn')).toBeNull();
+    err.mockRestore();
+  });
+
+  it('a failed status lookup says it could not check, instead of showing nothing', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    routeFetch({ s1Active: 'error' });
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    expect(await screen.findByTestId('edr-s1-status-unknown')).toHaveTextContent(/could not check/i);
+    err.mockRestore();
+  });
+
+  it('a successful lookup shows no "could not check" note', async () => {
+    routeFetch({ s1Active: false });
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    await waitFor(() => expect(screen.getByTestId('edr-s1-empty')).toBeInTheDocument());
+    expect(screen.queryByTestId('edr-s1-status-unknown')).toBeNull();
+  });
+});
+
 describe('DeviceEdrPanel isolate', () => {
   it('confirms then POSTs /s1/isolate with the device id', async () => {
     let isolateBody: unknown;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/s1/device-status')) return Promise.resolve(ok({ data: { deviceId: 'dev-1', active: true } }));
       if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
       if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [], pagination: { total: 0, limit: 50, offset: 0 } }));
       if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
@@ -64,6 +115,10 @@ describe('DeviceEdrPanel isolate', () => {
     // confirm modal
     fireEvent.click(await screen.findByTestId('edr-isolate-confirm'));
     await waitFor(() => expect(isolateBody).toEqual({ orgId: 'org-1', deviceIds: ['dev-1'], isolate: true }));
+    // #12789: SentinelOne accepting the request is not the device being isolated.
+    const { showToast } = await import('../shared/Toast');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Isolation requested' })));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Device isolated' }));
   });
 });
 
@@ -72,14 +127,47 @@ describe('DeviceEdrPanel threat actions', () => {
     let body: unknown;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
       if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
-      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [{ id: 't1', threatName: 'Emotet', severity: 'high', status: 'active', detectedAt: '2026-06-20T00:00:00Z' }], pagination: { total: 1, limit: 50, offset: 0 } }));
+      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [{ id: 't1', deviceId: 'dev-1', deviceName: 'WS-1', threatName: 'Emotet', severity: 'high', status: 'active', detectedAt: '2026-06-20T00:00:00Z' }], pagination: { total: 1, limit: 50, offset: 0 } }));
       if (url.startsWith('/huntress/incidents')) return Promise.resolve(ok({ data: [], total: 0, limit: 50, offset: 0 }));
       if (url === '/s1/threat-action') { body = JSON.parse(String(init?.body)); return Promise.resolve(ok({ data: {} })); }
       return Promise.resolve(ok({ data: [] }));
     });
     render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
-    fireEvent.click(await screen.findByTestId('edr-threat-quarantine-t1'));
+    const button = await screen.findByTestId('edr-threat-quarantine-t1');
+    expect(button).toHaveTextContent('Quarantine');
+    fireEvent.click(button);
+    const dialog = screen.getByTestId('threat-action-dialog');
+    expect(dialog).toHaveTextContent('“Emotet” on WS-1');
+    expect(dialog).toHaveTextContent('SentinelOne moves the file into quarantine');
+    expect(body).toBeUndefined();
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
     await waitFor(() => expect(body).toEqual({ orgId: 'org-1', action: 'quarantine', threatIds: ['t1'] }));
+  });
+});
+
+describe('DeviceEdrPanel: one request at a time for the device', () => {
+  it('asks no second question while a request is being sent, and frees the buttons when it failed', async () => {
+    const sent: Array<(r: Response) => void> = [];
+    const threat = (id: string) => ({ id, deviceId: 'dev-1', deviceName: 'WS-1', threatName: id, severity: 'high', status: 'active', detectedAt: null });
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.startsWith('/edr/security-agents/coverage')) return Promise.resolve(ok(emptyCoverage));
+      if (url.startsWith('/s1/threats')) return Promise.resolve(ok({ data: [threat('t1'), threat('t2')], pagination: { total: 2, limit: 50, offset: 0 } }));
+      if (url === '/s1/threat-action') return new Promise<Response>((resolve) => sent.push(resolve));
+      return Promise.resolve(ok({ data: [], total: 0 }));
+    });
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    fireEvent.click(await screen.findByTestId('edr-threat-kill-t1'));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    for (const id of ['edr-threat-rollback-t1', 'edr-threat-kill-t2']) {
+      expect(screen.getByTestId(id)).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByTestId(id));
+      expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
+    }
+    sent[0]({ ok: false, status: 500, statusText: 'x', json: async () => ({}) } as Response);
+    await waitFor(() => expect(screen.getByTestId('edr-threat-kill-t2')).toHaveAttribute('aria-disabled', 'false'));
+    const { showToast } = await import('../shared/Toast');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Kill: the request failed' }));
   });
 });
 

@@ -47,10 +47,6 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
   const [step, setStep] = useState<Step>('action');
   const [kind, setKind] = useState<FixKind | null>(null);
   const [script, setScript] = useState<Script | null>(null);
-  // Mirrors `ScriptPickerModal`'s own default — that picker always resets to
-  // 'system' on open (it has no "script default" option), so a fresh pick
-  // that never touches the run-as select still carries an explicit 'system'
-  // choice, not an absent one.
   // #4888 — `null` means "leave the script's saved default alone", and it has
   // to be the initial value. The launch-time enum has no 'elevated', so a
   // control that always sent a concrete value would silently downgrade an
@@ -609,10 +605,11 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
           isOpen
           onClose={() => setScriptPickerOpen(false)}
           onSelect={handleScriptSelect}
-          // #4888 — this modal renders its own run-context control (with a
-          // "Script default" option the picker's has no concept of), so the
-          // picker's would be a second, contradictory answer to the same
-          // question.
+          // #4888 — this modal renders its own run-context control, whose
+          // "Script default" omits `runAs` and leaves the saved value
+          // (including `elevated`) to the server; the picker always hands back
+          // a concrete system/user. Showing both would be two contradictory
+          // answers to the same question.
           showRunAsSelector={false}
         />
       )}

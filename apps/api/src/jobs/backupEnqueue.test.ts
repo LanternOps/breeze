@@ -21,11 +21,16 @@ vi.mock('../services/redis', () => ({
 }));
 
 const { dbSelectMock } = vi.hoisted(() => ({ dbSelectMock: vi.fn() }));
+const contexts = vi.hoisted(() => ({held: false}));
 vi.mock('../db', () => ({
+  withSystemDbAccessContext: async (fn: () => unknown) => {
+    contexts.held = true;
+    try { return await fn(); } finally { contexts.held = false; }
+  },
   db: { select: dbSelectMock },
   assertOutsideHeldDbContext: vi.fn(),
 }));
-vi.mock('../db/schema', () => ({ backupConfigs: { id: 'id', approvalGeneration: 'approvalGeneration' } }));
+vi.mock('../db/schema', () => ({ backupJobs: {}, backupConfigs: { id: 'id', orgId: 'orgId', approvalGeneration: 'approvalGeneration' } }));
 
 import type { z } from 'zod';
 import {
@@ -50,6 +55,52 @@ describe('backup enqueue helpers', () => {
     await closeBackupQueue();
   });
 
+  const monitorDispatch = () => enqueueBackupDispatch('job', 'cfg', 'org', 'device', undefined, {seedSeriesId: 'series'});
+
+  it('moves a retained failed seed dispatch back to waiting once, preserving its original payload', async () => {
+    let state = 'failed';
+    const retry = vi.fn(async () => { state = 'waiting'; });
+    getJobMock.mockResolvedValue({getState: async () => state, retry});
+    await monitorDispatch();
+    await monitorDispatch();
+    expect(getJobMock).toHaveBeenCalledWith('backup-dispatch-job');
+    expect(retry).toHaveBeenCalledExactlyOnceWith('failed', {resetAttemptsStarted: true, resetAttemptsMade: true});
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['failed', 'unknown'])('propagates a retry error for a %s dispatch', async state => {
+    const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce(state);
+    getJobMock.mockResolvedValue({getState, retry: vi.fn().mockRejectedValue(new Error('retry failed'))});
+    await expect(monitorDispatch()).rejects.toThrow('retry failed');
+  });
+
+  it.each(['waiting', 'active', 'completed', 'paused', 'delayed', 'prioritized', 'waiting-children'])(
+    'accepts a concurrent recovery to %s', async state => {
+      const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce(state);
+      const retry = vi.fn().mockRejectedValue(new Error('already moved'));
+      getJobMock.mockResolvedValue({getState, retry});
+      await expect(monitorDispatch()).resolves.toBe('backup-dispatch-job');
+      expect(retry).toHaveBeenCalledOnce();
+      expect(addMock).not.toHaveBeenCalled();
+    });
+
+  it('leaves a failed seed dispatch alone if the job has since left the pending selection', async () => {
+    const retry = vi.fn();
+    getJobMock.mockResolvedValue({getState: async () => 'failed', retry});
+    dbSelectMock.mockReturnValueOnce({from: () => ({where: () => ({limit: async () => []})})});
+    await monitorDispatch();
+    expect(retry).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('does not retry or replace a live dispatch', async () => {
+    const retry = vi.fn();
+    getJobMock.mockResolvedValue({getState: async () => 'active', retry});
+    await monitorDispatch();
+    expect(retry).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
   describe('missed-schedule catch-up (#11013)', () => {
     const ROW = {
       jobId: '11111111-1111-4111-8111-111111111111',
@@ -61,10 +112,22 @@ describe('backup enqueue helpers', () => {
     };
 
     it('carries the window on a scheduled dispatch', async () => {
+      const duringRead = vi.fn();
+      const duringAdd = vi.fn();
+      dbSelectMock.mockImplementationOnce(() => {
+        duringRead(contexts.held);
+        return { from: () => ({ where: () => ({ limit: () => [{ approvalGeneration: 4 }] }) }) };
+      });
+      addMock.mockImplementationOnce(async () => {
+        duringAdd(contexts.held);
+        return {id: 'dispatch'};
+      });
       await enqueueBackupDispatch(ROW.jobId, ROW.configId, ROW.orgId, ROW.deviceId, undefined, {
         catchUpUntil: ROW.catchUpUntil.toISOString(),
       });
 
+      expect(duringRead).toHaveBeenCalledWith(true);
+      expect(duringAdd).toHaveBeenCalledWith(false);
       expect(addMock.mock.calls[0]?.[1]).toMatchObject({ catchUpUntil: ROW.catchUpUntil.toISOString() });
       expect(addMock.mock.calls[0]?.[1]).not.toHaveProperty('catchUpDispatch');
     });

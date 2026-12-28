@@ -20,6 +20,7 @@ import { eq, sql } from 'drizzle-orm';
 
 import {
   aiActionPlans,
+  aiActionReviews,
   aiDataPolicies,
   aiMessages,
   aiScreenshots,
@@ -106,7 +107,7 @@ const count = async (table: 'ai_messages' | 'ai_action_plans' | 'ai_tool_executi
 
 async function portalUser(orgId: string) {
   const [u] = await getTestDb().insert(portalUsers)
-    .values({ orgId, email: `p-${randomUUID()}@example.test`, authMethod: 'password' })
+    .values({ browserAccess: 'granted', orgId, email: `p-${randomUUID()}@example.test`, authMethod: 'password' })
     .returning({ id: portalUsers.id });
   return u!.id;
 }
@@ -137,6 +138,27 @@ describe('aiTranscriptRetention (real Postgres, breeze_app pool)', () => {
 
     expect((await sessionRow(recent))!.transcriptPurgedAt).toBeNull();
     expect(await count('ai_messages', recent)).toBe(1);
+  });
+
+  it('#11990: the action reviewer\'s sentence goes with the conversation; its verdict stays', async () => {
+    const { orgId } = await newOrg(1000);
+    const old = await insertSession(orgId, { lastActivity: daysAgo(400) });
+    const recent = await insertSession(orgId, { lastActivity: daysAgo(300) });
+    for (const sessionId of [old, recent]) {
+      const [exec] = await getTestDb().select({ id: aiToolExecutions.id }).from(aiToolExecutions).where(eq(aiToolExecutions.sessionId, sessionId));
+      await getTestDb().insert(aiActionReviews).values({
+        orgId, sessionId, executionId: exec!.id, toolName: 'file_operations', eligible: false, riskFloor: 'medium', modelRisk: 'low',
+        finalRisk: 'medium', authorizationLevel: 'explicit', wouldClear: false, askRule: 'no_effect_entry',
+        reason: 'The technician asked to read the secret.', model: 'claude-test', promptVersion: 'v1', latencyMs: 1,
+        humanDecision: 'approved', decidedAt: daysAgo(300),
+      });
+    }
+
+    await run(true);
+
+    const reviewOf = async (id: string) => (await getTestDb().select().from(aiActionReviews).where(eq(aiActionReviews.sessionId, id)))[0];
+    expect(await reviewOf(old)).toMatchObject({ reason: null, finalRisk: 'medium', humanDecision: 'approved', failedCause: null });
+    expect(await reviewOf(recent)).toMatchObject({ reason: 'The technician asked to read the secret.' });
   });
 
   it('holds a flagged session while flagged, and stubs it on the run after unflagging', async () => {

@@ -117,6 +117,23 @@ describe('prompt-host golden fixtures', () => {
     expect(show.defaultActionId).toBe(safe[0]!.id);
   });
 
+  it('round-trips the v2 support fixture', () => {
+    const sync = fixture('v2/branding_sync.support.json');
+    expect(promptBrandingSyncSchema.parse(sync)).toEqual(sync);
+  });
+
+  it('round-trips the v3 branding fixture with its 64 × 64 PNG', () => {
+    const sync = fixture('v3/branding_sync.tray_icon.json');
+    const parsed = promptBrandingSyncSchema.parse(sync);
+    expect(parsed).toEqual(sync);
+    if (parsed.cleared || !parsed.trayIcon) throw new Error('expected a tray icon');
+    const bytes = Buffer.from(parsed.trayIcon.data, 'base64');
+    expect(bytes.length).toBe(parsed.trayIcon.bytes);
+    expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([64, 64]);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(parsed.trayIcon.sha256);
+  });
+
   it('branding_sync.set logo bytes and sha256 describe the embedded data', () => {
     const sync = promptBrandingSyncSchema.parse(fixture('branding_sync.set.json'));
     if (sync.cleared) throw new Error('expected a set identity');
@@ -176,6 +193,13 @@ describe('isPromptDecision', () => {
 
 describe('promptShowSchema invariants', () => {
   const base = () => showFixture('show.restart.json');
+
+  // #12828: the agent marks the one show its card limiter made list-only.
+  it('keeps rateLimited on a list_only show, and it stays optional', () => {
+    const show = { ...showFixture('show.notice.json'), presentation: 'list_only' as const, rateLimited: true };
+    expect(promptShowSchema.parse(show).rateLimited).toBe(true);
+    expect(showFixture('show.notice.json').rateLimited).toBeUndefined();
+  });
 
   it('refuses a decision with no safe action', () => {
     const show = base();
@@ -385,6 +409,17 @@ describe('promptBrandingSyncSchema', () => {
     const s = set();
     mutate(s);
     expect(promptBrandingSyncSchema.safeParse(s).success).toBe(false);
+  });
+
+  it.each([
+    { bytes: 65_537, data: Buffer.alloc(65_537).toString('base64') },
+    { bytes: 2, data: 'AA==' },
+    { bytes: 3, data: 'aa!a' },
+    { bytes: 1, data: 'AA==', sha256: 'x'.repeat(64) },
+    { bytes: 1, data: 'AA==', sha256: 'AB'.repeat(32) },
+  ])('enforces the tray icon digest, size and base64 encoding (case %#)', (fields) => {
+    const trayIcon = { sha256: 'a'.repeat(64), ...fields };
+    expect(promptBrandingSyncSchema.safeParse({ ...set(), trayIcon }).success).toBe(false);
   });
 
   it('counts the 120-character name cap in code points, not bytes', () => {

@@ -144,3 +144,19 @@ describe('PublicInvoiceView — paper and rail layout', () => {
     expect(screen.getByText('Aug 01, 2026')).toBeInTheDocument();
   });
 });
+
+describe('PublicInvoiceView — refunded invoice (#3792)', () => {
+  const refunded = () => detail({
+    invoice: { ...detail().invoice, status: 'refunded', displayStatus: 'refunded', amountPaid: '0.00', balance: '0.00' },
+    // Defense in depth: even a stale payable/chargeNow from the server never offers Pay.
+    payable: true, chargeNow: { amount: '100.00', isDeposit: false },
+  });
+
+  it('says the invoice was refunded, still shows the document, and offers no Pay', () => {
+    render(<PublicInvoiceView token="t" initial={refunded()} />);
+    expect(screen.getByTestId('public-invoice-refunded-banner').textContent).toContain('This invoice was refunded.');
+    expect(screen.getByTestId('document-root')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-invoice-pay')).toBeNull();
+    expect(screen.queryByText(/Balance due/i)).toBeNull();
+  });
+});

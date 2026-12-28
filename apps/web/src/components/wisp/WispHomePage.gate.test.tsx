@@ -55,10 +55,16 @@ describe('WispHomePage gate (W08 Task 8)', () => {
     // Nothing to buy on a self-hosted server: no upgrade link.
     expect(screen.queryByTestId('wisp-home-server-lock-cta')).toBeNull();
     expect(screen.queryByRole('link', { name: /upgrade/i })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Wisp' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Wisp Beta' })).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByTestId('wisp-home-content-mock')).toBeNull();
     expect(screen.queryByTestId('wisp-home-loading')).toBeNull();
+  });
+
+  it('the locked state heading carries the wisp Beta badge', () => {
+    h.server = 'off';
+    render(<WispHomePage />);
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(screen.getByTestId('maturity-badge-wisp'));
   });
 
   it('org-scoped token → the Breeze AI chat page even with the flag on (grants are partner-staff only; this server may well run Wisp)', () => {

@@ -8,7 +8,7 @@ vi.mock('./unifiClient', async (importActual) => ({
 
 import { UnifiApiError, type UnifiClient } from './unifiClient';
 import type { UnifiSyncKey } from './unifiKeyService';
-import { readHostsAcrossKeys } from './unifiHostsAcrossKeys';
+import { readHostsAcrossKeys, tryReadHostsAcrossKeys } from './unifiHostsAcrossKeys';
 
 const key = (id: string, label = id.toUpperCase()): UnifiSyncKey => ({ id, label, apiKey: `secret-${id}`, keyLast4: null, lastSeenHostIds: null });
 function client(hosts: string[], sites: Array<[string, string]>, fail?: Error): Partial<UnifiClient> {
@@ -52,6 +52,28 @@ describe('readHostsAcrossKeys', () => {
       .mockReturnValueOnce(client([], [], first))
       .mockReturnValueOnce(client([], [], new UnifiApiError('second', 401)));
     await expect(readHostsAcrossKeys([key('a'), key('b')], 'https://api.ui.com')).rejects.toBe(first);
+  });
+
+  it('tryReadHostsAcrossKeys carries every key outcome when all keys fail, without throwing', async () => {
+    const first = new UnifiApiError('first', 401);
+    createUnifiClient
+      .mockReturnValueOnce(client([], [], first))
+      .mockReturnValueOnce(client([], [], new UnifiApiError('second', 502)));
+    const out = await tryReadHostsAcrossKeys([key('a'), key('b')], 'https://api.ui.com');
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.cause).toBe(first);
+    expect(out.keys.map((k) => ({ id: k.id, label: k.label, authFailure: k.authFailure }))).toEqual([
+      { id: 'a', label: 'A', authFailure: true },
+      { id: 'b', label: 'B', authFailure: false },
+    ]);
+  });
+
+  it('tryReadHostsAcrossKeys returns the merged list when a key succeeds', async () => {
+    createUnifiClient.mockReturnValueOnce(client(['h1'], [['h1', 's1']]));
+    const out = await tryReadHostsAcrossKeys([key('a')], 'https://api.ui.com');
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.list.hosts.map((h) => h.id)).toEqual(['h1']);
   });
 
   it('a key that does not decrypt is a failed key and builds no client', async () => {

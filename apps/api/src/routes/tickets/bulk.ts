@@ -14,7 +14,7 @@ export const ticketsBulkRoutes = new Hono();
 
 // POST /tickets/bulk — bulk assign / status change.
 // Modeled on POST /alerts/bulk (alerts/alerts.ts): per-id iteration with
-// {updated, skipped, failed} aggregation and one bulk-level audit entry.
+// {updated, skipped, failed} aggregation and one bulk-level audit entry per org.
 // Taxonomy:
 //   - bad assigneeId (unknown / cross-partner)  → request-level 400 (pre-validated
 //     once before the loop — the same assignee applies to every ticket, so it is
@@ -70,11 +70,33 @@ ticketsBulkRoutes.post(
     const actor = actorFrom(c);
     const results = { updated: 0, skipped: 0, failed: 0 };
     const skippedReasons: Record<string, number> = {};
-    const countSkip = (reason: string) => {
+    // Per-org tallies for the audit rows: only ids whose ticket was found in
+    // scope, each under its own ticket's org.
+    type OrgTally = {
+      ticketIds: string[];
+      updatedIds: string[];
+      updated: number;
+      skipped: number;
+      failed: number;
+      skippedReasons: Record<string, number>;
+    };
+    const byOrg = new Map<string, OrgTally>();
+    const tallyFor = (orgId: string): OrgTally => {
+      let tally = byOrg.get(orgId);
+      if (!tally) {
+        tally = { ticketIds: [], updatedIds: [], updated: 0, skipped: 0, failed: 0, skippedReasons: {} };
+        byOrg.set(orgId, tally);
+      }
+      return tally;
+    };
+    const countSkip = (reason: string, tally?: OrgTally) => {
       results.skipped++;
       skippedReasons[reason] = (skippedReasons[reason] ?? 0) + 1;
+      if (tally) {
+        tally.skipped++;
+        tally.skippedReasons[reason] = (tally.skippedReasons[reason] ?? 0) + 1;
+      }
     };
-    let firstAccessible: { id: string; orgId: string } | null = null;
 
     for (const ticketId of body.ticketIds) {
       const ticket = await getScopedTicketOr404(auth, ticketId);
@@ -82,7 +104,8 @@ ticketsBulkRoutes.post(
         countSkip('OUT_OF_SCOPE'); // out-of-scope or missing — indistinguishable by design
         continue;
       }
-      if (!firstAccessible) firstAccessible = ticket;
+      const tally = tallyFor(ticket.orgId);
+      tally.ticketIds.push(ticketId);
 
       try {
         if (body.action === 'assign') {
@@ -97,20 +120,23 @@ ticketsBulkRoutes.post(
           await changeTicketStatus(ticketId, { status: body.status! }, {}, actor);
         }
         results.updated++;
+        tally.updated++;
+        tally.updatedIds.push(ticketId);
       } catch (err) {
         if (err instanceof TicketMergedError) {
           // #8972: a merged tombstone is read-only — a skip, like any other
           // per-ticket refusal, not a failure.
-          countSkip(err.code);
+          countSkip(err.code, tally);
           console.warn(`[tickets/bulk] Skipped ${body.action} for merged ticket ${ticketId} (merged into ${err.mergedIntoTicketId})`);
         } else if (err instanceof TicketServiceError) {
           // FSM-invalid transition, CAS conflict, vanished ticket, or per-ticket
           // tenant validation — not currently actionable; mirrors alerts bulk's
           // "skipped" bucket, with the code surfaced via skippedReasons.
-          countSkip(err.code ?? 'OTHER');
+          countSkip(err.code ?? 'OTHER', tally);
           console.warn(`[tickets/bulk] Skipped ${body.action} for ticket ${ticketId}: ${err.message}`);
         } else {
           results.failed++;
+          tally.failed++;
           console.error(
             `[tickets/bulk] Failed to ${body.action} ticket ${ticketId}:`,
             err instanceof Error ? err.message : err
@@ -119,21 +145,26 @@ ticketsBulkRoutes.post(
       }
     }
 
-    // One bulk-level audit entry (alerts bulk pattern), in addition to the
-    // per-ticket audits/events emitted by the service. Attributed to the first
-    // accessible ticket's org; skipped entirely when nothing was in scope.
-    if (firstAccessible) {
+    // One bulk-level audit entry per org (alerts bulk pattern), in addition to
+    // the per-ticket audits/events emitted by the service. A partner-scope
+    // caller can submit tickets from several orgs; audit reads are scoped by
+    // the row's org, so each org's row carries only that org's ticket ids and
+    // counts. Ids that were out of scope or missing belong to no org and are
+    // in no row. Nothing is written when nothing was in scope.
+    for (const [orgId, tally] of byOrg) {
       writeRouteAudit(c, {
-        orgId: firstAccessible.orgId,
+        orgId,
         action: `ticket.bulk_${body.action}`,
         resourceType: 'ticket',
-        resourceId: firstAccessible.id,
-        resourceName: `Bulk ${body.action} (${results.updated} tickets)`,
+        // Prefer a ticket this row records as changed.
+        resourceId: tally.updatedIds[0] ?? tally.ticketIds[0]!,
+        resourceName: `Bulk ${body.action} (${tally.updated} tickets)`,
         details: {
-          ticketIds: body.ticketIds,
-          updated: results.updated,
-          skipped: results.skipped,
-          skippedReasons
+          ticketIds: tally.ticketIds,
+          updated: tally.updated,
+          skipped: tally.skipped,
+          failed: tally.failed,
+          skippedReasons: tally.skippedReasons
         }
       });
     }

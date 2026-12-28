@@ -74,8 +74,93 @@ const previewUrls = () =>
   fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/transcript-retention-preview'));
 
 describe('PolicyEditor', () => {
+  const putCalls = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT');
+  const change = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+
+  it('says the users could not be read, and Retry keeps the edits', async () => {
+    mockApi({ ...DEFAULT_POLICY, userAccess: 'selected' });
+    const answer = fetchMock.getMockImplementation()!;
+    let failUsers = true;
+    fetchMock.mockImplementation(async (input, init) =>
+      failUsers && String(input).endsWith('/users') ? makeJsonResponse({}, false, 500) : answer(input, init));
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);
+    expect(await screen.findByTestId('ai-office-policy-users-error')).toBeInTheDocument();
+    expect(screen.queryByText(/No users have signed in/)).toBeNull();
+
+    change('ai-office-policy-org-rate', '70');
+    failUsers = false;
+    fireEvent.click(screen.getByTestId('ai-office-policy-users-error-retry'));
+    expect(await screen.findByText('a@contoso.com')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-office-policy-org-rate')).toHaveValue(70);
+  });
+
+  it('names the organization it changes', async () => {
+    mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).endsWith('/policy') && !init?.method
+        ? makeJsonResponse({ policy: DEFAULT_POLICY, orgName: 'Contoso Accounting' })
+        : answer(input, init));
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);
+    expect(await screen.findByTestId('ai-office-policy-title')).toHaveTextContent('Policy for Contoso Accounting');
+  });
+
+  it.each([
+    ['ai-office-policy-per-user-rate', '0', 'perUserRate', '600'],
+    ['ai-office-policy-per-user-rate', '', 'perUserRate', '600'],
+    ['ai-office-policy-org-rate', '100001', 'orgRate', '100,000'],
+    ['ai-office-policy-daily-budget', '-5', 'dailyBudget', '21,474,836.47'],
+    ['ai-office-policy-monthly-budget', '1.005', 'monthlyBudget', '21,474,836.47'],
+    ['ai-office-policy-retention', '3651', 'retentionDays', '3,650'],
+  ])('refuses %s = "%s" with the allowed range and sends nothing', async (field, value, key, max) => {
+    mockApi({ ...DEFAULT_POLICY, dailyBudgetCents: 100, monthlyBudgetCents: 100, retentionDays: 30 });
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);
+    await screen.findByTestId('ai-office-policy-editor');
+    change(field, value);
+    fireEvent.click(screen.getByTestId('ai-office-policy-save'));
+    expect(await screen.findByTestId(`ai-office-policy-${key}-error`)).toHaveTextContent(max);
+    expect(screen.getByTestId(field)).toHaveFocus();
+    expect(screen.getByTestId(field)).toHaveAttribute('aria-invalid', 'true');
+    expect(putCalls()).toHaveLength(0);
+    change(field, '20');
+    expect(screen.queryByTestId(`ai-office-policy-${key}-error`)).toBeNull();
+    fireEvent.click(screen.getByTestId('ai-office-policy-save'));
+    await waitFor(() => expect(putCalls()).toHaveLength(1));
+  });
+
+  it('asks before unsaved edits are left, and not once they are saved', async () => {
+    mockApi();
+    const onDirtyChange = vi.fn();
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} onDirtyChange={onDirtyChange} />);
+    await screen.findByTestId('ai-office-policy-editor');
+    const leave = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+
+    change('ai-office-policy-org-rate', '70');
+    expect(leave()).toBe(true);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByTestId('ai-office-policy-save'));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+    expect(leave()).toBe(false);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('a user taken out and chosen again is no unsaved edit', async () => {
+    mockApi({ ...DEFAULT_POLICY, userAccess: 'selected', selectedUserIds: [USER_1, 'other-user'] });
+    const onDirtyChange = vi.fn();
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(await screen.findByTestId(`ai-office-policy-user-${USER_1}`));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByTestId(`ai-office-policy-user-${USER_1}`));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 
   it('saves the exact putPolicySchema payload', async () => {

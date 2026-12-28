@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // ErrRevocationLeaseRequired is returned when a start_desktop payload carries
@@ -388,7 +389,7 @@ func (m *SessionManager) watchSessionLifetime(
 				// session.LastStopReason() is "" here — a lifetime/lease stop
 				// goes through the plain Stop() path, not StopWithReason
 				// (#5300 is specifically about capture failures).
-				go m.OnSessionStopped(sessionID, session.LastStopReason())
+				go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
 			}
 			return
 		}

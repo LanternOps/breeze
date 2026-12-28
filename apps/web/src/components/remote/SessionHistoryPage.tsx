@@ -1,6 +1,7 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
+import { Dialog } from '../shared/Dialog';
 import { History, X } from 'lucide-react';
-import SessionHistory, { normalizeRemoteSession, type RemoteSession, type RemoteSessionApi } from './SessionHistory';
+import SessionHistory, { normalizeRemoteSession, sessionStatusConfig, sessionTypeConfig, type RemoteSession, type RemoteSessionApi } from './SessionHistory';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { getSafeHttpHref } from '@/lib/safeHref';
@@ -9,53 +10,91 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
+import { EntityLink } from '../shared/EntityLink';
+import { loadErrorFromThrown, readBody } from '../shared/states';
+import { showToast } from '../shared/Toast';
+import { UserLink } from './UserLink';
 import { endReasonLabelKey } from './sessionEndReason';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 
-type SessionHistoryPageProps = {
-  limit?: number;
-};
-
-export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
+/** The recording link, shown only while the server previews session_recording. `href` is already sanitised. */
+function RecordingSection({ href }: { href: string }) {
   const { t } = useTranslation('remote');
+  return (
+    <FeatureGate feature="session_recording">
+      <div>
+        <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+          {t('sessionHistoryPage.sections.recording')}{' '}
+          <MaturityBadge feature="session_recording" />
+        </h4>
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          {t('sessionHistoryPage.viewRecording')}
+        </a>
+      </div>
+    </FeatureGate>
+  );
+}
+
+const EXPORT_PAGE_SIZE = 100;
+
+/**
+ * Every session the filters match, page by page. A first page that fails is
+ * thrown. When a later one fails or comes back empty, what was read so far is
+ * returned, and `total` tells the caller that it is only a part.
+ */
+async function readAllSessions(query: URLSearchParams): Promise<{ sessions: RemoteSession[]; total: number }> {
+  // By id: a session that ends meanwhile moves the others on to the next page.
+  const sessions = new Map<string, RemoteSession>();
+  let total = Number.POSITIVE_INFINITY;
+
+  for (let page = 1; sessions.size < total; page += 1) {
+    const params = new URLSearchParams(query);
+    params.set('limit', String(EXPORT_PAGE_SIZE));
+    params.set('page', String(page));
+    let batch: RemoteSessionApi[];
+    try {
+      const response = await fetchWithAuth(`/remote/sessions/history?${params.toString()}`);
+      const body = await readBody<{ data?: RemoteSessionApi[]; pagination?: { total?: number } }>(response);
+      if (!Array.isArray(body.data) || typeof body.pagination?.total !== 'number') {
+        throw new Error('unexpected answer for the session history');
+      }
+      batch = body.data;
+      total = body.pagination.total;
+    } catch (error) {
+      if (page === 1 || loadErrorFromThrown(error) === null) throw error;
+      console.error('Export stopped early:', error);
+      break;
+    }
+    if (batch.length === 0) break;
+    for (const session of batch) sessions.set(session.id, normalizeRemoteSession(session));
+  }
+
+  return { sessions: [...sessions.values()], total };
+}
+
+export default function SessionHistoryPage() {
+  const { t } = useTranslation('remote');
+  const detailsHeadingId = useId();
+  const [exporting, setExporting] = useState(false);
   const [selectedSession, setSelectedSession] = useState<RemoteSession | null>(null);
 
   const handleViewDetails = useCallback((session: RemoteSession) => {
     setSelectedSession(session);
   }, []);
 
-  const handleExport = useCallback(async () => {
+  const handleExport = useCallback(async (query: URLSearchParams) => {
+    setExporting(true);
     try {
-      const sessions: RemoteSession[] = [];
-      const pageSize = 100;
-      let page = 1;
-      let total = Number.POSITIVE_INFINITY;
-
-      while (sessions.length < total) {
-        const response = await fetchWithAuth(`/remote/sessions/history?limit=${pageSize}&page=${page}`);
-
-        if (!response.ok) {
-          throw new Error(t('sessionHistoryPage.errors.exportFetch'));
-        }
-
-        const data = await response.json();
-        const batch = (data.data ?? []).map((session: RemoteSessionApi) => normalizeRemoteSession(session));
-        sessions.push(...batch);
-
-        if (typeof data.pagination?.total === 'number') {
-          total = data.pagination.total;
-        } else {
-          total = sessions.length;
-        }
-
-        if (batch.length === 0) {
-          break;
-        }
-
-        page += 1;
-      }
+      const { sessions, total } = await readAllSessions(query);
 
       // Create CSV content
-      const csvHeaders = ['ID', 'Device', 'User', 'Type', 'Status', 'End Reason', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred'];
+      const csvHeaders = ['ID', 'Device', 'User', 'Type', 'Status', 'End Reason', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred', 'Device Display Name'];
       const rows = sessions.map((s: RemoteSession) => [
         s.id,
         s.deviceHostname,
@@ -66,7 +105,9 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
         s.startedAt || s.createdAt,
         s.endedAt || '',
         s.durationSeconds || '',
-        s.bytesTransferred || ''
+        s.bytesTransferred || '',
+        // Last, so that the columns people already read by position stay where they were.
+        s.deviceDisplayName ?? '',
       ]);
 
       // Neutralize spreadsheet-formula injection from agent-supplied fields
@@ -83,8 +124,21 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      if (sessions.length < total) {
+        showToast({
+          type: 'warning',
+          message: t('sessionHistoryPage.exportPartial', { shown: formatNumber(sessions.length), total: formatNumber(total) }),
+        });
+      }
     } catch (error) {
+      const failure = loadErrorFromThrown(error);
+      if (!failure) return; // the session ended: the auth redirect handles it
       console.error('Export failed:', error);
+      showToast({ type: 'error', message: failure.message ?? t('sessionHistoryPage.errors.exportFetch') });
+    } finally {
+      setExporting(false);
     }
   }, [t]);
 
@@ -126,19 +180,26 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
 
       <SessionHistory
         onViewDetails={handleViewDetails}
-        onExport={handleExport}
-        limit={limit}
+        onExport={(query) => void handleExport(query)}
+        exporting={exporting}
       />
 
       {/* Session Details Modal */}
       {selectedSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-auto rounded-lg border bg-card shadow-lg">
+        <Dialog
+          open
+          onClose={() => setSelectedSession(null)}
+          title={t('sessionHistoryPage.detailsTitle')}
+          labelledBy={detailsHeadingId}
+          maxWidth="2xl"
+          className="max-h-[90vh] overflow-auto"
+        >
             <div className="flex items-center justify-between border-b p-4">
-              <h3 className="text-lg font-semibold">{t('sessionHistoryPage.detailsTitle')}</h3>
+              <h3 id={detailsHeadingId} className="text-lg font-semibold">{t('sessionHistoryPage.detailsTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setSelectedSession(null)}
+                aria-label={t('common:actions.close')}
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               >
                 <X className="h-4 w-4" />
@@ -157,12 +218,12 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                   </div>
                   <div>
                     <dt className="text-sm text-muted-foreground">{t('common:labels.type')}</dt>
-                    <dd className="text-sm capitalize">{selectedSession.type.replace('_', ' ')}</dd>
+                    <dd className="text-sm">{t(/* i18n-dynamic */ sessionTypeConfig[selectedSession.type].labelKey)}</dd>
                   </div>
                   <div>
                     <dt className="text-sm text-muted-foreground">{t('common:labels.status')}</dt>
-                    <dd className="text-sm capitalize">
-                      {selectedSession.status}
+                    <dd className="text-sm">
+                      {t(/* i18n-dynamic */ sessionStatusConfig[selectedSession.status].labelKey)}
                       {endReasonLabelKey(selectedSession.endReason) && (
                         <span className="ml-2 normal-case text-xs text-muted-foreground" data-testid="session-detail-end-reason">
                           {t(/* i18n-dynamic */ endReasonLabelKey(selectedSession.endReason)!)}
@@ -196,7 +257,9 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                 <dl className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.hostname')}</dt>
-                    <dd className="text-sm font-medium">{selectedSession.deviceHostname}</dd>
+                    <dd className="text-sm font-medium">
+                      <EntityLink kind="device" id={selectedSession.deviceId} name={selectedSession.deviceHostname} />
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.os')}</dt>
@@ -217,7 +280,7 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                 <dl className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <dt className="text-sm text-muted-foreground">{t('common:labels.name')}</dt>
-                    <dd className="text-sm font-medium">{selectedSession.userName}</dd>
+                    <dd className="text-sm font-medium"><UserLink id={selectedSession.userId} name={selectedSession.userName} /></dd>
                   </div>
                   <div>
                     <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.email')}</dt>
@@ -255,22 +318,8 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                 </dl>
               </div>
 
-              {/* Recording */}
-              {safeRecordingUrl && (
-                <div>
-                  <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                    {t('sessionHistoryPage.sections.recording')}
-                  </h4>
-                  <a
-                    href={safeRecordingUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-                  >
-                    {t('sessionHistoryPage.viewRecording')}
-                  </a>
-                </div>
-              )}
+              {/* Recording: a hidden feature (session_recording) */}
+              {safeRecordingUrl && <RecordingSection href={safeRecordingUrl} />}
             </div>
 
             <div className="flex justify-end gap-3 border-t p-4">
@@ -292,8 +341,7 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                 {t('common:actions.close')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

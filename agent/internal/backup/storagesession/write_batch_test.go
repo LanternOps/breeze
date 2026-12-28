@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -225,16 +226,20 @@ func TestWriteProviderRateLimitBacksOffExponentially(t *testing.T) {
 }
 
 func TestWriteProviderLongThrottleEndsTheSession(t *testing.T) {
-	noSleep(t)
+	// The budget is wall-clock time, so each backoff must move the clock.
+	clock := &fakeClock{now: time.Now()}
+	orig := retrySleep
+	retrySleep = func(ctx context.Context, d time.Duration) error { clock.Advance(d); return ctx.Err() }
+	t.Cleanup(func() { retrySleep = orig })
 	b := newFakeWriteBackend(t)
 	b.set(func(b *fakeWriteBackend) { b.controlHook = rateLimited(-1, "60") })
-	p := newTestWriteProvider(t, b, Options{})
+	p := newTestWriteProvider(t, b, Options{Now: clock.Now})
 	src := writeTempData(t, []byte("x"))
 	var err error
 	for i := 0; i < 10 && !errors.Is(err, ErrSessionUnavailable); i++ {
 		_, err = p.UploadWithDigest(context.Background(), src, objKey("files/a"))
 	}
-	if !errors.Is(err, ErrSessionUnavailable) {
+	if !errors.Is(err, ErrSessionUnavailable) || !strings.Contains(err.Error(), "kept rate limiting this session") {
 		t.Fatalf("a throttle that never ends did not end the session: %v", err)
 	}
 	before := len(b.callsFor("objects:resolve"))
@@ -273,5 +278,39 @@ func TestControlCallsArePaced(t *testing.T) {
 		if d <= 0 || d > 10*time.Second {
 			t.Fatalf("pace waits = %v", paced)
 		}
+	}
+}
+
+func TestAutoSliceUsesLastResolve(t *testing.T) {
+	p, b := budgetWriter(t, 100, 4)
+	// Keep the renewal accounting and use ordinary unsigned PUTs.
+	hook := b.controlHook
+	b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+		return op == renewOp && hook(op, body, w)
+	}
+	b.storageHook = nil
+	b.sse = map[string]string{}
+	if err := p.EnableAutoSliceBudget(0.1); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(local, []byte("body"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var plan []providers.PlannedUpload
+	for _, name := range []string{"a", "b", "c"} {
+		plan = append(plan, providers.PlannedUpload{LocalPath: local, Key: objKey("files/" + name)})
+	}
+	p.PrepareUploads(plan)
+	for _, e := range plan[:2] {
+		if _, err := p.UploadWithDigest(t.Context(), local, e.Key); err != nil {
+			t.Fatalf("admitted %s: %v", e.Key, err)
+		}
+	}
+	if _, err := p.UploadWithDigest(t.Context(), local, plan[2].Key); !errors.Is(err, ErrSeedObjectsLimit) {
+		t.Fatalf("third upload: %v", err)
+	}
+	if got := len(b.callsFor("objects:resolve")); got != 1 {
+		t.Fatalf("resolves %d", got)
 	}
 }

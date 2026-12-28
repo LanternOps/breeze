@@ -8,7 +8,7 @@ const ORG_ID = '11111111-1111-4111-8111-111111111111';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: false } }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: false, permissions: [{ resource: 'alerts', action: 'write' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: ORG_ID }),
@@ -300,6 +300,80 @@ describe('MonitorEditor alert lifecycle section', () => {
     fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'New one' } });
     const body = await saveAndGetBody('POST');
     expect(body).toMatchObject(INHERIT_ALL);
+  });
+
+  it('a new disk_runway monitor saves auto-resolve on', async () => {
+    install();
+    render(<MonitorEditor />);
+
+    fireEvent.change(screen.getByTestId('monitor-editor-kind'), { target: { value: 'disk_runway' } });
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-auto-resolve')).toHaveValue('true'));
+
+    fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Disk filling' } });
+    const body = await saveAndGetBody('POST');
+    expect(body.kind).toBe('disk_runway');
+    expect(body.condition).toEqual({ withinDays: 30 });
+    expect(body.autoResolve).toBe(true);
+  });
+
+  it('a new disk_runway monitor opened from a link also saves auto-resolve on', async () => {
+    window.location.hash = '#kind=disk_runway';
+    install();
+    render(<MonitorEditor />);
+
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-kind')).toHaveValue('disk_runway'));
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-auto-resolve')).toHaveValue('true'));
+
+    fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Disk filling' } });
+    expect((await saveAndGetBody('POST')).autoResolve).toBe(true);
+  });
+
+  it('a new disk_runway monitor keeps an auto-resolve choice made before the kind', async () => {
+    install();
+    render(<MonitorEditor />);
+
+    fireEvent.change(screen.getByTestId('monitor-editor-auto-resolve'), { target: { value: 'false' } });
+    fireEvent.change(screen.getByTestId('monitor-editor-kind'), { target: { value: 'disk_runway' } });
+
+    fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Disk filling' } });
+    expect((await saveAndGetBody('POST')).autoResolve).toBe(false);
+  });
+
+  it('a new monitor switched away from disk_runway goes back to inheriting auto-resolve', async () => {
+    install();
+    render(<MonitorEditor />);
+
+    fireEvent.change(screen.getByTestId('monitor-editor-kind'), { target: { value: 'disk_runway' } });
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-auto-resolve')).toHaveValue('true'));
+    fireEvent.change(screen.getByTestId('monitor-editor-kind'), { target: { value: 'memory' } });
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-auto-resolve')).toHaveValue(''));
+
+    fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Memory high' } });
+    const body = await saveAndGetBody('POST');
+    expect(body.kind).toBe('memory');
+    expect(body.autoResolve).toBeNull();
+  });
+
+  it('a new monitor of another kind still inherits auto-resolve', async () => {
+    install();
+    render(<MonitorEditor />);
+
+    fireEvent.change(screen.getByTestId('monitor-editor-kind'), { target: { value: 'memory' } });
+    fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Memory high' } });
+    const body = await saveAndGetBody('POST');
+    expect(body.kind).toBe('memory');
+    expect(body.autoResolve).toBeNull();
+  });
+
+  it('editing an existing disk_runway monitor keeps auto-resolve as stored', async () => {
+    install({ monitor: { kind: 'disk_runway', condition: { withinDays: 21 }, autoResolve: null } });
+    await renderLoaded();
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-kind')).toHaveValue('disk_runway'));
+    expect(screen.getByTestId('monitor-editor-auto-resolve')).toHaveValue('');
+
+    const body = await saveAndGetBody();
+    expect(body).toHaveProperty('autoResolve', null);
+    expect(body.condition).toEqual({ withinDays: 21 });
   });
 
   it('reads the defaults for the monitor\'s own org', async () => {

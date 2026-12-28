@@ -68,6 +68,19 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: withSystemDbAccessContextMock,
 }));
 
+// Per-org jobs select only live tenants: the shared predicate is mocked to a
+// sentinel so each test can prove the org-selection WHERE carries it.
+const LIVE_TENANT = vi.hoisted(() => ({ marker: 'live-tenant-predicate' }));
+// A per-org child rechecks its tenant's liveness itself; tests choose the answer.
+const isLiveTenantOrgMock = vi.hoisted(() => vi.fn(async (_executor: unknown, _orgId: string) => true));
+vi.mock('../services/partnerFanoutOrgs', () => ({ orgIsLiveTenant: vi.fn(() => LIVE_TENANT), isLiveTenantOrg: isLiveTenantOrgMock }));
+function carriesLiveTenant(node: unknown, seen = new Set<unknown>()): boolean {
+  if (node === LIVE_TENANT) return true;
+  if (!node || typeof node !== 'object' || seen.has(node)) return false;
+  seen.add(node);
+  return Object.values(node as Record<string, unknown>).some((value) => carriesLiveTenant(value, seen));
+}
+
 vi.mock('../db/schema', () => ({
   devices: {},
 }));
@@ -177,6 +190,13 @@ describe('metric rollups queue helpers', () => {
     expect(scanData).not.toHaveProperty('queuedAt');
   });
 
+  it('selects only orgs that are live under a live partner (a suspended org is skipped)', async () => {
+    await initializeMetricRollupsWorker();
+    await workerProcessorMock({ data: { type: 'scan-orgs', lookbackMinutes: 15 } });
+    expect(whereMock).toHaveBeenCalled();
+    expect(whereMock.mock.calls.every(([where]) => carriesLiveTenant(where))).toBe(true);
+  });
+
   it('uses the worker execution time when fan-out repeat scans create rollup ranges', async () => {
     vi.setSystemTime(new Date('2026-06-18T12:01:00.000Z'));
     await initializeMetricRollupsWorker();
@@ -267,6 +287,18 @@ describe('metric rollups queue helpers', () => {
     await initializeMetricRollupsWorker();
     withSystemDbAccessContextMock.mockClear();
     runOutsideDbContextMock.mockClear();
+    // The only system context the worker itself opens is the short tenant
+    // liveness check, and it has closed before the rollup pass starts.
+    let open = 0;
+    withSystemDbAccessContextMock.mockImplementation(async (fn: () => Promise<unknown>) => {
+      open++;
+      try { return await fn(); } finally { open--; }
+    });
+    let openAtRollup = -1;
+    rollupDeviceMetricsRangeMock.mockImplementationOnce(async () => {
+      openAtRollup = open;
+      return { statements: 9, skipped: false };
+    });
 
     await workerProcessorMock({
       data: {
@@ -278,12 +310,42 @@ describe('metric rollups queue helpers', () => {
       },
     });
 
-    expect(withSystemDbAccessContextMock).not.toHaveBeenCalled();
-    expect(runOutsideDbContextMock).toHaveBeenCalledTimes(1);
+    expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(1);
+    expect(openAtRollup).toBe(0);
+    expect(runOutsideDbContextMock).toHaveBeenCalled();
     expect(rollupDeviceMetricsRangeMock).toHaveBeenCalledWith({
       orgId: 'org-1',
       from: new Date('2026-06-18T12:00:00.000Z'),
       to: new Date('2026-06-18T12:15:00.000Z'),
+    });
+  });
+
+  it('a rollup-org-range job for a tenant that is no longer live rolls up nothing, checked in a system context', async () => {
+    await initializeMetricRollupsWorker();
+    let open = 0;
+    withSystemDbAccessContextMock.mockImplementation(async (fn: () => Promise<unknown>) => {
+      open++;
+      try { return await fn(); } finally { open--; }
+    });
+    let openAtCheck = -1;
+    isLiveTenantOrgMock.mockImplementationOnce(async () => { openAtCheck = open; return false; });
+
+    const result = await workerProcessorMock({
+      data: {
+        type: 'rollup-org-range',
+        orgId: 'org-1',
+        from: '2026-06-18T12:00:00.000Z',
+        to: '2026-06-18T12:15:00.000Z',
+        queuedAt: '2026-06-18T12:15:00.000Z',
+      },
+    });
+
+    expect(isLiveTenantOrgMock).toHaveBeenCalledWith(expect.anything(), 'org-1');
+    expect(openAtCheck).toBe(1);
+    expect(rollupDeviceMetricsRangeMock).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      orgId: 'org-1', from: '2026-06-18T12:00:00.000Z', to: '2026-06-18T12:15:00.000Z',
+      statements: 0, skipped: true, skippedReason: 'tenant_inactive',
     });
   });
 });

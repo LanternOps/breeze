@@ -93,6 +93,7 @@ vi.mock('../middleware/bearerTokenAuth', async (importOriginal) => {
 });
 
 import {
+  buildAuthFromApiKey,
   rebuildMcpOriginAuthContext,
   checkMcpOriginReleaseAuthority,
   loadLiveMcpOriginCredential,
@@ -162,6 +163,22 @@ function seedKey(row = keyRow(), user = liveUser()) {
   queue(tables.users, [user]);
 }
 
+describe('buildAuthFromApiKey — which principal the context names', () => {
+  const base = { id: KEY_ID, orgId: ORG, partnerId: null, name: 'Nightly job', createdBy: USER, scopes: ['ai:read'] };
+
+  it('names the service principal of an org service-principal key, so its owner can be checked per tool', async () => {
+    mocks.authorizeServicePrincipalKey.mockResolvedValue({ ok: true, permissions: null, allowedSiteIds: undefined, clampedScopes: ['ai:read'] });
+    const auth = await buildAuthFromApiKey({ ...base, principalType: 'service', principalId: 'sp-1' });
+    expect(auth?.principal).toEqual({ kind: 'api_key', apiKeyId: KEY_ID, servicePrincipalId: 'sp-1' });
+    expect(auth?.user.id).toBe(USER);
+  });
+
+  it('names no service principal for a human key', async () => {
+    const auth = await buildAuthFromApiKey({ ...base, principalType: 'human', principalId: null });
+    expect(auth?.principal).toEqual({ kind: 'api_key', apiKeyId: KEY_ID });
+  });
+});
+
 describe('rebuildMcpOriginAuthContext — api_key origin', () => {
   it('rebuilds through buildAuthFromApiKey: org pin, token {} (no synthetic MFA), live clamped scopes', async () => {
     seedKey();
@@ -202,6 +219,8 @@ describe('rebuildMcpOriginAuthContext — api_key origin', () => {
     ['creator != requested_by_user_id', () => seedKey(keyRow({ createdBy: '99999999-9999-4999-8999-999999999999' }))],
     ['org service-principal key', () => seedKey(keyRow({ principalType: 'service', principalId: 'sp-1' }))],
     ['owning org inactive', () => { seedKey(); mocks.getActiveOrgTenant.mockResolvedValue(null); }],
+    ['owning org is a Quick Support org', () => { seedKey(); mocks.getActiveOrgTenant.mockResolvedValue({ orgId: ORG, partnerId: PARTNER, orgType: 'quick_support' }); }],
+    ['owning org is the holding org', () => { seedKey(); mocks.getActiveOrgTenant.mockResolvedValue({ orgId: ORG, partnerId: PARTNER, orgType: 'unassigned_pool' }); }],
     ['creator lost membership', () => { seedKey(); mocks.authorizeHumanApiKeyCreator.mockResolvedValue({ ok: false, reason: 'no_membership' }); }],
   ])('release refuses when the origin credential changed after creation: %s → mcp_origin_revoked', async (_label, seed) => {
     seed();
@@ -255,6 +274,7 @@ describe('rebuildMcpOriginAuthContext — oauth_grant origin', () => {
     if ('error' in rebuilt) throw new Error(`unexpected ${rebuilt.error}`);
     expect(rebuilt.credential.keyInput).toMatchObject({
       id: `oauth:grant:${GRANT_ID}`, orgId: null, partnerId: PARTNER, createdBy: USER, name: 'OAuth bearer', oauthGrantId: GRANT_ID,
+      oauthClientId: 'client-1',
     });
     expect(rebuilt.credential.scopes).toEqual(expect.arrayContaining(['ai:read', 'ai:write', 'ai:execute']));
     expect(rebuilt.auth.principal).toEqual({ kind: 'oauth_grant', grantId: GRANT_ID });
@@ -321,6 +341,9 @@ describe('rebuildMcpOriginAuthContext — oauth_grant origin', () => {
     expect(rebuilt.auth.accessibleOrgIds).toEqual([ORG]);
     expect(rebuilt.auth.canAccessOrg(OTHER_ORG)).toBe(false);
     expect(rebuilt.auth.canAccessOrg(ORG)).toBe(true);
+    // Applied by the shared context builder, for the grant's own client.
+    expect(rebuilt.credential.keyInput.oauthClientId).toBe('client-1');
+    expect(mocks.filterBlockedOAuthClientOrgIds).toHaveBeenCalledWith([ORG, OTHER_ORG], 'client-1');
   });
 
   it('a transient partner-permission read error for an OAuth grant throws instead of revoking', async () => {

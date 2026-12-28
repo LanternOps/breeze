@@ -1,7 +1,9 @@
-import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, AiScriptRunContext, AiRunResultArtifactRef, AiTopologyProgressPhase, TopologyAiExplanation, AiTurnModel, AiAttachState, AiPendingCardEvent, AiApprovalOutcome, AiApprovalWaitingOn, AiStandingInstructionConflict, AiApprovalTicketContext } from '@breeze/shared';
+import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, AiScriptRunContext, AiRunResultArtifactRef, AiTopologyProgressPhase, TopologyAiExplanation, AiTurnModel, AiAttachState, AiPendingCardEvent, AiApprovalOutcome, AiApprovalWaitingOn, AiStandingInstructionConflict, AiApprovalTicketContext, AiApprovalDeviceList, AiApprovalAskReason } from '@breeze/shared';
 // Subpath, not the barrel: this module loads on the topology island, whose CSP
 // forbids the barrel's JIT-compiled schemas (see topologyImports.test.ts).
 import { topologyAiExplanationSchema } from '@breeze/shared/validators/topologyAi';
+import { randomUuid } from '@/lib/randomUuid';
+import type { ChatApprovalPolicyRefusal } from '../lib/chatToolApproval';
 
 export interface AiMessage {
   id: string;
@@ -88,6 +90,10 @@ export interface PendingApproval {
   standingInstructionConflict?: AiStandingInstructionConflict;
   /** #11674: the ticket a manage_tickets call acts on (number, subject, requester), for the card body. */
   ticketContext?: AiApprovalTicketContext;
+  /** #14795: the devices an assistant removal is for, named under the viewer's access, for the card body. */
+  deviceList?: AiApprovalDeviceList;
+  /** #11990: why the card asks, as the server's code; the card words it. */
+  askReason?: AiApprovalAskReason;
   /** Set when the viewer (requester) holds the fanned-out approval row — enables inline L3 self-approve. */
   selfApprovalRequestId?: string;
   /**
@@ -122,6 +128,12 @@ export interface PendingApproval {
    * until the turn's next event removes it.
    */
   resolution?: AiApprovalOutcome;
+  /**
+   * The approval-security policy refused an approve from this card. The
+   * request is still pending; the card says so and links to it on the
+   * Approvals page.
+   */
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 /**
@@ -139,6 +151,12 @@ export function alreadyDecidedOutcome(status: number, body: unknown): AiApproval
 export interface PendingPlan {
   planId: string;
   steps: ActionPlanStep[];
+  /**
+   * The organization's approval policy refused an approve of this plan from
+   * chat. The plan is still waiting; the card links to its approval request on
+   * the Approvals page.
+   */
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 export interface ActivePlan {
@@ -253,6 +271,8 @@ function pendingApprovalFromCard(card: Extract<AiPendingCardEvent, { type: 'appr
     scriptRunContext: card.scriptRunContext ?? null,
     standingInstructionConflict: card.standingInstructionConflict,
     ticketContext: card.ticketContext,
+    deviceList: card.deviceList,
+    askReason: card.askReason,
   };
 }
 
@@ -424,9 +444,18 @@ export function processStreamEvent(
       return currentAssistantId;
 
     case 'plan_step_start': {
-      set((s) => ({
-        activePlan: s.activePlan ? { ...s.activePlan, currentStepIndex: event.stepIndex } : s.activePlan,
-      }));
+      set((s) => {
+        if (s.activePlan) return { activePlan: { ...s.activePlan, currentStepIndex: event.stepIndex } };
+        // Approved somewhere else (the Approvals page, mobile): the plan has
+        // started, so the review card becomes the progress bar.
+        if (s.pendingPlan?.planId === event.planId) {
+          return {
+            pendingPlan: null,
+            activePlan: { planId: s.pendingPlan.planId, steps: s.pendingPlan.steps, currentStepIndex: event.stepIndex, status: 'executing' as const },
+          };
+        }
+        return {};
+      });
       return currentAssistantId;
     }
 
@@ -444,7 +473,14 @@ export function processStreamEvent(
     case 'plan_complete': {
       const completedPlanId = event.planId;
       set((s) => ({
-        activePlan: s.activePlan ? { ...s.activePlan, status: event.status } : null,
+        // Only the plan this event is about: an earlier plan that never started
+        // must not mark the one on screen as ended.
+        activePlan: s.activePlan
+          ? (s.activePlan.planId === completedPlanId ? { ...s.activePlan, status: event.status } : s.activePlan)
+          : null,
+        // A plan that ended before it started (denied on the Approvals page,
+        // or approved but not started) takes its review card with it.
+        ...(s.pendingPlan?.planId === completedPlanId ? { pendingPlan: null } : {}),
       }));
       setTimeout(() => {
         const state = get();
@@ -491,7 +527,7 @@ export function processStreamEvent(
     }
 
     case 'approval_mode_changed': {
-      set(() => ({ approvalMode: event.mode, isPaused: event.mode === 'per_step' }));
+      set(() => ({ approvalMode: event.mode, isPaused: event.paused ?? event.mode === 'per_step' }));
       return currentAssistantId;
     }
 
@@ -599,7 +635,7 @@ export function processStreamEvent(
         if (targetIndex >= 0) {
           return { topologyPhase: null, messages: s.messages.map((m, i) => (i === targetIndex ? { ...m, ...patch, isStreaming: false } : m)) };
         }
-        const message: AiMessage = { id: crypto.randomUUID(), role: 'assistant', content: '', createdAt: new Date(), ...patch };
+        const message: AiMessage = { id: randomUuid(), role: 'assistant', content: '', createdAt: new Date(), ...patch };
         return { topologyPhase: null, messages: [...s.messages, message] };
       });
       return currentAssistantId;
@@ -698,7 +734,7 @@ function applyAttachState(
     }
   } else if (running) {
     const placeholder: AiMessage = {
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       role: 'assistant',
       content: '',
       isStreaming: true,

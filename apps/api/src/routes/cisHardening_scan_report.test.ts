@@ -174,11 +174,41 @@ describe('CIS hardening routes', () => {
       const body = await res.json();
       expect(body.message).toContain('CIS scan queued');
       expect(body.jobId).toBe('job-123');
+      expect(body.deviceCount).toBe(1);
+      expect(body).not.toHaveProperty('reason');
       expect(scheduleCisScan).toHaveBeenCalledTimes(1);
       // Never `undefined` — that is what let the worker fan out through the partner.
       expect(vi.mocked(scheduleCisScan).mock.calls[0]![1]).toMatchObject({
         deviceIds: [DEVICE_ID],
       });
+    });
+
+    it('says that nothing was queued when no device can be scanned', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeBaseline()]) }),
+          }),
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+        } as any);
+
+      const res = await app.request('/cis/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ baselineId: BASELINE_ID }),
+      });
+
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({
+        message: 'No CIS scan was queued: no device can be scanned with this baseline',
+        reason: 'no_eligible_devices',
+        jobId: null,
+        baselineId: BASELINE_ID,
+        deviceCount: 0,
+      });
+      expect(scheduleCisScan).not.toHaveBeenCalled();
     });
 
     it('returns 404 for nonexistent baseline', async () => {

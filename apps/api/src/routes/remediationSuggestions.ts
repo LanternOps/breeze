@@ -16,11 +16,25 @@ import { requestResearch, researchSourceDeviceId, researchStatusForSource } from
 import { lookupFixes } from '../services/fixMemory/lookup';
 import { loadActiveInstructions } from '../services/fixMemory/instructions';
 import { dispatchBuiltinAction } from '../services/fixMemory/builtinActions';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../services/tenantWorkEligibility';
 import { signatureForSource, sourceRefFor } from '../services/fixMemory/signatureLoader';
 import { resolveOrgPartnerId } from '../services/fixMemory/catalog';
 import { captureException } from '../services/sentry';
 import { createManualStepsOutcome, loadOutcomeSummaries, recordBuiltinOutcome, recordExecutionOutcome, recordOutcomeVote, type OutcomeSummary } from '../services/fixMemory/outcomeRecorder';
 import { currentOwnershipEpochSql } from '../services/deviceOwnershipEpoch';
+import {
+  cancelStaleRemediationElevation,
+  currentRemediationApprovalDigest,
+  observeRemediationScript,
+  remediationApprovalDigest,
+  remediationApprovalError,
+  remediationApprovalMatch,
+  remediationApprovalRecord,
+  remediationParametersChanged,
+  remediationCallerParameters,
+  remediationScriptMaterial,
+  type CancelStaleRemediationElevationInput,
+} from '../services/remediationApprovalBinding';
 
 export const remediationSuggestionRoutes = new Hono();
 
@@ -99,7 +113,9 @@ const updateBodySchema = z.object({
   expectedAction: z.string().min(1).max(10_000).optional(),
   riskTier: z.enum(['low', 'medium', 'high', 'critical']).optional(),
   parameters: z.record(z.string(), z.unknown()).optional(),
-  elevationRequestId: z.string().uuid().nullable().optional(),
+  // The server alone links a suggestion to the elevation it requested
+  // (POST /:id/elevation-request); an update cannot attach or detach one.
+  elevationRequestId: z.never({ message: 'The elevation request is linked by the server; request approval instead' }).optional(),
   toolExecutionId: z.string().uuid().nullable().optional(),
   scriptExecutionId: z.string().uuid().nullable().optional(),
   playbookExecutionId: z.string().uuid().nullable().optional(),
@@ -125,8 +141,8 @@ function remediationFeedbackDedupeKey(input: {
 }
 
 function normalizeSuggestionParameters(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return value as Record<string, unknown>;
+  // One normalisation for the approval digest and for dispatch.
+  return remediationCallerParameters(value);
 }
 
 function singleTargetDeviceId(row: Pick<typeof remediationSuggestions.$inferSelect, 'deviceId' | 'targetDeviceIds'>): string | null {
@@ -169,17 +185,27 @@ function reusableElevationStatus(status: string): boolean {
   return status === 'pending' || status === 'approved' || status === 'auto_approved' || status === 'actuating';
 }
 
+/**
+ * The suggestion's linked elevation, and whether it still covers what would
+ * run. A linked elevation that can no longer be used (denied, expired,
+ * revoked, withdrawn, or past its approval window) does not cover it either:
+ * a new request replaces it. `cancellable` says whether the old one is still
+ * in a state that has to be cancelled when it is replaced.
+ */
 async function loadReusableElevationRequest(options: {
   elevationRequestId: string;
   orgId: string;
   deviceId: string;
-}): Promise<{ id: string; status: string; expiresAt: Date | null } | string> {
+  suggestionId: string;
+  approvalDigest: string;
+}): Promise<{ id: string; status: string; expiresAt: Date | null; coversSuggestion: boolean; cancellable: boolean } | string> {
   const [elevation] = await db
     .select({
       id: elevationRequests.id,
       deviceId: elevationRequests.deviceId,
       status: elevationRequests.status,
       expiresAt: elevationRequests.expiresAt,
+      metadata: elevationRequests.metadata,
     })
     .from(elevationRequests)
     .where(and(
@@ -194,17 +220,16 @@ async function loadReusableElevationRequest(options: {
   if (elevation.deviceId !== options.deviceId) {
     return 'Elevation request must target the suggested device';
   }
-  if (!reusableElevationStatus(elevation.status)) {
-    return 'Elevation request is no longer reusable';
-  }
-  if (elevation.expiresAt && elevation.expiresAt.getTime() < Date.now()) {
-    return 'Elevation request has expired';
-  }
+  const live = reusableElevationStatus(elevation.status);
+  const lapsed = Boolean(elevation.expiresAt && elevation.expiresAt.getTime() < Date.now());
 
   return {
     id: elevation.id,
     status: elevation.status,
     expiresAt: elevation.expiresAt,
+    coversSuggestion: live && !lapsed
+      && remediationApprovalMatch(elevation.metadata, options.suggestionId, options.approvalDigest) === 'matches',
+    cancellable: live,
   };
 }
 
@@ -223,12 +248,33 @@ export async function validateRemediationExecutionApproval(
   existing: typeof remediationSuggestions.$inferSelect,
   deviceId: string,
 ): Promise<string | null> {
+  return (await evaluateRemediationExecutionApproval(existing, deviceId, { digest: 'now' })).error;
+}
+
+/**
+ * The approval gate with extra facts for /execute: `staleLink` is true when
+ * the linked elevation exists but no longer covers the suggestion (it changed
+ * since approval was requested, or the elevation was made for something
+ * else), so the route can retire it and approval can be requested again.
+ *
+ * `digest: 'now'` compares the recorded digest here (built-in actions, the
+ * act-mode resolver). `digest: 'at_dispatch'` checks everything else and
+ * returns the elevation's metadata, so the script path can compare the digest
+ * inside `executeScriptOnDevices` against the very script row and variables
+ * it dispatches (see `scriptApprovalCheck`).
+ */
+async function evaluateRemediationExecutionApproval(
+  existing: typeof remediationSuggestions.$inferSelect,
+  deviceId: string,
+  options: { digest: 'now' | 'at_dispatch' },
+): Promise<{ error: string | null; staleLink: boolean; elevationMetadata: unknown }> {
+  const refuse = (error: string) => ({ error, staleLink: false, elevationMetadata: null });
   if (!requiresExecutionApproval(existing.riskTier)) {
-    return null;
+    return { error: null, staleLink: false, elevationMetadata: null };
   }
 
   if (!existing.elevationRequestId) {
-    return 'High-risk remediation execution requires an approved elevation request';
+    return refuse('High-risk remediation execution requires an approved elevation request');
   }
 
   const [elevation] = await db
@@ -238,6 +284,7 @@ export async function validateRemediationExecutionApproval(
       deviceId: elevationRequests.deviceId,
       status: elevationRequests.status,
       expiresAt: elevationRequests.expiresAt,
+      metadata: elevationRequests.metadata,
     })
     .from(elevationRequests)
     .where(and(
@@ -247,31 +294,97 @@ export async function validateRemediationExecutionApproval(
     .limit(1);
 
   if (!elevation) {
-    return 'Elevation request not found or access denied';
+    return refuse('Elevation request not found or access denied');
   }
 
   if (elevation.deviceId !== deviceId) {
-    return 'Elevation request must target the suggested device';
+    return refuse('Elevation request must target the suggested device');
   }
 
   if (!['approved', 'auto_approved', 'actuating'].includes(elevation.status)) {
-    return 'Elevation request must be approved before execution';
+    return refuse('Elevation request must be approved before execution');
   }
 
   if (elevation.expiresAt && elevation.expiresAt.getTime() < Date.now()) {
-    return 'Elevation request has expired';
+    return refuse('Elevation request has expired');
   }
 
-  return null;
+  if (options.digest === 'at_dispatch') {
+    return { error: null, staleLink: false, elevationMetadata: elevation.metadata };
+  }
+
+  // The approval covers what was recorded when it was requested: this
+  // suggestion, this device, its risk tier, its parameters and its script
+  // (with the variables it reads) or built-in. Any change needs a new approval.
+  // The device belongs to the suggestion's org (checked where it is loaded).
+  const currentDigest = await currentRemediationApprovalDigest(existing, deviceId, existing.orgId);
+  const error = remediationApprovalError(remediationApprovalMatch(elevation.metadata, existing.id, currentDigest));
+  return { error, staleLink: error !== null, elevationMetadata: elevation.metadata };
+}
+
+/**
+ * The script path's approval check, run by `executeScriptOnDevices` on the
+ * script row and variable scope it is about to dispatch: the digest of what
+ * will run must equal the digest the elevation recorded.
+ */
+function scriptApprovalCheck(
+  existing: typeof remediationSuggestions.$inferSelect,
+  deviceId: string,
+  elevationMetadata: unknown,
+): NonNullable<Parameters<typeof executeScriptOnDevices>[0]['beforeDispatch']> {
+  return ({ script, variableScope, devices: admitted, builtinNames }) => {
+    const device = admitted.find((candidate) => candidate.id === deviceId);
+    if (!device || script.id !== existing.scriptId) {
+      return remediationApprovalError('changed');
+    }
+    // The same device row, names and parameters dispatch resolves the values from.
+    const material = remediationScriptMaterial(script, variableScope, {
+      device,
+      names: builtinNames.get(deviceId) ?? {},
+      callerParameters: normalizeSuggestionParameters(existing.parameters),
+    });
+    const digest = remediationApprovalDigest(existing, deviceId, material);
+    return remediationApprovalError(remediationApprovalMatch(elevationMetadata, existing.id, digest));
+  };
+}
+
+/**
+ * Drops a suggestion's link to an elevation that no longer covers it and
+ * cancels that elevation, so it can neither be approved nor used later and
+ * approval can be requested again.
+ */
+async function retireStaleElevation(
+  existing: typeof remediationSuggestions.$inferSelect,
+  reason: CancelStaleRemediationElevationInput['reason'],
+  actorUserId: string,
+): Promise<void> {
+  if (!existing.elevationRequestId) return;
+  await db
+    .update(remediationSuggestions)
+    .set({ elevationRequestId: null, updatedAt: new Date() })
+    .where(and(
+      eq(remediationSuggestions.id, existing.id),
+      eq(remediationSuggestions.elevationRequestId, existing.elevationRequestId),
+    ));
+  await cancelStaleRemediationElevation({
+    elevationRequestId: existing.elevationRequestId,
+    orgId: existing.orgId,
+    suggestionId: existing.id,
+    reason,
+    actorUserId,
+  });
 }
 
 async function loadTargetDeviceForSuggestion(
   existing: typeof remediationSuggestions.$inferSelect,
   deviceId: string,
   perms: UserPermissions | undefined,
-): Promise<{ id: string; orgId: string; siteId: string } | string> {
+): Promise<{ id: string; orgId: string; siteId: string; hostname: string | null; customFields: unknown } | string> {
   const [device] = await db
-    .select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId })
+    .select({
+      id: devices.id, orgId: devices.orgId, siteId: devices.siteId, hostname: devices.hostname,
+      customFields: devices.customFields,
+    })
     .from(devices)
     .where(and(
       eq(devices.id, deviceId),
@@ -287,6 +400,14 @@ async function loadTargetDeviceForSuggestion(
   }
 
   return device;
+}
+
+/** Runs the second-factor check on this request; returns its refusal, or null when it passed. */
+async function refuseWithoutSecondFactor(c: Context): Promise<Response | null> {
+  let passed = false;
+  const refusal = await requireMfa()(c, async () => { passed = true; });
+  if (passed) return null;
+  return refusal instanceof Response ? refusal : c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
 }
 
 function validateSuggestionLifecycleUpdate(input: UpdateRemediationSuggestionInput): string | null {
@@ -939,15 +1060,46 @@ remediationSuggestionRoutes.post(
       return c.json({ error: device }, 403);
     }
 
-    if (existing.elevationRequestId) {
-      const elevation = await loadReusableElevationRequest({
+    // What the approver approves: this suggestion as it is now on this device.
+    // The digest and the record the approver is shown come from one observation.
+    const observation = existing.targetType === 'script'
+      ? await observeRemediationScript(existing.scriptId, device, normalizeSuggestionParameters(existing.parameters))
+      : null;
+    const material = observation
+      ? remediationScriptMaterial(observation.script, observation.scope, observation.context)
+      : null;
+    // Every value the script would receive is recorded and shown. A value
+    // that cannot be resolved now could only appear later, unapproved.
+    if (material && !material.parameterValues.ok) {
+      return c.json({
+        error: `The script's parameters cannot be resolved for this device: ${material.parameterValues.error}`,
+      }, 400);
+    }
+    const approvalDigest = remediationApprovalDigest(existing, deviceId, material);
+    const approvalRecord = remediationApprovalRecord(
+      existing,
+      { deviceId, deviceHostname: device.hostname ?? null },
+      observation?.script ?? null,
+      material,
+    );
+
+    const reusable = existing.elevationRequestId
+      ? await loadReusableElevationRequest({
         elevationRequestId: existing.elevationRequestId,
         orgId: existing.orgId,
         deviceId,
-      });
-      if (typeof elevation === 'string') {
-        return c.json({ error: elevation }, 409);
-      }
+        suggestionId: existing.id,
+        approvalDigest,
+      })
+      : null;
+    if (typeof reusable === 'string') {
+      return c.json({ error: reusable }, 409);
+    }
+    // A linked elevation that no longer covers the suggestion (edited since it
+    // was requested, or no longer usable) is not reused: a new request is made
+    // below and the old one, if still live, is cancelled.
+    if (reusable && reusable.coversSuggestion) {
+      const elevation = reusable;
       return c.json({
         data: serializeSuggestion(existing),
         elevationRequest: {
@@ -983,6 +1135,9 @@ remediationSuggestionRoutes.post(
           scriptId: existing.scriptId,
           builtinAction: existing.builtinAction,
           riskTier: existing.riskTier,
+          parameters: existing.parameters ?? {},
+          remediationApprovalDigest: approvalDigest,
+          approvalRecord,
         },
       })
       .returning({
@@ -1023,6 +1178,18 @@ remediationSuggestionRoutes.post(
 
     if (!updated) {
       return c.json({ error: 'Failed to link elevation request' }, 500);
+    }
+
+    // The elevation this one replaces no longer covers the suggestion: cancel
+    // it so it cannot be approved, or used, later.
+    if (reusable && !reusable.coversSuggestion && reusable.cancellable) {
+      await cancelStaleRemediationElevation({
+        elevationRequestId: reusable.id,
+        orgId: existing.orgId,
+        suggestionId: existing.id,
+        reason: 'superseded',
+        actorUserId: auth.user.id,
+      });
     }
 
     writeRouteAudit(c, {
@@ -1094,6 +1261,7 @@ async function runBuiltinExecution(
   }
   if (!dispatched.ok) {
     await releaseBuiltinClaim(auth, existing, claimed);
+    if (isTenantInactiveRefusal(dispatched)) return tenantInactiveRefusalResponse(c);
     return c.json({ error: dispatched.error }, dispatched.status);
   }
 
@@ -1311,9 +1479,10 @@ remediationSuggestionRoutes.post(
         if (!RESEARCH_BUILTIN_PARAM_SCHEMAS[existing.builtinAction].safeParse(existing.parameters ?? {}).success) {
           return { ok: false as const, error: 'The built-in action parameters are not valid', code: 'invalid_builtin_parameters' as const, status: 400 as const };
         }
-        const builtinApprovalError = await validateRemediationExecutionApproval(existing, builtinDeviceId);
-        if (builtinApprovalError) {
-          return { ok: false as const, error: builtinApprovalError, status: 403 as const };
+        const builtinApproval = await evaluateRemediationExecutionApproval(existing, builtinDeviceId, { digest: 'now' });
+        if (builtinApproval.error) {
+          if (builtinApproval.staleLink) await retireStaleElevation(existing, 'no_longer_matches', auth.user.id);
+          return { ok: false as const, error: builtinApproval.error, status: 403 as const };
         }
         const [device] = await db
           .select({
@@ -1355,10 +1524,16 @@ remediationSuggestionRoutes.post(
         return { ok: false as const, error: 'Remediation script execution requires exactly one target device', status: 400 as const };
       }
 
-      const approvalError = await validateRemediationExecutionApproval(existing, deviceId);
-      if (approvalError) {
-        return { ok: false as const, error: approvalError, status: 403 as const };
+      // The digest is compared at dispatch, on the script row and variables
+      // that actually run (scriptApprovalCheck); everything else is checked here.
+      const approval = await evaluateRemediationExecutionApproval(existing, deviceId, { digest: 'at_dispatch' });
+      if (approval.error) {
+        if (approval.staleLink) await retireStaleElevation(existing, 'no_longer_matches', auth.user.id);
+        return { ok: false as const, error: approval.error, status: 403 as const };
       }
+      const beforeDispatch = requiresExecutionApproval(existing.riskTier)
+        ? scriptApprovalCheck(existing, deviceId, approval.elevationMetadata)
+        : undefined;
       // Atomic CLAIM before dispatch (#7276, script half). A script suggestion
       // cannot flip to `executed` without an execution link (terminal link
       // CHECK), so the claim reserves the row by stamping executed_by/at while
@@ -1384,7 +1559,7 @@ remediationSuggestionRoutes.post(
       if (!claimed) {
         return { ok: false as const, error: 'This suggestion is already being executed', code: 'already_dispatching' as const, status: 409 as const };
       }
-      return { ok: true as const, kind: 'script' as const, existing, scriptId: existing.scriptId, deviceId, claimedAt };
+      return { ok: true as const, kind: 'script' as const, existing, scriptId: existing.scriptId, deviceId, claimedAt, beforeDispatch };
     });
     if (!gate.ok) {
       return c.json({ error: gate.error, ...('code' in gate ? { code: gate.code } : {}) }, gate.status);
@@ -1392,7 +1567,7 @@ remediationSuggestionRoutes.post(
     if (gate.kind === 'builtin') {
       return runBuiltinExecution(c, auth, gate);
     }
-    const { existing, scriptId, deviceId, claimedAt } = gate;
+    const { existing, scriptId, deviceId, claimedAt, beforeDispatch } = gate;
 
     // A throw is ambiguous (the command may have left), so the claim is KEPT —
     // fail safe against a double send; the TTL frees it if nothing was sent.
@@ -1404,11 +1579,20 @@ remediationSuggestionRoutes.post(
       auth,
       permissions: perms,
       runInDbContext: (fn) => withAuthDbAccessContext(auth, fn),
+      ...(beforeDispatch ? { beforeDispatch } : {}),
     });
 
     if (!execution.ok) {
       await releaseScriptClaim(auth, existing, claimedAt);
-      return c.json({ error: execution.error }, execution.status);
+      if ('code' in execution && execution.code === 'refused_before_dispatch') {
+        // What would run is no longer what was approved: retire the elevation.
+        await withAuthDbAccessContext(auth, () => retireStaleElevation(existing, 'no_longer_matches', auth.user.id));
+        return c.json({ error: execution.error }, 403);
+      }
+      return c.json(
+        { error: execution.error, ...('code' in execution ? { code: execution.code } : {}) },
+        execution.status,
+      );
     }
 
     const admission = execution.admission.targets.find(
@@ -1672,6 +1856,23 @@ remediationSuggestionRoutes.patch(
       return c.json({ error: 'This built-in action was already run', code: 'already_executed' }, 409);
     }
 
+    // New parameters, or a higher risk tier (which needs a higher approval
+    // level), are not covered by the elevation requested before: drop the link
+    // and cancel that elevation, so approval is asked again.
+    const parametersChanged = input.parameters !== undefined
+      && remediationParametersChanged(existing.parameters, input.parameters);
+    const riskTier = resolvePatchedRiskTier(existing.riskTier, input.riskTier);
+    const approvalChanged = parametersChanged || riskTier !== existing.riskTier;
+    // Such an edit cancels the linked elevation, possibly approved for another
+    // technician: it needs what requesting approval needs (scripts:execute,
+    // the second factor, and devices:execute for a built-in action).
+    if (approvalChanged && existing.elevationRequestId) {
+      if (isBuiltin && (!perms || !hasPermission(perms, PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action))) {
+        return c.json({ error: 'This edit cancels the approval of a built-in action, which requires permission to execute on devices' }, 403);
+      }
+      const mfaRefusal = await refuseWithoutSecondFactor(c);
+      if (mfaRefusal) return mfaRefusal;
+    }
     const now = new Date();
     const [updated] = await db
       .update(remediationSuggestions)
@@ -1680,9 +1881,9 @@ remediationSuggestionRoutes.patch(
         title: input.title ?? existing.title,
         rationale: input.rationale ?? existing.rationale,
         expectedAction: input.expectedAction ?? existing.expectedAction,
-        riskTier: resolvePatchedRiskTier(existing.riskTier, input.riskTier),
+        riskTier,
         parameters: input.parameters ?? existing.parameters,
-        elevationRequestId: input.elevationRequestId === undefined ? existing.elevationRequestId : input.elevationRequestId,
+        elevationRequestId: approvalChanged ? null : existing.elevationRequestId,
         toolExecutionId: input.toolExecutionId === undefined ? existing.toolExecutionId : input.toolExecutionId,
         scriptExecutionId: input.scriptExecutionId === undefined ? existing.scriptExecutionId : input.scriptExecutionId,
         playbookExecutionId: input.playbookExecutionId === undefined ? existing.playbookExecutionId : input.playbookExecutionId,
@@ -1705,6 +1906,16 @@ remediationSuggestionRoutes.patch(
     if (!updated) {
       if (isBuiltin) return c.json({ error: 'This built-in action was already run', code: 'already_executed' }, 409);
       return c.json({ error: 'Failed to update suggestion' }, 500);
+    }
+
+    if (approvalChanged && existing.elevationRequestId) {
+      await cancelStaleRemediationElevation({
+        elevationRequestId: existing.elevationRequestId,
+        orgId: existing.orgId,
+        suggestionId: existing.id,
+        reason: 'suggestion_changed',
+        actorUserId: auth.user.id,
+      });
     }
 
     await emitRemediationSuggestionFeedback({

@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { mcpDomainsInputSchema, normalizeMcpDomainsInput } from '@breeze/shared';
-import { and, eq, sql, desc, inArray } from 'drizzle-orm';
+import { mcpDomainsInputSchema, mcpToolListModeInputSchema, normalizeMcpDomainsInput, type McpToolListMode } from '@breeze/shared';
+import { and, eq, gte, ilike, isNull, lt, or, sql, desc, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { apiKeys, users } from '../db/schema';
+import { apiKeys, organizations, users } from '../db/schema';
+import { escapeLike } from '../utils/sql';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { createHash, randomBytes } from 'crypto';
 import { createAuditLogAsync } from '../services/auditService';
@@ -14,6 +15,7 @@ import {
   requiredPermissionsForApiKeyScopes,
   validateApiKeyScopeDelegation,
 } from '../services/apiKeyScopes';
+import { effectiveMcpToolListMode, mcpToolListDefault } from '../services/mcpToolListMode';
 import { revokeApiKey } from '../services/apiKeyRevocation';
 import { authorizeHumanApiKeyCreator } from '../services/apiKeyAuthorization';
 import { getActiveOrgTenant } from '../services/tenantStatus';
@@ -21,6 +23,7 @@ import {
   DELEGATION_CEILING_DENIED_MESSAGE,
   checkDelegationCeiling,
 } from '../services/delegationCeiling';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 
 export const apiKeyRoutes = new Hono();
 
@@ -143,12 +146,13 @@ async function enforceApiKeyDelegationCeiling(
   let credentialSiteIds: string[] | undefined;
 
   if (!isServicePrincipalKey) {
-    // Resolve the KEY ORG's owning partner, never the caller's. Org-session
-    // JWTs deliberately carry partnerId = null (middleware/auth.ts), and a
-    // Partner Admin creator has no `organization_users` row — so passing
-    // `auth.partnerId` leaves the partner axis unresolved for every org-scoped
-    // caller, and `getUserPermissions` reports a perfectly healthy
-    // partner-admin key as `no_membership`. That misclassification is what
+    // Resolve the KEY ORG's owning partner, never the caller's: the key's org
+    // decides which partner membership applies. A Partner Admin creator has no
+    // `organization_users` row, so without that partner axis
+    // `getUserPermissions` reports a perfectly healthy partner-admin key as
+    // `no_membership`. (Organization sessions do carry their partner since
+    // #12246, services/userSession.ts, but the caller's axis is still not the
+    // key's.) That misclassification is what
     // hands the revocation carve-out below a LIVE org-wide credential. The
     // request path resolves the same way (middleware/apiKeyAuth.ts →
     // getActiveOrgTenant().partnerId), so this is the axis the key actually
@@ -257,6 +261,29 @@ function isMcpDomainsWidening(prev: string[] | null, next: string[] | null): boo
   return next.some((d) => !prev.includes(d));
 }
 
+/**
+ * #12429: the stored mode plus what it resolves to today. `full` can be pinned
+ * on the key or inherited, so the source travels with the mode.
+ */
+function withEffectiveToolListMode<T extends { mcpToolListMode?: McpToolListMode | null }>(key: T) {
+  const stored = key.mcpToolListMode ?? null;
+  return { ...key, mcpToolListMode: stored, mcpToolListModeEffective: effectiveMcpToolListMode(stored) };
+}
+
+/**
+ * The status an answer names. The stored one turns to 'expired' only when
+ * somebody tries the key; until then the expiry date decides, as it does when
+ * the key is used (middleware/apiKeyAuth.ts) and in the list's status filter.
+ */
+function shownKeyStatus<S extends string>(key: { status: S; expiresAt: Date | null }, now: Date): S | 'expired' {
+  return key.status === 'active' && key.expiresAt && new Date(key.expiresAt) < now ? 'expired' : key.status;
+}
+
+/** A key as every read and change answers it. */
+function presentApiKey<T extends { status: string; expiresAt: Date | null; mcpToolListMode?: McpToolListMode | null }>(key: T, now = new Date()) {
+  return { ...withEffectiveToolListMode(key), status: shownKeyStatus(key, now) };
+}
+
 // ============================================
 // Validation Schemas
 // ============================================
@@ -265,7 +292,9 @@ const listApiKeysSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   orgId: z.string().guid().optional(),
-  status: z.enum(['active', 'revoked', 'expired']).optional()
+  status: z.enum(['active', 'revoked', 'expired']).optional(),
+  // Part of the name or of the key's visible prefix, over every page.
+  search: z.string().trim().max(255).optional()
 });
 
 const createApiKeySchema = z.object({
@@ -280,14 +309,16 @@ const createApiKeySchema = z.object({
     .nullable()
     .optional(),
   rateLimit: z.number().int().min(1).max(100000).nullable().optional().transform(v => v ?? 1000),
-  mcpDomains: mcpDomainsInputSchema.optional()
+  mcpDomains: mcpDomainsInputSchema.optional(),
+  mcpToolListMode: mcpToolListModeInputSchema.optional()
 });
 
 const updateApiKeySchema = z.object({
   name: z.string().min(1).max(255).optional(),
   scopes: z.array(z.string()).optional(),
   rateLimit: z.number().int().min(1).max(100000).optional(),
-  mcpDomains: mcpDomainsInputSchema.optional()
+  mcpDomains: mcpDomainsInputSchema.optional(),
+  mcpToolListMode: mcpToolListModeInputSchema.optional()
 });
 
 // ============================================
@@ -311,7 +342,7 @@ apiKeyRoutes.get(
     const { page, limit, offset } = getPagination(query);
 
     // Build conditions array
-    const conditions: ReturnType<typeof eq>[] = [];
+    const conditions: SQL[] = [];
 
     // Filter by org access based on scope
     if (auth.scope === 'organization') {
@@ -331,10 +362,11 @@ apiKeyRoutes.get(
         if (orgIds.length === 0) {
           return c.json({
             data: [],
-            pagination: { page, limit, total: 0 }
+            pagination: { page, limit, total: 0 },
+            mcpToolListDefault: mcpToolListDefault()
           });
         }
-        conditions.push(inArray(apiKeys.orgId, orgIds) as ReturnType<typeof eq>);
+        conditions.push(inArray(apiKeys.orgId, orgIds));
       }
     } else if (auth.scope === 'system') {
       if (query.orgId) {
@@ -343,8 +375,22 @@ apiKeyRoutes.get(
     }
 
     // Filter by status
+    // The same rule as `shownKeyStatus`, over every page.
+    const now = new Date();
     if (query.status) {
-      conditions.push(eq(apiKeys.status, query.status));
+      const past = and(eq(apiKeys.status, 'active'), lt(apiKeys.expiresAt, now));
+      const matches = query.status === 'expired'
+        ? or(eq(apiKeys.status, 'expired'), past)
+        : query.status === 'active'
+          ? and(eq(apiKeys.status, 'active'), or(isNull(apiKeys.expiresAt), gte(apiKeys.expiresAt, now)))
+          : eq(apiKeys.status, query.status);
+      if (matches) conditions.push(matches);
+    }
+
+    if (query.search) {
+      const pattern = `%${escapeLike(query.search)}%`;
+      const matches = or(ilike(apiKeys.name, pattern), ilike(apiKeys.keyPrefix, pattern));
+      if (matches) conditions.push(matches);
     }
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
@@ -361,6 +407,7 @@ apiKeyRoutes.get(
       .select({
         id: apiKeys.id,
         orgId: apiKeys.orgId,
+        orgName: organizations.name,
         name: apiKeys.name,
         keyPrefix: apiKeys.keyPrefix,
         scopes: apiKeys.scopes,
@@ -373,17 +420,22 @@ apiKeyRoutes.get(
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
         source: apiKeys.source,
-        mcpDomains: apiKeys.mcpDomains
+        mcpDomains: apiKeys.mcpDomains,
+        mcpToolListMode: apiKeys.mcpToolListMode
       })
       .from(apiKeys)
+      .leftJoin(organizations, eq(apiKeys.orgId, organizations.id))
       .where(whereCondition)
       .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
       .limit(limit)
       .offset(offset);
 
     return c.json({
-      data: keyList,
+      data: keyList.map((key) => presentApiKey(key, now)),
       pagination: { page, limit, total },
+      // What a key with no mode of its own is shown (#12429); the create form
+      // needs it before any key exists.
+      mcpToolListDefault: mcpToolListDefault(),
       isAdmin: auth.scope === 'system' || auth.scope === 'partner'
     });
   }
@@ -418,6 +470,10 @@ apiKeyRoutes.post(
       }
     }
     // System scope can create keys for any org
+
+    // An org key is standing access to the org; a Breeze-managed org takes none.
+    const managedRefusal = await managedOrgRefusal(orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
 
     const scopeValidation = validateRequestedScopes(c, data.scopes);
     if ('response' in scopeValidation) {
@@ -479,6 +535,7 @@ apiKeyRoutes.post(
         expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
         rateLimit: data.rateLimit,
         mcpDomains: normalizeMcpDomainsInput(data.mcpDomains ?? null),
+        mcpToolListMode: data.mcpToolListMode ?? null,
         createdBy: auth.user.id,
         status: 'active',
         creatorAuthEpoch,
@@ -500,7 +557,8 @@ apiKeyRoutes.post(
         scopes: apiKey.scopes,
         rateLimit: apiKey.rateLimit,
         expiresAt: apiKey.expiresAt,
-        mcpDomains: apiKey.mcpDomains ?? null
+        mcpDomains: apiKey.mcpDomains ?? null,
+        mcpToolListMode: apiKey.mcpToolListMode ?? null
       }
     });
 
@@ -515,6 +573,8 @@ apiKeyRoutes.post(
       expiresAt: apiKey.expiresAt,
       rateLimit: apiKey.rateLimit,
       mcpDomains: apiKey.mcpDomains ?? null,
+      mcpToolListMode: apiKey.mcpToolListMode ?? null,
+      mcpToolListModeEffective: effectiveMcpToolListMode(apiKey.mcpToolListMode ?? null),
       createdBy: apiKey.createdBy,
       createdAt: apiKey.createdAt,
       status: apiKey.status,
@@ -550,7 +610,8 @@ apiKeyRoutes.get(
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
         source: apiKeys.source,
-        mcpDomains: apiKeys.mcpDomains
+        mcpDomains: apiKeys.mcpDomains,
+        mcpToolListMode: apiKeys.mcpToolListMode
       })
       .from(apiKeys)
       .where(eq(apiKeys.id, keyId))
@@ -566,7 +627,7 @@ apiKeyRoutes.get(
       return c.json({ error: 'Access denied' }, 403);
     }
 
-    return c.json(apiKey);
+    return c.json({ ...presentApiKey(apiKey), mcpToolListDefault: mcpToolListDefault() });
   }
 );
 
@@ -603,6 +664,11 @@ apiKeyRoutes.patch(
     if (!hasAccess) {
       return c.json({ error: 'Access denied' }, 403);
     }
+
+    // Widening or renaming a key keeps standing access alive; revoking it
+    // (DELETE) stays allowed on a Breeze-managed org.
+    const managedRefusal = await managedOrgRefusal(existingKey.orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
 
     // Cannot update revoked or expired keys
     if (existingKey.status !== 'active') {
@@ -642,6 +708,9 @@ apiKeyRoutes.patch(
       }
       updates.mcpDomains = nextMcpDomains;
     }
+    // #12429: presentation only — it never changes what the key may call, so it
+    // needs nothing beyond this route's own gates.
+    if (data.mcpToolListMode !== undefined) updates.mcpToolListMode = data.mcpToolListMode;
 
     const [updated] = await db
       .update(apiKeys)
@@ -661,7 +730,8 @@ apiKeyRoutes.patch(
         createdAt: apiKeys.createdAt,
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
-        mcpDomains: apiKeys.mcpDomains
+        mcpDomains: apiKeys.mcpDomains,
+        mcpToolListMode: apiKeys.mcpToolListMode
       });
 
     if (updated) {
@@ -677,12 +747,15 @@ apiKeyRoutes.patch(
           // Only when the caller touched the field; mirrors changedFields.
           ...(data.mcpDomains !== undefined
             ? { mcpDomains: { previous: previousMcpDomains, next: nextMcpDomains } }
+            : {}),
+          ...(data.mcpToolListMode !== undefined
+            ? { mcpToolListMode: { previous: existingKey.mcpToolListMode ?? null, next: data.mcpToolListMode } }
             : {})
         }
       });
     }
 
-    return c.json(updated);
+    return c.json(updated && presentApiKey(updated));
   }
 );
 
@@ -768,6 +841,10 @@ apiKeyRoutes.post(
       return c.json({ error: 'Access denied' }, 403);
     }
 
+    // A rotated key is a fresh secret into the org.
+    const managedRefusal = await managedOrgRefusal(existingKey.orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
+
     // Cannot rotate non-active keys
     if (existingKey.status !== 'active') {
       return c.json({ error: `Cannot rotate ${existingKey.status} API key` }, 400);
@@ -850,7 +927,8 @@ apiKeyRoutes.post(
         createdAt: apiKeys.createdAt,
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
-        mcpDomains: apiKeys.mcpDomains
+        mcpDomains: apiKeys.mcpDomains,
+        mcpToolListMode: apiKeys.mcpToolListMode
       });
 
     if (rotated) {
@@ -863,14 +941,15 @@ apiKeyRoutes.post(
           keyPrefix: rotated.keyPrefix,
           previousKeyPrefix: existingKey.keyPrefix,
           resetUsageCount: true,
-          mcpDomains: rotated.mcpDomains ?? null
+          mcpDomains: rotated.mcpDomains ?? null,
+          mcpToolListMode: rotated.mcpToolListMode ?? null
         }
       });
     }
 
     // Return the new full key ONCE
     return c.json({
-      ...rotated,
+      ...(rotated && presentApiKey(rotated)),
       key: fullKey, // New full key returned only on rotation
       warning: 'Store this new API key securely. The old key has been invalidated and this new key will not be shown again.'
     });

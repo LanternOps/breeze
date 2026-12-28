@@ -420,6 +420,12 @@ describe('agent hardware inventory — memory modules (#5351)', () => {
   });
 });
 
+// Only the reinstall search: the same report may also defer a dynamic group
+// re-evaluation (#13916), which inventoryHardwareGroupReevaluation.test.ts covers.
+function reinstallDeferrals() {
+  return vi.mocked(runAfterDbContextCommit).mock.calls.filter(([label]) => label === 'reinstall-candidates');
+}
+
 describe('agent hardware inventory — reinstall hints (#8318 §7.3)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -437,10 +443,9 @@ describe('agent hardware inventory — reinstall hints (#8318 §7.3)', () => {
     expect(res.status).toBe(200);
     const [, , hardware] = vi.mocked(writeHardwareReport).mock.calls[0]!;
     expect(hardware).toMatchObject({ systemUuid: '4c4c4544-0042-3510-8051-b4c04f4d3132' });
-    expect(runAfterDbContextCommit).toHaveBeenCalledTimes(1);
+    expect(reinstallDeferrals()).toHaveLength(1);
     expect(detectReinstallCandidates).not.toHaveBeenCalled();
-    const [label, work] = vi.mocked(runAfterDbContextCommit).mock.calls[0]!;
-    expect(label).toBe('reinstall-candidates');
+    const [, work] = reinstallDeferrals()[0]!;
     await (work as () => Promise<unknown>)();
     expect(detectReinstallCandidates).toHaveBeenCalledWith({ sourceDeviceId: 'device-1', trigger: 'hardware_report' });
   });
@@ -453,7 +458,7 @@ describe('agent hardware inventory — reinstall hints (#8318 §7.3)', () => {
     const res = await postHardware(makeApp(), { cpuModel: 'x', systemUuid: 'garbage' });
 
     expect(res.status).toBe(200);
-    expect(runAfterDbContextCommit).not.toHaveBeenCalled();
+    expect(reinstallDeferrals()).toEqual([]);
   });
 
   it('runs no search on a source already flagged with hardware evidence', async () => {
@@ -464,7 +469,7 @@ describe('agent hardware inventory — reinstall hints (#8318 §7.3)', () => {
     const res = await postHardware(makeApp(), DELL);
 
     expect(res.status).toBe(200);
-    expect(runAfterDbContextCommit).not.toHaveBeenCalled();
+    expect(reinstallDeferrals()).toEqual([]);
   });
 
   it('runs no search for a device enrolled long ago (no retroactive fleet sweep)', async () => {
@@ -475,6 +480,6 @@ describe('agent hardware inventory — reinstall hints (#8318 §7.3)', () => {
     const res = await postHardware(makeApp(), { ...DELL, systemUuid: '4c4c4544-0042-3510-8051-b4c04f4d3132' });
 
     expect(res.status).toBe(200);
-    expect(runAfterDbContextCommit).not.toHaveBeenCalled();
+    expect(reinstallDeferrals()).toEqual([]);
   });
 });

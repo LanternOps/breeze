@@ -144,7 +144,7 @@ func classifyUploadFailure(err error, sourcePath string) (uploadRetryPolicy, str
 	// Only a failure attributable to the SOURCE file can be classified, so the
 	// chain must contain an *fs.PathError naming it. Every provider opens the
 	// source with os.Open(localPath) and wraps the result with %w
-	// (providers/{s3,azure,gcs,b2}.go, providers/local.go), so a real
+	// (providers/s3.go, providers/local.go), so a real
 	// source-read failure always carries one.
 	//
 	// This guard is load-bearing, not defensive: LocalProvider also creates the

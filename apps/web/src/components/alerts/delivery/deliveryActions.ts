@@ -62,6 +62,19 @@ export async function runChannelDelete(
   });
 }
 
+export type ChannelRoutingImpact = { emptied: AffectedRoutingRule[]; reduced: AffectedRoutingRule[] };
+type AffectedRoutingRule = { id: string; name: string; isDefault: boolean };
+
+/** The routing rules deleting this channel will change; null when the check fails (the dialog then says the rules could not be checked). */
+export async function fetchChannelRoutingImpact(channelId: string): Promise<ChannelRoutingImpact | null> {
+  try {
+    const res = await fetchWithAuth(`/alerts/channels/${channelId}/routing-impact`);
+    return res.ok ? ((await res.json()) as { data: ChannelRoutingImpact }).data : null;
+  } catch {
+    return null;
+  }
+}
+
 // Exported for unit-testing without mounting the full component.
 export async function runRoutingRuleSave(
   rule: Omit<EditableRoutingRule, 'id' | 'isDefault' | 'orgId' | 'partnerId' | 'inherited'> & { id?: string; ownerScope?: 'organization' | 'partner' },
@@ -111,7 +124,9 @@ export const isPartnerRail = (row: RoutingRule | EscalationPolicy): boolean => r
 export type EditableEscalationPolicy = { inherited?: false; id: string; orgId: string | null; partnerId: string | null; name: string; steps: Array<{ delayMinutes: number; channelIds: string[]; userIds?: string[]; renotify?: { everyMinutes: number; maxTimes: number } }> };
 export type InheritedEscalationPolicy = { id: string; name: string; stepCount: number; inherited: true };
 export type EscalationPolicy = EditableEscalationPolicy | InheritedEscalationPolicy;
-export const isEditableEscalationPolicy = (row: EscalationPolicy): row is EditableEscalationPolicy => row.inherited !== true;
+/** A policy of the whole partner is edited in the view of all organizations only. */
+export const canEditEscalationPolicy = (row: EscalationPolicy, view: { currentOrgId: string | null; isPartnerScope: boolean }): row is EditableEscalationPolicy =>
+  row.inherited !== true && (row.orgId !== null || (view.isPartnerScope && view.currentOrgId === null));
 
 export async function runDefaultRowSave(
   data: { ownerScope?: 'organization' | 'partner'; channelIds: string[]; escalationPolicyId: string | null },

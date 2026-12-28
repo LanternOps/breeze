@@ -33,6 +33,8 @@ import { PageHeader } from '../shared/PageHeader';
 import ImpactWeightsDrawer from './ImpactWeightsDrawer';
 import ImpactEstimateBand, { estTimeSavedLabel, weightLabel } from './ImpactEstimateBand';
 import ImpactMeasuredBand from './ImpactMeasuredBand';
+import ImpactHelpdeskBand from './ImpactHelpdeskBand';
+import WispTrustSection from './WispTrustSection';
 
 import {
   AI_AGENT_IMPACT_BY_ORG_LIMIT,
@@ -658,7 +660,6 @@ export default function ImpactPage() {
       </div>
 
       {!loading && !error && dto && (
-        <>
           <ImpactEstimateBand
             dto={dto}
             chartRows={chartRows}
@@ -666,10 +667,22 @@ export default function ImpactPage() {
             hasChartOutcome={hasChartOutcome}
             weights={weights}
           />
+      )}
 
+      {/* These read for themselves, so they stay when the main report fails. */}
+      {!loading && (error || dto) && (
+        <>
           {/* W04 (#5761) — the MEASURED band fetches its own data, so a slow
               measured query never blocks the estimate band above it. */}
           <ImpactMeasuredBand window={windowDays} />
+
+          {/* AI-run helpdesk loop W01 (#12384): how AI reply drafts ended and
+              the approvals ticket runs raised. Fetches its own data. */}
+          <ImpactHelpdeskBand window={windowDays} />
+
+          {/* Wisp autonomy ladder W02 (#12956): what Wisp proposed in the chosen
+              organization and what became of it. Fetches its own data. */}
+          <WispTrustSection window={windowDays} />
         </>
       )}
     </div>

@@ -1,0 +1,16 @@
+-- Per-partner switch for holding-area triage by technicians limited to
+-- selected orgs (#8318 spec §9, wave H). With it off, the holding area stays
+-- a full-partner-admin surface (today's rule, #7397). With it on, a partner
+-- user with org_access 'selected' may list the partner's parked devices and
+-- assign or reattach them into an org they reach. Expiry, deploy keys and
+-- both switches stay with full partner admins.
+--
+-- Default OFF, so an upgrade never widens who sees the park. A dedicated
+-- column, not a partners.settings sub-key, as the deploy-key switch
+-- (2026-11-08-190500-partner-deploy-key-switch.sql): settings cards replace
+-- sub-objects wholesale, and a column keeps the gate equal to its read-back.
+--
+-- Idempotent (ADD COLUMN IF NOT EXISTS); writes no rows; no inner
+-- transaction block (autoMigrate wraps each file). partners has no org_id, so
+-- none of the org-scoped cascade or export registries apply.
+ALTER TABLE partners ADD COLUMN IF NOT EXISTS holding_area_technician_access boolean NOT NULL DEFAULT false;

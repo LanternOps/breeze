@@ -13,18 +13,18 @@
  * Wisp's (a ticket, quote or alert title) never reaches the body.
  */
 import { and, eq, gt, inArray, or, sql } from 'drizzle-orm';
-import { CONCERN_SEVERITIES, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
-import type { BriefSection, Concern, ConcernSeverity, ConcernSubjectKind, WispEntityKind } from '@breeze/shared';
+import { CONCERN_SEVERITIES, WISP_UNATTENDED_AUTHORIZED, foldedUnderRollup, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
+import type { BriefSection, Concern, ConcernSeverity } from '@breeze/shared';
 import { wispEnabled } from '../../config/env';
 import { db } from '../../db';
+import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { wispGrants } from '../../db/schema/wisp';
 import { captureException } from '../sentry';
 import { listActivity } from './activity';
 import { spendSummary } from './budget';
-import { isConcernRollup } from './concernRollup';
+import { byUrgency, concernLine, concernSubjectNames, joinForLockScreen } from './concernLine';
 import { listConcernsForCeiling } from './concerns';
-import { createEntityResolver, isResolveFailure } from './entityRefs';
 import { GrantInactiveError, inSystemContext, resolveGrantCeiling, type GrantCeiling } from './grantAuthority';
 import type { SYSTEM_PAUSE_REASONS } from './grants';
 import { notifyUser } from './notifyUser';
@@ -48,17 +48,7 @@ const PAUSE_REASON_COPY: Record<SystemPauseReason, string> = {
 };
 const SYSTEM_PAUSE_REASON_VALUES = Object.keys(PAUSE_REASON_COPY) as SystemPauseReason[];
 
-/** One body item's problem text, in code points with the ellipsis (#11428; was 40). */
-const BODY_ITEM_MAX = 90;
-/** The subject name that may lead a body item. */
-const BODY_LABEL_MAX = 40;
 const BODY_ITEMS = 3;
-/**
- * The whole body: `buildWispNudgePush` clips a push body at 120 code points
- * (W06: a lock-screen body is ≤ 120), so the body is built to fit it rather
- * than be cut mid-word there.
- */
-const BODY_MAX = 120;
 const SECTION_LINES_MAX = 10;
 const ACTIVITY_LIMIT = 100;
 const DEFAULT_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -148,59 +138,7 @@ export function briefDue(
 // buildBrief (deterministic)
 // ---------------------------------------------------------------------------
 
-const flatten = (s: string): string => s.replace(/\s+/g, ' ').trim();
-
-/**
- * At most `max` code points, the ellipsis included, cut back to the last whole
- * word (a single word longer than half the room is cut where it falls).
- */
-function cutAtWord(s: string, max: number): string {
-  const chars = [...s];
-  if (chars.length <= max) return s;
-  const head = chars.slice(0, max - 1).join('');
-  const space = head.lastIndexOf(' ');
-  const wordEndsAtCut = chars[max - 1] === ' ';
-  const cut = wordEndsAtCut || space < head.length / 2 ? head : head.slice(0, space);
-  return `${cut.replace(/[\s,;:–—-]+$/u, '')}…`;
-}
-
-/** The summary's first sentence, without its full stop. A `.` inside `v0.127.0` or `2.5` does not end one. */
-function firstSentence(summary: string): string {
-  const flat = flatten(summary);
-  const end = /[.!?](?=\s|$)/.exec(flat);
-  const sentence = end ? flat.slice(0, end.index + 1) : flat;
-  return sentence.replace(/\.$/, '');
-}
-
-/** Whether the summary opens with the name as a whole word (`web-10 …` does not open with `web-1`). */
-function leadsWith(summary: string, name: string): boolean {
-  const s = flatten(summary).toLocaleLowerCase();
-  const n = name.toLocaleLowerCase();
-  return s.startsWith(n) && !/^[\p{L}\p{N}_-]/u.test(s.slice(n.length));
-}
-
-/** One lock-screen body item: `<subject name>: <problem>`, or the problem alone when the summary already leads with the name. */
-function bodyItem(c: Concern, label: string | undefined): string {
-  const problem = cutAtWord(firstSentence(c.summary), BODY_ITEM_MAX);
-  if (!label || leadsWith(c.summary, label)) return problem;
-  return `${cutAtWord(label, BODY_LABEL_MAX)}: ${problem}`;
-}
-
-/** As many whole items as fit `BODY_MAX`, most urgent first; a first item too long on its own is cut at a word. */
-function joinBodyItems(items: [string, ...string[]]): string {
-  let body = '';
-  for (const item of items) {
-    const next = body ? `${body} · ${item}` : item;
-    if ([...next].length > BODY_MAX) break;
-    body = next;
-  }
-  return body || cutAtWord(items[0], BODY_MAX);
-}
-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const rank = (c: Concern) => SEVERITY_DESC.indexOf(c.severity);
-/** HIGH first, then the most recently updated. */
-const byUrgency = (a: Concern, b: Concern) => rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
 const usd = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 /** A live readiness concern (assessmentFinalizer `applyReadiness`): readiness subject (#10386), `evidence.readiness`. */
@@ -216,48 +154,6 @@ function needsYou(c: Concern): boolean {
 /** #11428: what "N open" counts and the body lists — open (not snoozed), and not Wisp's own readiness note. */
 function isOpenConcern(c: Concern): boolean {
   return c.status === 'open' && c.subject.kind !== 'readiness';
-}
-
-/**
- * #11426: the children of an OPEN same-org rollup parent in the list. The
- * parent stands for them in the counts and the body ("3 devices: …"); they
- * stay listed under it everywhere else. A snoozed parent folds nothing: it
- * counts nowhere, so its children must count on their own.
- */
-function foldedUnderRollup(live: Concern[]): Set<string> {
-  const folded = new Set<string>();
-  for (const c of live) {
-    if (c.status === 'open' && isConcernRollup(c)) for (const id of c.childConcernIds) folded.add(id);
-  }
-  return folded;
-}
-
-/**
- * Subjects whose own name may lead a body item: identifiers, never free text
- * (a ticket subject stays off the lock screen, as in ticket push D11).
- */
-const NAMED_SUBJECTS: Partial<Record<ConcernSubjectKind, WispEntityKind>> = { device: 'device', org: 'organization' };
-
-/**
- * Each item's subject name, read through the ceiling-checked entity resolver.
- * A refusal or a failed read leaves that item without a name, not the brief
- * unsent.
- */
-async function subjectNames(ceiling: GrantCeiling, items: Concern[]): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
-  const named = items.filter((c) => NAMED_SUBJECTS[c.subject.kind]);
-  if (named.length === 0) return names;
-  const resolve = createEntityResolver({ ceiling });
-  for (const c of named) {
-    try {
-      const entity = await resolve({ kind: NAMED_SUBJECTS[c.subject.kind]!, id: c.subject.id });
-      if (!isResolveFailure(entity)) names.set(c.id, entity.label);
-    } catch (error) {
-      console.warn('[wisp/brief] subject name read failed; the item goes without it', { grantId: ceiling.grantId, concernId: c.id, error });
-      captureException(error, undefined, { grantId: ceiling.grantId, concernId: c.id, area: 'wisp_brief' });
-    }
-  }
-  return names;
 }
 
 /** The `ai_agent_runs.profile` of an assessment (activity.ts reads the same literal). */
@@ -305,6 +201,47 @@ async function assessmentCounts(ceiling: GrantCeiling, since: Date): Promise<{ r
 }
 
 /**
+ * W03b (#12956, plan D12, B26): how many restarts Wisp ran without asking in
+ * the window, on this grant's runs in the orgs the ceiling may read. Only a
+ * CONFIRMED dispatch counts: a policy-authorised attempt whose bound command
+ * carried an accepted device result (`wisp_dispatch = 'dispatched'`, written
+ * by the release's terminal tail with `completed` or `failed`). A withdrawn
+ * attempt, one never delivered, or one Wisp could not confirm never ran as
+ * far as anyone knows, and is not counted. Counted by OUTCOME time (the
+ * terminal transition's database-stamped `status_changed_at`) in the
+ * half-open window `[since, until)`: consecutive briefs pass the previous
+ * brief's `until` as the next `since`, so an attempt is counted in exactly one
+ * of them. Counted in SQL; the brief says only the number, the thread carries
+ * what each one was.
+ */
+async function unattendedAttemptCount(ceiling: GrantCeiling, since: Date, until: Date): Promise<number> {
+  const readable = readableOrgIds(ceiling);
+  if (readable.length === 0) return 0;
+  const [row] = await inSystemContext(() => db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(actionIntents)
+    .innerJoin(aiAgentRuns, and(eq(aiAgentRuns.id, actionIntents.requestingAgentRunId), eq(aiAgentRuns.orgId, actionIntents.orgId)))
+    .where(and(
+      eq(aiAgentRuns.grantId, ceiling.grantId),
+      inArray(actionIntents.orgId, readable),
+      eq(actionIntents.triggerKind, 'wisp_assessment'),
+      eq(actionIntents.decidedVia, 'policy'),
+      eq(actionIntents.wispUnattendedReason, WISP_UNATTENDED_AUTHORIZED),
+      eq(actionIntents.wispDispatch, 'dispatched'),
+      inArray(actionIntents.status, ['completed', 'failed']),
+      sql`COALESCE(${actionIntents.statusChangedAt}, ${actionIntents.createdAt}) >= ${since.toISOString()}::timestamptz`,
+      sql`COALESCE(${actionIntents.statusChangedAt}, ${actionIntents.createdAt}) < ${until.toISOString()}::timestamptz`,
+    )));
+  return Number(row?.n ?? 0);
+}
+
+/** The brief's safe summary of the unattended attempts: a count only, no names or ids. */
+function unattendedLine(n: number): string[] {
+  if (n <= 0) return [];
+  return [`Wisp acted ${n === 1 ? 'once' : `${n} times`} without asking; see the thread.`];
+}
+
+/**
  * Build the brief under the grant's LIVE ceiling. `opts.since` is the previous
  * brief's time (the "Since your last brief" window); default the last 24 h.
  * `opts.timeZone` is the brief's zone, for the greeting (default UTC). Throws
@@ -313,7 +250,7 @@ async function assessmentCounts(ceiling: GrantCeiling, since: Date): Promise<{ r
 export async function buildBrief(
   grantId: string,
   now: Date,
-  opts: { since?: Date | null; timeZone?: string | null } = {},
+  opts: { since?: Date | null; timeZone?: string | null; until?: Date } = {},
 ): Promise<{ title: string; body: string; sections: BriefSection[] }> {
   const grant = await inSystemContext(async () => {
     const [row] = await db
@@ -328,13 +265,14 @@ export async function buildBrief(
   const ceiling = await resolveGrantCeiling(grantId, grant.currentRevisionId);
   const since = opts.since ?? new Date(now.getTime() - DEFAULT_LOOKBACK_MS);
 
-  const [live, resolved, activity, spend, watches, runs] = await Promise.all([
+  const [live, resolved, activity, spend, watches, runs, unattended] = await Promise.all([
     listConcernsForCeiling(ceiling, { status: ['open', 'snoozed'] }),
     listConcernsForCeiling(ceiling, { status: ['resolved'] }),
     listActivity(ceiling, { limit: ACTIVITY_LIMIT }),
     spendSummary(grantId, now),
     listWatches(ceiling),
     assessmentCounts(ceiling, since),
+    unattendedAttemptCount(ceiling, since, opts.until ?? now),
   ]);
 
   const sorted = [...live].sort(byUrgency);
@@ -348,10 +286,10 @@ export async function buildBrief(
     ? `${greeting} — nothing needs you`
     : `${greeting} — ${needing.length} need you, ${open.length} open`;
   const items = open.slice(0, BODY_ITEMS);
-  const names = await subjectNames(ceiling, items);
-  const bodyItems = items.map((c) => bodyItem(c, names.get(c.id)));
-  const body = bodyItems.length > 0
-    ? joinBodyItems(bodyItems as [string, ...string[]])
+  const names = await concernSubjectNames(ceiling, items, 'wisp_brief');
+  const lines = items.map((c) => concernLine(c, names.get(c.id)));
+  const body = lines.length > 0
+    ? joinForLockScreen(lines as [string, ...string[]])
     // Only snoozed concerns with an approval card waiting: the title already counts them.
     : needing.length > 0 ? 'Open Wisp to review.' : 'Nothing needs you right now.';
 
@@ -375,6 +313,7 @@ export async function buildBrief(
     ...(runs.skipped > 0 ? [`${plural(runs.skipped, 'assessment skipped', 'assessments skipped')} — nothing had changed`] : []),
     ...(specialists > 0 ? [plural(specialists, 'specialist launched', 'specialists launched')] : []),
     ...(resolvedCount > 0 ? [plural(resolvedCount, 'concern resolved', 'concerns resolved')] : []),
+    ...unattendedLine(unattended),
   ]);
 
   // Dollars, the same figures as the web spend meter (which orders them differently); AI spend is USD.
@@ -429,6 +368,13 @@ export async function briefScheduleFor(
   return { timeLocal, timezone: safeTimeZone(timezone) };
 }
 
+/** The database's clock (`clock_timestamp()`), for a brief's watermark. */
+async function databaseNow(): Promise<Date> {
+  const rows = await inSystemContext(() => db.execute(sql`SELECT clock_timestamp() AS at`));
+  const at = (Array.from(rows as unknown as Iterable<{ at: Date | string }>)[0])?.at;
+  return at instanceof Date ? at : new Date(String(at));
+}
+
 export async function runMorningBriefs(now: Date = new Date()): Promise<{ due: number; sent: number; suppressed: number }> {
   const result = { due: 0, sent: 0, suppressed: 0 };
   // Dark by default: checked every run so the flag can flip without a restart.
@@ -479,8 +425,11 @@ export async function runMorningBriefs(now: Date = new Date()): Promise<{ due: n
       result.due += 1;
 
       const thread = await getOrCreateThread(grant.id);
+      // This brief's watermark, on the database clock: the end of its window
+      // and, once stamped, the start of the next one (W03b, D12).
+      const watermark = await databaseNow();
       const content = grant.status === 'active'
-        ? await buildBrief(grant.id, now, { since: lastBriefAt, timeZone: zone })
+        ? await buildBrief(grant.id, now, { since: lastBriefAt, timeZone: zone, until: watermark })
         : {
           title: 'Wisp is paused',
           body: PAUSE_REASON_COPY[grant.pausedReason as SystemPauseReason],
@@ -504,7 +453,7 @@ export async function runMorningBriefs(now: Date = new Date()): Promise<{ due: n
       // Stamp the day whenever notifyUser returned: delivered, already
       // delivered (dedupe hit after a failed stamp) or withheld by the user's
       // channels — otherwise every sweep would rebuild it until midnight.
-      await markBriefSent(grant.grantorUserId, grant.partnerId, now);
+      await markBriefSent(grant.grantorUserId, grant.partnerId, watermark);
       if (delivered.inApp || delivered.pushed > 0) result.sent += 1;
       else result.suppressed += 1;
     } catch (error) {

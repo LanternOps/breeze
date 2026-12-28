@@ -14,15 +14,18 @@
  *
  * See Task 7 of the launch-readiness fixes plan.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { generate, generateSecret } from 'otplib';
 import { authRoutes } from '../../routes/auth';
 import { encryptMfaTotpSecret } from '../../services/mfaSecretCrypto';
-import { users } from '../../db/schema';
+import { refreshTokenFamilies, users } from '../../db/schema';
+import { verifyToken } from '../../services/jwt';
+import * as tokenRevocation from '../../services/tokenRevocation';
+import { getRedis } from '../../services/redis';
 import { bootstrapAuthBinding, createPartner, createUser } from './db-utils';
-import { getTestDb } from './setup';
+import { getTestDb, getTestRedis } from './setup';
 
 // Import setup to initialize database connection
 import './setup';
@@ -73,7 +76,7 @@ async function refreshWithCookies(
   app: Hono,
   cookies: RefreshCookies,
   binding: string
-): Promise<{ status: number; nextCookies: RefreshCookies | null }> {
+): Promise<{ response: Response; status: number; nextCookies: RefreshCookies | null }> {
   const res = await app.request('/auth/refresh', {
     method: 'POST',
     headers: {
@@ -90,7 +93,27 @@ async function refreshWithCookies(
 
   const setCookie = res.headers.get('set-cookie') ?? '';
   const nextCookies = res.status === 200 ? extractCookies(setCookie) : null;
-  return { status: res.status, nextCookies };
+  return { response: res, status: res.status, nextCookies };
+}
+
+function rejectRefreshJtiReads() {
+  const redis = getRedis();
+  if (!redis) throw new Error('A Redis client is required for the refresh test');
+
+  const get = redis.get.bind(redis);
+  return vi.spyOn(redis, 'get').mockImplementation((key, callback) => {
+    if (String(key).startsWith('token:refresh:revoked:')) {
+      return Promise.reject(new Error('Command timed out'));
+    }
+    return get(key, callback);
+  });
+}
+
+async function refreshClaims(cookies: RefreshCookies) {
+  const value = cookies.refreshCookieValue.slice('breeze_refresh_token='.length);
+  const claims = await verifyToken(decodeURIComponent(value));
+  if (!claims?.fam || !claims.jti) throw new Error('Expected a family and JTI in the refresh cookie');
+  return { familyId: claims.fam, marker: `token:refresh:revoked:${claims.jti}` };
 }
 
 describe('Refresh-Token Family Revocation (Task 7)', () => {
@@ -117,6 +140,93 @@ describe('Refresh-Token Family Revocation (Task 7)', () => {
   afterEach(() => {
     if (prevGrace === undefined) delete process.env.REFRESH_ROTATION_GRACE_SECONDS;
     else process.env.REFRESH_ROTATION_GRACE_SECONDS = prevGrace;
+  });
+
+  it('preserves the family through a JTI read outage and rotates on retry', async () => {
+    const email = 'refresh-retry@example.com';
+    const password = 'FamilyPass123!';
+    await createUser({ partnerId: testPartnerId, withMembership: true, email, password });
+    const cookies = await loginAndExtractCookies(app, email, password, binding);
+    const read = rejectRefreshJtiReads();
+    try {
+      expect((await refreshWithCookies(app, cookies, binding)).status).toBe(503);
+      expect(read).toHaveBeenCalledWith(expect.stringMatching(/^token:refresh:revoked:/));
+    } finally {
+      read.mockRestore();
+    }
+
+    const retry = await refreshWithCookies(app, cookies, binding);
+    expect(retry.status).toBe(200);
+    expect(retry.nextCookies).toBeTruthy();
+  });
+
+  async function rotateOnce(email: string) {
+    const password = 'FamilyPass123!';
+    await createUser({ partnerId: testPartnerId, withMembership: true, email, password });
+    const spent = await loginAndExtractCookies(app, email, password, binding);
+    const rotated = await refreshWithCookies(app, spent, binding);
+    expect(rotated.status).toBe(200);
+    if (!rotated.nextCookies) throw new Error('Expected successor cookies');
+    return { spent, current: rotated.nextCookies };
+  }
+
+  it('keeps the spent cookie’s family intact until a confirmed replay', async ({ onTestFinished }) => {
+    const touch = vi.spyOn(tokenRevocation, 'touchFamilyLastUsed');
+    onTestFinished(() => { touch.mockRestore(); });
+    const { spent, current } = await rotateOnce('spent-retry@example.com');
+    const { familyId, marker } = await refreshClaims(spent);
+    // Finish the successful rotation’s telemetry before comparing the full row.
+    expect(touch).toHaveBeenCalledExactlyOnceWith(familyId);
+    await touch.mock.results[0]?.value;
+
+    const readFamily = async () => {
+      const [row] = await getTestDb().select().from(refreshTokenFamilies)
+        .where(eq(refreshTokenFamilies.familyId, familyId));
+      return row;
+    };
+    const before = await readFamily();
+    expect(before?.revokedAt).toBeNull();
+    expect(await getTestRedis().get(marker)).toBe('1');
+    const read = rejectRefreshJtiReads();
+    try {
+      const refusal = await refreshWithCookies(app, spent, binding);
+      expect(refusal.status).toBe(503);
+      expect(refusal.response.headers.get('retry-after')).toBe('1');
+      expect(read).toHaveBeenCalledWith(marker);
+      expect(await readFamily()).toEqual(before);
+    } finally {
+      read.mockRestore();
+    }
+
+    expect((await refreshWithCookies(app, spent, binding)).status).toBe(401);
+    expect(await readFamily()).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'reuse-detected' });
+    expect((await refreshWithCookies(app, current, binding)).status).toBe(401);
+  });
+
+  it('enforces durable currentness and family revocation after JTI marker loss', async () => {
+    const { spent, current } = await rotateOnce('marker-loss@example.com');
+    const { familyId, marker } = await refreshClaims(spent);
+    const redis = getTestRedis();
+    expect(await redis.del(marker)).toBe(1);
+
+    const stale = await refreshWithCookies(app, spent, binding);
+    expect(stale.status).toBe(401);
+    expect(await stale.response.json()).toMatchObject({ reason: 'refresh_raced' });
+
+    const rotated = await refreshWithCookies(app, current, binding);
+    expect(rotated.status).toBe(200);
+    if (!rotated.nextCookies) throw new Error('Expected successor cookies');
+    expect(await redis.del((await refreshClaims(current)).marker)).toBe(1);
+    const revoked = await getTestDb().update(refreshTokenFamilies)
+      .set({ revokedAt: new Date() })
+      .where(eq(refreshTokenFamilies.familyId, familyId))
+      .returning({ revokedAt: refreshTokenFamilies.revokedAt });
+    expect(revoked).toEqual([{ revokedAt: expect.any(Date) }]);
+    expect(await redis.get(`refresh-fam-revoked:${familyId}`)).toBeNull();
+
+    const refusal = await refreshWithCookies(app, rotated.nextCookies, binding);
+    expect(refusal.status).toBe(401);
+    expect(await refusal.response.json()).toEqual({ error: 'Invalid refresh token' });
   });
 
   it('revokes the entire family when a revoked jti is replayed (reuse detected)', async () => {

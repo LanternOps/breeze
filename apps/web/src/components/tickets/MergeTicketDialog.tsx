@@ -3,12 +3,17 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { usePermissions } from '../../lib/permissions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { ticketDisplayNumber, type TicketStatus } from './ticketConfig';
 
 // Merge this ticket (the source) into another open ticket of the same org (the
@@ -69,7 +74,7 @@ const COUNT_TABLES = [
 const REFUSAL_CODES = new Set([
   'MERGE_SAME_TICKET', 'MERGE_CROSS_ORG', 'MERGE_SOURCE_INELIGIBLE', 'MERGE_SURVIVOR_INELIGIBLE',
   'MERGE_DELIVERABLE_PINNED', 'MERGE_IMPORT_WINDOW', 'MERGE_APPROVAL_STATE', 'MERGE_WORK_KIND_MISMATCH',
-  'MERGE_PENDING_INTENTS', 'ORG_MERGING', 'MERGE_SCOPE_DENIED',
+  'MERGE_ASSIST_OWNER_MISMATCH', 'MERGE_ASSIST_REPLY_NONCE_CONFLICT', 'MERGE_PENDING_INTENTS', 'ORG_MERGING', 'MERGE_SCOPE_DENIED',
 ]);
 
 const DROPPED_REASONS = new Set<string>(['between_pair', 'pair_unique', 'self', 'canonical_duplicate', 'cycle', 'limit']);
@@ -86,19 +91,29 @@ interface Props {
 
 export default function MergeTicketDialog({ open, source, onClose, onMerged }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [candidatesLoading, setCandidatesLoading] = useState(false);
-  const [candidatesFailed, setCandidatesFailed] = useState(false);
+  const [candidatesError, setCandidatesError] = useState<LoadError | null>(null);
+  const [candidatesAttempt, setCandidatesAttempt] = useState(0); // a press of Retry
   const [target, setTarget] = useState<Candidate | null>(null);
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewFailed, setPreviewFailed] = useState(false);
+  const [previewError, setPreviewError] = useState<LoadError | null>(null);
   const [notify, setNotify] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // #12256: resolved/closed tickets are opt-in candidates; a closed one must be
+  // reopened before it can receive a merge (the server refuses it).
+  const [includeClosed, setIncludeClosed] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const { can } = usePermissions();
+  const canReopen = can('tickets', 'write');
   // Guards a slow preview for an earlier target from landing over a newer one.
   const previewSeq = useRef(0);
+  // The target whose preview set the notify default; reading it again keeps the user's choice.
+  const notifyFor = useRef<string | null>(null);
 
   const sourceNumber = ticketDisplayNumber(source);
   const hasRequester = Boolean(source.submittedBy || source.submitterEmail);
@@ -111,19 +126,21 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    const params = new URLSearchParams({ orgId: source.orgId, statusGroup: 'open', sort: 'oldest', limit: '100' });
+    const params = new URLSearchParams({ orgId: source.orgId, sort: 'oldest', limit: '100' });
+    if (!includeClosed) params.set('statusGroup', 'open');
     if (debouncedSearch) params.set('search', debouncedSearch);
     setCandidatesLoading(true);
-    setCandidatesFailed(false);
+    setCandidatesError(null);
     void (async () => {
       try {
         const res = await fetchWithAuth(`/tickets?${params.toString()}`);
         if (cancelled) return;
         if (res.status === 401) { void navigateTo(loginPathWithNext(), { replace: true }); return; }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
         const body = (await res.json()) as { data?: Candidate[] };
         if (cancelled) return;
-        const rows = (body.data ?? [])
+        if (!Array.isArray(body.data)) throw new Error('merge candidates: malformed answer');
+        const rows = body.data
           .filter((r) => r.id !== source.id)
           // The API sorts oldest first; keep it stable client-side too (D5).
           .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
@@ -132,36 +149,38 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
         if (cancelled) return;
         console.warn('[MergeTicketDialog] candidate list failed', err);
         setCandidates([]);
-        setCandidatesFailed(true);
+        setCandidatesError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
       } finally {
         if (!cancelled) setCandidatesLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [open, source.id, source.orgId, debouncedSearch]);
+  }, [open, source.id, source.orgId, debouncedSearch, includeClosed, candidatesAttempt]);
 
-  // `keepNotify`: a re-check of the SAME target (after a refused confirm) keeps
-  // the user's notify choice; only a new target re-defaults it.
-  const loadPreview = useCallback(async (into: Candidate, opts: { keepNotify?: boolean } = {}) => {
+  const loadPreview = useCallback(async (into: Candidate) => {
     const seq = ++previewSeq.current;
     setPreviewLoading(true);
-    setPreviewFailed(false);
+    setPreviewError(null);
     try {
       const res = await fetchWithAuth(`/tickets/${source.id}/merge-preview?into=${encodeURIComponent(into.id)}`);
       if (seq !== previewSeq.current) return;
       if (res.status === 401) { void navigateTo(loginPathWithNext(), { replace: true }); return; }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
       const body = (await res.json()) as { data?: MergePreview };
       if (seq !== previewSeq.current) return;
       if (!body.data) throw new Error('empty preview');
       setPreview(body.data);
-      // D6: default on when the requesters differ; re-defaulted per target.
-      if (!opts.keepNotify) setNotify(hasRequester && body.data.requestersDiffer);
+      // D6: default on when the requesters differ; re-defaulted per target, not
+      // by a second read of the same one (after a refused confirm, or Retry).
+      if (notifyFor.current !== into.id) {
+        notifyFor.current = into.id;
+        setNotify(hasRequester && body.data.requestersDiffer);
+      }
     } catch (err) {
       if (seq !== previewSeq.current) return;
       console.warn('[MergeTicketDialog] preview failed', err);
       setPreview(null);
-      setPreviewFailed(true);
+      setPreviewError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
     } finally {
       if (seq === previewSeq.current) setPreviewLoading(false);
     }
@@ -170,7 +189,37 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
   const choose = (c: Candidate) => {
     setTarget(c);
     setPreview(null);
+    setPreviewError(null);
+    notifyFor.current = null;
+    // Invalidate any in-flight preview for the previous target.
+    previewSeq.current += 1;
+    setPreviewLoading(false);
+    // A closed ticket cannot receive a merge: explain instead of previewing.
+    if (c.status === 'closed') return;
     void loadPreview(c);
+  };
+
+  const reopenTarget = async () => {
+    if (!target || reopening) return;
+    setReopening(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/tickets/${target.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'open' }) }),
+        errorFallback: t('ticketWorkbench.merge.reopenFailed'),
+        successMessage: t('ticketWorkbench.merge.reopened', { number: targetNumber }),
+        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
+      });
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketWorkbench.merge.reopenFailed') });
+      return;
+    } finally {
+      setReopening(false);
+    }
+    const reopened: Candidate = { ...target, status: 'open', statusName: null };
+    setCandidates((prev) => prev.map((c) => (c.id === reopened.id ? reopened : c)));
+    setTarget(reopened);
+    void loadPreview(reopened);
   };
 
   const targetNumber = target ? ticketDisplayNumber(target) : '';
@@ -207,7 +256,7 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
       }
       // Already toasted. Stay open and refresh the preview so a refusal that
       // arose since the preview (a closed target, a new approval) shows inline.
-      void loadPreview(target, { keepNotify: true });
+      void loadPreview(target);
       return;
     } finally {
       setSubmitting(false);
@@ -266,19 +315,48 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
             className="mt-1 w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
             data-testid="ticket-merge-search"
           />
-          <ul className="mt-2 max-h-56 divide-y overflow-y-auto rounded-md border" aria-label={t('ticketWorkbench.merge.pickerLabel')}>
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={includeClosed}
+              disabled={submitting || reopening}
+              onChange={(e) => {
+                setIncludeClosed(e.target.checked);
+                // Unticking drops resolved/closed rows from the list; don't leave one selected.
+                if (!e.target.checked && target && (target.status === 'closed' || target.status === 'resolved')) {
+                  previewSeq.current += 1;
+                  setTarget(null);
+                  setPreview(null);
+                  setPreviewLoading(false);
+                  setPreviewError(null);
+                }
+              }}
+              data-testid="ticket-merge-include-closed"
+            />
+            <span>{t('ticketWorkbench.merge.includeClosed')}</span>
+          </label>
+          <StateRegion label={t('ticketWorkbench.merge.pickerLabel')} className="mt-2">
+          <ul className="max-h-56 divide-y overflow-y-auto rounded-md border" aria-label={t('ticketWorkbench.merge.pickerLabel')}>
             {candidatesLoading && candidates.length === 0 ? (
-              <li className="px-3 py-2 text-sm text-muted-foreground" data-testid="ticket-merge-picker-loading">{t('ticketWorkbench.merge.loading')}</li>
-            ) : candidatesFailed ? (
-              <li className="px-3 py-2 text-sm text-destructive" data-testid="ticket-merge-picker-error">{t('ticketWorkbench.merge.candidatesFailed')}</li>
+              <li className="px-3 py-2 text-sm text-muted-foreground" data-state-loading="" data-testid="ticket-merge-picker-loading">{t('ticketWorkbench.merge.loading')}</li>
+            ) : candidatesError ? (
+              <li>
+                <LoadErrorState
+                  size="sm"
+                  error={candidatesError}
+                  title={t('ticketWorkbench.merge.candidatesFailed')}
+                  onRetry={() => setCandidatesAttempt((n) => n + 1)}
+                  testId="ticket-merge-picker-error"
+                />
+              </li>
             ) : candidates.length === 0 ? (
-              <li className="px-3 py-2 text-sm text-muted-foreground" data-testid="ticket-merge-picker-empty">{t('ticketWorkbench.merge.noCandidates')}</li>
+              <li className="px-3 py-2 text-sm text-muted-foreground" data-testid="ticket-merge-picker-empty">{includeClosed ? t('ticketWorkbench.merge.noCandidatesAll') : t('ticketWorkbench.merge.noCandidates')}</li>
             ) : candidates.map((c) => (
               <li key={c.id}>
                 <button
                   type="button"
                   onClick={() => choose(c)}
-                  disabled={submitting}
+                  disabled={submitting || reopening}
                   aria-pressed={target?.id === c.id}
                   className={cn('flex w-full items-baseline gap-2 px-3 py-2 text-left text-sm hover:bg-muted', target?.id === c.id && 'bg-primary/10')}
                   data-testid={`ticket-merge-option-${c.id}`}
@@ -291,14 +369,40 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-xs text-muted-foreground">{t('ticketWorkbench.merge.pickerHint')}</p>
+          </StateRegion>
+          <p className="mt-1 text-xs text-muted-foreground">{includeClosed ? t('ticketWorkbench.merge.pickerHintAll') : t('ticketWorkbench.merge.pickerHint')}</p>
         </div>
 
-        {target && previewLoading && !preview && (
-          <p className="mt-4 text-sm text-muted-foreground" data-testid="ticket-merge-preview-loading">{t('ticketWorkbench.merge.previewLoading')}</p>
+        {target && target.status === 'closed' && (
+          <div className="mt-4 space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status" data-testid="ticket-merge-reopen-first">
+            <p>{t('ticketWorkbench.merge.reopenFirst', { number: targetNumber })}</p>
+            {canReopen && (
+              <button
+                type="button"
+                onClick={() => void reopenTarget()}
+                disabled={reopening || submitting}
+                className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
+                data-testid="ticket-merge-reopen"
+              >
+                {reopening ? t('ticketWorkbench.merge.reopening') : t('ticketWorkbench.merge.reopen', { number: targetNumber })}
+              </button>
+            )}
+          </div>
         )}
-        {target && previewFailed && (
-          <p className="mt-4 text-sm text-destructive" role="alert" data-testid="ticket-merge-preview-error">{t('ticketWorkbench.merge.previewFailed')}</p>
+        <StateRegion label={t('ticketWorkbench.merge.title', { number: sourceNumber })}>
+        {target && previewLoading && !preview && (
+          <p className="mt-4 text-sm text-muted-foreground" data-state-loading="" data-testid="ticket-merge-preview-loading">{t('ticketWorkbench.merge.previewLoading')}</p>
+        )}
+        {target && previewError && (
+          <div className="mt-4">
+            <LoadErrorState
+              size="sm"
+              error={previewError}
+              title={t('ticketWorkbench.merge.previewFailed')}
+              onRetry={() => void loadPreview(target)}
+              testId="ticket-merge-preview-error"
+            />
+          </div>
         )}
 
         {target && preview && (
@@ -383,6 +487,7 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
             </p>
           </div>
         )}
+        </StateRegion>
 
         <div className="mt-6 flex justify-end gap-2">
           <button

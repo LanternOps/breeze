@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the positional db mocks below do not model it.
-vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 import { Hono } from 'hono';
-import { createHmac } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import { m365AuthRoutes, m365CallbackRoute } from './m365Auth';
 
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -116,6 +116,19 @@ vi.mock('../../services/c2cM365', () => ({
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
 }));
 
+const exchangeCodeMock = vi.fn();
+const verifyIdTokenMock = vi.fn();
+const graphAdminRoleCheckMock = vi.fn();
+vi.mock('../../services/ticketMailbox/microsoftIdentity', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/ticketMailbox/microsoftIdentity')>();
+  return {
+    ...actual,
+    exchangeMicrosoftAuthorizationCode: (...args: unknown[]) => exchangeCodeMock(...(args as [])),
+    verifyMicrosoftAdminIdToken: (...args: unknown[]) => verifyIdTokenMock(...(args as [])),
+    checkMailboxConsentAdminRoleViaGraph: (...args: unknown[]) => graphAdminRoleCheckMock(...(args as [])),
+  };
+});
+
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', authState);
@@ -150,6 +163,39 @@ vi.mock('../auth/helpers', () => ({
 }));
 
 import { authMiddleware } from '../../middleware/auth';
+import { withSystemDbAccessContext } from '../../db';
+import {
+  GLOBAL_ADMIN_ROLE_ID,
+  MicrosoftIdentityVerificationError,
+} from '../../services/ticketMailbox/microsoftIdentity';
+
+const OTHER_TENANT_GUID = '22222222-2222-2222-2222-222222222222';
+const SIGNER_OID = '33333333-3333-3333-3333-333333333333';
+
+function signed(payload: string): string {
+  return createHmac('sha256', 'platform-secret').update(payload).digest('hex');
+}
+
+function adminPhaseCookie(state: string): string {
+  return `breeze_c2c_m365_consent=${encodeURIComponent(signed(`c2c-m365-consent:${state}`))}`;
+}
+
+function identityPhaseCookie(state: string, tenant: string, signedTenant = tenant): string {
+  const value = `identity.${tenant}.${signed(`c2c-m365-identity:${state}:${signedTenant}`)}`;
+  return `breeze_c2c_m365_consent=${encodeURIComponent(value)}`;
+}
+
+function consentSessionRow(state: string, provider = 'microsoft_365') {
+  return {
+    orgId: ORG_ID,
+    userId: 'user-123',
+    state,
+    provider,
+    displayName: 'Contoso',
+    scopes: 'Mail.Read',
+    expiresAt: new Date(Date.now() + 60_000),
+  };
+}
 
 function makeConnection(overrides: Record<string, unknown> = {}) {
   return {
@@ -201,6 +247,7 @@ describe('m365 auth routes', () => {
     getCallbackUriMock.mockReturnValue('http://localhost:3000/api/v1/c2c/m365/callback');
     getFrontendBaseUrlMock.mockReturnValue('http://localhost:4321');
     testGraphAccessMock.mockResolvedValue({ ok: true, orgDisplayName: 'Contoso' });
+    graphAdminRoleCheckMock.mockResolvedValue({ ok: false, reason: 'no_accepted_role' });
 
     authApp = new Hono();
     authApp.use('*', authMiddleware);
@@ -208,6 +255,38 @@ describe('m365 auth routes', () => {
 
     callbackApp = new Hono();
     callbackApp.route('/api/v1', m365CallbackRoute);
+    // Cloud Backup is a hidden feature; the existing cases run with it previewed.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('answers the callback like a missing path while c2c_backup is hidden, before any consent-session work', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const consentState = 'state-hidden';
+    const cookieValue = createHmac('sha256', 'platform-secret')
+      .update(`c2c-m365-consent:${consentState}`)
+      .digest('hex');
+    const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${consentState}&tenant=${TENANT_GUID}&admin_consent=True`, {
+      headers: { cookie: `breeze_c2c_m365_consent=${encodeURIComponent(cookieValue)}` },
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not Found', path: '/api/v1/c2c/m365/callback' });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(withSystemDbAccessContext).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('answers an OAuth error callback like a missing path while c2c_backup is hidden (no session delete)', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const res = await callbackApp.request('/api/v1/c2c/m365/callback?error=access_denied&state=state-x');
+
+    expect(res.status).toBe(404);
+    expect(deleteMock).not.toHaveBeenCalled();
   });
 
   it('issues a consent url and callback binding cookie', async () => {
@@ -252,20 +331,11 @@ describe('m365 auth routes', () => {
 
   it('reuses an existing active platform-app connection for the same org and tenant', async () => {
     const consentState = 'state-123';
-    const cookieValue = createHmac('sha256', 'platform-secret')
-      .update(`c2c-m365-consent:${consentState}`)
-      .digest('hex');
-    const cookie = `breeze_c2c_m365_consent=${encodeURIComponent(cookieValue)}`;
+    const cookie = identityPhaseCookie(consentState, TENANT_GUID);
 
-    deleteMock.mockReturnValueOnce(chainMock([{
-      orgId: ORG_ID,
-      userId: 'user-123',
-      state: consentState,
-      provider: 'microsoft_365',
-      displayName: 'Contoso',
-      scopes: 'Mail.Read',
-      expiresAt: new Date(Date.now() + 60_000),
-    }]));
+    deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(consentState, 'microsoft_365_identity')]));
+    exchangeCodeMock.mockResolvedValueOnce({ idToken: 'signed-id-token', accessToken: null });
+    verifyIdTokenMock.mockResolvedValueOnce({ tid: TENANT_GUID, oid: SIGNER_OID, sub: 'subject', wids: [GLOBAL_ADMIN_ROLE_ID] });
     selectMock.mockReturnValueOnce(chainMock([
       makeConnection(),
     ]));
@@ -275,9 +345,9 @@ describe('m365 auth routes', () => {
       expiresIn: 3600,
     });
 
-    const callbackRes = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${consentState}&tenant=${TENANT_GUID}&admin_consent=True`, {
+    const callbackRes = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${consentState}&code=auth-code`, {
       method: 'GET',
-      headers: { Cookie: cookie ?? '' },
+      headers: { Cookie: cookie },
     });
 
     expect(callbackRes.status).toBe(302);
@@ -319,22 +389,13 @@ describe('m365 auth routes', () => {
     expect(updateMock).not.toHaveBeenCalled();
   });
 
-  it('accepts a valid Entra GUID tenant and creates a new connection', async () => {
+  it('creates a new connection for a tenant confirmed by the sign-in leg', async () => {
     const consentState = 'state-good-tenant';
-    const cookieValue = createHmac('sha256', 'platform-secret')
-      .update(`c2c-m365-consent:${consentState}`)
-      .digest('hex');
-    const cookie = `breeze_c2c_m365_consent=${encodeURIComponent(cookieValue)}`;
+    const cookie = identityPhaseCookie(consentState, TENANT_GUID);
 
-    deleteMock.mockReturnValueOnce(chainMock([{
-      orgId: ORG_ID,
-      userId: 'user-123',
-      state: consentState,
-      provider: 'microsoft_365',
-      displayName: 'Contoso',
-      scopes: 'Mail.Read',
-      expiresAt: new Date(Date.now() + 60_000),
-    }]));
+    deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(consentState, 'microsoft_365_identity')]));
+    exchangeCodeMock.mockResolvedValueOnce({ idToken: 'signed-id-token', accessToken: null });
+    verifyIdTokenMock.mockResolvedValueOnce({ tid: TENANT_GUID, oid: SIGNER_OID, sub: 'subject', wids: [GLOBAL_ADMIN_ROLE_ID] });
     // No existing connection — exercise the insert path.
     selectMock.mockReturnValueOnce(chainMock([]));
     insertMock.mockReturnValueOnce(chainMock([makeConnection()]));
@@ -343,7 +404,7 @@ describe('m365 auth routes', () => {
       expiresIn: 3600,
     });
 
-    const callbackRes = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${consentState}&tenant=${TENANT_GUID}&admin_consent=True`, {
+    const callbackRes = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${consentState}&code=auth-code`, {
       method: 'GET',
       headers: { Cookie: cookie },
     });
@@ -354,5 +415,372 @@ describe('m365 auth routes', () => {
       expect.objectContaining({ tenantId: TENANT_GUID })
     );
     expect(insertMock).toHaveBeenCalled();
+  });
+  describe('provider error callback', () => {
+    it('keeps the pending session when the error callback does not carry this browser\'s cookie', async () => {
+      const res = await callbackApp.request('/api/v1/c2c/m365/callback?state=someone-elses-state&error=access_denied');
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toContain('c2c_error=access_denied');
+      expect(deleteMock).not.toHaveBeenCalled();
+      // The browser's own consent cookie, if any, is left in place.
+      expect(res.headers.get('set-cookie') ?? '').not.toContain('breeze_c2c_m365_consent=');
+    });
+
+    it('keeps the pending session when the cookie was issued for another state', async () => {
+      const res = await callbackApp.request('/api/v1/c2c/m365/callback?state=state-a&error=access_denied', {
+        headers: { Cookie: adminPhaseCookie('state-b') },
+      });
+
+      expect(res.status).toBe(302);
+      expect(deleteMock).not.toHaveBeenCalled();
+      // The cookie of the browser's own in-flight connect (state-b) survives.
+      expect(res.headers.get('set-cookie') ?? '').not.toContain('breeze_c2c_m365_consent=');
+    });
+
+    it('deletes the pending session of the leg the browser\'s cookie names', async () => {
+      const state = 'e'.repeat(64);
+      const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&error=access_denied`, {
+        headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+      });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toContain('c2c_error=access_denied');
+      expect(deleteMock).toHaveBeenCalledTimes(1);
+      expect(res.headers.get('set-cookie') ?? '').toMatch(/breeze_c2c_m365_consent=;[^,]*Max-Age=0/);
+    });
+  });
+
+  describe('tenant binding', () => {
+    it('admin consent alone links nothing and starts a sign-in pinned to the consented tenant', async () => {
+      const state = 'state-admin-phase';
+      deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(state)]));
+      insertMock.mockReturnValueOnce(chainMock([]));
+
+      const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&tenant=${TENANT_GUID}&admin_consent=True`, {
+        headers: { Cookie: adminPhaseCookie(state) },
+      });
+
+      expect(res.status).toBe(302);
+      const location = res.headers.get('location') ?? '';
+      expect(location.startsWith(`https://login.microsoftonline.com/${TENANT_GUID}/oauth2/v2.0/authorize?`)).toBe(true);
+      const authorize = new URL(location);
+      expect(authorize.searchParams.get('client_id')).toBe('client-id');
+      expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(authorize.searchParams.get('scope')).toBe('openid profile Directory.Read.All');
+      expect(authorize.searchParams.get('nonce')).toBeTruthy();
+      const nextState = authorize.searchParams.get('state');
+      expect(nextState).toMatch(/^[0-9a-f]{64}$/);
+      expect(nextState).not.toBe(state);
+      expect(res.headers.get('set-cookie')).toContain(`breeze_c2c_m365_consent=identity.${TENANT_GUID}.`);
+
+      // Only the sign-in session row is written; no token, no connection.
+      expect(acquireClientCredentialsTokenMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(insertMock).toHaveBeenCalledTimes(1);
+      const sessionValues = insertMock.mock.results[0]?.value.values.mock.calls[0]?.[0];
+      expect(sessionValues).toMatchObject({
+        orgId: ORG_ID,
+        userId: 'user-123',
+        state: nextState,
+        provider: 'microsoft_365_identity',
+        displayName: 'Contoso',
+        scopes: 'Mail.Read',
+      });
+    });
+
+    it('links the tenant proven by the signed sign-in token', async () => {
+      const state = 'a'.repeat(64);
+      deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(state, 'microsoft_365_identity')]));
+      exchangeCodeMock.mockResolvedValueOnce({ idToken: 'signed-id-token', accessToken: null });
+      verifyIdTokenMock.mockResolvedValueOnce({ tid: TENANT_GUID, oid: SIGNER_OID, sub: 'subject', wids: [GLOBAL_ADMIN_ROLE_ID] });
+      selectMock.mockReturnValueOnce(chainMock([]));
+      insertMock.mockReturnValueOnce(chainMock([makeConnection()]));
+      acquireClientCredentialsTokenMock.mockResolvedValueOnce({ accessToken: 'fresh-access-token', expiresIn: 3600 });
+
+      const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+        headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+      });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toContain(`c2c_connected=true&connectionId=${CONNECTION_ID}`);
+      expect(exchangeCodeMock).toHaveBeenCalledWith(expect.objectContaining({
+        tenantHint: TENANT_GUID,
+        clientId: 'client-id',
+        clientSecret: 'platform-secret',
+        code: 'auth-code',
+        redirectUri: 'http://localhost:3000/api/v1/c2c/m365/callback',
+      }));
+      expect(verifyIdTokenMock).toHaveBeenCalledWith('signed-id-token', expect.objectContaining({
+        tenantHint: TENANT_GUID,
+        clientId: 'client-id',
+      }));
+      expect(acquireClientCredentialsTokenMock).toHaveBeenCalledWith(expect.objectContaining({ tenantId: TENANT_GUID }));
+      const connectionValues = insertMock.mock.results[0]?.value.values.mock.calls[0]?.[0];
+      expect(connectionValues).toMatchObject({ orgId: ORG_ID, tenantId: TENANT_GUID, provider: 'microsoft_365' });
+      expect(writeAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'c2c.connection.create',
+        details: expect.objectContaining({ tenantId: TENANT_GUID, verifiedSignInObjectId: SIGNER_OID }),
+      }));
+    });
+
+    describe('directory admin role of the signer', () => {
+      function arrangeSignIn(state: string, wids: string[], accessToken: string | null = 'delegated-token') {
+        deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(state, 'microsoft_365_identity')]));
+        exchangeCodeMock.mockResolvedValueOnce({ idToken: 'signed-id-token', accessToken });
+        verifyIdTokenMock.mockResolvedValueOnce({ tid: TENANT_GUID, oid: SIGNER_OID, sub: 'subject', wids });
+      }
+
+      function arrangeLink() {
+        selectMock.mockReturnValueOnce(chainMock([]));
+        insertMock.mockReturnValueOnce(chainMock([makeConnection()]));
+        acquireClientCredentialsTokenMock.mockResolvedValueOnce({ accessToken: 'fresh-access-token', expiresIn: 3600 });
+      }
+
+      it('refuses and audits a sign-in by a principal that holds no accepted admin role', async () => {
+        const state = 'f'.repeat(64);
+        arrangeSignIn(state, ['88d8e3e3-8f55-4a1e-953a-9b9898b8876b']);
+
+        const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+          headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+        });
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toContain('c2c_error=');
+        expect(res.headers.get('location')).not.toContain('c2c_connected');
+        expect(graphAdminRoleCheckMock).toHaveBeenCalledWith('delegated-token', { tid: TENANT_GUID, oid: SIGNER_OID });
+        expect(acquireClientCredentialsTokenMock).not.toHaveBeenCalled();
+        expect(insertMock).not.toHaveBeenCalled();
+        expect(updateMock).not.toHaveBeenCalled();
+        expect(writeAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          orgId: ORG_ID,
+          action: 'c2c.connection.tenant_verification_failed',
+          result: 'failure',
+          details: expect.objectContaining({ consentedTenantId: TENANT_GUID, reason: 'identity_verification_failed' }),
+        }));
+      });
+
+      it('refuses when the role lookup cannot run because the sign-in returned no delegated token', async () => {
+        const state = '1'.repeat(64);
+        arrangeSignIn(state, [], null);
+        graphAdminRoleCheckMock.mockResolvedValueOnce({ ok: false, reason: 'no_access_token' });
+
+        const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+          headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+        });
+
+        expect(res.headers.get('location')).toContain('c2c_error=');
+        expect(graphAdminRoleCheckMock).toHaveBeenCalledWith(null, { tid: TENANT_GUID, oid: SIGNER_OID });
+        expect(acquireClientCredentialsTokenMock).not.toHaveBeenCalled();
+        expect(insertMock).not.toHaveBeenCalled();
+      });
+
+      it('links on the wids claim alone when it names an accepted admin role', async () => {
+        const state = '2'.repeat(64);
+        arrangeSignIn(state, [GLOBAL_ADMIN_ROLE_ID]);
+        arrangeLink();
+
+        const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+          headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+        });
+
+        expect(res.headers.get('location')).toContain(`c2c_connected=true&connectionId=${CONNECTION_ID}`);
+        expect(graphAdminRoleCheckMock).not.toHaveBeenCalled();
+      });
+
+      it('links when the wids claim is absent and the Graph role lookup confirms an admin role', async () => {
+        const state = '3'.repeat(64);
+        arrangeSignIn(state, []);
+        graphAdminRoleCheckMock.mockResolvedValueOnce({ ok: true });
+        arrangeLink();
+
+        const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+          headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+        });
+
+        expect(res.headers.get('location')).toContain(`c2c_connected=true&connectionId=${CONNECTION_ID}`);
+        expect(graphAdminRoleCheckMock).toHaveBeenCalledWith('delegated-token', { tid: TENANT_GUID, oid: SIGNER_OID });
+        expect(acquireClientCredentialsTokenMock).toHaveBeenCalledWith(expect.objectContaining({ tenantId: TENANT_GUID }));
+      });
+    });
+
+    it('holds no database context during the token exchange, ID token check and Graph role lookup', async () => {
+      const state = '4'.repeat(64);
+      let held = 0;
+      const events: string[] = [];
+      const passThrough = async (fn: () => Promise<unknown>) => fn();
+      vi.mocked(withSystemDbAccessContext).mockImplementation((async (fn: () => Promise<unknown>) => {
+        held++;
+        try {
+          return await fn();
+        } finally {
+          held--;
+        }
+      }) as never);
+      const mark = (name: string) => events.push(`${name}:${held > 0 ? 'held' : 'free'}`);
+      try {
+        deleteMock.mockImplementationOnce(() => {
+          mark('consume');
+          return chainMock([consentSessionRow(state, 'microsoft_365_identity')]);
+        });
+        exchangeCodeMock.mockImplementationOnce(async () => {
+          mark('exchange');
+          return { idToken: 'signed-id-token', accessToken: 'delegated-token' };
+        });
+        verifyIdTokenMock.mockImplementationOnce(async () => {
+          mark('verify');
+          return { tid: TENANT_GUID, oid: SIGNER_OID, sub: 'subject', wids: [] };
+        });
+        graphAdminRoleCheckMock.mockImplementationOnce(async () => {
+          mark('graph');
+          return { ok: true };
+        });
+        selectMock.mockImplementationOnce(() => {
+          mark('reread');
+          return chainMock([]);
+        });
+        insertMock.mockImplementationOnce(() => {
+          mark('write');
+          return chainMock([makeConnection()]);
+        });
+        acquireClientCredentialsTokenMock.mockResolvedValueOnce({ accessToken: 'fresh-access-token', expiresIn: 3600 });
+
+        const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+          headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+        });
+
+        expect(res.headers.get('location')).toContain(`c2c_connected=true&connectionId=${CONNECTION_ID}`);
+        // The session is consumed once, before any remote work, and the link
+        // re-reads and writes under its own system context.
+        expect(events).toEqual([
+          'consume:held',
+          'exchange:free',
+          'verify:free',
+          'graph:free',
+          'reread:held',
+          'write:held',
+        ]);
+        expect(deleteMock).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.mocked(withSystemDbAccessContext).mockImplementation(passThrough as never);
+      }
+    });
+
+    it('refuses and audits a sign-in whose tenant differs from the consented tenant', async () => {
+      const state = 'b'.repeat(64);
+      deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(state, 'microsoft_365_identity')]));
+      exchangeCodeMock.mockResolvedValueOnce({ idToken: 'signed-id-token', accessToken: null });
+      verifyIdTokenMock.mockRejectedValueOnce(new MicrosoftIdentityVerificationError('Microsoft tenant mismatch'));
+
+      const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+        headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+      });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toContain('c2c_error=');
+      expect(acquireClientCredentialsTokenMock).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(writeAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        orgId: ORG_ID,
+        action: 'c2c.connection.tenant_verification_failed',
+        result: 'failure',
+        details: expect.objectContaining({ consentedTenantId: TENANT_GUID, reason: 'tenant_mismatch' }),
+      }));
+    });
+
+    it('accepts the sign-in cookie it issued and refuses one whose tenant was edited', async () => {
+      const state = 'c'.repeat(64);
+      // Edited cookie: the tenant part names another tenant, the signature is the original one.
+      const edited = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+        headers: { Cookie: identityPhaseCookie(state, OTHER_TENANT_GUID, TENANT_GUID) },
+      });
+
+      expect(edited.status).toBe(302);
+      expect(edited.headers.get('location')).toContain('c2c_error=Invalid%20or%20expired%20consent%20session');
+      expect(deleteMock).not.toHaveBeenCalled();
+      expect(exchangeCodeMock).not.toHaveBeenCalled();
+      expect(acquireClientCredentialsTokenMock).not.toHaveBeenCalled();
+
+      // The same cookie, unedited, is accepted for the same state and reaches the code exchange.
+      deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(state, 'microsoft_365_identity')]));
+      exchangeCodeMock.mockRejectedValueOnce(new Error('code already redeemed'));
+      const intact = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code`, {
+        headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+      });
+
+      expect(intact.status).toBe(302);
+      expect(deleteMock).toHaveBeenCalledTimes(1);
+      expect(exchangeCodeMock).toHaveBeenCalledWith(expect.objectContaining({ tenantHint: TENANT_GUID }));
+    });
+
+    it.each([
+      ['tenant', `tenant=${OTHER_TENANT_GUID}`],
+      ['admin_consent', 'admin_consent=True'],
+    ])('refuses a sign-in callback that carries %s next to its code', async (_name, extra) => {
+      const state = 'd'.repeat(64);
+      deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(state, 'microsoft_365_identity')]));
+
+      const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${state}&code=auth-code&${extra}`, {
+        headers: { Cookie: identityPhaseCookie(state, TENANT_GUID) },
+      });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toContain('c2c_error=Invalid%20consent%20callback');
+      expect(exchangeCodeMock).not.toHaveBeenCalled();
+      expect(acquireClientCredentialsTokenMock).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    /** Leg 1: admin consent for `tenant`; returns what the browser carries to leg 2. */
+    async function runAdminConsentLeg(adminState: string, tenant = TENANT_GUID) {
+      deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(adminState)]));
+      insertMock.mockReturnValueOnce(chainMock([]));
+      const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${adminState}&tenant=${tenant}&admin_consent=True`, {
+        headers: { Cookie: adminPhaseCookie(adminState) },
+      });
+      const authorize = new URL(res.headers.get('location') ?? '');
+      const setCookie = res.headers.get('set-cookie') ?? '';
+      const cookieValue = /breeze_c2c_m365_consent=([^;]+)/.exec(setCookie)?.[1];
+      return {
+        state: authorize.searchParams.get('state') ?? '',
+        nonce: authorize.searchParams.get('nonce') ?? '',
+        codeChallenge: authorize.searchParams.get('code_challenge') ?? '',
+        cookie: `breeze_c2c_m365_consent=${cookieValue ?? ''}`,
+      };
+    }
+
+    it('redeems the code with the verifier and checks the nonce issued in the first leg for this browser', async () => {
+      const leg1 = await runAdminConsentLeg('state-two-leg');
+      expect(leg1.nonce).not.toBe('');
+      expect(leg1.codeChallenge).not.toBe('');
+
+      deleteMock.mockReturnValueOnce(chainMock([consentSessionRow(leg1.state, 'microsoft_365_identity')]));
+      exchangeCodeMock.mockResolvedValueOnce({ idToken: 'signed-id-token', accessToken: null });
+      verifyIdTokenMock.mockResolvedValueOnce({ tid: TENANT_GUID, oid: SIGNER_OID, sub: 'subject', wids: [GLOBAL_ADMIN_ROLE_ID] });
+      selectMock.mockReturnValueOnce(chainMock([]));
+      insertMock.mockReturnValueOnce(chainMock([makeConnection()]));
+      acquireClientCredentialsTokenMock.mockResolvedValueOnce({ accessToken: 'fresh-access-token', expiresIn: 3600 });
+
+      const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${leg1.state}&code=auth-code`, {
+        headers: { Cookie: leg1.cookie },
+      });
+
+      expect(res.headers.get('location')).toContain('c2c_connected=true');
+      const exchangeArgs = exchangeCodeMock.mock.calls[0]?.[0] as { codeVerifier: string };
+      expect(createHash('sha256').update(exchangeArgs.codeVerifier).digest('base64url')).toBe(leg1.codeChallenge);
+      const verifyArgs = verifyIdTokenMock.mock.calls[0]?.[1] as { nonce: string };
+      expect(verifyArgs.nonce).toBe(leg1.nonce);
+    });
+
+    it('issues a different nonce and verifier for each browser session', async () => {
+      const first = await runAdminConsentLeg('state-browser-one');
+      const second = await runAdminConsentLeg('state-browser-two');
+
+      expect(first.state).not.toBe(second.state);
+      expect(first.nonce).not.toBe(second.nonce);
+      expect(first.codeChallenge).not.toBe(second.codeChallenge);
+    });
   });
 });

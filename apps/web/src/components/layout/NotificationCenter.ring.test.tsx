@@ -1,20 +1,13 @@
 import '@/lib/i18n';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-type StreamEvent = { type: string };
-const stream = vi.hoisted(() => ({ onEvent: undefined as ((event: StreamEvent) => void) | undefined }));
+import { notifyCreated } from './notificationStreamTestKit';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
 }));
-vi.mock('../../hooks/useEventStream', () => ({
-  useEventStream: (options: { onEvent: (event: StreamEvent) => void }) => {
-    stream.onEvent = options.onEvent;
-    return { subscribe: vi.fn(), unsubscribe: vi.fn() };
-  }
-}));
+vi.mock('../../hooks/useEventStream', () => import('./notificationStreamTestKit'));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/notificationChime', () => ({ playNotificationChime: vi.fn() }));
 
@@ -38,17 +31,16 @@ const row = (id: string, type: string, read = false, metadata?: Record<string, u
   read
 });
 
-const bell = () => screen.findByRole('button', { name: /notifications/i });
+const bell = () => screen.getByRole('button', { name: /notifications/i });
 
 // Serve `first` on mount, then `second` on the live-nudge refetch.
 const arrive = async (first: unknown[], second: unknown[]) => {
   fetchMock.mockResolvedValueOnce(json({ notifications: first }));
   fetchMock.mockResolvedValue(json({ notifications: second }));
-  render(<NotificationCenter />);
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-  await bell();
-  act(() => stream.onEvent?.({ type: 'notification.created' }));
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 3000 });
+  await act(async () => { render(<NotificationCenter />); });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await notifyCreated();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 };
 
 beforeEach(() => {
@@ -60,10 +52,10 @@ beforeEach(() => {
 describe('NotificationCenter ring on new notifications', () => {
   it('stays quiet for unread rows that were already there on first load', async () => {
     fetchMock.mockResolvedValue(json({ notifications: [row('a1', 'approval')] }));
-    render(<NotificationCenter />);
+    await act(async () => { render(<NotificationCenter />); });
 
-    const trigger = await bell();
-    await screen.findByText('1');
+    const trigger = bell();
+    expect(screen.getByText('1')).toBeInTheDocument();
 
     expect(trigger).not.toHaveAttribute('data-ringing');
     expect(chimeMock).not.toHaveBeenCalled();
@@ -72,7 +64,7 @@ describe('NotificationCenter ring on new notifications', () => {
   it('rings the bell and chimes when a new unread approval arrives', async () => {
     await arrive([row('a1', 'approval')], [row('a2', 'approval'), row('a1', 'approval')]);
 
-    await waitFor(async () => expect(await bell()).toHaveAttribute('data-ringing', 'true'));
+    expect(bell()).toHaveAttribute('data-ringing', 'true');
     expect(chimeMock).toHaveBeenCalledTimes(1);
   });
 
@@ -81,7 +73,7 @@ describe('NotificationCenter ring on new notifications', () => {
   it('rings without a chime for an approval OUTCOME notice', async () => {
     await arrive([], [row('o1', 'approval', false, { intentId: 'i-1', outcome: 'ai.intent.completed', status: 'completed' })]);
 
-    await waitFor(async () => expect(await bell()).toHaveAttribute('data-ringing', 'true'));
+    expect(bell()).toHaveAttribute('data-ringing', 'true');
     expect(chimeMock).not.toHaveBeenCalled();
   });
 
@@ -89,39 +81,37 @@ describe('NotificationCenter ring on new notifications', () => {
     window.localStorage.setItem('breeze-notification-sound', 'off');
     await arrive([], [row('a1', 'approval')]);
 
-    await waitFor(async () => expect(await bell()).toHaveAttribute('data-ringing', 'true'));
+    expect(bell()).toHaveAttribute('data-ringing', 'true');
     expect(chimeMock).not.toHaveBeenCalled();
   });
 
   it('rings without a chime for a new unread non-approval row', async () => {
     await arrive([], [row('d1', 'device')]);
 
-    await waitFor(async () => expect(await bell()).toHaveAttribute('data-ringing', 'true'));
+    expect(bell()).toHaveAttribute('data-ringing', 'true');
     expect(chimeMock).not.toHaveBeenCalled();
   });
 
   it('does not ring for a new row that is already read', async () => {
     await arrive([], [row('a1', 'approval', true)]);
 
-    expect(await bell()).not.toHaveAttribute('data-ringing');
+    expect(bell()).not.toHaveAttribute('data-ringing');
     expect(chimeMock).not.toHaveBeenCalled();
   });
 
   it('does not chime once the sound is switched off, and remembers the choice', async () => {
     fetchMock.mockResolvedValueOnce(json({ notifications: [] }));
     fetchMock.mockResolvedValue(json({ notifications: [row('a1', 'approval')] }));
-    render(<NotificationCenter />);
+    await act(async () => { render(<NotificationCenter />); });
 
     const user = userEvent.setup();
-    await user.click(await bell());
-    const toggle = await screen.findByRole('button', { name: /mute approval sound/i });
+    await user.click(bell());
+    const toggle = screen.getByRole('button', { name: /mute approval sound/i });
     await user.click(toggle);
     expect(window.localStorage.getItem('breeze-notification-sound')).toBe('off');
 
-    act(() => stream.onEvent?.({ type: 'notification.created' }));
-    await waitFor(async () => expect(await bell()).toHaveAttribute('data-ringing', 'true'), {
-      timeout: 3000
-    });
+    await notifyCreated();
+    expect(bell()).toHaveAttribute('data-ringing', 'true');
     expect(chimeMock).not.toHaveBeenCalled();
   });
 });

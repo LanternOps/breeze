@@ -99,3 +99,46 @@ export async function checkAndConsumeIngestQuota(params: {
     return { allowed: true, rowsUsed: 0, bytesUsed: 0 };
   }
 }
+
+export interface IngestQuotaPeek extends IngestQuotaResult {
+  /** False when the counters could not be read (no Redis, or a Redis error). */
+  checked: boolean;
+}
+
+/**
+ * Reads a scope's daily usage without consuming anything. `allowed` is false
+ * once the scope has used its budget (usage at or past either limit). Pair it
+ * with checkAndConsumeIngestQuota after the write, charging only what was
+ * actually stored, so refused and deduplicated batches use up nothing.
+ *
+ * When the counters cannot be read, `allowed` is true and `checked` false:
+ * each caller decides whether to fail open (as checkAndConsumeIngestQuota
+ * does) or closed.
+ */
+export async function peekIngestQuota(params: {
+  redis: Redis | null;
+  prefix: string;
+  scope: IngestQuotaScope;
+  id: string;
+  maxRows: number;
+  maxBytes: number;
+  now?: Date;
+}): Promise<IngestQuotaPeek> {
+  const { redis, prefix, scope, id, maxRows, maxBytes } = params;
+  if (!redis) {
+    return { allowed: true, rowsUsed: 0, bytesUsed: 0, checked: false };
+  }
+  const day = utcDayBucket(params.now ?? new Date());
+  try {
+    const [rows, bytes] = await redis.mget(
+      quotaKey(prefix, scope, id, 'rows', day),
+      quotaKey(prefix, scope, id, 'bytes', day),
+    );
+    const rowsUsed = Number(rows ?? 0) || 0;
+    const bytesUsed = Number(bytes ?? 0) || 0;
+    return { allowed: rowsUsed < maxRows && bytesUsed < maxBytes, rowsUsed, bytesUsed, checked: true };
+  } catch (err) {
+    console.error(`[ingestQuota] Redis read failed for ${prefix}:${scope}:${id}`, err);
+    return { allowed: true, rowsUsed: 0, bytesUsed: 0, checked: false };
+  }
+}

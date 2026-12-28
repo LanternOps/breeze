@@ -19,6 +19,8 @@ export const navigationRef = createNavigationContainerRef<MainTabParamList>();
  * changes just because the timer path wants more.
  */
 export interface TicketOpenOptions {
+  commentId?: string;
+  joinLive?: boolean;
   composeMode?: TicketDetailParams['composeMode'];
   focusComposer?: boolean;
 }
@@ -60,6 +62,8 @@ export function navigateToTicket(ticketId: string, options: TicketOpenOptions = 
   // Built key by key rather than spread: an `undefined` property is not the
   // same as an absent one to `route.params` consumers that test with `in`, and
   // the plain-open shape is asserted to carry `ticketId` alone.
+  if (options.joinLive !== undefined) params.joinLive = options.joinLive;
+  if (options.commentId !== undefined) params.commentId = options.commentId;
   if (options.composeMode !== undefined) params.composeMode = options.composeMode;
   if (options.focusComposer !== undefined) params.focusComposer = options.focusComposer;
   navigationRef.navigate('TicketsTab', {

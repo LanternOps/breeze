@@ -7,7 +7,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
 vi.mock('@/stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
 
@@ -70,6 +70,16 @@ afterEach(() => {
 const renderPage = () =>
   render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="windows" />);
 
+describe('RemoteToolsPage on a narrow screen', () => {
+  it('wraps the header and scrolls the tabs in their own strip, so the page is not wider than the window', async () => {
+    renderPage();
+    const tab = await screen.findByRole('button', { name: 'Terminal' });
+    expect(tab.parentElement).toHaveClass('overflow-x-auto');
+    expect(tab).toHaveClass('shrink-0');
+    expect(screen.getByTestId('remote-tools-header')).toHaveClass('flex-wrap');
+  });
+});
+
 describe('RemoteToolsPage tab hash persistence (#4512)', () => {
   it('activates the Terminal tab on mount when the URL hash is #terminal', async () => {
     window.location.hash = '#terminal';
@@ -124,17 +134,63 @@ describe('RemoteToolsPage tab hash persistence (#4512)', () => {
   });
 
   it('falls back to the Processes tab when the hash names a windows-only tab on a non-Windows device (regression: hash bypasses OS gating)', async () => {
-    window.location.hash = '#services';
+    window.location.hash = '#registry';
 
     render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
 
-    // 'services' is windows-only and this device is linux, so the page must
+    // 'registry' is windows-only and this device is linux, so the page must
     // not get stuck on a tab whose button/content never render.
     await waitFor(() => {
       expect(window.location.hash).toBe('#processes');
     });
     const processesButton = await screen.findByRole('button', { name: 'Processes' });
     expect(processesButton.className).toMatch(/border-primary/);
+  });
+
+  it.each(['linux', 'macos', 'darwin'] as const)('offers the Services tab and loads the list on %s devices', async (os) => {
+    window.location.hash = '#services';
+
+    // 'darwin' is a real prop value the page normalizes to macOS.
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs={os} />);
+
+    const servicesButton = await screen.findByRole('button', { name: 'Services' });
+    expect(servicesButton.className).toMatch(/border-primary/);
+    expect(window.location.hash).toBe('#services');
+    expect(await screen.findByRole('heading', { name: 'Services' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).startsWith('/system-tools/devices/device-1/services')),
+      ).toBe(true);
+    });
+    expect(screen.queryByRole('button', { name: 'Registry' })).not.toBeInTheDocument();
+  });
+
+  it('lets a disabled-at-boot Linux service be started', async () => {
+    window.location.hash = '#services';
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/system-tools/devices/device-1/services')
+        ? makeResponse({ data: [{ name: 'svc', displayName: 'svc', status: 'stopped', startType: 'disabled' }] }, true)
+        : makeResponse(),
+    );
+
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
+
+    expect(await screen.findByTitle('Start Service')).toBeEnabled();
+  });
+
+  it('does not offer Start for a masked Linux unit (#13357)', async () => {
+    window.location.hash = '#services';
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/system-tools/devices/device-1/services')
+        ? makeResponse({ data: [{ name: 'svc', displayName: 'svc', status: 'stopped', startType: 'masked' }] }, true)
+        : makeResponse(),
+    );
+
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
+
+    const blocked = await screen.findAllByTitle('Masked units cannot be started. Unmask the unit on the device first.');
+    expect(blocked).toHaveLength(2);
+    blocked.forEach((button) => expect(button).toBeDisabled());
   });
 });
 
@@ -507,14 +563,14 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     ).length;
   const taskListFetches = () =>
     fetchMock.mock.calls.filter(
-      ([url, init]) => String(url).endsWith('/tasks') && !(init as RequestInit | undefined)?.method,
+      ([url, init]) => String(url).includes('/tasks?') && !(init as RequestInit | undefined)?.method,
     ).length;
 
   function route(mutationSuffix: string, mutation: Response) {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST' && url.endsWith(mutationSuffix)) return mutation;
       if (url.includes('/processes?')) return statusResponse({ data: [PROCESS] }, 200);
-      if (url.endsWith('/tasks')) return statusResponse({ data: [TASK] }, 200);
+      if (url.includes('/tasks?')) return statusResponse({ data: [TASK] }, 200);
       return makeResponse();
     });
   }
@@ -530,7 +586,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
   }
 
   it('kill failure toasts the server reason, keeps the confirm dialog open, and does not refetch', async () => {
-    route('/processes/4242/kill', statusResponse({ error: 'Access is denied' }, 500));
+    route('/processes/4242/kill', statusResponse({ error: 'Access is denied', code: 'agent_said_no' }, 500));
     await confirmKill();
 
     await waitFor(() =>

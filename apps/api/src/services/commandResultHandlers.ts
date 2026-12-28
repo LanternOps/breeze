@@ -25,7 +25,7 @@ import {
 } from './systemCleanup';
 
 import { eq, ne, and, inArray, isNull, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   deviceCommands,
   deviceFilesystemCleanupRuns,
@@ -43,8 +43,8 @@ import { processBackupVerificationResult } from '../routes/backup/verificationSe
 import { applyBackupCommandResultToJob } from './backupResultPersistence';
 import { applyVaultSyncCommandResult } from './vaultSyncPersistence';
 import { applyVaultConfigureCommandResult } from './vaultDeviceCommands';
-import { backupCommandResultSchema } from '../routes/backup/resultSchemas';
-import { describeZodIssues } from '../lib/zodIssues';
+import { tryParseBackupResultPayload } from './backupProgress';
+import { readBackupResultPayload } from './backupResultPayload';
 import { redactSecretsFromOutput, redactOptionalSecretText } from './secretRedaction';
 import { updateRestoreJobByCommandId } from './restoreResultPersistence';
 import { applyRebuildCommandResult } from './bareMetalRecoveryService';
@@ -58,6 +58,8 @@ import { PG_UUID_REGEX, UUID_REGEX } from '../utils/uuid';
 // websocket path accepted roughly 3x the intended budget for CJK-heavy output
 // while the REST path rejected at 1 MB. The byte-accurate one wins.
 import { commandResultSchema } from '../routes/agents/schemas';
+import { followUpAfterCommit } from './commandResultFollowUp';
+import { isTenantInactiveRefusal } from './tenantWorkEligibility';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { evaluateScriptExitCodeAlert, type ScriptTriggerType } from './scriptExitCodeAlerts';
 import { advanceOutcomesForTerminalExecution } from './fixMemory/scriptTerminalHook';
@@ -72,7 +74,15 @@ import {
 // #5128 W3: patch installs can now be delivered days after the per-device BullMQ
 // task exited, so the agent's result must close the device out here rather than
 // through the executor's poll.
-import { handleInstallPatchesResult } from './patchJobFinalizer';
+// #14129: the same handler also records what each winget install did (outcomes,
+// broken installs); verify_packages and repair_package report outcomes too.
+import {
+  handleInstallPatchesWithOutcomes,
+  handleRepairPackageResult,
+  handleVerifyPackagesResult,
+} from './patchOutcomes/resultHandlers';
+// #8959 W2: registers the software_uninstall claim-time hold at boot (side effect only).
+import './softwareUninstallClaimHold';
 // #6354 W02: caller verification's workstation tier. Both transports reach
 // this one leaf handler; it decides nothing itself (W01 applyDecision does).
 import { handleCallerVerifyResult } from './callerVerification/workstationResult';
@@ -92,7 +102,8 @@ export type CommandResultHandlerOutcome =
   | void;
 
 /**
- * Queue work a handler owes once the transport's transaction has COMMITTED (#12502). The handler's transaction may
+ * Work a handler owes once the transport's transaction has COMMITTED: queue work (#12502), or the delivery of a
+ * follow-up command (#14401, `followUpAfterCommit`). The handler's transaction may
  * hold a lock that must never wait on Redis, so the handler returns the work instead of doing it. The WebSocket
  * transport awaits `run` after its finalize transaction commits and before it acknowledges the agent; the REST
  * transport registers it with `runAfterDbContextCommit` once its savepoint returned 'recorded', so it starts when
@@ -416,7 +427,7 @@ async function handleBareMetalRebuildResult({ command, result, resolvedDeviceId,
   await applyRebuildCommandResult({ recoveryId, orgId, result: result as unknown as Record<string, unknown> });
 }
 
-async function handleProviderBackedBackupResult({ command, result, resolvedDeviceId }: Parameters<CommandResultHandler>[0]): Promise<void> {
+async function handleProviderBackedBackupResult({ command, result, resolvedDeviceId, stdout }: Parameters<CommandResultHandler>[0]): Promise<void> {
   const payload =
     command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
       ? command.payload as Record<string, unknown>
@@ -445,16 +456,17 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
       .limit(1);
 
     if (backupJob) {
-      const parsedBackup = backupCommandResultSchema.safeParse(result.result ?? {});
-      if (!parsedBackup.success) {
+      const read = readBackupResultPayload(
+        result.status, tryParseBackupResultPayload(result.result, stdout), result.error || result.stderr);
+      if (!read.ok) {
+        // The agent's status is not passed on: it did not fail, so the upload
+        // stays protected and a search of the storage can still adopt it.
         await applyBackupCommandResultToJob({
           jobId: backupJob.id,
           orgId: backupJob.orgId,
           deviceId: backupJob.deviceId,
           resultStatus: 'failed',
-          result: {
-            error: `Malformed backup result payload: ${describeZodIssues(parsedBackup.error)}`,
-          },
+          result: { error: read.error },
         });
       } else {
         await applyBackupCommandResultToJob({
@@ -465,10 +477,10 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
           // Provider-backed backups do not report `partial` today, but this
           // path parses the agent's status and must not be the one place
           // that silently discards it.
-          agentStatus: parsedBackup.data.status,
+          agentStatus: read.data.status,
           result: {
-            ...parsedBackup.data,
-            error: result.error || result.stderr,
+            ...read.data,
+            error: read.error,
           },
           // Reached only after the terminal compare-and-set on this
           // device's own dispatched command row.
@@ -503,17 +515,30 @@ async function handleVaultSyncResult({ command, result, resolvedDeviceId, stdout
 /** Called only after the transport has bound the result to its dispatched target.
  * The update stays in the agent's org-scoped DB context; RETURNING supplies the
  * authoritative org for the log, never an agent-supplied organization id.
+ *
+ * Only the poll still pending for the device (`pollId`, the poll's command id)
+ * writes status, and the failure consumes it: a late failure of an earlier
+ * poll does not overwrite the outcome of a newer one.
  */
-export async function recordSnmpPollFailure(snmpDeviceId: string, deviceId: string, error: string): Promise<void> {
+export async function recordSnmpPollFailure(snmpDeviceId: string, deviceId: string, error: string, pollId: string): Promise<void> {
   const { snmpDevices } = await import('../db/schema');
   const lastError = redactSecretsFromOutput(error).slice(0, 500);
   const [updated] = await db.update(snmpDevices)
-    .set({ lastError, lastErrorAt: new Date(), lastStatus: 'warning' })
-    .where(eq(snmpDevices.id, snmpDeviceId))
+    .set({ lastError, lastErrorAt: new Date(), lastStatus: 'warning', pendingPollId: null })
+    .where(snmpPendingPollCondition(snmpDevices, snmpDeviceId, pollId))
     .returning({ orgId: snmpDevices.orgId });
   if (updated) {
     console.warn('[AgentWs] SNMP poll failed', { deviceId, orgId: updated.orgId, snmpDeviceId, error: lastError });
   }
+}
+
+/** The device row, while `pollId` is the poll pending for it. */
+function snmpPendingPollCondition(
+  snmpDevices: typeof import('../db/schema').snmpDevices,
+  snmpDeviceId: string,
+  pollId: string,
+) {
+  return and(eq(snmpDevices.id, snmpDeviceId), eq(snmpDevices.pendingPollId, pollId));
 }
 
 async function handleSnmpPollResult({ agentId, command, result, commandId, resolvedDeviceId }: Parameters<CommandResultHandler>[0]): Promise<void> {
@@ -534,7 +559,7 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
     return;
   }
   if (result.status !== 'completed' || snmpData?.success === false) {
-    await recordSnmpPollFailure(expectedDeviceId, resolvedDeviceId, result.error || 'SNMP poll failed');
+    await recordSnmpPollFailure(expectedDeviceId, resolvedDeviceId, result.error || 'SNMP poll failed', commandId);
     return;
   }
   if (snmpData?.deviceId && Array.isArray(snmpData.metrics)) {
@@ -542,12 +567,14 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
       const { snmpDevices } = await import('../db/schema');
       await db.update(snmpDevices)
         .set({ lastError: null, lastErrorAt: null })
-        .where(eq(snmpDevices.id, expectedDeviceId));
+        .where(snmpPendingPollCondition(snmpDevices, expectedDeviceId, commandId));
       if (snmpData.metrics.length === 0) return;
       const metrics = snmpData.metrics;
       // Exit the held org-scoped transaction context for the Redis
       // round-trips (#1105) — see the note on the monitor-result branch.
-      await runOutsideDbContext(() => enqueueSnmpPollResults(expectedDeviceId, metrics, undefined, snmpData.protocol));
+      // The command id is matched against the device's pending poll by the
+      // result worker; a result for a poll the server did not send is refused.
+      await runOutsideDbContext(() => enqueueSnmpPollResults(expectedDeviceId, metrics, commandId, snmpData.protocol));
     } else {
       // Redis not available — log warning about dropped metrics and mark status
       console.warn(`[AgentWs] Redis unavailable, dropping ${snmpData.metrics.length} SNMP metrics for device ${expectedDeviceId}`);
@@ -565,7 +592,7 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
           lastError: null,
           lastErrorAt: null
         })
-        .where(eq(snmpDevices.id, expectedDeviceId));
+        .where(snmpPendingPollCondition(snmpDevices, expectedDeviceId, commandId));
     }
   }
 }
@@ -1216,11 +1243,12 @@ async function handleScriptCancelResult({ commandId, result }: Parameters<Comman
  * its job lookup.
  */
 async function handleFilesystemAnalysisResult({
+  agentId,
   command,
   result,
   resolvedDeviceId,
   commandId,
-}: Parameters<CommandResultHandler>[0]): Promise<void> {
+}: Parameters<CommandResultHandler>[0]): Promise<CommandResultHandlerOutcome> {
   const { handleFilesystemAnalysisCommandResult } = await import('../routes/agents/helpers');
   const [device] = await db
     .select({ orgId: devices.orgId })
@@ -1240,8 +1268,57 @@ async function handleFilesystemAnalysisResult({
     });
     return;
   }
-  await handleFilesystemAnalysisCommandResult(command, result, device.orgId);
+  return handleFilesystemAnalysisCommandResult(command, result, device.orgId, agentId);
 }
+
+/**
+ * The agent reports each result on both transports and whichever arrives first
+ * settles the command, so both run this (#14401). It used to be inline in the
+ * REST route: a result the socket delivered first left no policy recorded.
+ */
+const handleCollectAuditPolicyResult: CommandResultHandler = async ({ result, resolvedDeviceId, stdout }) => {
+  if (result.status !== 'completed') return;
+  const { processCollectedAuditPolicyCommandResult } = await import('./auditBaselineService');
+  await processCollectedAuditPolicyCommandResult(resolvedDeviceId, stdout);
+};
+
+/**
+ * An applied baseline is verified by collecting the policy again. The row is
+ * written with the result, so a heartbeat can still claim it if the process
+ * ends before the delivery, and for the organization the agent authenticated
+ * under, so a device that has moved since gets none under its new one.
+ *
+ * Best-effort (#3530 classification): it records nothing about this result, so
+ * a failure is reported and does not fail it. Hence the savepoint.
+ */
+const handleApplyAuditPolicyBaselineResult: CommandResultHandler = async ({ agentId, result, resolvedDeviceId, commandId }) => {
+  if (result.status !== 'completed') return;
+  const { queueCommandForExecution } = await import('./commandQueue');
+  const expectedOrgId = getCurrentDbAccessContext()?.orgId;
+  try {
+    // Both transports run the handler in the agent's own organization context.
+    if (!expectedOrgId) throw new Error('no organization context to queue the collection for');
+    const queued = await withDbTransaction(() =>
+      queueCommandForExecution(resolvedDeviceId, CommandTypes.COLLECT_AUDIT_POLICY, {}, {
+        preferHeartbeat: false, expectedOrgId, deferDelivery: true,
+      }));
+    if (queued.command) {
+      return followUpAfterCommit({
+        label: 'commandResult.auditPolicyCollect.deliver', agentId, deliver: queued.deliver,
+      });
+    }
+    if (isTenantInactiveRefusal(queued)) {
+      // Expected while the device's organization or partner is not active.
+      console.debug(`[commandResultHandlers] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
+      return;
+    }
+    throw new Error(queued.error ?? 'unknown error');
+  } catch (err) {
+    const message = `failed to enqueue post-apply audit policy collection for ${commandId}: ${err instanceof Error ? err.message : String(err)}`;
+    console.error(`[commandResultHandlers] ${message}`);
+    captureException(new Error(message, { cause: err }));
+  }
+};
 
 /** Both transports authorize the command before invoking this registry. */
 async function handleFileDeleteResult({ command, commandId, result }: Parameters<CommandResultHandler>[0]): Promise<void> {
@@ -1502,9 +1579,13 @@ export const commandResultHandlers: Record<string, CommandResultHandler> = {
   peripheral_policy_sync_v2: handlePeripheralPolicyV2Result,
   pam_apply_v2: handlePamActuationV2Result,
   pam_cleanup_v2: handlePamActuationV2Result,
-  install_patches: handleInstallPatchesResult,
+  install_patches: handleInstallPatchesWithOutcomes,
+  verify_packages: handleVerifyPackagesResult,
+  repair_package: handleRepairPackageResult,
   system_cleanup_run: handleSystemCleanupRunResult,
   filesystem_analysis: handleFilesystemAnalysisResult,
+  [CommandTypes.COLLECT_AUDIT_POLICY]: handleCollectAuditPolicyResult,
+  [CommandTypes.APPLY_AUDIT_POLICY_BASELINE]: handleApplyAuditPolicyBaselineResult,
   file_delete: handleFileDeleteResult,
   caller_verify: handleCallerVerifyResult,
   // #8742 W02: endpoint-message deliveries follow their notify_user result.

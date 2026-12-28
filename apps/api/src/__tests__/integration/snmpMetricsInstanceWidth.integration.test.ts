@@ -39,6 +39,14 @@ import { getTestDb } from './setup';
 
 const { processPollResults } = __testables;
 
+// The poll the device is waiting on, as the poll worker records it when it
+// sends one; a result is stored only for that poll.
+async function pendingPoll(deviceId: string): Promise<string> {
+  const pollId = `snmp-${deviceId}-${Math.random().toString(36).slice(2)}`;
+  await (getTestDb() as any).update(snmpDevices).set({ pendingPollId: pollId }).where(eq(snmpDevices.id, deviceId));
+  return pollId;
+}
+
 /** A real inetCidrRouteTable IPv6 instance suffix: 110 chars, > VARCHAR(64). */
 const IPV6_ROUTE_INSTANCE =
   '2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.1.64.2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.2.0.2.16.32.1.13.184.0.0.0.0';
@@ -97,6 +105,7 @@ describe('snmp_metrics.instance width (#6108)', () => {
     await processPollResults({
       type: 'process-poll-results',
       deviceId: fixture.snmpDeviceId,
+      pollId: await pendingPoll(fixture.snmpDeviceId),
       protocol: 2,
       metrics: [
         metric(IPV6_ROUTE_INSTANCE, '1.3.6.1.2.1.4.24.7.1.7.' + IPV6_ROUTE_INSTANCE.slice(0, 80), 'inetCidrRouteIfIndex', 2),
@@ -124,6 +133,7 @@ describe('snmp_metrics.instance width (#6108)', () => {
     await processPollResults({
       type: 'process-poll-results',
       deviceId: fixture.snmpDeviceId,
+      pollId: await pendingPoll(fixture.snmpDeviceId),
       protocol: 2,
       metrics: [
         metric('1', '1.3.6.1.2.1.2.2.1.10.1', 'ifInOctets', 4096),

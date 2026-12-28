@@ -97,6 +97,19 @@ describe('product terminology quality', () => {
     for (const locale of Object.keys(expected) as (keyof typeof expected)[]) {
       expect(valueAt(catalog(locale, 'alerts'), 'alertVerdict.feedbackThanks')).toBe(expected[locale]);
     }
+    // The same for the texts that send the user to the status filter.
+    expect(JSON.stringify(catalog('es-419', 'alerts'))).not.toMatch(/\bfiltra por Estado\b/i);
+  });
+
+  it('de-DE says "verwerfen" for dismissing an alert in the button, the question and the message', () => {
+    const alerts = catalog('de-DE', 'alerts');
+    for (const key of [
+      'alertList.dismiss', 'alertList.dismissAlert', 'alertList.dismissPermanently', 'alertDetails.dismiss',
+      'alertsPage.bulkAction.dismiss', 'alertsPage.bulkPast.dismissed',
+      'alertActions.dismissTitle', 'alertActions.dismissed', 'alertActions.dismissFailed',
+    ]) {
+      expect(valueAt(alerts, key), key).toMatch(/verw[eo]rfen/i);
+    }
   });
 
   it('de-DE names the alerts page the same term in the browser tab title and the page h1 (sweep A4)', () => {

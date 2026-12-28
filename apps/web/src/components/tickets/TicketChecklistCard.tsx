@@ -2,8 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError } from '../../lib/runAction';
+import { useTicketMessageText } from './ticketActionContext';
 import { runClientAction } from '../../lib/runClientAction';
+import { watchOutcome } from '../../lib/billingWrite';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import {
   addChecklistItem,
   applyChecklistTemplate,
@@ -50,13 +54,18 @@ const FRIENDLY: Record<string, string> = {
 
 export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsChange, canSavePartnerWide = false, readOnly = false }: Props) {
   const { t } = useTranslation('checklists');
+  const messageText = useTicketMessageText();
   const [items, setItems] = useState<ChecklistItem[]>([]);
+  // Checklists are partner-only on the API; an organization-scope token would
+  // only collect 403s (#13578), so the card makes no request and renders nothing.
+  const orgScope = useIsOrganizationScope();
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newDetail, setNewDetail] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ChecklistItem | null>(null);
   const [editLabel, setEditLabel] = useState('');
   const [editDetail, setEditDetail] = useState('');
   // `null` = not fetched yet. Only ACTIVE templates are kept: an inactive one
@@ -84,10 +93,15 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     [t, friendly],
   );
 
+  // An answer for the ticket shown before must not become this one's steps.
+  const latestTicketId = useRef(ticketId);
+  latestTicketId.current = ticketId;
   const refresh = useCallback(async () => {
+    if (orgScope || ticketId !== latestTicketId.current) return;
     setLoading(true);
     try {
       const summary = await listChecklist(fetchWithAuth, ticketId);
+      if (ticketId !== latestTicketId.current) return;
       setItems(summary.items);
       setLoadFailed(false);
     } catch {
@@ -98,11 +112,11 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       // prompt gates on exactly those counts. Recording the failure is what lets
       // the card show an error instead of unmounting, and lets the host fail
       // CLOSED rather than skipping the prompt on a network blip.
-      setLoadFailed(true);
+      if (ticketId === latestTicketId.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (ticketId === latestTicketId.current) setLoading(false);
     }
-  }, [ticketId]);
+  }, [ticketId, orgScope]);
 
   useEffect(() => {
     void refresh();
@@ -112,6 +126,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   useEffect(() => {
     setNewLabel('');
     setNewDetail('');
+    setPendingDelete(null);
     setEditingId(null);
     setEditLabel('');
     setEditDetail('');
@@ -154,10 +169,10 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   // one case fetches eagerly. A ticket that already has a checklist stays at
   // one request until the technician actually opens the picker.
   useEffect(() => {
-    if (!compactMode && !loading && !loadFailed && total === 0 && templates === null) {
+    if (!orgScope && !compactMode && !loading && !loadFailed && total === 0 && templates === null) {
       void loadTemplates();
     }
-  }, [compactMode, loading, loadFailed, total, templates, loadTemplates]);
+  }, [orgScope, compactMode, loading, loadFailed, total, templates, loadTemplates]);
 
   // Held in a ref so a caller passing an inline lambda cannot make this effect
   // re-fire on every render (the parent's own setState would then loop). The
@@ -177,7 +192,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       const detail = newDetail.trim();
       const created = await runClientAction(
         () => addChecklistItem(fetchWithAuth, ticketId, { label, ...(detail ? { detail } : {}) }),
-        { errorFallback: t('errors.saveFailed') },
+        { toastText: messageText(), errorFallback: t('errors.saveFailed') },
       );
       setItems((prev) => [...prev, created]);
       setNewLabel('');
@@ -195,7 +210,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     try {
       const next = await runClientAction(
         () => patchChecklistItem(fetchWithAuth, item.id, { done: !item.done }),
-        { errorFallback: t('errors.saveFailed'), friendly },
+        { toastText: messageText(), errorFallback: t('errors.saveFailed'), friendly },
       );
       setItems((prev) => prev.map((i) => (i.id === next.id ? next : i)));
     } catch (err) {
@@ -226,7 +241,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       const detail = editDetail.trim();
       const next = await runClientAction(
         () => patchChecklistItem(fetchWithAuth, editingId, { label, detail: detail ? detail : null }),
-        { errorFallback: t('errors.saveFailed'), friendly },
+        { toastText: messageText(), errorFallback: t('errors.saveFailed'), friendly },
       );
       setItems((prev) => prev.map((i) => (i.id === next.id ? next : i)));
       cancelEdit();
@@ -240,17 +255,22 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   const remove = async (id: string) => {
     if (busy) return;
     setBusy(true);
+    const outcome = watchOutcome(messageText());
     try {
       await runClientAction(() => deleteChecklistItem(fetchWithAuth, id), {
+        toastText: messageText(),
         errorFallback: t('errors.saveFailed'),
         friendly,
+        suppressErrorToast: outcome.suppressErrorToast,
       });
       setItems((prev) => prev.filter((i) => i.id !== id));
       if (editingId === id) cancelEdit();
     } catch (err) {
-      handleActionError(err, t('errors.saveFailed'));
+      if (outcome.saidNotKnown(t('deleteConfirm.notKnown'))) void refresh();
+      else handleActionError(err, t('errors.saveFailed'));
     } finally {
       setBusy(false);
+      setPendingDelete((cur) => (cur?.id === id ? null : cur));
     }
   };
 
@@ -266,7 +286,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     try {
       const summary = await runClientAction(
         () => reorderChecklist(fetchWithAuth, ticketId, reordered.map((i) => i.id)),
-        { errorFallback: t('errors.reorderFailed') },
+        { toastText: messageText(), errorFallback: t('errors.reorderFailed') },
       );
       setItems(summary.items);
     } catch (err) {
@@ -292,7 +312,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             templateId: pickedTemplateId,
             mode: applyMode,
           }),
-        { errorFallback: t('templates.errors.applyFailed'), friendly: applyFriendly },
+        { toastText: messageText(), errorFallback: t('templates.errors.applyFailed'), friendly: applyFriendly },
       );
       // Refresh from the returned summary rather than re-fetching.
       setItems(summary.items);
@@ -323,6 +343,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             ownerScope: savePartnerWide ? 'partner' : 'organization',
           }),
         {
+          toastText: messageText(),
           errorFallback: t('templates.errors.saveAsFailed'),
           friendly: saveFriendly,
           successMessage: (r) => {
@@ -348,6 +369,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   // A ticket with no checklist gains no clutter — unless a template exists, in
   // which case the card is the only reachable way to get one. A ticket whose
   // checklist FAILED to load is neither, and must not disappear silently.
+  if (orgScope) return null;
   const hasTemplates = Array.isArray(templates) && templates.length > 0;
   // `templatesFailed` keeps the card mounted: "we could not find out" must not
   // render identically to "there are none".
@@ -518,7 +540,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       {!compact && (
                         <button
                           type="button"
-                          onClick={() => void remove(item.id)}
+                          onClick={() => setPendingDelete(item)}
                           disabled={busy}
                           className="rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted"
                           data-testid={`ticket-checklist-delete-${item.id}`}
@@ -723,6 +745,17 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={pendingDelete !== null && !compact}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => { if (pendingDelete) void remove(pendingDelete.id); }}
+        title={t('deleteConfirm.title')}
+        message={t('deleteConfirm.message', { step: pendingDelete?.label ?? '' })}
+        confirmLabel={t('actions.delete')}
+        isLoading={busy}
+        dialogTestId="ticket-checklist-delete-dialog"
+        confirmTestId="ticket-checklist-delete-confirm"
+      />
     </div>
   );
 }

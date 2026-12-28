@@ -107,6 +107,14 @@ vi.mock('../../db', () => ({
   hasDbAccessContext: () => false,
 }));
 
+// The bulk push route records each request against the company the live
+// connection row points at; the same row the connection fixture names.
+vi.mock('../../services/accounting/accountingOperatorPushRequest', () => ({
+  readOperatorPushDestination: async () => ({
+    connectionId: 'connection-1', provider: 'quickbooks', environment: 'production', company: 'fp1:legacy:00aa',
+  }),
+}));
+
 vi.mock('../../services/accounting/accountingConnectionService', () => ({
   getConnection: effects.getConnection,
   deleteConnection: effects.deleteConnection,
@@ -331,7 +339,7 @@ beforeEach(() => {
     selection: { connectableTenantType: 'ORGANISATION' },
     accessToken: 'at', authEventId: 'evt-00001', tenants: [], grantFingerprint: 'fp',
   });
-  effects.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: 'conn-row-1', owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+  effects.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: 'conn-row-1', owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
   effects.listSettingsOptions.mockResolvedValue({
     organisation: { name: 'Demo', isDemoCompany: true }, incomeAccounts: [], taxRates: [], bankAccounts: [],
   });

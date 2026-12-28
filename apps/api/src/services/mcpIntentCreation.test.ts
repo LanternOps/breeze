@@ -237,6 +237,19 @@ describe('createMcpActionIntent', () => {
     expect(await createMcpActionIntent(input())).toMatchObject({ kind: 'refused', code: 'principal_not_supported' });
   });
 
+  // #12956 W03a (review B-1): a Wisp promotion filed over MCP is a refusal that
+  // says where it is requested, not a fault (which the route answers -32000).
+  it('a Wisp promotion refused at creation is a refusal that says where to request it', async () => {
+    mocks.createActionIntent.mockRejectedValueOnce(new ActionIntentError('x', 'wisp_promotion_route_only'));
+    const out = await createMcpActionIntent(input({
+      toolName: 'manage_ai_agents',
+      toolInput: { action: 'authorize_supervised_key', kind: 'triage', opKey: 'manage_services:restart', orgId: ORG, lane: 'wisp' },
+    }));
+    expect(out).toMatchObject({ kind: 'refused', code: 'wisp_promotion_route_only' });
+    expect((out as { message: string }).message).toMatch(/Impact page/);
+    expect(mocks.captureException).not.toHaveBeenCalled();
+  });
+
   it('an unresolvable pin is a refusal that says nothing about why, not a fault', async () => {
     mocks.createActionIntent.mockRejectedValueOnce(new ActionIntentError('effect digest for x could not be resolved: target_absent', 'effect_digest_unresolvable'));
     const out = await createMcpActionIntent(input());

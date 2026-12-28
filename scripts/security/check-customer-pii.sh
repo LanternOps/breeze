@@ -54,16 +54,28 @@ ALLOW_RE="$ALLOW_RE"'|^(empresa\.com|exemplo\.com|seumsp\.com)$|\.exemplo$'
 
 EMAIL_RE='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 
+# git grep returns 1 for no matches. Other errors must reach pipefail.
+scan_emails() {
+  git grep -I -noiE "$EMAIL_RE" -- \
+    'apps/**' 'agent/**' 'packages/**' 'docs/**' 'scripts/**' \
+    ':(exclude)scripts/security/check-customer-pii.sh' \
+    ':(exclude)pnpm-lock.yaml' \
+    ':(exclude)agent/breeze-backup' \
+    ':(exclude)*.png' ':(exclude)*.ico' ':(exclude)*.svg' ':(exclude)*.webp' ':(exclude)*.jpg' || [ "$?" -eq 1 ]
+}
+
+# Filter all hits in one pass. Use the last field so @ and : in paths are
+# harmless. ENVIRON preserves regex backslashes that awk -v can consume.
+if ! rejected=$(
+  scan_emails | ALLOW_RE="$ALLOW_RE" awk -F@ 'NF && tolower($NF) !~ ENVIRON["ALLOW_RE"]'
+); then
+  echo "customer-pii guard: scan failed." >&2
+  exit 2
+fi
+
 violations=0
 while IFS= read -r hit; do
   [ -n "$hit" ] || continue
-  # hit = path:lineno:email  (an email never contains ':')
-  email=${hit##*:}
-  domain=$(printf '%s' "${email##*@}" | tr '[:upper:]' '[:lower:]')
-
-  if printf '%s' "$domain" | grep -qiE "$ALLOW_RE"; then
-    continue
-  fi
 
   if [ "$violations" -eq 0 ]; then
     echo "customer-pii guard: found email address(es) with an unrecognised domain." >&2
@@ -73,15 +85,7 @@ while IFS= read -r hit; do
   fi
   echo "  $hit" >&2
   violations=$((violations + 1))
-done < <(
-  git grep -I -noiE "$EMAIL_RE" -- \
-    'apps/**' 'agent/**' 'packages/**' 'docs/**' 'scripts/**' \
-    ':(exclude)scripts/security/check-customer-pii.sh' \
-    ':(exclude)pnpm-lock.yaml' \
-    ':(exclude)agent/breeze-backup' \
-    ':(exclude)*.png' ':(exclude)*.ico' ':(exclude)*.svg' ':(exclude)*.webp' ':(exclude)*.jpg' \
-    2>/dev/null || true
-)
+done <<< "$rejected"
 
 if [ "$violations" -gt 0 ]; then
   echo "---" >&2

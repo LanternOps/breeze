@@ -57,7 +57,8 @@
       "scope": "Portée",
       "keepExisting": "Laissez vide pour conserver l’identifiant enregistré.",
       "required": "Saisissez les identifiants du mode d'authentification choisi."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Cette organisation uniquement ({{name}})"
   },
   "detail": {
     "back": "Retour aux sources d’outils",
@@ -90,7 +91,10 @@
       "active": "Active",
       "error": "Erreur",
       "disabled": "Désactivée"
-    }
+    },
+    "refreshFailed": "Cette source d’outils n’a pas pu être relue. Les informations affichées sont peut-être périmées.",
+    "stillDiscovering": "La découverte prend plus d’une minute et se poursuit en arrière-plan.",
+    "checkAgain": "Vérifier à nouveau"
   },
   "tools": {
     "heading": "Outils découverts",

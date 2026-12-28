@@ -5,6 +5,7 @@ import type { ExtensionManifestV1 } from '@breeze/extension-sdk';
 import { agentAuthMiddleware } from '../middleware/agentAuth';
 import { authMiddleware, hasSatisfiedMfa } from '../middleware/auth';
 import { helperAuth } from '../middleware/helperAuth';
+import { requireAgentRole } from '../middleware/requireAgentRole';
 import { getUserPermissions, hasPermission } from '../services/permissions';
 import type { ExtensionRequestAuthorization } from '@breeze/extension-sdk';
 import { recordExtensionRequest } from './metrics';
@@ -82,6 +83,20 @@ function skipIfLoaderAuthed(
   };
 }
 
+/**
+ * Extension agent paths serve the main agent only, with the answer core agent
+ * routes give through requireAgentRole. Called inside agent auth and on every
+ * later pass, so a pass that skips authentication still checks the role.
+ */
+async function admitMainAgentOnly(c: Context, next: () => Promise<void>): Promise<void> {
+  let admitted = false;
+  const refused = await requireAgentRole(c, async () => {
+    admitted = true;
+    await next();
+  });
+  if (!admitted && refused) c.res = refused;
+}
+
 export const legacyExtensionAuthMiddleware = skipIfLoaderAuthed(authMiddleware, 'user');
 export const legacyExtensionAgentAuthMiddleware = skipIfLoaderAuthed(agentAuthMiddleware, 'agent');
 export const legacyExtensionHelperAuthMiddleware = skipIfLoaderAuthed(helperAuth, 'helper');
@@ -117,9 +132,10 @@ export function buildExtensionAuthGuard(
   return (c, next) => {
     const relativePath = c.req.path.slice(mountPrefix.length) || '/';
     if (relativePath === '/agent' || relativePath.startsWith('/agent/')) {
-      if (c.get(LOADER_AUTH_KIND) === 'agent') return next();
+      // Serving another credential (the watchdog) here would need a new manifest flag and its own check.
+      if (c.get(LOADER_AUTH_KIND) === 'agent') return admitMainAgentOnly(c, next);
       c.set(LOADER_AUTH_KIND, 'agent');
-      return agentAuthMiddleware(c, next);
+      return agentAuthMiddleware(c, () => admitMainAgentOnly(c, next));
     }
     if (
       manifest.helperRoutes
@@ -149,6 +165,25 @@ export function buildExtensionAuthGuard(
 export const EXTENSION_ROUTE_LABEL_OTHER = 'other';
 /** The single label used for a 503 emitted before any wrapper dispatch. */
 export const EXTENSION_ROUTE_LABEL_UNAVAILABLE = 'unavailable';
+
+/**
+ * Retry-After on the 503 for a registered extension that is disabled or
+ * withdrawn (#12713). Re-enabling it is an operator action, so a caller gains
+ * nothing by asking again within the minute; without the hint the workspace
+ * index agent loop re-ran full agent auth and the enabled check every minute.
+ * Thirty minutes matches the Go agent's no-hint minimum
+ * (`unavailableBackoffMin` in agent/internal/workspaceindex/loop.go); keep
+ * them in step. The agent adds up to 10% jitter to the hint.
+ *
+ * An unknown extension name gets the plain 503: that is a request for
+ * something this build does not serve, not a state an operator flips.
+ */
+export const EXTENSION_UNAVAILABLE_RETRY_AFTER_SECONDS = 1800;
+
+function extensionDisabled(c: Context): Response {
+  c.header('Retry-After', String(EXTENSION_UNAVAILABLE_RETRY_AFTER_SECONDS));
+  return c.json({ error: 'extension unavailable' }, 503);
+}
 
 /**
  * Bounded `route` metric label resolution for one snapshot wrapper.
@@ -233,16 +268,51 @@ function createSnapshotWrapper(
   return { app: wrapper, labeler };
 }
 
+/**
+ * Reads `installed_extensions.enabled` inside a system DB context that is
+ * already held (#13615): agent auth runs it in its device lookup transaction.
+ */
+export type ReadEnabledInAgentLookup = (name: string) => Promise<boolean>;
+
+/**
+ * The enabled decision for an agent request, after agent auth passed.
+ * Uses the read agent auth ran in its lookup transaction when there is one;
+ * otherwise (no read supplied, or a caller path that did not go through the
+ * lookup) falls back to the separate `isEnabled` read. A failed lookup read is
+ * rethrown here, the point where a failed `isEnabled` throws.
+ */
+async function agentRequestEnabled(
+  c: Context,
+  name: string,
+  isEnabled: (name: string) => Promise<boolean>,
+): Promise<boolean> {
+  const outcome = c.get('agentAuthLookupReadOutcome');
+  if (outcome === undefined) return isEnabled(name);
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value === true;
+}
+
 function createAgentSnapshotWrapper(
   active: StagedExtensionContributions,
   mountPrefix: string,
   isEnabled: (name: string) => Promise<boolean>,
+  readEnabledInAgentLookup: ReadEnabledInAgentLookup | undefined,
 ): SnapshotWrapper {
   const wrapper = new Hono();
   const labeler = new RouteLabeler(mountPrefix);
   const authGuard = buildExtensionAuthGuard(mountPrefix, active.manifest);
 
   wrapper.use('*', labeler.middleware);
+  if (readEnabledInAgentLookup && active.enabled) {
+    // #13615: agent auth runs this inside the system transaction it opens for
+    // the device lookup, so the enabled flag costs no separate transaction or
+    // second pooled connection. Still read on every request; acted on below,
+    // after auth passes, exactly where the separate read was.
+    wrapper.use('*', async (c, next) => {
+      c.set('agentAuthLookupRead', () => readEnabledInAgentLookup(active.name));
+      await next();
+    });
+  }
   // agentAuthMiddleware reads c.req.param('id'). A plain '*' middleware only
   // sees the wildcard's own params, not downstream route params, so match the
   // agent-id segment explicitly before the catch-all default-deny guard.
@@ -252,8 +322,8 @@ function createAgentSnapshotWrapper(
   wrapper.use('*', async (c, next) => {
     // Agent prefixes may be exempt from the global limiter, so availability
     // must be checked only after agent auth (and its own rate limits) runs.
-    if (!active.enabled || !(await isEnabled(active.name))) {
-      return c.json({ error: 'extension unavailable' }, 503);
+    if (!active.enabled || !(await agentRequestEnabled(c, active.name, isEnabled))) {
+      return extensionDisabled(c);
     }
     await next();
   });
@@ -314,6 +384,12 @@ export function mountExtensionGateway(
   app: Hono,
   registry: ExtensionContributionRegistry,
   isEnabled: (name: string) => Promise<boolean>,
+  /**
+   * #13615: when supplied, agent requests read the enabled flag inside agent
+   * auth's device lookup transaction instead of calling `isEnabled`. User
+   * routes always use `isEnabled`.
+   */
+  readEnabledInAgentLookup?: ReadEnabledInAgentLookup,
 ): void {
   const wrappers = new WeakMap<StagedExtensionContributions, Map<string, SnapshotWrapper>>();
   const agentWrappers = new WeakMap<StagedExtensionContributions, Map<string, SnapshotWrapper>>();
@@ -332,7 +408,7 @@ export function mountExtensionGateway(
       }
       let agentWrapper = byPrefix.get(mountPrefix);
       if (!agentWrapper) {
-        agentWrapper = createAgentSnapshotWrapper(active, mountPrefix, isEnabled);
+        agentWrapper = createAgentSnapshotWrapper(active, mountPrefix, isEnabled, readEnabledInAgentLookup);
         byPrefix.set(mountPrefix, agentWrapper);
       }
       return dispatchMeasured(agentWrapper, active.name, c);
@@ -343,7 +419,7 @@ export function mountExtensionGateway(
       // not traffic silently vanishing from the request counter. Constant
       // (bounded) route label — no wrapper ran, so no pattern was matched.
       recordExtensionRequest(active.name, EXTENSION_ROUTE_LABEL_UNAVAILABLE, 503, 0);
-      return c.json({ error: 'extension unavailable' }, 503);
+      return extensionDisabled(c);
     }
 
     let byPrefix = wrappers.get(active);

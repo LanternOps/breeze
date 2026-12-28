@@ -152,6 +152,7 @@ export default function AgentSummaryCard({
   }
   if (preview.triggers.respectMaintenanceWindows) runsWhenParts.push(t('aiAgentsPage.summary.runsWhen.maintenanceWindows'));
   if (preview.triggers.ticketAutonomousWrites) runsWhenParts.push(t('aiAgentsPage.summary.runsWhen.ticketWrites'));
+  if (preview.triggers.ticketReplyMode === 'review') runsWhenParts.push(t('aiAgentsPage.summary.runsWhen.ticketReplyReview'));
   const runsWhenText = runsWhenParts.join(' ');
 
   // --- Can read ---
@@ -212,10 +213,12 @@ export default function AgentSummaryCard({
   const fleetPercent = formatPercent(preview.limits.maxFleetPercentPerDay / 100);
   const cooldownMinutes = Math.round(preview.cooldownSeconds / 60);
   // Four of the six numbers carry their own noun, so each is pre-pluralised
-  // ("1 device", "2 minutes") before the sentence is assembled (#5048 QA:
-  // "Up to 1 devices per run").
+  // ("1 device", "2 minutes") before the sentence is assembled (#5048 QA).
+  // The device bound quoted is `maxUnattendedDevicesPerSweep` (enforced in
+  // sweepActCohort.ts), not `maxDevicesPerRun`, which no API code reads
+  // (#12955). The fleet percentage is `maxFleetPercentPerDay` (policyDecide.ts).
   const limitsText = t('aiAgentsPage.summary.limits', {
-    devices: t('aiAgentsPage.summary.deviceCount', { count: preview.limits.maxDevicesPerRun }),
+    sweepDevices: t('aiAgentsPage.summary.deviceCount', { count: preview.limits.maxUnattendedDevicesPerSweep }),
     runs: t('aiAgentsPage.summary.runsPerHourCount', { count: preview.limits.maxRunsPerHour }),
     minutes: t('aiAgentsPage.summary.minuteCount', { count: minutesPerRun }),
     budget: dailyBudget,

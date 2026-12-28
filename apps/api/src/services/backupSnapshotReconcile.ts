@@ -1,22 +1,24 @@
 import { Readable } from 'node:stream';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import type { HypervBackupKind } from '@breeze/shared';
+import { positiveIntEnv } from '../config/env';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { backupConfigs, backupJobs, backupSnapshots, backupSnapshotRetirements } from '../db/schema';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import { applyBackupCommandResultToJob, LATE_RESULT_FENCE_REASON_PATTERN } from './backupResultPersistence';
+import { canReconcileSnapshotSql } from './backupAutoSlice';
 import { loadSnapshotIdClaims } from './backupSnapshotIdReservations';
 import { captureException, captureMessage } from './sentry';
 import { recordSnapshotFileIndex } from './backupMetrics';
 import {
   BACKUP_SNAPSHOT_MANIFEST_KEY,
   BACKUP_SNAPSHOT_ROOT_DIR,
-  backupSnapshotManifestKey,
   backupSnapshotRootPrefix,
-  MANIFEST_STREAM_MAX_BYTES,
 } from './backupSnapshotStorage';
-import { scanManifest } from './backupManifestScanner';
+import { ManifestScanError, scanManifest } from './backupManifestScanner';
+import { ManifestBudgetError, manifestReadOptions, openManifestSource, type ManifestSource } from './backupManifestSource';
 import {
   keyRootForNewSnapshot,
   keyRootId,
@@ -171,6 +173,9 @@ export type ReconcileSkipReason =
   | 'ambiguous-job-match'
   /** The owning job is cancelled/partial, or went terminal underneath us. */
   | 'job-not-adoptable'
+  | 'invalid-coverage-kind'
+  | 'seed-checkpoint'
+  | 'seed-series-job'
   /** The owning job belongs to a different destination than the one scanned. */
   | 'job-on-another-config'
   /** The manifest could not be fetched, parsed, or did not match. */
@@ -226,7 +231,9 @@ export type ReconcileResult = {
   /** Manifest-bearing snapshot prefixes found in the destination. */
   snapshotsInStorage: number;
   adopted: number;
-  /** Adoptable snapshots left over because the per-call limit was hit. */
+  /** A v4 read was cut by the request deadline or the work budget prevented further reads. */
+  budgetExhausted?: boolean;
+  /** Adoptable snapshots left unexamined because a per-call limit was hit. */
   remaining: number;
   /**
    * Snapshots this call did NOT adopt for a reason other than the limit.
@@ -240,12 +247,14 @@ export type ReconcileResult = {
 };
 
 type ClaimingJob = {
+  canReconcile: boolean;
   jobId: string;
   orgId: string;
   deviceId: string;
   configId: string | null;
   status: string;
   createdAt: Date | null;
+  firstClaimAt: Date | null;
   // D18 W01 review fix: needed to detect a job the late-result fence
   // (backupResultPersistence.ts) already rejected.
   errorLog: string | null;
@@ -279,6 +288,7 @@ type SnapshotClaims = {
 };
 
 type AdoptableJob = {
+  canReconcile: boolean;
   id: string;
   deviceId: string;
   startedAt: Date | null;
@@ -296,14 +306,77 @@ type AdoptableJob = {
  * per-file below, because a single bad OS mtime among 100k files must not cost
  * the restore point.
  */
-const RECONCILE_MANIFEST_FIELDS = ['timestamp', 'size', 'formatVersion', 'baseSnapshotId'] as const;
+const RECONCILE_MANIFEST_FIELDS = [
+  'timestamp',
+  'size',
+  'formatVersion',
+  'baseSnapshotId',
+  'coverageKind',
+  // Hyper-V kind and VM identity (#13125 W05a). Listed here AND in the schema
+  // below: the scanner only reads listed keys, and the schema strips any key
+  // it does not name.
+  'backupKind',
+  'vmId',
+  'vmName',
+  'exportRoot',
+  'checkpointSchemaVersion',
+  'vtpm',
+] as const;
 
-const reconcileManifestFieldsSchema = z.object({
+export const reconcileManifestFieldsSchema = z.object({
   timestamp: z.string().optional(),
   size: z.number().nonnegative().optional(),
   formatVersion: z.number().optional(),
   baseSnapshotId: z.string().optional(),
+  coverageKind: z.enum(['seed_checkpoint', 'selection_complete']).optional(),
+  // Unlike the fields above (a bare `.optional()` still rejects a wrong
+  // type), a malformed value here is dropped rather than failing the parse
+  // and stranding the snapshot.
+  backupKind: z.string().optional().catch(undefined),
+  vmId: z.string().optional().catch(undefined),
+  vmName: z.string().optional().catch(undefined),
+  exportRoot: z.string().optional().catch(undefined),
+  checkpointSchemaVersion: z.number().optional().catch(undefined),
+  vtpm: z.boolean().optional().catch(undefined),
 });
+
+type ReconcileManifestFields = z.infer<typeof reconcileManifestFieldsSchema>;
+
+/**
+ * The Hyper-V kind and identity a stored manifest records, or null for any
+ * other manifest. A checkpoint manifest names its kind; an export manifest
+ * (the agent writes no `backupKind` into it) is recognised by `exportRoot`
+ * and `vmName` together, only when the manifest carries no `backupKind` key
+ * at all (`backupKindPresent`: a malformed kind the projection dropped is
+ * never read as an export). Nothing else is inferred.
+ */
+export function reconciledHypervIdentity(
+  fields: Pick<ReconcileManifestFields, 'backupKind' | 'vmId' | 'vmName' | 'exportRoot' | 'checkpointSchemaVersion' | 'vtpm'>,
+  backupKindPresent = fields.backupKind !== undefined,
+): {
+  backupKind: HypervBackupKind;
+  vmName: string;
+  vmId?: string;
+  vtpm?: boolean;
+  checkpointSchemaVersion?: number;
+} | null {
+  if (typeof fields.vmName !== 'string' || fields.vmName.length === 0) return null;
+  if (fields.backupKind === 'hyperv_checkpoint') {
+    return {
+      backupKind: 'hyperv_checkpoint',
+      vmName: fields.vmName,
+      ...(typeof fields.vmId === 'string' ? { vmId: fields.vmId } : {}),
+      ...(typeof fields.vtpm === 'boolean' ? { vtpm: fields.vtpm } : {}),
+      ...(typeof fields.checkpointSchemaVersion === 'number'
+        ? { checkpointSchemaVersion: fields.checkpointSchemaVersion }
+        : {}),
+    };
+  }
+  if (!backupKindPresent && typeof fields.exportRoot === 'string' && fields.exportRoot.length > 0) {
+    return { backupKind: 'hyperv_export', vmName: fields.vmName };
+  }
+  return null;
+}
 
 const reconcileManifestFileSchema = z
   .object({
@@ -510,6 +583,7 @@ async function loadClaimsAndSharing(params: {
             deviceId: backupJobs.deviceId,
             configId: backupJobs.configId,
             status: backupJobs.status,
+            canReconcile: canReconcileSnapshotSql(),
             createdAt: backupJobs.createdAt,
             snapshotId: backupJobs.snapshotId,
             errorLog: backupJobs.errorLog,
@@ -520,11 +594,13 @@ async function loadClaimsAndSharing(params: {
           if (!row.snapshotId) continue;
           const claim: ClaimingJob = {
             jobId: row.id,
+            canReconcile: row.canReconcile,
             orgId: row.orgId,
             deviceId: row.deviceId,
             configId: row.configId ?? null,
             status: row.status,
             createdAt: row.createdAt ?? null,
+            firstClaimAt: row.createdAt ?? null,
             errorLog: row.errorLog ?? null,
           };
           if (claim.orgId !== orgId) {
@@ -539,6 +615,15 @@ async function loadClaimsAndSharing(params: {
           const existingHolds = !!existing && holder(row.snapshotId, existing.jobId);
           if (!existing || (claimHolds && !existingHolds) || (claimHolds === existingHolds && outranks(claim, existing))) {
             jobs.set(row.snapshotId, claim);
+          }
+        }
+        // A journal resume may have inherited an already written manifest.
+        // Keep the winning job, but date the id from its first matching claim.
+        for (const row of jobRows) {
+          const winner = row.snapshotId && jobs.get(row.snapshotId);
+          if (winner && row.orgId === winner.orgId && row.deviceId === winner.deviceId &&
+              row.configId === winner.configId && row.createdAt && (!winner.firstClaimAt || row.createdAt < winner.firstClaimAt)) {
+            winner.firstClaimAt = row.createdAt;
           }
         }
       }
@@ -593,6 +678,7 @@ async function loadUnattributedJobs(params: {
       id: backupJobs.id,
       deviceId: backupJobs.deviceId,
       startedAt: backupJobs.startedAt,
+      canReconcile: canReconcileSnapshotSql(),
       completedAt: backupJobs.completedAt,
       createdAt: backupJobs.createdAt,
     })
@@ -621,6 +707,12 @@ async function loadUnattributedJobs(params: {
   return rows.filter((row) => !claimedJobIds.has(row.id));
 }
 
+// Apply the same clock allowance to explicit snapshot IDs and time matches.
+// Some storage listings do not include a last-modified time.
+function predatesJob(writtenAt: Date | null, createdAt: Date | null): boolean {
+  return !!writtenAt && !!createdAt && writtenAt.getTime() < createdAt.getTime() - RECONCILE_TIME_WINDOW_SKEW_MS;
+}
+
 /**
  * True when `writtenAt` falls inside the job's run window (both ends widened
  * by RECONCILE_TIME_WINDOW_SKEW_MS). The manifest is uploaded LAST, so its
@@ -628,7 +720,7 @@ async function loadUnattributedJobs(params: {
  */
 function jobCoversWriteTime(job: AdoptableJob, writtenAt: Date, now: Date): boolean {
   const start = job.startedAt ?? job.createdAt;
-  if (!start) {
+  if (!start || predatesJob(writtenAt, job.createdAt)) {
     return false;
   }
   // An open-ended (still `running`) window is capped so an old hung job cannot
@@ -657,11 +749,17 @@ function jobCoversWriteTime(job: AdoptableJob, writtenAt: Date, now: Date): bool
 export async function manifestToCommandResult(params: {
   snapshotId: string;
   /** The manifest as a stream of its bytes, or as its whole text. */
-  manifest: NodeJS.ReadableStream | string;
+  manifest: ManifestSource | NodeJS.ReadableStream | string;
   matchedBy: 'job-snapshot-id' | 'time-window';
   /** The key root the manifest was found under (#7081); legacy when omitted. */
   root?: SnapshotKeyRoot;
 }): Promise<ParsedBackupCommandResult> {
+  return (await readReconcileManifest(params)).result;
+}
+
+// Keep coverage out of the synthetic command result. Only the agent can
+// supply the accounting and attestation needed to settle a seed slice.
+export async function readReconcileManifest(params: Parameters<typeof manifestToCommandResult>[0]) {
   // #5410: the manifest is enough to recover the dedup split the agent would
   // have reported. Same rule as the agent's isReferenceEntry
   // (agent/internal/backup/incremental.go): an entry whose object lives
@@ -687,9 +785,10 @@ export async function manifestToCommandResult(params: {
   let referencedFiles = 0;
   let referencedBytes = 0;
 
-  const source = typeof params.manifest === 'string' ? Readable.from([params.manifest]) : params.manifest;
+  const input = typeof params.manifest === 'string' ? Readable.from([params.manifest]) : params.manifest;
+  const source = 'verifyEntries' in input ? input : { stream: input, format: 'single', verifyEntries: undefined };
   const scanned = await scanManifest(
-    source,
+    source.stream,
     {
       onEntry(raw, index) {
         const checked = reconcileManifestFileSchema.safeParse(raw);
@@ -718,6 +817,7 @@ export async function manifestToCommandResult(params: {
     },
     { fields: RECONCILE_MANIFEST_FIELDS },
   );
+  source.verifyEntries?.(scanned.entries);
 
   if (!scanned.id) {
     throw new Error('manifest has no snapshot id');
@@ -729,6 +829,9 @@ export async function manifestToCommandResult(params: {
   }
   const checkedFields = reconcileManifestFieldsSchema.safeParse(scanned.fields ?? {});
   if (!checkedFields.success) {
+    if (checkedFields.error.issues.some(issue => issue.path[0] === 'coverageKind')) {
+      throw new ManifestScanError('malformed', 'manifest coverageKind is invalid', 'coverageKind');
+    }
     const issues = checkedFields.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
     throw new Error(`manifest fields are invalid: ${issues}`);
   }
@@ -745,10 +848,16 @@ export async function manifestToCommandResult(params: {
   const timestamp =
     fields.timestamp && Number.isFinite(Date.parse(fields.timestamp)) ? fields.timestamp : undefined;
 
-  return {
+  // A Hyper-V snapshot keeps its kind and VM identity on adoption (#13125
+  // W05a): restore routing chooses by kind, and the agent reports it as an
+  // application backup.
+  const hyperv = reconciledHypervIdentity(fields, Object.hasOwn(scanned.fields ?? {}, 'backupKind'));
+
+  const result: ParsedBackupCommandResult = {
     snapshotId: params.snapshotId,
     filesBackedUp: scanned.entries,
     bytesBackedUp: size,
+    ...(hyperv ? { backupType: 'application' as const } : {}),
     ...dedup,
     snapshot: {
       id: params.snapshotId,
@@ -761,6 +870,7 @@ export async function manifestToCommandResult(params: {
       formatVersion: fields.formatVersion,
     },
     metadata: {
+      ...(source.format === 'v4' ? { manifestFormatVersion: 4 } : {}),
       // Consumed by backupResultPersistence to set backup_snapshots.location.
       // A prefixed snapshot's location and keys come from its recorded root
       // (the row's key_layout / key_prefix, copied from its reservation),
@@ -772,11 +882,13 @@ export async function manifestToCommandResult(params: {
       // (backupResultPersistence, #11026); the inline_dropped metric is
       // recorded once the adoption is written.
       ...(inlineDroppedEntries !== null ? { fileIndexInlineDroppedEntries: inlineDroppedEntries } : {}),
+      ...(hyperv ?? {}),
       reconciledFromStorage: true,
       reconciledAt: new Date().toISOString(),
       reconcileMatchedBy: params.matchedBy,
     },
   };
+  return { result, coverageKind: fields.coverageKind };
 }
 
 /**
@@ -844,6 +956,9 @@ export async function reconcileOrphanedBackupSnapshots(params: {
    */
   runInDbContext?: <T>(fn: () => Promise<T>) => Promise<T>;
 }): Promise<ReconcileResult> {
+  // 5M entries × 616 B at 2 MB/s takes 1,540 s. Allow 260 s for listing and overhead.
+  const deadlineMs = Date.now() + positiveIntEnv('BACKUP_RECONCILE_TIME_BUDGET_MS', 1_800_000, 1, Number.MAX_SAFE_INTEGER);
+  const readOptions = manifestReadOptions(deadlineMs);
   const dryRun = params.dryRun ?? false;
   const limit = Math.min(params.limit ?? RECONCILE_DEFAULT_LIMIT, RECONCILE_MAX_LIMIT);
   const allowedDeviceIds = params.allowedDeviceIds ?? null;
@@ -946,6 +1061,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
   const now = new Date();
   const candidates: ReconcileCandidate[] = [];
   const adoptable: {
+    canReconcile: boolean;
     snapshotId: string;
     jobId: string;
     deviceId: string;
@@ -1048,13 +1164,15 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         skip('late-result-fenced');
         continue;
       }
-      if (allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) {
+      if ((allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) ||
+          predatesJob(writtenAt, claimingJob.firstClaimAt)) {
         skip('no-matching-job');
         continue;
       }
       adoptable.push({
         snapshotId,
         jobId: claimingJob.jobId,
+        canReconcile: claimingJob.canReconcile,
         deviceId: claimingJob.deviceId,
         matchedBy: 'job-snapshot-id',
         writtenAt,
@@ -1106,6 +1224,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     adoptable.push({
       snapshotId,
       jobId: job.id,
+      canReconcile: job.canReconcile,
       deviceId: job.deviceId,
       matchedBy: 'time-window',
       writtenAt,
@@ -1116,8 +1235,12 @@ export async function reconcileOrphanedBackupSnapshots(params: {
   let adopted = 0;
   let remaining = 0;
 
+  let v4Reads = 0;
+  let budgetExhausted = false;
   for (const entry of adoptable) {
-    if (adopted >= limit) {
+    // Keep reporting deferred candidates without opening any more storage objects.
+    if (v4Reads >= limit || Date.now() >= deadlineMs) budgetExhausted = true;
+    if (budgetExhausted || adopted >= limit) {
       remaining += 1;
       candidates.push({
         snapshotId: entry.snapshotId,
@@ -1152,19 +1275,29 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     // point: a DB failure mislabelled as a storage problem sends the operator
     // to look at a bucket that is perfectly fine.
     let result: ParsedBackupCommandResult;
+    let coverageKind: ReconcileManifestFields['coverageKind'];
     try {
-      const manifest = await openRootedObjectStream(
-        { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root },
-        backupSnapshotManifestKey(entry.snapshotId),
-        MANIFEST_STREAM_MAX_BYTES,
-      );
-      result = await manifestToCommandResult({
+      const storage = { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root };
+      const manifest = await openManifestSource({
+        open: (key, maxBytes) => openRootedObjectStream(storage, key, maxBytes),
+      }, entry.snapshotId, readOptions);
+      // Charge before decoding, including failed scans, missing bases and previews.
+      // Single objects retain their success-only adoption limit.
+      if (manifest.format === 'v4') v4Reads += 1;
+      ({ result, coverageKind } = await readReconcileManifest({
         snapshotId: entry.snapshotId,
         manifest,
         matchedBy: entry.matchedBy,
         root: entry.root,
-      });
+      }));
     } catch (error) {
+      // The cut may be the last candidate, with no next iteration to report it.
+      if (error instanceof ManifestBudgetError && error.reason === 'run_deadline') budgetExhausted = true;
+      if (error instanceof ManifestScanError && error.field === 'coverageKind') {
+        candidate.skipReason = 'invalid-coverage-kind';
+        candidates.push(candidate);
+        continue;
+      }
       candidate.skipReason = 'manifest-unreadable';
       candidate.error = error instanceof Error ? error.message : String(error);
       console.warn(
@@ -1223,6 +1356,21 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         candidates.push(candidate);
         continue;
       }
+    }
+
+    // Storage alone cannot attest a checkpoint or prove that a series
+    // completed without skips or errors. Report the same refusal in previews.
+    if (coverageKind !== undefined) {
+      candidate.skipReason = coverageKind === 'seed_checkpoint' ? 'seed-checkpoint' : 'seed-series-job';
+      candidates.push(candidate);
+      continue;
+    }
+    // A fitting auto-slice writes an ordinary manifest. Preview the same
+    // eligibility check that persistence repeats when it updates the job.
+    if (!entry.canReconcile) {
+      candidate.skipReason = 'job-not-adoptable';
+      candidates.push(candidate);
+      continue;
     }
 
     candidate.fileCount = result.filesBackedUp ?? null;
@@ -1314,6 +1462,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     sharedDestination,
     snapshotsInStorage: snapshotIds.length,
     adopted,
+    ...(budgetExhausted && { budgetExhausted }),
     remaining,
     skipped,
     skippedByReason,

@@ -109,6 +109,10 @@ func ComputeDeferral(policy DeferralPolicy, used int, now, scheduledAt, deadline
 type DeferralLedger struct {
 	Deadline time.Time `json:"deadline"`
 	Used     int       `json:"used"`
+	// Pending is the schedule this campaign is on, so an agent restart can
+	// re-arm it (#12827, reboot_pending.go). Nil when nothing is scheduled.
+	// An older agent ignores it and reads the file as a plain ledger.
+	Pending *PendingRebootRecord `json:"pending,omitempty"`
 }
 
 func deferralLedgerPath() string {
@@ -156,15 +160,28 @@ func LoadDeferralLedger(path string, deadline, now time.Time) int {
 // truncated file. A torn ledger would read back as zero used, which quietly
 // hands the user their whole budget again.
 func SaveDeferralLedger(path string, deadline time.Time, used int) error {
-	data, err := json.Marshal(DeferralLedger{Deadline: deadline, Used: used})
+	return writeDeferralLedger(path, DeferralLedger{Deadline: deadline, Used: used})
+}
+
+// writeDeferralLedger is SaveDeferralLedger for a whole ledger, pending
+// restart record included (#12827).
+func writeDeferralLedger(path string, ledger DeferralLedger) error {
+	data, err := json.Marshal(ledger)
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, data)
+}
+
+// writeFileAtomic replaces path with data: a temp file in the same directory,
+// flushed, then renamed over it, so a crash or a full disk mid-write leaves the
+// previous file in place rather than a truncated one.
+func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, deferralLedgerFile+".tmp-*")
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -183,8 +200,9 @@ func SaveDeferralLedger(path string, deadline time.Time, used int) error {
 		return err
 	}
 	// Flush to the device before the rename, so a power loss cannot leave the
-	// renamed file present but empty. An empty file reads back as corrupt, which
-	// means "zero used" — i.e. the user silently gets their whole budget again.
+	// renamed file present but empty. A caller may read an empty file as
+	// corrupt: the deferral ledger then reads as "zero used", and the user
+	// silently gets their whole budget again.
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		return err
@@ -193,7 +211,7 @@ func SaveDeferralLedger(path string, deadline time.Time, used int) error {
 		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("rename deferral ledger into place: %w", err)
+		return fmt.Errorf("rename %s into place: %w", filepath.Base(path), err)
 	}
 	return nil
 }

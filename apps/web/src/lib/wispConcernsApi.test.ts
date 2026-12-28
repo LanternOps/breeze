@@ -8,7 +8,7 @@ vi.mock('@/lib/runAction', async (importOriginal) => {
   return { ...actual, runAction: (o: unknown) => runAction(o) };
 });
 
-import { dismissWispConcern, feedbackWispConcern, listWispConcerns, resolveWispConcern, snoozeWispConcern } from './wispConcernsApi';
+import { dismissWispConcern, feedbackWispConcern, listWispConcerns, loadWispConcerns, parseNeedsYouCount, resolveWispConcern, snoozeWispConcern } from './wispConcernsApi';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -20,7 +20,25 @@ describe('listWispConcerns', () => {
   it('requests grantId and status and returns concerns', async () => {
     const out = await listWispConcerns('g1', ['open', 'snoozed']);
     expect(fetchWithAuth).toHaveBeenCalledWith('/wisp/concerns?grantId=g1&status=open,snoozed');
-    expect(out).toEqual([{ id: 'c1' }]);
+    expect(out).toEqual([{ id: 'c1', proposal: null }]);
+  });
+  it('#12956: reads each concern proposal through its parser; a malformed one is none, a good one keeps every field', async () => {
+    const proposal = {
+      intentId: '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01', state: 'refused', actionName: 'manage_services',
+      targetSummary: 'Target not resolved', actionLabel: 'Manage services: restart', decidedBy: null, refusal: 'target_not_in_org', at: '2026-12-01T08:00:00.000Z',
+      verification: null, notRun: null, attempt: { phase: 'withdrawn', reason: 'grant:paused' },
+    };
+    fetchWithAuth.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ concerns: [{ id: 'c1', proposal }, { id: 'c2', proposal: { state: 'teleported' } }, { id: 'c3' }] }),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const out = await listWispConcerns('g1');
+    expect(out.map((c) => c.proposal)).toEqual([proposal, null, null]);
+    // Only the unreadable one is reported; an absent proposal is ordinary.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unreadable concern proposal'), { concernId: 'c2' });
+    warn.mockRestore();
   });
   it('crossOrg skips the switcher orgId injection (the thread page lists the whole grant)', async () => {
     await listWispConcerns('g1', ['open'], { crossOrg: true });
@@ -37,6 +55,49 @@ describe('listWispConcerns', () => {
   it('throws when the body has no concerns array (a contract break is not an empty list)', async () => {
     fetchWithAuth.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
     await expect(listWispConcerns('g1')).rejects.toThrow(/no concerns array/);
+  });
+});
+
+describe('parseNeedsYouCount (#12946)', () => {
+  const good = { total: 250, bySeverity: { high: 10, medium: 0, low: 240, info: 0 } };
+  it('keeps a well-formed server count', () => {
+    expect(parseNeedsYouCount(good)).toEqual(good);
+    const zero = { total: 0, bySeverity: { high: 0, medium: 0, low: 0, info: 0 } };
+    expect(parseNeedsYouCount(zero)).toEqual(zero);
+  });
+  it('drops unknown fields rather than passing them on', () => {
+    expect(parseNeedsYouCount({ ...good, extra: 1, bySeverity: { ...good.bySeverity, urgent: 3 } })).toEqual(good);
+  });
+  it('reads anything malformed as no count', () => {
+    for (const bad of [
+      null, undefined, 250, 'x', {},
+      { total: 250 },
+      { total: -1, bySeverity: { high: 0, medium: 0, low: 0, info: 0 } },
+      { total: 1.5, bySeverity: { high: 1.5, medium: 0, low: 0, info: 0 } },
+      { total: 2, bySeverity: { high: 1, medium: 0, low: 0 } },
+      { total: '2', bySeverity: { high: 2, medium: 0, low: 0, info: 0 } },
+      // A severity breakdown that does not add up to the total is not trusted.
+      { total: 5, bySeverity: { high: 1, medium: 0, low: 0, info: 0 } },
+    ]) expect(parseNeedsYouCount(bad)).toBeNull();
+  });
+});
+
+describe('loadWispConcerns (#12946)', () => {
+  it("returns the concerns and the server's count, not the list length", async () => {
+    const needsYouCount = { total: 250, bySeverity: { high: 10, medium: 0, low: 240, info: 0 } };
+    fetchWithAuth.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ concerns: [{ id: 'c1' }], needsYouCount }) });
+    const out = await loadWispConcerns('g1', ['open', 'snoozed'], { crossOrg: true });
+    expect(fetchWithAuth).toHaveBeenCalledWith('/wisp/concerns?grantId=g1&status=open,snoozed', { skipOrgIdInjection: true });
+    expect(out).toEqual({ concerns: [{ id: 'c1', proposal: null }], needsYouCount });
+  });
+  it('an absent count is null quietly; an unreadable one is null and said in the console', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await loadWispConcerns('g1')).needsYouCount).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    fetchWithAuth.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ concerns: [], needsYouCount: { total: 'many' } }) });
+    expect((await loadWispConcerns('g1')).needsYouCount).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unreadable needs-you count'), { total: 'many' });
+    warn.mockRestore();
   });
 });
 

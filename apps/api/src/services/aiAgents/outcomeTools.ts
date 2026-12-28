@@ -32,7 +32,11 @@ import {
   PATCH_PLAN_MAX_PATCH_IDS_PER_ITEM,
   PATCH_PLAN_SUMMARY_MAX_CHARS,
   PATCH_PLAN_TITLE_MAX_CHARS,
+  TICKET_DEVICE_WORK_GOAL_MAX,
+  TICKET_DEVICE_WORK_GOAL_MIN,
+  TICKET_REPLY_CLASSES,
   TICKET_TRIAGE_PRIORITIES,
+  TICKET_WORK_FINDING_BASES,
   alertVerdictOutcomeSchema,
   fleetDesignOutcomeFromSubmission,
   fleetDesignSubmissionSchema,
@@ -46,6 +50,7 @@ import {
   RESEARCH_SUBMISSION_SHAPE,
   sweepFindingsOutcomeSchema,
   ticketTriageProposalSchema,
+  ticketWorkFindingsSchema,
   type AiAgentRunProfile,
   type AlertVerdictOutcome,
   type AnalysisOutcome,
@@ -58,6 +63,7 @@ import {
   type ResearchOutcome,
   type SweepFindingsOutcome,
   type TicketTriageProposal,
+  type TicketWorkFindings,
   type SubmitTaskStepPayload,
   nudgeSchema,
   proposeActionSchema,
@@ -110,6 +116,9 @@ export const OUTCOME_TOOL_NAMES = [
   'nudge',
   'propose_action',
   'request_specialist',
+  // AI-run helpdesk loop W04 (#4176) — the `ticket_work` profile's one
+  // outcome tool. See `outcomeToolsForProfile`'s `'ticket_work'` arm.
+  'submit_ticket_findings',
 ] as const;
 export type OutcomeToolName = (typeof OUTCOME_TOOL_NAMES)[number];
 // `ReturnType<typeof tool>` does not resolve usefully here: `tool` is generic
@@ -139,6 +148,7 @@ export const OUTCOME_MCP_TOOL_NAMES: Record<OutcomeToolName, string> = {
   nudge: 'mcp__breeze__nudge',
   propose_action: 'mcp__breeze__propose_action',
   request_specialist: 'mcp__breeze__request_specialist',
+  submit_ticket_findings: 'mcp__breeze__submit_ticket_findings',
 };
 
 /**
@@ -248,6 +258,12 @@ export function outcomeToolsForProfile(profile: AiAgentRunProfile): OutcomeToolN
     // summary plus the approval intents its proposals mint.
     case 'device_troubleshooting':
       return [];
+    // AI-run helpdesk loop W04 (#4176) — a ticket work run's one output
+    // channel besides its approval cards. The server turns the stored
+    // findings into a private ticket note (ticketWorkNotes.ts); the run has
+    // no ticket-write, reply or draft tool.
+    case 'ticket_work':
+      return ['submit_ticket_findings'];
     default: {
       const exhaustive: never = profile;
       throw new Error(`[outcomeToolsForProfile] Unknown run profile: ${String(exhaustive)}`);
@@ -346,15 +362,25 @@ export function validateOutcomeToolInput(toolName: 'update_concern', input: unkn
 export function validateOutcomeToolInput(toolName: 'nudge', input: unknown): NudgeInput;
 export function validateOutcomeToolInput(toolName: 'propose_action', input: unknown): ProposeActionInput;
 export function validateOutcomeToolInput(toolName: 'request_specialist', input: unknown): RequestSpecialistInput;
+/**
+ * AI-run helpdesk loop W04 (#4176) — `submit_ticket_findings`' validated
+ * outcome IS the tool input after the strict shared schema (control and bidi
+ * codepoints stripped). `finalizeTicketWork` later downgrades an `observed`
+ * claim whose evidence tool the run never called; the note renderer
+ * sanitizes and caps every field again.
+ */
+export function validateOutcomeToolInput(toolName: 'submit_ticket_findings', input: unknown): TicketWorkFindings;
 export function validateOutcomeToolInput(
   toolName: OutcomeToolName, input: unknown, refs?: FleetDesignOutcomeRefs | PatchPlanToolRefs | ResearchToolRefs,
 ): AlertVerdictOutcome | SweepFindingsOutcome | NarrativeOutcome | TicketTriageProposal | SubmitTaskStepPayload
-  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome | AssessmentToolInput;
+  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome | AssessmentToolInput | TicketWorkFindings;
 export function validateOutcomeToolInput(
   toolName: OutcomeToolName, input: unknown, refs?: FleetDesignOutcomeRefs | PatchPlanToolRefs | ResearchToolRefs,
 ): AlertVerdictOutcome | SweepFindingsOutcome | NarrativeOutcome | TicketTriageProposal | SubmitTaskStepPayload
-  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome | AssessmentToolInput {
+  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome | AssessmentToolInput | TicketWorkFindings {
   switch (toolName) {
+    case 'submit_ticket_findings':
+      return ticketWorkFindingsSchema.parse(input);
     case 'record_concern':
       return raiseConcernSchema.parse(input);
     case 'update_concern':
@@ -546,6 +572,30 @@ const SUBMIT_NARRATIVE_SHAPE = {
 };
 
 /**
+ * AI-run helpdesk loop W04 (#4176). Keys and guidance only, like
+ * SUBMIT_TICKET_PROPOSAL_SHAPE: `ticketWorkFindingsSchema` (strict, shared)
+ * is what accepts or rejects a submission.
+ */
+const SUBMIT_TICKET_FINDINGS_SHAPE = {
+  summary: z.string().min(1).max(1000).describe(
+    'What you found on the device, for the technician (becomes a private note). 1 to 1000 characters, plain text.',
+  ),
+  checked: z.array(z.string().min(1).max(200)).max(10).describe(
+    'Up to 10 short items naming what you checked (for example "service state", "recent error events").',
+  ),
+  findings: z.array(z.object({
+    claim: z.string().min(1).max(300).describe('One finding, in your own words. 1 to 300 characters.'),
+    basis: z.enum(TICKET_WORK_FINDING_BASES).describe(
+      'observed: a tool you called in THIS run showed it (name that tool in evidenceTool). inferred: anything else.',
+    ),
+    evidenceTool: z.string().min(1).max(64).optional().describe('The read tool that showed an observed claim.'),
+  }).strict()).max(10).describe('Up to 10 findings.'),
+  proposedNext: z.string().min(1).max(500).optional().describe(
+    'Optional: the next step you recommend to the technician. 1 to 500 characters.',
+  ),
+};
+
+/**
  * Phase 2 wave P2-4 (#4191, ticket triage) — the model-facing mirror of
  * `ticketTriageProposalSchema` (packages/shared/src/validators/ticketTriage.ts).
  * Same split as `SUBMIT_NARRATIVE_SHAPE`: this shape exists only to give the
@@ -562,7 +612,7 @@ const SUBMIT_NARRATIVE_SHAPE = {
  * should not have to submit an empty placeholder for it.
  */
 const SUBMIT_TICKET_PROPOSAL_SHAPE = {
-  version: z.literal(1).describe('Always 1.'),
+  version: z.literal(2).describe('Always 2.'),
   summary: z.string().min(1).max(2000).describe(
     'What you found and why, for the technician\'s eyes only (becomes a private note). 1 to 2000 characters, plain text.',
   ),
@@ -603,6 +653,26 @@ const SUBMIT_TICKET_PROPOSAL_SHAPE = {
   draftReply: z.string().min(1).max(4000).optional().describe(
     'A draft customer-facing reply. Never sent automatically — a technician must explicitly review and send it as '
     + 'themselves.',
+  ),
+  // W01 (#4176, W00 C3): a plain string, NOT z.enum. The SDK's MCP server
+  // parses tool arguments against this shape before the handler runs, so an
+  // enum here would turn an invented label into an error result and a model
+  // retry. The shared schema coerces anything unknown to 'other' instead.
+  draftReplyClass: z.string().optional().describe(
+    `Required when you write draftReply. One of: ${TICKET_REPLY_CLASSES.join(', ')}. What the reply does: `
+    + 'info_request asks the requester for information, status_update says where things stand, '
+    + 'fix_confirmation asks whether a fix worked, resolution_summary says what was wrong and what was done, '
+    + 'other is anything else.',
+  ),
+  deviceWork: z.object({
+    warranted: z.boolean().describe('Whether checking the requester\'s device would help resolve this ticket.'),
+    goal: z.string().min(TICKET_DEVICE_WORK_GOAL_MIN).max(TICKET_DEVICE_WORK_GOAL_MAX).optional().describe(
+      `Only when warranted: your own one-sentence restatement of what to check, ${TICKET_DEVICE_WORK_GOAL_MIN} `
+      + `to ${TICKET_DEVICE_WORK_GOAL_MAX} characters. Never copy ticket text.`,
+    ),
+  }).strict().optional().describe(
+    'Whether checking the requester\'s device would help, and your own one-sentence restatement of what to '
+    + 'check. Never copy ticket text. It does not start anything by itself.',
   ),
   draftResolutionNote: z.string().min(1).max(2000).optional().describe(
     'A draft resolution note offered when the ticket is closed. Never applied automatically.',
@@ -927,6 +997,19 @@ export function buildOutcomeSdkTools(
           SUBMIT_TICKET_PROPOSAL_SHAPE,
           async (input) => {
             validateOutcomeToolInput('submit_ticket_proposal', input); // throws → model retries
+            return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
+          },
+        ) as SdkTool;
+      case 'submit_ticket_findings':
+        // AI-run helpdesk loop W04 (#4176). Same construction-site cast and
+        // validate-only static ack as submit_ticket_proposal: the server
+        // writes the note after the run (ticketWorkNotes.ts), never here.
+        return tool(
+          'submit_ticket_findings',
+          'Record what you checked and found on the device for this ticket. Call exactly once, as your last action.',
+          SUBMIT_TICKET_FINDINGS_SHAPE,
+          async (input) => {
+            validateOutcomeToolInput('submit_ticket_findings', input); // throws → model retries
             return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
           },
         ) as SdkTool;

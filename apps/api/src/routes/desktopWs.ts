@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { remoteSessions, devices, users } from '../db/schema';
+import { captureException } from '../services/sentry';
 import {
   createViewerAccessToken,
   verifyViewerAccessToken,
@@ -43,7 +44,14 @@ import {
 import { releaseDesktopStartInFlight } from '../services/desktopStartInFlight';
 import { webrtcOfferSchema } from './remote/schemas';
 import { resolveDesktopIcePlan } from './remote/desktopRelayPolicy';
-import { sendCommandToAgent, sendDesktopIceCandidateToAgent, isAgentConnected } from './agentWs';
+import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from './agentWs';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
+import { apiSlotsConfigured } from '../services/apiSlots';
+import { DesktopInputQueue, type DesktopInputLink } from './desktopInputQueue';
+import { closeViewerForMove } from '../services/remoteSessionMove';
+import { agentOnAnotherProcess, servedBySlot } from '../middleware/apiSlotRouting';
+import { holdsTicketSocket } from './remoteTicketSocket';
+import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import {
   agentIceCandidatesForViewer,
   submitViewerIceCandidate,
@@ -104,6 +112,7 @@ import {
   type RemoteWsUpgradeContext,
 } from '../services/remoteWsUpgrade';
 import { partnerTrustMode } from '../config/partnerTrustMode';
+import { previewKeysForDevice } from '../services/partnerFeaturePreviews';
 import {
   evaluateCapability,
   partnerIdForDevice,
@@ -111,10 +120,17 @@ import {
   unresolvedPartnerDecision,
 } from '../services/partnerTrust';
 
+// Listed in every connect exchange answer, whatever is previewed. The display picker is generally
+// available and has no maturity registry entry, but the installed viewers 0.132.x and 0.133.0 show
+// it, ask for the display list and switch displays only when the answer's previewFeatures names
+// this key. Without it they hide the picker (#15033). Later viewers do not read it. Remove it only
+// when viewers 0.132.x and 0.133.0 are no longer supported.
+const ALWAYS_LISTED_VIEWER_FEATURES = ['remote_multi_monitor'] as const;
+
 // Zod validation for desktop user messages.
 // Exported for desktopWs_inputSchema.test.ts, which asserts this enum covers
-// every input kind the Viewer's sendInputFn (apps/viewer/src/components/
-// DesktopViewer.tsx) can emit. Note WebRTC sessions inject input via the
+// every input kind the Viewer's sendInputFn (packages/remote-desktop-ui/src/
+// components/DesktopViewer.tsx) can emit. Note WebRTC sessions inject input via the
 // user helper's data channel and never reach this schema at all (this route
 // only carries the WebSocket *fallback* transport) — but the agent's own
 // command-relay handler for that fallback path, handleDesktopInput /
@@ -148,6 +164,8 @@ export const desktopInputEvent = z.object({
   capsLock: z.boolean().optional(),
 });
 
+type DesktopInputEvent = z.infer<typeof desktopInputEvent>;
+
 const desktopMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('input'), event: desktopInputEvent }),
   z.object({
@@ -172,10 +190,8 @@ interface DesktopSession extends RemoteConnectionLease {
   leaseRenewalInterval?: ReturnType<typeof setInterval>;
   cleanupRetryTimeout?: ReturnType<typeof setTimeout>;
   lastPongAt: number;
-  // E2: token-bucket for input events (60 events/sec).
-  inputTokens: number;
-  inputLastRefillMs: number;
-  inputOverageLogged: boolean;
+  /** Input on its way to the agent, under the rate ceiling (E2, #15000). Dies with the session. */
+  inputQueue?: DesktopInputQueue<DesktopInputEvent>;
   // E2: audit summary counters
   inputEvents: number;
   frameBytes: number;
@@ -198,10 +214,6 @@ interface DesktopSession extends RemoteConnectionLease {
   streamStartDeadline?: ReturnType<typeof setTimeout>;
   connectedDevice?: { hostname: string; osType: string };
 }
-
-// E2: desktop input event token bucket (60 events/sec/session).
-const DESKTOP_INPUT_TOKENS_PER_SEC = 60;
-const DESKTOP_INPUT_BUCKET_CAPACITY = 60;
 
 const activeDesktopSessions = new Map<string, DesktopSession>();
 
@@ -399,7 +411,7 @@ async function validateDesktopAccess(
   sessionId: string,
   ticket: string | undefined,
   caller: { ip: string; userAgent: string }
-): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string }> {
+): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string; owner?: RemoteTicketOwner }> {
   if (!ticket) {
     return { valid: false, error: 'Missing connection ticket' };
   }
@@ -476,7 +488,7 @@ async function validateDesktopAccess(
       return { valid: false, error: policyCheck.reason ?? 'Remote desktop disabled by policy' };
     }
 
-    return { valid: true, session, device, userId: user.id };
+    return { valid: true, session, device, userId: user.id, owner: ticketRecord.version === 3 ? ticketRecord.owner : undefined };
   });
 }
 
@@ -573,6 +585,7 @@ export function closeDesktopSessionLifecycle(
   session.state = 'closing';
   session.safeForwardingUntilMonotonicMs = 0;
   session.pendingFrame = undefined;
+  session.inputQueue?.clear();
   if (session.pingInterval) clearInterval(session.pingInterval);
   if (session.leaseRenewalInterval) clearInterval(session.leaseRenewalInterval);
   if (session.streamStartDeadline) clearTimeout(session.streamStartDeadline);
@@ -697,7 +710,10 @@ function reportRetainedDesktopCleanup(
     | 'revocation_check_failed'
     | 'lease_renewal'
     | 'start_not_streaming'
-    | 'stop_requested',
+    | 'stop_requested'
+    | 'agent_moved'
+    | 'client_close'
+    | 'socket_error',
   error?: unknown,
 ): void {
   console.error('[DesktopWs] cleanup retained for durable recovery', {
@@ -705,6 +721,25 @@ function reportRetainedDesktopCleanup(
     trigger,
     ...(error === undefined ? {} : { error: error instanceof Error ? error.message : String(error) }),
   });
+  // Nobody awaits these: before they were caught, their rejection reached error
+  // tracking as an unhandled one, and must still (#14399 item 8). Once per
+  // failure: the move and both socket handlers share one cleanup and its
+  // rejection (item 4).
+  if (error !== undefined && UNAWAITED_CLEANUP_TRIGGERS.has(trigger) && firstReportOf(error)) {
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+const UNAWAITED_CLEANUP_TRIGGERS: ReadonlySet<string> = new Set(['client_close', 'socket_error', 'agent_moved']);
+/** Cleanup failures already sent to error tracking; a WeakSet, so it holds none of them. */
+const reportedCleanupFailures = new WeakSet<object>();
+
+/** True the first time a failure is seen. One that is not an object cannot be told apart, and is reported. */
+function firstReportOf(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return true;
+  if (reportedCleanupFailures.has(error)) return false;
+  reportedCleanupFailures.add(error);
+  return true;
 }
 
 async function validateDesktopUpgradeContext(
@@ -718,6 +753,7 @@ async function validateDesktopUpgradeContext(
   return {
     valid: true,
     userId: authorization.userId,
+    owner: authorization.owner,
     session: {
       id: authorization.sessionId,
       type: 'desktop',
@@ -793,14 +829,28 @@ function createDesktopWsHandlers(
           return;
         }
 
-        const { session, device, userId } = validationResult;
+        const { session, device, userId, owner } = validationResult;
         if (!session || !device || !userId) {
           await releaseOpeningReservation();
           ws.close(4001, 'Invalid session data');
           return;
         }
 
-        if (!isAgentConnected(device.agentId)) {
+        // The agent may have reconnected since the ticket was redeemed. Answered
+        // like any refused ticket: the viewer mints another (#13656 W3a1).
+        if (owner && !holdsTicketSocket(owner, device.agentId)) {
+          recordTicketRefusal('generation_mismatch');
+          await releaseOpeningReservation();
+          ws.send(JSON.stringify({
+            type: 'error',
+            code: 'AUTH_FAILED',
+            message: 'Invalid or expired connection ticket'
+          }));
+          ws.close(4001, 'Authentication failed');
+          return;
+        }
+
+        if (!holdsLiveAgentSocket(device.agentId, owner?.connectionToken)) {
           await releaseOpeningReservation();
           ws.send(JSON.stringify({
             type: 'error',
@@ -884,9 +934,6 @@ function createDesktopWsHandlers(
                 orgId: device.orgId,
                 startedAt: new Date(),
                 lastPongAt: now,
-                inputTokens: DESKTOP_INPUT_BUCKET_CAPACITY,
-                inputLastRefillMs: now,
-                inputOverageLogged: false,
                 inputEvents: 0,
                 frameBytes: 0,
                 continuationAuthorized: true,
@@ -1193,6 +1240,7 @@ function createDesktopWsHandlers(
         boundSession.streamAccepted = false;
         boundSession.connectedDevice = { hostname: device.hostname, osType: device.osType };
         const sent = sendCommandToAgent(device.agentId, startCommand);
+        if (!sent && endedByMove(device.agentId, sessionId)) return;
         if (!sent) {
           ws.send(JSON.stringify({
             type: 'error',
@@ -1446,23 +1494,17 @@ function createDesktopWsHandlers(
         }));
         return;
       }
-      if (
-        !desktopSession.continuationAuthorized
-        ||
-        !connectionIdentity
-        || !ownsSafeRemoteConnection(
-          activeDesktopSessions,
-          sessionId,
-          connectionIdentity,
-          ws,
-        )
-      ) {
-        return;
-      }
+      if (!connectionIdentity) return;
+      const link = desktopRelayLink(sessionId, desktopSession, connectionIdentity, ws);
+      if (link === 'gone') return;
 
       try {
         const data = typeof event.data === 'string' ? event.data : event.data.toString();
         const raw = JSON.parse(data);
+
+        // While the ownership lease is being renewed nothing is forwarded, but
+        // an input event of that moment waits for the end of it (#15000).
+        if (link === 'paused' && raw?.type !== 'input') return;
 
         // Handle pong responses for server-initiated ping (not in discriminatedUnion)
         if (raw?.type === 'pong') {
@@ -1484,49 +1526,16 @@ function createDesktopWsHandlers(
 
         switch (message.type) {
           case 'input': {
-            // E2: token-bucket rate limit (60 events/sec). On breach, drop
-            // the excess but keep the session open — a stuck mouse should
-            // not kill an active remote-control session. Log the first overage.
-            const nowMs = Date.now();
-            const elapsedMs = Math.max(0, nowMs - desktopSession.inputLastRefillMs);
-            const refill = (elapsedMs / 1000) * DESKTOP_INPUT_TOKENS_PER_SEC;
-            desktopSession.inputTokens = Math.min(
-              DESKTOP_INPUT_BUCKET_CAPACITY,
-              desktopSession.inputTokens + refill
-            );
-            desktopSession.inputLastRefillMs = nowMs;
-
-            if (desktopSession.inputTokens < 1) {
-              if (!desktopSession.inputOverageLogged) {
-                console.warn(`Desktop session ${sessionId} input rate-limited (token bucket empty)`);
-                desktopSession.inputOverageLogged = true;
-              }
-              break; // drop event, keep session open
-            }
-            desktopSession.inputTokens -= 1;
-            desktopSession.inputEvents += 1;
-
-            const sent = sendCommandToAgent(desktopSession.agentId, {
-              id: `desk-input-${Date.now()}`,
-              type: 'desktop_input',
-              payload: {
-                sessionId,
-                event: message.event
-              }
-            });
-            if (!sent) {
-              ws.send(JSON.stringify({
-                type: 'error',
-                code: 'AGENT_DISCONNECTED',
-                message: 'Agent is no longer connected'
-              }));
+            desktopSession.inputQueue ??= createDesktopInputQueue(sessionId, desktopSession, connectionIdentity, ws);
+            if (desktopSession.inputQueue.offer(message.event) === 'flood') {
+              endDesktopRelayForInputFlood(sessionId, desktopSession, connectionIdentity, ws);
             }
             break;
           }
 
           case 'config': {
             const sent = sendCommandToAgent(desktopSession.agentId, {
-              id: `desk-config-${Date.now()}`,
+              id: `desk-config-${randomUUID()}`,
               type: 'desktop_config',
               payload: {
                 sessionId,
@@ -1535,6 +1544,7 @@ function createDesktopWsHandlers(
                 ...(message.maxFps !== undefined && { maxFps: message.maxFps })
               }
             });
+            if (!sent && agentSocketGone(desktopSession.agentId)) return;
             if (!sent) {
               ws.send(JSON.stringify({
                 type: 'error',
@@ -1569,6 +1579,9 @@ function createDesktopWsHandlers(
         reason: 'client_close',
         terminalStatus: 'disconnected',
         notifyAgent: true,
+      }).catch((error: unknown) => {
+        // Nobody awaits this handler.
+        reportRetainedDesktopCleanup(sessionId, 'client_close', error);
       });
     },
 
@@ -1581,9 +1594,112 @@ function createDesktopWsHandlers(
         reason: 'socket_error',
         terminalStatus: 'failed',
         notifyAgent: true,
+      }).catch((error: unknown) => {
+        reportRetainedDesktopCleanup(sessionId, 'socket_error', error);
       });
     }
   };
+}
+
+/** Whether this exact relay may forward now, later (its lease is being renewed) or never. */
+function desktopRelayLink(
+  sessionId: string,
+  session: DesktopSession,
+  connection: RemoteConnectionIdentity,
+  ws: WSContext,
+): DesktopInputLink {
+  if (
+    activeDesktopSessions.get(sessionId) !== session
+    || !session.continuationAuthorized
+    || session.state !== 'active'
+    || session.userWs !== ws
+    || !exactDesktopIdentity(session, connection)
+  ) {
+    return 'gone';
+  }
+  return ownsSafeRemoteConnection(activeDesktopSessions, sessionId, connection, ws) ? 'ready' : 'paused';
+}
+
+function createDesktopInputQueue(
+  sessionId: string,
+  session: DesktopSession,
+  connection: RemoteConnectionIdentity,
+  ws: WSContext,
+): DesktopInputQueue<DesktopInputEvent> {
+  const tellViewer = (frame: Record<string, unknown>) => {
+    try {
+      ws.send(JSON.stringify(frame));
+    } catch (error) {
+      console.warn(`[DesktopWs] Failed to send a frame to the viewer of session ${sessionId}:`, error);
+    }
+  };
+  return new DesktopInputQueue<DesktopInputEvent>({
+    link: () => {
+      const link = desktopRelayLink(sessionId, session, connection, ws);
+      // With slots the agent may be back in a moment; if not, the relay is ended.
+      return link === 'ready' && agentSocketGone(session.agentId) ? 'paused' : link;
+    },
+    send: (event) => {
+      const sent = sendCommandToAgent(session.agentId, {
+        // Unique per event: the agent runs a command id once, so an id shared
+        // by two events of one millisecond lost the second (#15000).
+        id: `desk-input-${randomUUID()}`,
+        type: 'desktop_input',
+        payload: { sessionId, event },
+      });
+      if (sent) {
+        session.inputEvents += 1;
+      } else if (!agentSocketGone(session.agentId)) {
+        tellViewer({ type: 'error', code: 'AGENT_DISCONNECTED', message: 'Agent is no longer connected' });
+      }
+      return sent;
+    },
+    onRefusing: (reason) => {
+      console.warn(`[DesktopWs] Input of session ${sessionId} refused: ${reason}`);
+      // Not an `error`: a viewer takes any error frame as the end of the session.
+      tellViewer({
+        type: 'notice',
+        code: 'INPUT_OVERFLOW',
+        message: reason === 'paused'
+          ? 'The remote device cannot be reached at the moment. Some input was not delivered.'
+          : 'Input is arriving faster than it can be sent to the remote device. Some of it was not delivered.',
+      });
+    },
+    onError: (error) => {
+      console.error(`Error sending desktop input for session ${sessionId}:`, error);
+      captureException(error instanceof Error ? error : new Error(String(error)));
+      tellViewer({ type: 'error', code: 'MESSAGE_ERROR', message: 'Failed to process message' });
+    },
+  });
+}
+
+/** No keyboard sends this. A release may not be dropped, so the relay ends instead. */
+function endDesktopRelayForInputFlood(
+  sessionId: string,
+  session: DesktopSession,
+  connection: RemoteConnectionIdentity,
+  ws: WSContext,
+): void {
+  console.warn(`[DesktopWs] Ending session ${sessionId}: input flood`);
+  session.continuationAuthorized = false;
+  try {
+    ws.send(JSON.stringify({
+      type: 'error',
+      code: 'INPUT_FLOOD',
+      message: 'This remote session was ended because it sent too much input.',
+    }));
+  } catch {
+    // The durable close below still runs.
+  }
+  closeDesktopSessionLifecycle(sessionId, {
+    expectedWs: ws,
+    connection,
+    reason: 'socket_error',
+    terminalStatus: 'failed',
+    notifyAgent: true,
+  }).catch((error: unknown) => {
+    reportRetainedDesktopCleanup(sessionId, 'socket_error', error);
+  });
 }
 
 export type DesktopStreamStartSettlement =
@@ -1763,6 +1879,54 @@ export function closeDesktopRelayForStop(sessionId: string): void {
   });
 }
 
+/** Whether a WebSocket-fallback relay of the agent runs on this process. */
+export function holdsDesktopRelays(agentId: string): boolean {
+  for (const session of activeDesktopSessions.values()) if (session.agentId === agentId) return true;
+  return false;
+}
+
+/**
+ * The agent has left this process (#13656 W3b): end its WebSocket-fallback
+ * relays, or the one given, and tell their viewers. The stream stop is a durable
+ * command and reaches the agent on its new process. WebRTC sessions have no
+ * relay here and go on. Called through routes/agentMoveTeardown.ts.
+ */
+export function endDesktopRelaysOnAgentMove(agentId: string, only?: string): void {
+  for (const [sessionId, session] of activeDesktopSessions) {
+    const ws = session.userWs;
+    if (session.agentId !== agentId || !ws || session.detachComplete || session.state === 'closing') continue;
+    if (only !== undefined && sessionId !== only) continue;
+    session.continuationAuthorized = false;
+    closeDesktopSessionLifecycle(sessionId, {
+      expectedWs: ws,
+      connection: desktopConnectionIdentity(session),
+      reason: 'socket_error',
+      terminalStatus: 'disconnected',
+      notifyAgent: true,
+    }).catch((error: unknown) => {
+      reportRetainedDesktopCleanup(sessionId, 'agent_moved', error);
+    });
+    // Before the lifecycle's own close, which comes after its first await.
+    closeViewerForMove(ws);
+  }
+}
+
+/** The start could not be sent: with slots, whether that is because the agent's socket here is gone; then this relay ends now. */
+function endedByMove(agentId: string, sessionId: string): boolean {
+  if (!agentSocketGone(agentId)) return false;
+  endDesktopRelaysOnAgentMove(agentId, sessionId);
+  return true;
+}
+
+/**
+ * With slots configured, whether the agent has no live socket here. It may be
+ * back in a moment (routes/agentMoveTeardown.ts), so input waits and a config
+ * change is dropped without a word: the viewer takes any error frame as the end of the session.
+ */
+function agentSocketGone(agentId: string): boolean {
+  return apiSlotsConfigured() && !holdsLiveAgentSocket(agentId);
+}
+
 /**
  * Create desktop WebSocket routes
  */
@@ -1848,6 +2012,10 @@ export function createDesktopWsRoutes(
         expiresInSeconds: getViewerAccessTokenExpirySeconds(),
         hostname: live.device.hostname ?? null,
         osType: live.device.osType ?? null,
+        // Hidden features previewed for this device's partner: the server-wide list (as /config
+        // publishes it) plus the preview features switched on for that partner, whatever the session's scope.
+        // A failed lookup gives the server-wide list. ALWAYS_LISTED_VIEWER_FEATURES come first.
+        previewFeatures: [...ALWAYS_LISTED_VIEWER_FEATURES, ...await previewKeysForDevice(session.deviceId)],
       };
 
       return c.json(result);
@@ -1938,6 +2106,7 @@ export function createDesktopWsRoutes(
           sessionId: access.session.id,
           sessionType: 'desktop' as const,
           userId: access.user.id,
+          agentId: access.device.agentId,
           ip: getTrustedClientIp(c),
           userAgent: c.req.header('user-agent') ?? '',
         };
@@ -2083,6 +2252,13 @@ export function createDesktopWsRoutes(
       );
       if (!icePlan.ok) return c.json({ error: icePlan.error, code: icePlan.code }, 409);
 
+      // Before any side effect, and after every policy that can refuse the
+      // start: it must be sent by the process that holds the agent's socket
+      // (#13656 W3a2).
+      if (agentOnAnotherProcess(c, access.device.agentId)) {
+        return c.json({ error: 'Agent is not currently connected. Please verify the device is online and try again.' }, 502);
+      }
+
       // Fail-closed revocation lease (same gate as the JWT offer route).
       const offerLease = await prepareRevocationLeaseForStart(sessionId);
       if (!offerLease.ok) {
@@ -2193,6 +2369,8 @@ export function createDesktopWsRoutes(
 
         if (!agentReachable) {
           console.warn(`[desktop-ws] Agent ${access.device.agentId} not connected, cannot send start_desktop for session ${sessionId}`);
+          // It may have moved since the check above; then the answer names where.
+          agentOnAnotherProcess(c, access.device.agentId);
           return c.json({ error: 'Agent is not currently connected. Please verify the device is online and try again.' }, 502);
         }
         dispatched = true;
@@ -2201,6 +2379,8 @@ export function createDesktopWsRoutes(
           id: sessionId,
           status: 'connecting',
           webrtcOffer: data.offer,
+          // Where the viewer posts the late ICE candidates of this offer.
+          ...servedBySlot(),
         });
       } finally {
         if (!dispatched) await releaseDesktopStartInFlight(sessionId, startCommandId);
@@ -2225,6 +2405,12 @@ export function createDesktopWsRoutes(
       const access = await validateViewerSessionAccess(c.req.header('Authorization'), sessionId);
       if (!access.valid) {
         return c.json({ error: access.error }, access.status);
+      }
+
+      // Only the process that holds the agent's socket can pass it on; another
+      // one must not accept it and drop it (#13656 W3a2).
+      if (access.device.agentId && agentOnAnotherProcess(c, access.device.agentId)) {
+        return c.json({ error: 'Agent is not currently connected. Please verify the device is online and try again.' }, 502);
       }
 
       const result = await withSystemDbAccessContext(() =>
@@ -2363,9 +2549,6 @@ export function createDesktopWsRoutes(
               orgId: '',
               startedAt: new Date(),
               lastPongAt: now,
-              inputTokens: DESKTOP_INPUT_BUCKET_CAPACITY,
-              inputLastRefillMs: now,
-              inputOverageLogged: false,
               inputEvents: 0,
               frameBytes: 0,
               continuationAuthorized: true,
@@ -2431,6 +2614,7 @@ export function getActiveDesktopSessionCount(): number {
 
 export function __resetDesktopWsForTest(): void {
   for (const session of activeDesktopSessions.values()) {
+    session.inputQueue?.clear();
     if (session.pingInterval) clearInterval(session.pingInterval);
     if (session.leaseRenewalInterval) clearInterval(session.leaseRenewalInterval);
     if (session.cleanupRetryTimeout) clearTimeout(session.cleanupRetryTimeout);
@@ -2438,6 +2622,11 @@ export function __resetDesktopWsForTest(): void {
   }
   activeDesktopSessions.clear();
   desktopFrameCallbacks.clear();
+}
+
+/** The live relays, for tests that change one condition of the relay gate. */
+export function __activeDesktopSessionsForTest(): Map<string, DesktopSession> {
+  return activeDesktopSessions;
 }
 
 export function __createDesktopSharedLeasesForTest(): RemoteWsSharedLeaseManager {

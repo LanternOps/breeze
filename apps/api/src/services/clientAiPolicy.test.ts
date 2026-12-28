@@ -126,6 +126,16 @@ describe('getOrgPolicy', () => {
     expect(policy.branding).toEqual({});
   });
 
+  it('a stored DLP config that is not an object reaches DLP as stored, so the scan blocks instead of using defaults', async () => {
+    const { applyDlp } = await import('./clientAiDlp');
+    for (const stored of [['customRules'], 'redact-everything', 42, true]) {
+      mockPolicyRow({ ...defaultClientAiPolicy(ORG_ID), enabled: true, dlpConfig: stored });
+      const policy = await getOrgPolicy(ORG_ID);
+      const scan = await applyDlp({ text: 'hello', dlpConfig: policy.dlpConfig, orgId: ORG_ID });
+      expect(scan, JSON.stringify(stored)).toMatchObject({ action: 'block', blockReason: 'dlp_config_unusable' });
+    }
+  });
+
   it('default-denies writeApproval: any non-allow_auto value normalizes to ask', async () => {
     mockPolicyRow({
       ...defaultClientAiPolicy(ORG_ID),

@@ -171,6 +171,7 @@ describe('org-merge walk order honors the canonical ticket child-table lock orde
       'ticket_external_refs',
       'ticket_checklist_items',
       'ticket_attachments',
+      'assist_requests',
       'ticket_approval_requests',
       'ticket_links',
       'ticket_alert_links',
@@ -182,11 +183,10 @@ describe('org-merge walk order honors the canonical ticket child-table lock orde
     expect(fixed[0]).toBe('organizations');
     expect(fixed[1]).toBe('tickets');
     expect(fixed[2]).toBe('unrelated_table');
-    expect(fixed[14]).toBe('users');
+    expect(fixed.at(-1)).toBe('users');
 
-    // The eleven ticket-child slots (indices 3-13) now read out in canonical
-    // relative order.
-    expect(fixed.slice(3, 14)).toEqual(canonical);
+    // The tickets’ child rows occupy the slots between the unrelated tables.
+    expect(fixed.slice(3, -1)).toEqual(canonical);
 
     // Same multiset of tables — nothing added, nothing dropped.
     expect([...fixed].sort()).toEqual([...walkOrder].sort());

@@ -1,15 +1,41 @@
+import { reserveVerificationProgress, resetVerificationProgressThrottle, releaseVerificationProgress } from './backupVerificationThrottle';
+import { clearBackupWriterPhase } from './backupWriterPhase';
 import { z } from 'zod';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { backupJobs, devices, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
+import { backupJobs, backupVerifications, devices, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 // Imported from the leaf module, not the `../db/schema` barrel: that barrel is
 // vi.mock'd with hand-written factories across dozens of suites, so a new named
 // export there breaks them all at import time. See backupConstants.ts.
 import { BACKUP_SNAPSHOT_ID_MAX_LENGTH } from '../db/schema/backupConstants';
 import { UUID_REGEX } from '../utils/uuid';
 import { refreshDispatchedExpectation } from './agentWorkExpectation';
+import { findBackupJobIdByCommandId, findBackupJobOfCommand } from './backupCommandLink';
 import { findForeignSnapshotClaim } from './backupSnapshotOwnership';
+import { applyRestoreProgress } from './restoreResultPersistence';
 import { captureException } from './sentry';
+
+export const SEED_INVENTORY_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+
+// Malformed optional fields must not suppress a valid keepalive. Only these
+// keys may be merged into seed_result while a stamped job is running.
+const seedCount = z.number().int().nonnegative().safe().optional().catch(undefined);
+const seedLabel = z.string().max(64).regex(/^[a-z_]+$/).optional().catch(undefined);
+const seedProgressFields = {
+  seedPhase: seedLabel,
+  seedFilesInventoried: seedCount,
+  seedEntriesInventoried: seedCount,
+  seedBytesInventoried: seedCount,
+  seedInventoryComplete: z.boolean().optional().catch(undefined),
+  seedFilesCovered: seedCount,
+  seedFilesCoveredOnly: seedCount,
+  seedBytesCovered: seedCount,
+  seedBytesCoveredCumulative: z.boolean().optional().catch(undefined),
+  sliceSecondsLeft: seedCount,
+  sliceCallsLeft: seedCount,
+  sliceObjectsLeft: seedCount,
+  sliceStopReason: seedLabel,
+};
 
 /**
  * Payload shape emitted by the agent's `backup_progress` WS message
@@ -25,10 +51,18 @@ import { captureException } from './sentry';
  * Postgres 22001 out of a fire-and-forget WS handler.
  */
 export const backupProgressPayloadSchema = z.object({
+  ...seedProgressFields,
   phase: z.string().optional(),
+  activity: z.enum(['waiting_for_previous_writer', 'preparing', 'inventorying', 'scanning',
+    'recovering', 'checking', 'uploading', 'publishing']).optional().catch(undefined),
+  writerWaitUntil: z.string().max(40).datetime({offset: true}).optional().catch(undefined),
   current: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
+  phaseFiles: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().catch(undefined),
   filesDone: z.number().nonnegative().optional(),
+  filesRestored: z.number().int().nonnegative().max(2_147_483_647).optional(),
+  bytesProcessed: z.number().int().nonnegative().optional(),
+  bytesRestored: z.number().int().nonnegative().optional(),
   filesTotal: z.number().nonnegative().optional(),
   // #11014: files (and their source bytes) the run has finished CHECKING
   // before deciding whether to upload them — the resume pass over the
@@ -56,7 +90,7 @@ export type ApplyBackupProgressResult =
     }
   | {
       applied: false;
-      reason: 'invalid-command-id' | 'invalid-payload' | 'not-found' | 'agent-mismatch' | 'terminal-status';
+      reason: 'invalid-command-id' | 'invalid-payload' | 'not-found' | 'agent-mismatch' | 'terminal-status' | 'throttled';
       /**
        * A repeat of a `not-found` / `invalid-command-id` drop already reported
        * within UNMATCHED_PROGRESS_WINDOW_MS (10s). No DB lookup was made; callers
@@ -88,6 +122,7 @@ function rememberUnmatched(key: string, reason: 'not-found' | 'invalid-command-i
 
 /** Test seam. */
 export function resetUnmatchedBackupProgressCache(): void {
+  resetVerificationProgressThrottle();
   unmatchedProgress.clear();
 }
 
@@ -139,15 +174,35 @@ function parseBackupProgressPayload(
   return { ok: false };
 }
 
+async function selectProgressJob(jobId: string) {
+  const [job] = await db
+    .select({
+      id: backupJobs.id,
+      deviceId: backupJobs.deviceId,
+      orgId: backupJobs.orgId,
+      agentId: devices.agentId,
+      status: backupJobs.status,
+      seedOrdinal: backupJobs.seedOrdinal,
+    })
+    .from(backupJobs)
+    .innerJoin(devices, eq(backupJobs.deviceId, devices.id))
+    .where(eq(backupJobs.id, jobId))
+    .limit(1);
+  return job;
+}
+
 /**
  * Apply an in-flight `backup_progress` WS message from the agent to the
  * corresponding `backup_jobs` row. Drops (no throw) on validation failure,
  * unknown job, agent mismatch, or terminal status — this is a best-effort
  * live-progress signal, not a source of truth for job completion.
  *
- * Keys only on `backup_jobs` rows: a `commandId` matching no backup job is
- * ignored, so restore progress continues to be handled/dropped exactly as
- * before this change.
+ * `commandId` is the job's own id for a scheduled backup. An on-demand SQL
+ * Server or Hyper-V backup reports under its command's id instead; its job is
+ * found through that command (backupCommandLink.ts) and written the same way.
+ *
+ * File restores with completed counters use the device command ID. Older
+ * per-file messages without those counters retain the unmatched cache.
  */
 export async function applyBackupProgress(params: {
   agentId: string;
@@ -178,19 +233,45 @@ export async function applyBackupProgress(params: {
     return { applied: false, reason: 'invalid-payload' };
   }
   const progress = parsed.payload;
+  if (progress.phase === 'verifying' || progress.phase === 'test_restore') {
+    // verify_progress.go sends entry counts in current/total too, never bytes.
+    const checked = progress.filesDone;
+    if (checked === undefined || !Number.isInteger(checked) || checked > 2_147_483_647) {
+      return { applied: false, reason: 'invalid-payload' };
+    }
+    if (!reserveVerificationProgress(params.commandId, params.agentId, nowMs)) {
+      return { applied: false, reason: 'throttled', suppressed: true };
+    }
+    const v = backupVerifications;
+    const [updated] = await db.update(v)
+      .set({ status: 'running', filesVerified: checked })
+      .where(and(
+        sql`${v.details}->>'commandId' = ${params.commandId}`,
+        sql`exists (select 1 from ${devices} where ${devices.id} = ${v.deviceId} and ${devices.agentId} = ${params.agentId})`,
+        inArray(v.status, ['pending', 'running']),
+        sql`coalesce(${v.filesVerified}, 0) < ${checked}`,
+      ))
+      .returning({ id: v.id });
+    if (updated) return { applied: true };
+    // A late or non-advancing frame should still be rate-limited without
+    // reserving space among active verifications.
+    releaseVerificationProgress(params.commandId, params.agentId);
+    rememberUnmatched(unmatchedKey, 'not-found', nowMs);
+    return { applied: false, reason: 'not-found' };
+  }
+  if (progress.filesRestored !== undefined && progress.bytesRestored !== undefined) {
+    const applied = await applyRestoreProgress(
+      params.agentId, params.commandId, progress.filesRestored, progress.bytesRestored, progress.phase,
+      progress.current, progress.bytesProcessed,
+    );
+    return applied ? { applied } : { applied: false, reason: 'not-found' };
+  }
 
-  const [job] = await db
-    .select({
-      id: backupJobs.id,
-      deviceId: backupJobs.deviceId,
-      orgId: backupJobs.orgId,
-      agentId: devices.agentId,
-      status: backupJobs.status,
-    })
-    .from(backupJobs)
-    .innerJoin(devices, eq(backupJobs.deviceId, devices.id))
-    .where(eq(backupJobs.id, params.commandId))
-    .limit(1);
+  let job = await selectProgressJob(params.commandId);
+  if (!job) {
+    const linkedJobId = await findBackupJobIdByCommandId(params.commandId);
+    if (linkedJobId) job = await selectProgressJob(linkedJobId);
+  }
 
   if (!job) {
     rememberUnmatched(unmatchedKey, 'not-found', nowMs);
@@ -236,6 +317,76 @@ export async function applyBackupProgress(params: {
     lastKeepaliveAt: now,
     updatedAt: now,
   };
+  // Legacy helpers send phase=uploading even on scan keepalives.
+  const jobPhase = progress.activity;
+  const waiting = (jobPhase ?? progress.seedPhase) === 'waiting_for_previous_writer';
+  const writerWaitUntil = waiting ? progress.writerWaitUntil : undefined;
+  const previous = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb)`;
+  let priorFrame = previous;
+  if (jobPhase) {
+    const phaseFiles = jobPhase === 'scanning' || jobPhase === 'checking' ? progress.phaseFiles : undefined;
+    if (phaseFiles !== undefined) {
+      advanced.push(sql`(${phaseFiles}::bigint > CASE WHEN ${backupJobs.seedResult}->>'jobPhase' = ${jobPhase}::text
+        THEN COALESCE((${backupJobs.seedResult}->>'phaseFiles')::bigint, 0) ELSE 0 END)`);
+    }
+    const bytesProcessed = progress.bytesProcessed;
+    const frame = JSON.stringify({ jobPhase, writerWaitUntil, phaseFiles, bytesProcessed });
+    const base = job.seedOrdinal == null ? sql`(${previous} - 'seedPhase')` : previous;
+    priorFrame = sql`CASE WHEN ${backupJobs.seedResult}->>'jobPhase' IS DISTINCT FROM ${jobPhase}::text
+      OR ${backupJobs.seedResult}->>'writerWaitUntil' IS DISTINCT FROM ${writerWaitUntil ?? null}::text
+      OR ${backupJobs.seedResult}->>'phaseFiles' IS DISTINCT FROM ${phaseFiles ?? null}::text
+      OR ${backupJobs.seedResult}->>'bytesProcessed' IS DISTINCT FROM ${bytesProcessed ?? null}::text
+      THEN (${base} - 'writerWaitUntil' - 'phaseFiles' - 'bytesProcessed') || ${frame}::jsonb
+      ELSE ${backupJobs.seedResult} END`;
+    updateSet.seedResult = priorFrame;
+  }
+  if (job.seedOrdinal != null) {
+    // A later run can have a stamp but no series yet. Preserve its dispatch
+    // fingerprints and the high-water mark across sparse or delayed frames.
+    const fields = Object.entries(progress).filter(([key, value]) =>
+      Object.hasOwn(seedProgressFields, key) && value !== undefined);
+    if (fields.length) {
+      const frame = JSON.stringify({...Object.fromEntries(fields), writerWaitUntil: jobPhase ? undefined : writerWaitUntil});
+      let merged = sql`${priorFrame} || ${frame}::jsonb`;
+      // Progress is provisional. Keep it on the job until attestation so a
+      // failed attempt cannot inflate the next checkpoint's verified total.
+      if (progress.seedBytesCovered !== undefined && !progress.seedBytesCoveredCumulative) {
+        const covered = sql`GREATEST(
+          ${progress.seedBytesCovered}::bigint,
+          (${backupJobs.seedResult}->>'seedBytesCovered')::bigint,
+          (SELECT s.bytes_covered FROM backup_seed_series s
+           WHERE s.id = ${backupJobs.seedSeriesId} AND s.org_id = ${backupJobs.orgId}
+             AND s.device_id = ${backupJobs.deviceId} AND s.epoch = ${backupJobs.seedBaseEpoch})
+        )`;
+        merged = sql`${merged} || jsonb_build_object('seedBytesCovered', ${covered})`;
+        updateSet.totalSize = covered;
+      } else if (progress.seedBytesCovered !== undefined) {
+        updateSet.totalSize = progress.seedBytesCovered;
+      }
+      updateSet.seedResult = merged;
+      const files = progress.seedFilesInventoried;
+      const previousFiles = sql`COALESCE((${backupJobs.seedResult}->>'seedFilesInventoried')::bigint, 0)`;
+      if (files !== undefined) {
+        updateSet.seedResult = sql`${merged} || jsonb_build_object('seedFilesInventoried', GREATEST(${previousFiles}, ${files}::bigint))`;
+      }
+      // Inventory work includes directories, even when the displayed file count is zero.
+      const count = progress.seedEntriesInventoried ?? files;
+      if (count !== undefined) {
+        const previous = sql`COALESCE((${backupJobs.seedResult}->>'seedEntriesInventoried')::bigint, ${previousFiles})`;
+        if (progress.seedEntriesInventoried !== undefined) {
+          updateSet.seedResult = sql`${updateSet.seedResult} || jsonb_build_object('seedEntriesInventoried', GREATEST(${previous}, ${count}::bigint))`;
+        }
+        advanced.push(sql`(${count} > ${previous} AND ${nowSql} <
+          COALESCE(${backupJobs.startedAt}, ${nowSql}) + ${SEED_INVENTORY_TIMEOUT_MS} * interval '1 millisecond')`);
+      }
+    }
+  } else if (!jobPhase && waiting) {
+    // An ordinary job can wait at the same writer fence as a seed.
+    const frame = JSON.stringify({seedPhase: progress.seedPhase, writerWaitUntil});
+    updateSet.seedResult = sql`${priorFrame} || ${frame}::jsonb`;
+  } else if (!jobPhase && progress.seedPhase === 'scanning') {
+    updateSet.seedResult = clearBackupWriterPhase();
+  }
   if (advanced.length > 0) {
     updateSet.lastProgressAt = sql`CASE WHEN ${sql.join(advanced, sql` OR `)} THEN ${nowSql} ELSE ${backupJobs.lastProgressAt} END`;
   }
@@ -257,8 +408,11 @@ export async function applyBackupProgress(params: {
   }
   // Only set totalSize when the agent reports a positive value — a 0 (or
   // omitted) total must not clobber a previously-reported total.
-  if (progress.total !== undefined && progress.total > 0) {
-    updateSet.totalSize = progress.total;
+  // Once a seed reports coverage, totalSize tracks logical bytes covered,
+  // including carried files. Sparse transfer estimates cannot replace it.
+  if (updateSet.totalSize === undefined && progress.total !== undefined && progress.total > 0) {
+    updateSet.totalSize = job.seedOrdinal == null ? progress.total
+      : sql`COALESCE((${backupJobs.seedResult}->>'seedBytesCovered')::bigint, ${progress.total}::bigint)`;
   }
   if (progress.filesDone !== undefined) {
     updateSet.fileCount = progress.filesDone;
@@ -348,17 +502,25 @@ export async function applyBackupProgress(params: {
  * Tolerantly parse an agent command_result's structured payload. The agent
  * always sends this as a JSON *string* in `result.result` (or `result.stdout`
  * as a fallback), never a pre-parsed object. Returns `undefined` on missing
- * input or a parse failure rather than throwing.
+ * input or a parse failure rather than throwing. Text that an older agent
+ * encoded twice is unwrapped once more, as parseAgentJsonStdout does.
  */
 export function tryParseBackupResultPayload(resultResult: unknown, resultStdout: unknown): unknown {
   const raw = resultResult ?? resultStdout;
   if (typeof raw !== 'string') {
     return raw;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(raw);
+    parsed = JSON.parse(raw);
   } catch {
     return undefined;
+  }
+  if (typeof parsed !== 'string') return parsed;
+  try {
+    return JSON.parse(parsed);
+  } catch {
+    return parsed;
   }
 }
 
@@ -433,4 +595,21 @@ export async function applyBackupStartedAck(params: {
 
   await refreshDispatchedExpectation('backup', params.deviceId, params.jobId);
   return true;
+}
+
+/**
+ * The same acknowledgement for a backup that has a command row (on-demand SQL
+ * Server and Hyper-V). Called where the reply is received, so the job records
+ * it whoever queued the command and whether or not they still wait.
+ */
+export async function applyBackupCommandAck(params: {
+  command: { deviceId: string; payload: unknown };
+  queued: boolean;
+}): Promise<boolean> {
+  const job = await findBackupJobOfCommand(params.command);
+  if (!job) {
+    console.warn(`[BackupProgress] Device ${params.command.deviceId} acknowledged a backup command that names none of its jobs`);
+    return false;
+  }
+  return applyBackupStartedAck({ jobId: job.id, deviceId: job.deviceId, queued: params.queued });
 }

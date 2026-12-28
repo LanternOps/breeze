@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isTextArtifactContentType, type AiRunArtifactDto } from '@breeze/shared';
 import AttachArtifactToTicket from './AttachArtifactToTicket';
 import { downloadArtifact } from '@/lib/downloadArtifact';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -24,7 +25,11 @@ function formatBytes(bytes: number): string {
  * expanding them all by default would put kilobytes of unread log on screen
  * ahead of the finding the technician came for.
  */
-export default function RunArtifactsSection({ artifacts }: { artifacts: AiRunArtifactDto[] | undefined }) {
+export default function RunArtifactsSection({ artifacts, orgId }: {
+  artifacts: AiRunArtifactDto[] | undefined;
+  /** The run's organization, whose files these are; null when the run names none. */
+  orgId: string | null;
+}) {
   const { t } = useTranslation('settings');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -36,13 +41,18 @@ export default function RunArtifactsSection({ artifacts }: { artifacts: AiRunArt
 
   return (
     <div data-testid="ai-agent-run-artifacts" className="rounded-lg border bg-card p-4">
-      <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.artifacts.title')}</h2>
+      <h2 className="text-sm font-semibold">
+        {t('aiAgentsPage.runs.detail.artifacts.title')}{' '}
+        <span className="ml-2 align-middle">
+          <MaturityBadge feature="ai_analysis_runs" />
+        </span>
+      </h2>
       <ul className="mt-3 space-y-2">
         {artifacts.map((a) => (
           <li key={a.id} data-testid={`run-artifact-row-${a.id}`} className="rounded border p-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{a.name}</span>
-              <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{a.kind}</span>
+              <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{t(/* i18n-dynamic */ `aiAgentsPage.runs.detail.artifacts.kinds.${a.kind}`)}</span>
               <span className="text-xs text-muted-foreground">{formatBytes(a.bytes)}</span>
               <span className="text-xs text-muted-foreground">{a.createdByTool}</span>
               <a
@@ -65,7 +75,7 @@ export default function RunArtifactsSection({ artifacts }: { artifacts: AiRunArt
                   {t('aiAgentsPage.runs.detail.artifacts.preview')}
                 </button>
               )}
-              <AttachArtifactToTicket artifactId={a.id} artifactName={a.name} />
+              <AttachArtifactToTicket artifactId={a.id} artifactName={a.name} orgId={orgId} />
             </div>
             {isTextArtifactContentType(a.contentType) && expanded[a.id] && (
               <pre

@@ -140,7 +140,7 @@ describe('FileManager address bar', () => {
     expect(address).toHaveValue('/missing');
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(mockFetchWithAuth).toHaveBeenLastCalledWith('/system-tools/devices/device-1/files?path=%2Fmissing');
+    expect(mockFetchWithAuth).toHaveBeenLastCalledWith('/system-tools/devices/device-1/files?path=%2Fmissing', expect.anything());
     await screen.findByRole('alert');
 
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
@@ -155,6 +155,21 @@ describe('FileManager address bar', () => {
     await user.click(address);
     await user.keyboard('{Escape}');
     expect(address).toHaveValue('/');
+  });
+});
+
+describe('FileManager drop hint', () => {
+  it('is no part of what scrolls, and does not take the drop', async () => {
+    mockFetchWithAuth.mockReset();
+    mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ data: [] }) });
+    render(<FileManager deviceId="device-1" deviceHostname="workstation-1" initialPath="/home" />);
+    await screen.findByText('Empty Directory');
+
+    fireEvent.dragOver(screen.getByRole('table'));
+    const hint = screen.getByText('Drop Files').closest('.absolute');
+    expect(hint).toHaveClass('pointer-events-none');
+    expect(hint?.closest('[class*="overflow-auto"]')).toBeNull();
+    expect(hint?.parentElement).toHaveClass('relative');
   });
 });
 
@@ -446,6 +461,48 @@ describe('FileManager directory load errors', () => {
       expect(screen.getByText('The device is offline')).toBeInTheDocument();
     });
     expect(screen.queryByText('The device is offline.')).not.toBeInTheDocument();
+  });
+
+  it("keeps the agent's own reason for a folder it could not open instead of the generic unreachable text (#12800)", async () => {
+    const reason = 'failed to open directory: open C:\\does-not-exist: The system cannot find the file specified.';
+    mockFetchWithAuth.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: reason, code: 'AGENT_EXECUTION_FAILED' }),
+    });
+
+    render(
+      <FileManager
+        deviceId="device-1"
+        deviceHostname="workstation-1"
+        initialPath="C:\\does-not-exist"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(reason)).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Unable to reach the device's agent")).not.toBeInTheDocument();
+  });
+
+  it('keeps the translation for an agent failure code that carries no reason text', async () => {
+    mockFetchWithAuth.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ code: 'AGENT_EXECUTION_FAILED' }),
+    });
+
+    render(
+      <FileManager
+        deviceId="device-1"
+        deviceHostname="workstation-1"
+        initialPath="/"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Unable to reach the device's agent")).toBeInTheDocument();
+    });
   });
 
   it('falls back to the raw error string when the code has no translation', async () => {

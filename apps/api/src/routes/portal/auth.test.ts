@@ -24,6 +24,8 @@ const { portalUserRow, portalUserRows, activeOrgResult, whereSpy, limitSpy, rate
   rateSpies: { check: vi.fn(), clear: vi.fn() },
   auditSpy: vi.fn(async (..._args: unknown[]) => undefined),
 }));
+// The source address the portal helpers report for a request (sign-in limits).
+const clientIp = vi.hoisted(() => ({ current: '203.0.113.10' }));
 
 const resolveOrgTimezone = vi.hoisted(() => vi.fn(async () => 'UTC'));
 
@@ -51,19 +53,22 @@ vi.mock('../../services/portal/sessionRevocation', async (importOriginal) => ({
   revokePortalSessionDurably,
 }));
 
-vi.mock('../../db', () => ({
-  db: {
-    update: () => ({ set: () => ({ where: () => Promise.resolve([]) }) }),
-    select: (columns: Record<string, unknown>) => ({
-      from: () => ({
-        where: (w: unknown) => { whereSpy(w); return { limit: (n: number) => { limitSpy(n); return Promise.resolve(project(columns)); } }; },
+vi.mock('../../db', () => {
+  const dbMock = {
+    db: {
+      update: () => ({ set: () => ({ where: () => Promise.resolve([]) }) }),
+      select: (columns: Record<string, unknown>) => ({
+        from: () => ({
+          where: (w: unknown) => { whereSpy(w); return { limit: (n: number) => { limitSpy(n); return Promise.resolve(project(columns)); } }; },
+        }),
       }),
-    }),
-  },
-  withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  runOutsideDbContext: <T,>(fn: () => T) => fn(),
-}));
+    },
+    withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    runOutsideDbContext: <T,>(fn: () => T) => fn(),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 vi.mock('../../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: [] },
   portalUsers: {
@@ -85,6 +90,7 @@ vi.mock('./helpers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./helpers')>();
   return {
     ...actual,
+    getClientIp: vi.fn(() => clientIp.current),
     checkRateLimit: vi.fn(async (...args: Parameters<typeof actual.checkRateLimit>) => { rateSpies.check(...args); return actual.checkRateLimit(...args); }),
     clearRateLimitKeys: vi.fn(async (...args: Parameters<typeof actual.clearRateLimitKeys>) => { rateSpies.clear(...args); return actual.clearRateLimitKeys(...args); }),
   };
@@ -118,6 +124,8 @@ import { PortalAccessPolicyOrgNotFoundError, pickEffectivePortalAccessPolicy } f
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { verifyPassword } from '../../services/password';
 import { PORTAL_LOGIN_CANDIDATE_CAP } from './loginCandidates';
+import { LOGIN_RATE_LIMIT } from './schemas';
+import { getRequestStatementBudgetMs } from '../../db/requestStatementBudget';
 import {
   PORTAL_SESSION_COOKIE_NAME,
   PORTAL_CSRF_COOKIE_NAME,
@@ -145,6 +153,7 @@ beforeEach(() => {
   portalSessions.clear();
   portalUserRows.current = null;
   portalRateLimitBuckets.clear();
+  clientIp.current = '203.0.113.10';
   portalUserRow.current = {
     id: USER_ID,
     orgId: ORG_ID,
@@ -206,6 +215,55 @@ describe('portalAuthMiddleware partner context', () => {
       orgId: ORG_ID,
       partnerId: 'partner-network-visibility',
     });
+  });
+});
+
+describe('portalAuthMiddleware request statement budget', () => {
+  it.each([
+    ['the request-long wrap', '/protected'],
+    ['a self-managed route (no wrap)', '/api/v1/portal/payment-methods'],
+  ])('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, path) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      seedSession();
+      const app = new Hono();
+      app.use('*', portalAuthMiddleware);
+      app.get(path, (c) => c.json({ budget: getRequestStatementBudgetMs() ?? null }));
+
+      const res = await app.request(path, { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ budget: 4321 });
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
+  });
+
+  it('runs the inactive-account sign-out continuation with the same budget', async () => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      seedSession();
+      portalUserRow.current = { ...portalUserRow.current!, status: 'disabled' };
+      const app = new Hono();
+      app.use('*', portalAuthMiddleware);
+      app.post('/auth/logout', (c) => c.json({ budget: getRequestStatementBudgetMs() ?? null }));
+
+      const res = await app.request('/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ budget: 4321 });
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 });
 
@@ -403,9 +461,10 @@ describe('POST /auth/login — uniform failure for an email with several account
     expect(bad.status).toBe(401);
     expect(await dup.json()).toEqual(await bad.json());
     expect(await (await login({ email: 'solo@x.test', password: 'wrong' })).json()).toEqual({ error: 'Invalid email or password' });
-    // Same two throttling buckets per attempt (per IP, per account).
-    expect(dupShape).toEqual(['portal:login:ip', expect.stringMatching(/^portal:/)]);
-    expect(rateShape().slice(0, 2)).toEqual(dupShape);
+    // Same three throttling buckets per attempt (per source, per address and
+    // source, per address).
+    expect(dupShape).toEqual(['portal:login:ip', 'portal:login:account-source', 'portal:login:account']);
+    expect(rateShape().slice(0, 3)).toEqual(dupShape);
     expect(rateSpies.clear).not.toHaveBeenCalled();
     expect(portalSessions.size).toBe(0);
     // Several candidates with no winner audit like an unknown address.
@@ -536,7 +595,7 @@ describe('POST /auth/login — access policy (W3)', () => {
     expect(refused.status).toBe(401);
     expect(await refused.text()).toBe(badText);
     expect(JSON.parse(badText)).toEqual({ error: 'Invalid email or password' });
-    expect(badKeys).toHaveLength(2);
+    expect(badKeys).toHaveLength(3);
     expect(rateKeys()).toEqual(badKeys);
     expect(buckets()).toEqual(badBuckets);
     expect(rateSpies.clear).not.toHaveBeenCalled();
@@ -567,5 +626,124 @@ describe('POST /auth/login — access policy (W3)', () => {
     const [session] = [...portalSessions.values()];
     expect(session).toMatchObject({ portalUserId: USER_ID, orgId: ORG_ID, method: 'password' });
     expect(rateSpies.clear).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sign-in limits: the per-address bucket counts failed passwords only, and the
+// refusal every request can trigger is keyed on the address AND the source.
+// ---------------------------------------------------------------------------
+
+describe('POST /auth/login — sign-in limits', () => {
+  const login = (password: string, ip: string) => {
+    clientIp.current = ip;
+    const app = new Hono();
+    app.route('/', authRoutes);
+    return app.request('/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'cust@acme.example', password }),
+    });
+  };
+  const source = (i: number) => `198.51.100.${i + 1}`;
+
+  beforeEach(() => {
+    portalUserRow.current = { ...portalUserRow.current, passwordHash: 'hash:Right1!', orgName: 'Acme' };
+    vi.mocked(verifyPassword).mockImplementation(async (hash: string, pw: string) => hash === `hash:${pw}`);
+  });
+
+  it('correct-password sign-ins do not use up the address bucket', async () => {
+    // A correct password that is still refused (account not active) is not a
+    // failed password: from many sources it never reaches the address limit.
+    portalUserRow.current = { ...portalUserRow.current, status: 'disabled' };
+    const statuses: number[] = [];
+    for (let i = 0; i < LOGIN_RATE_LIMIT.maxAttempts + 3; i++) {
+      statuses.push((await login('Right1!', source(i))).status);
+    }
+    expect(statuses).toEqual(Array(LOGIN_RATE_LIMIT.maxAttempts + 3).fill(403));
+  });
+
+  it('a source repeating requests for one address is refused, another source is not', async () => {
+    portalUserRow.current = { ...portalUserRow.current, status: 'disabled' };
+    for (let i = 0; i < LOGIN_RATE_LIMIT.maxAttempts; i++) {
+      expect((await login('Right1!', '203.0.113.50')).status).toBe(403);
+    }
+    expect((await login('Right1!', '203.0.113.50')).status).toBe(429);
+    expect((await login('Right1!', '203.0.113.51')).status).toBe(403);
+  });
+
+  it('wrong passwords from many sources still lock the address', async () => {
+    for (let i = 0; i < LOGIN_RATE_LIMIT.maxAttempts; i++) {
+      expect((await login('Wrong1!', source(i))).status).toBe(401);
+    }
+    const locked = await login('Right1!', '203.0.113.99');
+    expect(locked.status).toBe(429);
+    expect(portalSessions.size).toBe(0);
+  });
+
+  it('the user signs in after failed passwords below the limit and the counters reset', async () => {
+    for (let i = 0; i < LOGIN_RATE_LIMIT.maxAttempts - 1; i++) {
+      expect((await login('Wrong1!', source(i))).status).toBe(401);
+    }
+    expect((await login('Right1!', '203.0.113.99')).status).toBe(200);
+    expect(portalSessions.size).toBe(1);
+    // A completed sign-in clears the address bucket: a full budget again.
+    for (let i = 0; i < LOGIN_RATE_LIMIT.maxAttempts - 1; i++) {
+      expect((await login('Wrong1!', source(i + 20))).status).toBe(401);
+    }
+    expect((await login('Right1!', '203.0.113.98')).status).toBe(200);
+  });
+
+  it('concurrent wrong passwords at the last free slots: no more reach the password check than the bucket has slots', async () => {
+    // The per-address attempt is taken before the password is checked, so
+    // guesses sent together cannot all pass while the first ones are still
+    // being verified. Fill the bucket to two free slots, then hold every
+    // password check open and send six guesses from six new sources at once.
+    const FREE_SLOTS = 2;
+    const BURST = 6;
+    for (let i = 0; i < LOGIN_RATE_LIMIT.maxAttempts - FREE_SLOTS; i++) {
+      expect((await login('Wrong1!', source(i))).status).toBe(401);
+    }
+
+    let checksStarted = 0;
+    let openChecks!: () => void;
+    const checksOpen = new Promise<void>((resolve) => { openChecks = resolve; });
+    vi.mocked(verifyPassword).mockImplementation(async (hash: string, pw: string) => {
+      checksStarted += 1;
+      await checksOpen;
+      return hash === `hash:${pw}`;
+    });
+
+    let answered = 0;
+    const burst = Array.from({ length: BURST }, (_, i) => {
+      const request = Promise.resolve(login('Wrong1!', `192.0.2.${i + 1}`));
+      void request.then(() => { answered += 1; });
+      return request;
+    });
+    try {
+      // Every request of the burst is now either held in the password check
+      // or already answered.
+      await vi.waitFor(() => expect(checksStarted + answered).toBe(BURST));
+      expect(checksStarted).toBe(FREE_SLOTS);
+
+      // A correct password sent while those guesses are in flight finds the
+      // bucket full and is refused without a password check.
+      const correct = await login('Right1!', '192.0.2.200');
+      expect(correct.status).toBe(429);
+      expect(checksStarted).toBe(FREE_SLOTS);
+    } finally {
+      openChecks();
+    }
+    const statuses = (await Promise.all(burst)).map((res) => res.status).sort();
+    expect(statuses).toEqual([...Array(FREE_SLOTS).fill(401), ...Array(BURST - FREE_SLOTS).fill(429)]);
+    expect(portalSessions.size).toBe(0);
+  });
+
+  it('a correct password refused by the access policy counts like a wrong one', async () => {
+    resolvePolicy.mockImplementation(async (orgId: string) => policyFor(orgId, 'sso_only'));
+    for (let i = 0; i < LOGIN_RATE_LIMIT.maxAttempts; i++) {
+      expect((await login('Right1!', source(i))).status).toBe(401);
+    }
+    expect((await login('Right1!', '203.0.113.99')).status).toBe(429);
   });
 });

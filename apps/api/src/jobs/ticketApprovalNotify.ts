@@ -36,7 +36,7 @@
  * behalf. A missing branding row is fail-open, like the portal gate (#2345).
  */
 import { and, eq } from 'drizzle-orm';
-import { formatMoney, type EmailTemplateId } from '@breeze/shared';
+import { customerTicketNumber, formatMoney, type EmailTemplateId } from '@breeze/shared';
 import { db } from '../db';
 import { organizations, partners, portalBranding, ticketApprovalRequests, tickets, type TicketApprovalRequest } from '../db/schema';
 import { partnerEmailCustomFromSettings, renderPartnerEmail } from '../services/emailTemplates/renderPartnerEmail';
@@ -132,7 +132,7 @@ interface LoadedContext {
   ticket: { id: string; orgId: string; internalNumber: string | null; ticketNumber: string | null; subject: string; assignedTo: string | null; deviceId: string | null; partnerId: string };
   /** Staff-facing label (internal number first). */
   label: string;
-  /** Customer-facing label: tickets.ticket_number, the id the portal shows (#8965). */
+  /** Customer-facing label: `customerTicketNumber`, the number the portal shows (#12865). */
   customerLabel: string;
   orgName: string;
 }
@@ -161,7 +161,7 @@ async function loadTicketContext(req: TicketApprovalRequest): Promise<LoadedCont
     req,
     ticket: { ...t, partnerId },
     label: t.internalNumber ?? t.ticketNumber ?? t.id,
-    customerLabel: t.ticketNumber ?? t.id,
+    customerLabel: customerTicketNumber(t) ?? t.id,
     orgName: org?.name ?? '',
   };
 }

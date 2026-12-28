@@ -3,6 +3,7 @@ import { db } from '../db';
 import { c2cBackupJobs } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import { captureRecoveryAuthorizationSubject } from './recoveryAuthorizationSubject';
+import { assertFeatureVisible } from './featureMaturity';
 
 export const ACTIVE_C2C_SYNC_JOB_STATUSES = ['pending', 'running'] as const;
 
@@ -16,6 +17,9 @@ type CreateC2cSyncJobInput = {
 export async function createC2cSyncJobIfIdle(
   input: CreateC2cSyncJobInput,
 ): Promise<{ job: typeof c2cBackupJobs.$inferSelect; created: boolean } | null> {
+  // Cloud Backup is a hidden feature. Every caller is gated on the same key first (the /c2c
+  // routes, the AI tool filter, the scheduler tick), so this throws only on a missed gate.
+  assertFeatureVisible('c2c_backup');
   const createdAt = input.createdAt ?? new Date();
 
   return db.transaction(async (tx) => {

@@ -2,8 +2,14 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { PageHeader } from './PageHeader';
+import MaturityBadge from './MaturityBadge';
 
 describe('PageHeader', () => {
+  it('takes a description with links in it', () => {
+    render(<PageHeader title="Alerts" description={<>See <a href="/alerts/monitors">Monitors</a>.</>} />);
+    expect(screen.getByRole('link', { name: 'Monitors' })).toHaveAttribute('href', '/alerts/monitors');
+  });
+
   it('renders the title as an h1', () => {
     render(<PageHeader title="AI impact" />);
     const heading = screen.getByRole('heading', { name: 'AI impact', level: 1 });
@@ -77,5 +83,14 @@ describe('PageHeader', () => {
     const header = screen.getByTestId('header');
     expect(header.className).toContain('flex-col');
     expect(header.className).toContain('md:flex-row');
+  });
+
+  it('renders a badge inside the h1, after the title, and keeps headingTestId', () => {
+    render(<PageHeader title="Disaster Recovery" headingTestId="dr-heading" badge={<MaturityBadge feature="dr_plans" />} />);
+    const heading = screen.getByTestId('dr-heading');
+    expect(heading.tagName).toBe('H1');
+    const badge = screen.getByTestId('maturity-badge-dr_plans');
+    expect(heading.contains(badge)).toBe(true);
+    expect(heading.textContent).toBe('Disaster RecoveryBeta');
   });
 });

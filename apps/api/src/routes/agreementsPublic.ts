@@ -224,7 +224,7 @@ function reportSignedWithoutDocument(c: Context, requestId: string): void {
   captureException(new Error(msg), c, { area: 'agreements-public' });
 }
 
-// GET /:token — view. Stamps first_viewed_at + sent→viewed. A signed or
+// GET /:token — view. Stamps first_viewed_at + sent→viewed (never on HEAD). A signed or
 // declined request renders read-only with its signed/declined date (#10199:
 // the signer reopening their link after answering — see the resolver's
 // `purpose`); the page shows no sign affordance.
@@ -275,8 +275,10 @@ agreementsPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c)
     // Cosmetic stamp, after the render (a page that failed to render is not
     // recorded as viewed) and in its own system transaction so a failure here
     // can never roll back or fail the view (quotesPublic markQuoteViewed).
+    // Hono runs this handler for HEAD, which is a link scanner's probe and not
+    // a view (#13926): no stamp and no viewed event.
     let status = presentedStatus(request.status);
-    if (request.status === 'sent') {
+    if (request.status === 'sent' && c.req.method !== 'HEAD') {
       try {
         const stamped = await runOutsideDbContext(() => withSystemDbAccessContext(() =>
           markAgreementRequestViewed(request.id, request.orgId, now)));

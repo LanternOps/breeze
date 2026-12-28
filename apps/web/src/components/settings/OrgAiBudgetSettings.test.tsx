@@ -255,6 +255,21 @@ describe('OrgAiBudgetSettings — a failed read is never a usable form', () => {
     expect(queryByTestId('org-ai-budget-save')).toBeNull();
     expect(queryByTestId('org-ai-budget-monthly')).toBeNull();
   });
+
+  // #13578 — an organization user without organizations:read gets only the
+  // session timeout; that is no budget to edit, not a budget of all defaults.
+  it('blocks the form when the answer carries no aiBudgets', async () => {
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/orgs/organizations/org-1/effective-settings') {
+        return Promise.resolve(jsonRes({ effective: { security: { sessionTimeout: 45 } } }));
+      }
+      return Promise.resolve(jsonRes({ success: true }));
+    });
+    const { findByTestId, queryByTestId } = renderTab();
+
+    await findByTestId('org-ai-budget-unavailable');
+    expect(queryByTestId('org-ai-budget-save')).toBeNull();
+  });
 });
 
 describe('OrgAiBudgetSettings — save failures are surfaced', () => {
@@ -399,17 +414,17 @@ describe('OrgAiBudgetSettings — approval mode has its own card, not the budget
     expect((scoped.getByTestId('org-ai-approval-mode-save') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  // PUT /ai/budget has no null for approvalMode, so "Default" cannot clear an
-  // org-set mode; offering it would toast "saved" and snap back.
-  it('an org-set approval mode does not offer the Default option it cannot save', async () => {
+  it('an org-set approval mode can go back to Default, sent as null', async () => {
     mockEffective({ ...DEFAULT_BUDGET, approvalMode: 'auto_approve' });
     const { container } = render(<OrgAiBudgetSettings orgId="org-1" section="approvals" />);
     const scoped = within(container);
 
     const select = (await scoped.findByTestId('org-ai-approval-mode')) as HTMLSelectElement;
     expect(select.value).toBe('auto_approve');
-    const defaultOption = Array.from(select.options).find((o) => o.value === '');
-    expect(defaultOption?.disabled).toBe(true);
+    expect(Array.from(select.options).find((o) => o.value === '')?.disabled).toBe(false);
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(scoped.getByTestId('org-ai-approval-mode-save'));
+    await waitFor(() => expect(budgetPut().body).toEqual({ approvalMode: null }));
   });
 
   it('an inherited approval mode shows Default selected and enabled', async () => {
@@ -441,5 +456,44 @@ describe('OrgAiBudgetSettings — approval mode has its own card, not the budget
 
     await waitFor(() => expect(select.getAttribute('aria-invalid')).toBe('true'));
     expect(scoped.getByTestId('org-ai-budget-error-approvalMode').textContent).toBe('Invalid option');
+  });
+});
+
+describe('OrgAiBudgetSettings: clearing clears', () => {
+  it.each([
+    ['org-ai-budget-enabled', { enabled: false }, 'enabled'],
+    ['org-ai-budget-max-turns', { maxTurnsPerSession: 10 }, 'maxTurnsPerSession'],
+    ['org-ai-budget-messages-minute', { messagesPerMinutePerUser: 5 }, 'messagesPerMinutePerUser'],
+    ['org-ai-budget-messages-hour', { messagesPerHourPerOrg: 60 }, 'messagesPerHourPerOrg'],
+    ['org-ai-budget-tool-rate-limit-multiplier', { toolRateLimitMultiplier: 3 }, 'toolRateLimitMultiplier'],
+  ])('%s emptied is sent as null', async (testId, stored, field) => {
+    mockEffective({ ...DEFAULT_BUDGET, ...stored });
+    const { findByTestId, getByTestId } = renderTab();
+    fireEvent.change(await findByTestId(testId), { target: { value: '' } });
+    fireEvent.click(getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(budgetPut().body).toEqual({ [field]: null }));
+  });
+});
+
+describe('OrgAiBudgetSettings: tells the page what is unsaved', () => {
+  it('a typed cap is unsaved until it is put back or saved, and stays so after a failed save', async () => {
+    mockEffective({ ...DEFAULT_BUDGET, monthlyBudgetCents: 9900 });
+    const onDirty = vi.fn();
+    const { container } = render(<OrgAiBudgetSettings orgId="org-1" onDirty={onDirty} />);
+    const page = within(container);
+    const monthly = await page.findByTestId('org-ai-budget-monthly');
+    expect(onDirty).not.toHaveBeenCalled();
+    fireEvent.change(monthly, { target: { value: '120' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(monthly, { target: { value: '99.00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+
+    fireEvent.change(monthly, { target: { value: '120' } });
+    fetchWithAuth.mockImplementationOnce(() => Promise.resolve(jsonRes({ error: 'x' }, 500)));
+    fireEvent.click(page.getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(page.getByTestId('org-ai-budget-save')).toBeEnabled());
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(page.getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
   });
 });

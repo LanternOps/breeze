@@ -6,8 +6,11 @@
 
 import { useTranslation } from 'react-i18next';
 import { normalizeOsFingerprint } from '../../discovery/osFingerprint';
+import { formatDiscoveryHash } from '../../discovery/discoveryHash';
+import { usePermissions } from '../../../lib/permissions';
 import { isManualLink } from '../../discovery/networkTypes';
 import { typeConfig, type DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
+import { EntityLink } from '../../shared/EntityLink';
 import { Section, Field, UnknownValue } from './primitives';
 import { formatTimestamp } from './format';
 import { CopyButton } from './CopyButton';
@@ -37,6 +40,7 @@ export function IdentityCard({
   onEditIdentity: () => void;
 }) {
   const { t } = useTranslation('devices');
+  const { can } = usePermissions();
   const typeMeta = typeConfig[asset.type];
   const typeLabel = typeMeta ? t(/* i18n-dynamic */ typeMeta.labelKey) : asset.type;
   const showNicVendor = Boolean(extras.nicVendor) && !sameVendor(extras.nicVendor, asset.manufacturer);
@@ -113,7 +117,7 @@ export function IdentityCard({
             </dd>
           </div>
         )}
-        <Field label={t('networkDeviceDetailPage.fields.site')} value={extras.siteName || unknown} />
+        <Field label={t('networkDeviceDetailPage.fields.site')} value={extras.siteName ? <EntityLink kind="site" id={extras.siteId ?? ''} name={extras.siteName} /> : unknown} />
 
         <div className="col-span-2" data-testid="network-detail-linked">
           <dt className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.fields.linkedDevice')}</dt>
@@ -185,7 +189,18 @@ export function IdentityCard({
             label={t('networkDeviceDetailPage.fields.discoveryMethods')}
             value={discoveryMethods.length > 0 ? discoveryMethods.join(', ') : unknown}
           />
-          <Field label={t('networkDeviceDetailPage.fields.discoveryProfile')} value={asset.profileName || unknown} />
+          <Field
+            label={t('networkDeviceDetailPage.fields.discoveryProfile')}
+            value={asset.profileName && asset.profileId && can('devices', 'read') ? (
+              // The site brings its organization along: the header may show another one in the new tab.
+              <a
+                href={`/discovery#${formatDiscoveryHash({ tab: 'profiles', siteId: extras.siteId, filters: { profile: asset.profileId } })}`}
+                className="text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {asset.profileName}
+              </a>
+            ) : (asset.profileName || unknown)}
+          />
           <div className="col-span-2" data-testid="network-detail-sys-object-id">
             <dt className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.fields.sysObjectId')}</dt>
             <dd className="font-mono text-xs break-all">{sysObjectId ?? unknown}</dd>

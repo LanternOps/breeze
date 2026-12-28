@@ -3,6 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { formatDate } from '../billing/invoiceTypes';
 import {
@@ -11,7 +16,6 @@ import {
   type ContractCurrencyMismatch,
   type ContractCurrencyMismatchReport,
 } from '../../lib/api/contracts';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -34,37 +38,37 @@ const PAGE_SIZE = 50;
  */
 export default function CurrencyMismatchesTab() {
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
 
   const [items, setItems] = useState<ContractCurrencyMismatch[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string>();
+  // Which read failed: the report itself, or a later page under the rows already read.
+  const [failed, setFailed] = useState<'report' | 'page' | null>(null);
 
   const fetchPage = useCallback(async (cursor?: string): Promise<ContractCurrencyMismatchReport | null> => {
     const res = await listContractCurrencyMismatches({ limit: PAGE_SIZE, cursor });
     if (res.status === 401) { UNAUTHORIZED(); return null; }
-    if (!res.ok) throw new Error(stableT('contracts.currencyMismatches.loadError'));
+    if (!res.ok) throw new Error(`currency mismatch report: ${res.status}`);
     const body = (await res.json().catch(() => null)) as { data?: ContractCurrencyMismatchReport } | null;
-    if (!body?.data) throw new Error(stableT('contracts.currencyMismatches.loadError'));
+    if (!Array.isArray(body?.data?.items)) throw new Error('malformed currency mismatch report');
     return body.data;
-  }, [stableT]);
+  }, []);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      setError(undefined);
+      setFailed(null);
       const data = await fetchPage();
       if (!data) return;
       setItems(data.items);
       setNextCursor(data.nextCursor);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('contracts.currencyMismatches.loadError'));
+    } catch {
+      setFailed('report');
     } finally {
       setLoading(false);
     }
-  }, [fetchPage, stableT]);
+  }, [fetchPage]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -72,13 +76,13 @@ export default function CurrencyMismatchesTab() {
     if (!nextCursor) return;
     try {
       setLoadingMore(true);
-      setError(undefined);
+      setFailed(null);
       const data = await fetchPage(nextCursor);
       if (!data) return;
       setItems((prev) => [...prev, ...data.items]);
       setNextCursor(data.nextCursor);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('contracts.currencyMismatches.loadError'));
+    } catch {
+      setFailed('page');
     } finally {
       setLoadingMore(false);
     }
@@ -91,22 +95,13 @@ export default function CurrencyMismatchesTab() {
 
   return (
     <div className="space-y-4" data-testid="currency-mismatches-tab">
-      <div>
-        <h2 className="text-lg font-semibold">{t('contracts.currencyMismatches.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('contracts.currencyMismatches.description')}</p>
-      </div>
+      <PageHeader title={t('contracts.currencyMismatches.title')} description={t('contracts.currencyMismatches.description')} />
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-             data-testid="currency-mismatches-error">
-          {error}
-        </div>
-      )}
-
+      <StateRegion label={t('contracts.currencyMismatches.title')} className="space-y-4">
       {loading ? (
-        <p className="text-sm text-muted-foreground" data-testid="currency-mismatches-loading">
-          {t('contracts.currencyMismatches.loading')}
-        </p>
+        <LoadingState layout="rows" columns={6} label={t('contracts.currencyMismatches.loading')} testId="currency-mismatches-loading" />
+      ) : failed === 'report' ? (
+        <ErrorState testId="currency-mismatches-error" title={t('contracts.currencyMismatches.loadError')} onRetry={() => void load()} />
       ) : items.length === 0 ? (
         <div className="rounded-md border border-dashed px-4 py-10 text-center" data-testid="currency-mismatches-empty">
           <p className="text-sm font-medium">{t('contracts.currencyMismatches.emptyTitle')}</p>
@@ -129,15 +124,9 @@ export default function CurrencyMismatchesTab() {
               {items.map((row) => (
                 <tr key={row.contractId} className="border-t" data-testid={`currency-mismatch-row-${row.contractId}`}>
                   <td className="px-3 py-3 font-medium">
-                    <a
-                      href={`/contracts/${row.contractId}`}
-                      data-testid={`currency-mismatch-link-${row.contractId}`}
-                      className="text-primary hover:underline"
-                    >
-                      {row.contractName}
-                    </a>
+                    <EntityLink kind="contract" id={row.contractId} name={row.contractName} testId={`currency-mismatch-link-${row.contractId}`} />
                   </td>
-                  <td className="px-3 py-3">{row.orgName}</td>
+                  <td className="px-3 py-3"><EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" /></td>
                   <td className="px-3 py-3">
                     <StatusPill
                       role={CONTRACT_STATUS_ROLES[row.status].role}
@@ -171,7 +160,15 @@ export default function CurrencyMismatchesTab() {
         </div>
       )}
 
-      {nextCursor && (
+      {failed === 'page' && (
+        <ErrorState
+          testId="currency-mismatches-error"
+          title={t('contracts.currencyMismatches.loadMoreError')}
+          onRetry={() => void loadMore()}
+          busy={loadingMore}
+        />
+      )}
+      {nextCursor && failed === null && (
         <button
           type="button"
           onClick={() => void loadMore()}
@@ -182,6 +179,7 @@ export default function CurrencyMismatchesTab() {
           {loadingMore ? t('contracts.currencyMismatches.loading') : t('contracts.currencyMismatches.loadMore')}
         </button>
       )}
+      </StateRegion>
     </div>
   );
 }

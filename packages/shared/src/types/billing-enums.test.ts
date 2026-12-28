@@ -9,6 +9,7 @@ describe('billing enum tuples (canonical source)', () => {
   it('invoice statuses match the shipped pgEnum values and order', () => {
     expect([...INVOICE_STATUSES]).toEqual([
       'draft', 'sent', 'partially_paid', 'overdue', 'paid', 'void',
+      'refunded', // #3792, 2027-02-10-100500-invoice-status-refunded.sql
     ]);
   });
   it('payment methods match the shipped pgEnum values and order', () => {

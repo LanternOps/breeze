@@ -140,6 +140,40 @@ function queueAcceptHappyPath(
   return { quote, line };
 }
 
+describe('acceptQuote org bound (public link)', () => {
+  beforeEach(() => {
+    results.length = 0;
+    vi.clearAllMocks();
+    stagePax8OrderFromQuoteMock.mockResolvedValue({ orderId: null, lineCount: 0 });
+  });
+  const dialect = new PgDialect();
+  const firstWhere = () => {
+    const arg = (db as unknown as { where: { mock: { calls: unknown[][] } } }).where.mock.calls[0]?.[0];
+    return dialect.sqlToQuery(arg as SQL);
+  };
+
+  it('locks the quote only inside the given organizations', async () => {
+    queueAcceptHappyPath();
+    await acceptQuote({ ...baseParams, orgIds: ['org1', 'org-survivor'] });
+    const q = firstWhere();
+    expect(q.sql).toMatch(/"org_id" in/i);
+    expect(q.params).toEqual(expect.arrayContaining(['q1', 'org1', 'org-survivor']));
+  });
+
+  it('fails closed with 404 and reads nothing when no organization was resolved', async () => {
+    const { quote } = queueAcceptHappyPath();
+    await expect(acceptQuote({ ...baseParams, orgIds: [] })).rejects.toMatchObject({ status: 404, code: 'QUOTE_NOT_FOUND' });
+    expect(results[0]).toEqual([quote]); // the quote row was never read
+    expect((db as unknown as Chain).insert).not.toHaveBeenCalled();
+  });
+
+  it('keeps the id-only lock when no organization bound is given (the on-behalf caller)', async () => {
+    queueAcceptHappyPath();
+    await acceptQuote(baseParams);
+    expect(firstWhere().sql).not.toMatch(/"org_id"/i);
+  });
+});
+
 describe('acceptQuote deposit snapshot', () => {
   beforeEach(() => {
     results.length = 0;
@@ -211,6 +245,20 @@ describe('acceptQuote deposit snapshot', () => {
       await acceptQuote(baseParams);
       const setMock = (db as unknown as Chain).set;
       expect(setMock.mock.calls[0]![0]).toMatchObject({ dueDate: '2026-10-07' });
+    });
+
+    it.each([
+      ['America/New_York', '2027-01-01T03:00:00Z', '2026-12-31', '2027-01-30', 2026],
+      ['Pacific/Auckland', '2026-12-31T20:00:00Z', '2027-01-01', '2027-01-31', 2027],
+      ['Mars/Olympus', '2027-01-01T03:00:00Z', '2027-01-01', '2027-01-31', 2027],
+    ])("issues on the partner's own calendar day: %s at %s", async (timezone, at, issueDate, dueDate, year) => {
+      vi.setSystemTime(new Date(at));
+      queueAcceptHappyPath({}, {}, { timezone });
+      await acceptQuote(baseParams);
+      const setMock = (db as unknown as Chain).set;
+      expect(setMock.mock.calls[0]![0]).toMatchObject({ issueDate, dueDate, invoiceNumber: `INV-${year}-0001` });
+      const execute = (db as unknown as { execute: Chain['set'] }).execute;
+      expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0] as SQL).params[1]).toBe(year);
     });
 
     it('joins the quote org onto the partner read (scoped to the same partner)', async () => {

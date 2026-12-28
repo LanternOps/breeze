@@ -99,6 +99,7 @@ const EXEC = '66666666-6666-4666-8666-666666666666';
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: G1, revisionId: R1, partnerId: P1, grantorUserId: U1, scopeOrgId: null, partnerWide: true,
   orgIds: new Set([O1, O2]), siteIds: null, permissionKeys: new Set(['*:*']), toolAllowlist: null,
   deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...over,

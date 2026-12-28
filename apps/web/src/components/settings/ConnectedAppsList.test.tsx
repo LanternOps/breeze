@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConnectedAppsList from './ConnectedAppsList';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const session = vi.hoisted(() => ({ canManage: true }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => session.canManage && resource === 'connected_apps' && action === 'manage' }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import { showToast } from '../shared/Toast';
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -50,6 +54,37 @@ describe('ConnectedAppsList', () => {
       value: { ...originalLocation, href: 'http://localhost/settings/connected-apps' },
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
+  });
+
+  it('offers Revoke only with connected_apps:manage', async () => {
+    session.canManage = false;
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
+    render(<ConnectedAppsList />);
+    await screen.findByText('Claude Desktop');
+    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+    session.canManage = true;
+  });
+
+  it('keeps the other apps when the list cannot be read again after a revoke, and can try again', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
+    render(<ConnectedAppsList />);
+    await screen.findByText('Claude Desktop');
+    fetchMock.mockResolvedValueOnce(noContent());
+    fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'Try later' }, 500));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('Try later')).toBeTruthy();
+    expect(screen.getByText('ChatGPT')).toBeTruthy();
+    expect(screen.queryByText('Claude Desktop')).toBeNull();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [sampleApps[1]] }));
+    fireEvent.click(screen.getByTestId('connected-apps-retry'));
+    await waitFor(() => expect(screen.queryByText('Try later')).toBeNull());
+  });
+
+  it('says partner, not tenant, when there is no app', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [] }));
+    render(<ConnectedAppsList />);
+    expect(await screen.findByText(/^When someone authorizes an MCP client .* to access your partner's data/)).toBeTruthy();
   });
 
   it('shows a "not enabled on this server" state on 404 (MCP OAuth disabled), not a bare request failure', async () => {
@@ -169,5 +204,29 @@ describe('ConnectedAppsList', () => {
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
+  });
+});
+
+describe('ConnectedAppsList — MCP tool list (#12429)', () => {
+  it('keeps mcp_tool_list_mode per client and shows it read-only', async () => {
+    vi.clearAllMocks();
+    const app = (id: string, mcp_tool_list_mode?: string | null) => ({
+      client_id: id, client_name: id, created_at: '2026-04-20T15:00:00.000Z', last_used_at: null,
+      ...(mcp_tool_list_mode === undefined ? {} : { mcp_tool_list_mode }),
+    });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [
+      app('c-full', 'full'), app('c-progressive', 'progressive'), app('c-default', 'default'), app('c-mixed', 'mixed'),
+      app('c-none', null), app('c-older-api'), app('c-unknown', 'bulk'),
+    ] }));
+    render(<ConnectedAppsList />);
+    await screen.findAllByText('c-full');
+    const badge = (id: string) => screen.queryByTestId(`connected-app-tool-list-${id}`)?.textContent ?? null;
+    expect(badge('c-full')).toBe('Tool list: Full');
+    expect(badge('c-progressive')).toBe('Tool list: Progressive');
+    expect(badge('c-default')).toBe('Tool list: deployment default');
+    expect(badge('c-mixed')).toBe('Tool list: varies by connection');
+    for (const id of ['c-none', 'c-older-api', 'c-unknown']) expect(badge(id)).toBeNull();
+    expect(screen.queryByTestId('mcp-tool-list-mode')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 });

@@ -37,6 +37,12 @@ function getCustomCssTextarea() {
   return block?.querySelector('textarea') as HTMLTextAreaElement;
 }
 
+// Saves a change of the CSS alone, so that a body shows what else was sent.
+function saveOtherChange() {
+  fireEvent.change(getCustomCssTextarea(), { target: { value: '.other{}' } });
+  fireEvent.click(screen.getByTestId('branding-save'));
+}
+
 describe('OrgBrandingEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -61,8 +67,8 @@ describe('OrgBrandingEditor', () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: { customCss: null } }));
     const onSave = vi.fn();
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onSave={onSave} saveBlockedMessage="Archived." />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    fireEvent.click(screen.getByTestId('branding-save'));
+    await screen.findByTestId('branding-custom-css');
+    saveOtherChange();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Archived.', type: 'error' }));
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
     expect(onSave).not.toHaveBeenCalled();
@@ -70,7 +76,7 @@ describe('OrgBrandingEditor', () => {
 
   it('without an orgId, Save does not attempt a portal-settings call (no crash)', async () => {
     render(<OrgBrandingEditor organizationName="Acme Systems" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
+    saveOtherChange();
     await screen.findByText('Branding settings saved.');
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -92,15 +98,33 @@ describe('OrgBrandingEditor', () => {
     expect(getCustomCssTextarea().placeholder).toContain('letter-spacing');
   });
 
-  it('Save with untouched CSS sends customCss: null, not the sample', async () => {
-    fetchMock.mockImplementation(async (_input, init) =>
-      makeJsonResponse({ data: { customCss: null } }, true));
+  it('Save is available only while something is changed, and never claims a save of nothing', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse({ data: { customCss: null } }, true));
     render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
+    const save = await screen.findByTestId('branding-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(screen.queryByText('Branding settings saved.')).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+
+    saveOtherChange();
     await screen.findByText('Branding settings saved.');
-    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
-    expect(JSON.parse(String(patch![1]!.body))).toEqual({ customCss: null });
+    expect(screen.getByTestId('branding-save')).toBeDisabled();
+    fireEvent.change(getCustomCssTextarea(), { target: { value: '.again{}' } });
+    expect(screen.getByTestId('branding-save')).toBeEnabled();
+  });
+
+  it('a space behind the stored colour is no unsaved change', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: { customCss: null } }));
+    const onDirty = vi.fn();
+    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onDirty={onDirty} />);
+    const save = await screen.findByTestId('branding-save');
+    const field = screen.getByTestId('branding-primary-color') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: `${field.value} ` } });
+    expect(save).toBeDisabled();
+    expect(onDirty).not.toHaveBeenCalled();
+    saveOtherChange();
+    await waitFor(() => expect(onDirty).toHaveBeenCalledWith(true));
   });
 
   it('logo hint matches the accepted formats (not SVG/512)', () => {
@@ -180,63 +204,51 @@ describe('OrgBrandingEditor', () => {
 
   // Review finding (#5982): a failed initial load must never let Save silently
   // overwrite the admin's real persisted CSS with the seeded placeholder.
-  describe('load failure guard', () => {
-    it('a non-2xx load response disables the textarea, toasts, and blocks Save from PATCHing', async () => {
-      fetchMock.mockResolvedValue(makeJsonResponse({ error: 'boom' }, false, 500));
-      render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} />);
+  describe('values that were not read', () => {
+    const noForm = () => {
+      expect(screen.queryByTestId('branding-save')).toBeNull();
+      expect(screen.queryByTestId('branding-custom-css')).toBeNull();
+      expect(screen.queryByTestId('branding-primary-color')).toBeNull();
+      expect(screen.queryByTestId('branding-secondary-color')).toBeNull();
+      expect(document.querySelector('input[type="file"]')).toBeNull();
+      expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
+    };
+    const LEGACY = 'data:image/png;base64,iVBORw0KGgo=';
 
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-      expect(getCustomCssTextarea().disabled).toBe(true);
-      await screen.findByText(/Could not load your currently saved custom CSS/);
-
-      showToast.mockClear();
-      fetchMock.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
-
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: expect.stringContaining('not saved') })
-      ));
-      expect(fetchMock).not.toHaveBeenCalledWith(
-        `/orgs/organizations/${ORG_ID}/portal-settings`,
-        expect.objectContaining({ method: 'PATCH' })
-      );
+    it('has no form and no Save before the stored values arrive', async () => {
+      let resolveLoad!: (r: Response) => void;
+      fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { resolveLoad = resolve; }));
+      render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} legacyLogoUrl={LEGACY} />);
+      noForm();
+      resolveLoad(makeJsonResponse({ data: { customCss: '.a{}', primaryColor: '#c2410c' } }));
+      expect(await screen.findByTestId('branding-custom-css')).toHaveValue('.a{}');
+      expect(screen.getByTestId('branding-primary-color')).toHaveValue('#c2410c');
+      // The offered legacy logo is a change Save can apply.
+      expect(screen.getByTestId('branding-save')).toBeEnabled();
     });
 
-    it('a network error on load also disables Save from PATCHing customCss', async () => {
-      fetchMock.mockRejectedValue(new Error('network down'));
-      render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} />);
+    it.each([
+      ['a non-2xx answer', () => Promise.resolve(makeJsonResponse({ error: 'boom' }, false, 500))],
+      ['a network error', () => Promise.reject(new Error('network down'))],
+      ['an unparsable body', () => Promise.resolve({ ok: true, status: 200, json: vi.fn().mockRejectedValue(new Error('not json')) } as unknown as Response)],
+      ['a body without the values', () => Promise.resolve(makeJsonResponse({}))],
+    ])('%s: an error with Retry and no form; Retry brings the stored CSS', async (_name, fail) => {
+      fetchMock.mockImplementation(fail);
+      render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} legacyLogoUrl={LEGACY} />);
+      const retry = await screen.findByTestId('branding-load-error-retry');
+      noForm();
 
-      await waitFor(() => expect(getCustomCssTextarea().disabled).toBe(true));
-
-      fetchMock.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
-
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-      expect(fetchMock).not.toHaveBeenCalled();
+      fetchMock.mockImplementation(async () => makeJsonResponse({ data: { customCss: '.a{}' } }));
+      fireEvent.click(retry);
+      expect(await screen.findByTestId('branding-custom-css')).toHaveValue('.a{}');
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
     });
 
-    it('an unparsable load response body also disables Save from PATCHing customCss', async () => {
-      fetchMock.mockResolvedValue({
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        json: vi.fn().mockRejectedValue(new Error('not json'))
-      } as unknown as Response);
-      render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} />);
-
-      await waitFor(() => expect(getCustomCssTextarea().disabled).toBe(true));
-
-      fetchMock.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('a successful load (including a legitimate null customCss) never disables Save', async () => {
+    it('a successful load (including a legitimate null customCss) never disables the form', async () => {
       fetchMock.mockResolvedValue(makeJsonResponse({ data: { customCss: null } }));
       render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} />);
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await screen.findByTestId('branding-custom-css');
       expect(getCustomCssTextarea().disabled).toBe(false);
       expect(showToast).not.toHaveBeenCalled();
     });
@@ -275,7 +287,7 @@ describe('OrgBrandingEditor coordinated save (#6030)', () => {
     const onSave = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('branding-custom-css')).toHaveValue('body{}'));
-    fireEvent.click(screen.getByTestId('branding-save'));
+    saveOtherChange();
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     expect(showToast).not.toHaveBeenCalled();
     expect(screen.getByTestId('branding-save')).toBeDisabled();
@@ -288,7 +300,7 @@ describe('OrgBrandingEditor coordinated save (#6030)', () => {
     const onSave = vi.fn(async () => false);
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('branding-custom-css')).toHaveValue('body{}'));
-    fireEvent.click(screen.getByTestId('branding-save'));
+    saveOtherChange();
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.getByTestId('branding-save')).not.toBeDisabled());
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
@@ -366,7 +378,7 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     await waitFor(() => expect(preview()?.getAttribute('src')).toBe(DATA_URL));
     fireEvent.click(screen.getByTestId('branding-save'));
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null, logoUrl: DATA_URL });
+    expect(patchBody()).toEqual({ logoUrl: DATA_URL });
     expect(onSave).toHaveBeenCalledExactlyOnceWith();
   });
 
@@ -374,9 +386,9 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     mockPortal({ logoUrl: OLD_LOGO, partnerLogoUrl: null });
     const { container } = render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
     await loaded(container);
-    fireEvent.click(screen.getByTestId('branding-save'));
+    saveOtherChange();
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null });
+    expect(patchBody()).toEqual({ customCss: '.other{}' });
   });
 
   it('Remove clears the override, so the org inherits the partner logo again', async () => {
@@ -387,7 +399,7 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     expect(preview()?.getAttribute('src')).toBe(PARTNER_LOGO);
     fireEvent.click(screen.getByTestId('branding-save'));
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null, logoUrl: null });
+    expect(patchBody()).toEqual({ logoUrl: null });
   });
 
   it('clears the file input after a pick, so the same file can be picked again after Remove', async () => {
@@ -411,11 +423,11 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     await waitFor(() => expect(preview()?.getAttribute('src')).toBe(DATA_URL));
     fireEvent.click(screen.getByTestId('branding-save'));
     await screen.findByText('Branding settings saved.');
-    await waitFor(() => expect(screen.getByTestId('branding-save')).not.toBeDisabled());
+    expect(screen.getByTestId('branding-save')).toBeDisabled();
 
     fetchMock.mockClear();
-    fireEvent.click(screen.getByTestId('branding-save'));
-    await waitFor(() => expect(patchBody()).toEqual({ customCss: null }));
+    saveOtherChange();
+    await waitFor(() => expect(patchBody()).toEqual({ customCss: '.other{}' }));
     expect(preview()?.getAttribute('src')).toBe(DATA_URL);
   });
 
@@ -428,9 +440,9 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     pickLogo(container);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(preview()?.getAttribute('src')).toBe(OLD_LOGO);
-    fireEvent.click(screen.getByTestId('branding-save'));
+    saveOtherChange();
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null });
+    expect(patchBody()).toEqual({ customCss: '.other{}' });
   });
 
   it('rejects an oversized logo and keeps the previous logo', async () => {
@@ -441,14 +453,6 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     pickLogo(container);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(preview()?.getAttribute('src')).toBe(OLD_LOGO);
-  });
-
-  it('upload stays disabled until portal-settings has loaded, and after a failed load', async () => {
-    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'boom' }, false, 500));
-    const { container } = render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
-    expect(fileInput(container).disabled).toBe(true);
-    await screen.findByText('Could not load the saved logo. Uploading is disabled until this loads.');
-    expect(fileInput(container).disabled).toBe(true);
   });
 
   it('a partner lock on the legacy settings field does not disable the org override', async () => {
@@ -512,15 +516,7 @@ describe('OrgBrandingEditor logo (#9673)', () => {
       expect(screen.getByTestId('branding-logo-legacy-notice')).toBeTruthy();
       fireEvent.click(screen.getByTestId('branding-save'));
       await screen.findByText('Branding settings saved.');
-      expect(patchBody()).toEqual({ customCss: null, logoUrl: OLD_LOGO });
-      expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
-    });
-
-    it('is not offered before portal-settings has loaded, or when that load fails', async () => {
-      fetchMock.mockResolvedValue(makeJsonResponse({ error: 'boom' }, false, 500));
-      render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} legacyLogoUrl={OLD_LOGO} />);
-      expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
-      await screen.findByText('Could not load the saved logo. Uploading is disabled until this loads.');
+      expect(patchBody()).toEqual({ logoUrl: OLD_LOGO });
       expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
     });
 
@@ -530,9 +526,9 @@ describe('OrgBrandingEditor logo (#9673)', () => {
       await loaded(container);
       expect(preview()?.getAttribute('src')).toBe(DATA_URL);
       expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
-      fireEvent.click(screen.getByTestId('branding-save'));
+      saveOtherChange();
       await screen.findByText('Branding settings saved.');
-      expect(patchBody()).toEqual({ customCss: null });
+      expect(patchBody()).toEqual({ customCss: '.other{}' });
     });
 
     it('can be removed instead of applied', async () => {
@@ -544,7 +540,9 @@ describe('OrgBrandingEditor logo (#9673)', () => {
       expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
       fireEvent.click(screen.getByTestId('branding-save'));
       await screen.findByText('Branding settings saved.');
-      expect(patchBody()).toEqual({ customCss: null, logoUrl: null });
+      expect(patchBody()).toEqual({ logoUrl: null });
+      await waitFor(() => expect(screen.getByTestId('branding-save')).toBeDisabled());
+      expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
     });
 
     it.each(['blob:http://localhost/abc', 'data:image/svg+xml;base64,PHN2Zz4=', 'http://cdn.example.com/l.png'])(
@@ -554,9 +552,9 @@ describe('OrgBrandingEditor logo (#9673)', () => {
         const { container } = render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} legacyLogoUrl={legacy} />);
         await loaded(container);
         expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
-        fireEvent.click(screen.getByTestId('branding-save'));
+        saveOtherChange();
         await screen.findByText('Branding settings saved.');
-        expect(patchBody()).toEqual({ customCss: null });
+        expect(patchBody()).toEqual({ customCss: '.other{}' });
       },
     );
   });
@@ -607,14 +605,14 @@ describe('OrgBrandingEditor secondary color (#9673)', () => {
     mockPortal({ secondaryColor: '#0f766e', partnerSecondaryColor: null });
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
     await waitFor(() => expect(colorInput().value).toBe('#0f766e'));
-    fireEvent.click(screen.getByTestId('branding-save'));
+    saveOtherChange();
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null });
+    expect(patchBody()).toEqual({ customCss: '.other{}' });
 
     fetchMock.mockClear();
     fireEvent.change(colorInput(), { target: { value: '#123456' } });
     fireEvent.click(screen.getByTestId('branding-save'));
-    await waitFor(() => expect(patchBody()).toEqual({ customCss: null, secondaryColor: '#123456' }));
+    await waitFor(() => expect(patchBody()).toEqual({ secondaryColor: '#123456' }));
   });
 
   it('clearing the field sends null so the org inherits again', async () => {
@@ -623,7 +621,7 @@ describe('OrgBrandingEditor secondary color (#9673)', () => {
     await waitFor(() => expect(colorInput().value).toBe('#0f766e'));
     fireEvent.change(colorInput(), { target: { value: '' } });
     fireEvent.click(screen.getByTestId('branding-save'));
-    await waitFor(() => expect(patchBody()).toEqual({ customCss: null, secondaryColor: null }));
+    await waitFor(() => expect(patchBody()).toEqual({ secondaryColor: null }));
   });
 
   it('refuses to save a value that is not a hex colour: no writes, an error toast', async () => {
@@ -648,12 +646,6 @@ describe('OrgBrandingEditor secondary color (#9673)', () => {
     expect(colorInput().disabled).toBe(false);
   });
 
-  it('disables the field when portal-settings could not be loaded', async () => {
-    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'boom' }, false, 500));
-    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
-    await waitFor(() => expect(colorInput().disabled).toBe(true));
-    expect(screen.getByText('Could not load the saved secondary color. Editing is disabled until this loads.')).toBeTruthy();
-  });
 });
 
 // #9962 (settings rules 1 + 4): the org "Primary color" is the org override of
@@ -719,7 +711,7 @@ describe('OrgBrandingEditor primary color (#9962)', () => {
     fireEvent.click(screen.getByTestId('branding-save'));
 
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null, primaryColor: '#0F766E' });
+    expect(patchBody()).toEqual({ primaryColor: '#0F766E' });
     expect(onSave).toHaveBeenCalledExactlyOnceWith();
   });
 
@@ -731,18 +723,7 @@ describe('OrgBrandingEditor primary color (#9962)', () => {
     expect(colorInput().value).toBe('#123456');
     fireEvent.click(screen.getByTestId('branding-save'));
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null, primaryColor: '#123456' });
-  });
-
-  it('keeps the colour field disabled until portal-settings has loaded (a slow GET cannot overwrite typing)', async () => {
-    let resolveLoad!: (r: Response) => void;
-    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { resolveLoad = resolve; }));
-    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
-    expect(colorInput().disabled).toBe(true);
-    expect((screen.getByTestId('branding-primary-color-picker') as HTMLInputElement).disabled).toBe(true);
-    resolveLoad(makeJsonResponse({ data: { customCss: null, primaryColor: '#c2410c', partnerPrimaryColor: null } }));
-    await waitFor(() => expect(colorInput().disabled).toBe(false));
-    expect(colorInput().value).toBe('#c2410c');
+    expect(patchBody()).toEqual({ primaryColor: '#123456' });
   });
 
   it('clearing the field sends null so the org inherits the partner colour again', async () => {
@@ -754,16 +735,16 @@ describe('OrgBrandingEditor primary color (#9962)', () => {
     fireEvent.click(screen.getByTestId('branding-save'));
 
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null, primaryColor: null });
+    expect(patchBody()).toEqual({ primaryColor: null });
   });
 
   it('an untouched colour is not re-sent (a stored value is never rewritten as a side effect)', async () => {
     mockPortal({ primaryColor: '#c2410c', partnerPrimaryColor: null });
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
     await waitFor(() => expect(colorInput().value).toBe('#c2410c'));
-    fireEvent.click(screen.getByTestId('branding-save'));
+    saveOtherChange();
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null });
+    expect(patchBody()).toEqual({ customCss: '.other{}' });
   });
 
   it('a legacy stored value that is not a hex colour does not block an unrelated save', async () => {
@@ -771,9 +752,9 @@ describe('OrgBrandingEditor primary color (#9962)', () => {
     const onSave = vi.fn();
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onSave={onSave} />);
     await waitFor(() => expect(colorInput().value).toBe('red'));
-    fireEvent.click(screen.getByTestId('branding-save'));
+    saveOtherChange();
     await screen.findByText('Branding settings saved.');
-    expect(patchBody()).toEqual({ customCss: null });
+    expect(patchBody()).toEqual({ customCss: '.other{}' });
     expect(onSave).toHaveBeenCalledOnce();
   });
 
@@ -801,10 +782,37 @@ describe('OrgBrandingEditor primary color (#9962)', () => {
     expect(colorInput().disabled).toBe(false);
   });
 
-  it('disables the colour field when portal-settings could not be loaded', async () => {
-    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'boom' }, false, 500));
-    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
-    await waitFor(() => expect(colorInput().disabled).toBe(true));
-    expect(screen.getByText('Could not load the saved primary color. Editing is disabled until this loads.')).toBeTruthy();
+});
+
+describe('OrgBrandingEditor: tells the page what is unsaved', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockImplementation(async () => makeJsonResponse({ data: { customCss: 'body{}', primaryColor: '#c2410c' } }));
+  });
+
+  it('a value that is put back leaves nothing unsaved and nothing to save', async () => {
+    const onDirty = vi.fn();
+    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onDirty={onDirty} />);
+    await screen.findByTestId('branding-custom-css');
+    expect(onDirty).not.toHaveBeenCalled();
+    for (const [testId, before, typed] of [['branding-custom-css', 'body{}', '.a{}'], ['branding-primary-color', '#c2410c', '#123456']] as const) {
+      fireEvent.change(screen.getByTestId(testId), { target: { value: typed } });
+      expect(onDirty).toHaveBeenLastCalledWith(true);
+      fireEvent.change(screen.getByTestId(testId), { target: { value: before } });
+      expect(onDirty).toHaveBeenLastCalledWith(false);
+      expect(screen.getByTestId('branding-save')).toBeDisabled();
+    }
+  });
+
+  it('is unsaved until the save worked', async () => {
+    const onDirty = vi.fn();
+    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onDirty={onDirty} />);
+    await screen.findByTestId('branding-custom-css');
+    fetchMock.mockImplementationOnce(async () => makeJsonResponse({ error: 'x' }, false, 500));
+    saveOtherChange();
+    await waitFor(() => expect(screen.getByTestId('branding-save')).toBeEnabled());
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByTestId('branding-save'));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
   });
 });

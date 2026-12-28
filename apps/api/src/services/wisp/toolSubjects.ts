@@ -315,7 +315,6 @@ export const WISP_NON_FOCAL_TOOLS: ReadonlySet<string> = new Set([
   'manage_processes',
   'manage_recovery_keys',
   'manage_report_recipients', // W18 PR B (#6789)
-  'manage_saved_filters',
   'manage_scheduled_tasks',
   'manage_security_policies',
   'manage_security_recommendations',

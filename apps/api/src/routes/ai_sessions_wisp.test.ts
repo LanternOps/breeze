@@ -94,7 +94,7 @@ vi.mock('../services/effectiveSettings', () => ({
 vi.mock('../services/aiAgentSystemPrompt', () => ({ AI_SYSTEM_PROMPT_BASE: 'base', AI_SYSTEM_PROMPT_TAIL: 'tail' }));
 vi.mock('../services/aiToolIndex', () => ({ composeStaticSystemPrompt: () => 'BASE PROMPT', renderPageContextToolBlocks: () => '', resolveToolIndexMode: () => 'lazy' }));
 vi.mock('../services/aiAgentSdkTools', () => ({ listChatSurfaceToolNames: () => [] }));
-vi.mock('../services/brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn(async () => []) }));
+vi.mock('../services/brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn(async () => ({ entries: [], olderCount: 0 })) }));
 
 vi.mock('../services/aiCostTracker', () => ({
   getSessionHistory: vi.fn(),

@@ -1,10 +1,32 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+// #12726: every integration behind these fixtures' agent rows is connected.
+// The disconnected case runs on real Postgres in
+// edrCoverageDisconnectedIntegration.integration.test.ts.
+vi.mock('./securityIntegrationDisconnect', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./securityIntegrationDisconnect')>()),
+  activeIntegrationIds: vi.fn(async (_vendor: string, ids: readonly string[]) => new Set(ids)),
+  activeIntegrationIdsByVendor: vi.fn(async (ids: { sentinelone?: readonly string[]; huntress?: readonly string[] }) => ({
+    sentinelone: new Set(ids.sentinelone ?? []),
+    huntress: new Set(ids.huntress ?? []),
+  })),
+  activeIntegrationIdsOfReadableAgents: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+  activeAgentIntegrationIdsForOrg: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+}));
 
 const vulnerabilityMocks = vi.hoisted(() => ({
   loadOpenVulnerabilityCounts: vi.fn(),
 }));
 
 vi.mock('../db', () => ({ db: { select: vi.fn() } }));
+const uacMocks = vi.hoisted(() => ({ countUacInterception: vi.fn() }));
+vi.mock('./uacInterceptionCount', () => uacMocks);
 vi.mock('./backupConnectionFreshness', () => ({ loadBackupConnectionFreshness: vi.fn(async () => new Map([
   ['connection-1', { isActive: true, lastSyncAt: new Date(), syncIntervalMinutes: 30 }],
 ])) }));
@@ -89,7 +111,7 @@ function generateSecurityCompliancePostureReport(
  *  1 organizations   2 devices   3 security_status   4 s1_agents
  *  5 huntress_agents   6 device_patches+severity   7 dns_filter
  *  8 backup_configs   9 c2c_connections   10 m365   11 google
- * 12 pam_org_config   13 pam_rules   14 elevation_requests
+ * 12 (free)   13 pam_rules   14 elevation_requests
  * 15 authenticator_policies (only if org has partnerId)   16 latest org posture snapshot
  * 17 cis_baseline_results (only if includeCis)   18 device_patches scanned-set (any status)
  */
@@ -113,7 +135,7 @@ function mockGeneratorQueries(over: Partial<Record<number, any[]>> = {}, opts: {
     /* 9 c2c */                [],
     /* 10 m365 */              [{ status: 'active' }],
     /* 11 google */            [],
-    /* 12 pam_org_config */    [{ uacInterceptionEnabled: true }],
+    /* 12 (free) */            [],
     /* 13 pam_rules */         [{ id: 'r1' }, { id: 'r2' }],
     /* 14 elevation_requests*/ [{ approvedAt: new Date(), deniedByUserId: null }, { approvedAt: null, deniedByUserId: 'u1' }],
     /* 15 authenticator */     [{ requireEnrollment: true, enforceFrom: new Date(Date.now() - 86400000) }],
@@ -129,6 +151,7 @@ function mockGeneratorQueries(over: Partial<Record<number, any[]>> = {}, opts: {
   vi.mocked(loadPartnerPolicy).mockImplementation(async (partnerId) =>
     partnerId ? ((authenticatorPolicyRow ?? null) as any) : null,
   );
+  seq.splice(11, 1); // slot 12: nothing is read there
   const m = vi.mocked(db.select);
   m.mockReset();
   // Fill any sparse holes (e.g. overriding #18 without #17) with [] so every
@@ -140,8 +163,13 @@ function mockGeneratorQueries(over: Partial<Record<number, any[]>> = {}, opts: {
 describe('generateSecurityCompliancePostureReport', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The positional query sequence above includes the Cloud Backup query (slot 9), which
+    // runs only while c2c_backup is previewed (feature maturity registry). The hidden-by-default
+    // behaviour is pinned in postureEvidence.test.ts.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
     backupProviderMocks.loadBackupProviderEvidence.mockResolvedValue({ evidence: [], coveredDeviceCount: 0 });
     postureScoreMocks.listLatestPostureScoresByOrgs.mockResolvedValue([]);
+    uacMocks.countUacInterception.mockResolvedValue({ windowsDevices: 2, enabledDevices: 2 });
     vulnerabilityMocks.loadOpenVulnerabilityCounts.mockResolvedValue(
       new Map([
         ['dev-1', { high: 2, critical: 1 }],
@@ -149,11 +177,34 @@ describe('generateSecurityCompliancePostureReport', () => {
       ]),
     );
   });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it('preserves backupConfigured for an org with only native C2C backup', async () => {
     mockGeneratorQueries({ 8: [], 9: [{ status: 'active', provider: 'm365' }] });
     const result = await generateSecurityCompliancePostureReport(ORG, {});
     expect((result.summary as any).controls.backupConfigured).toBe(true);
+  });
+
+  it.each([
+    ['previewed', 'c2c_backup', true],
+    ['not previewed', '', false],
+  ] as const)('counts native Cloud Backup toward backupConfigured only while c2c_backup is %s', async (_label, preview, expected) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', preview);
+    mockGeneratorQueries({ 8: [] }, { noPartner: true });
+    vi.mocked(db.select).mockReset(); // drop the positional queue
+    // Keyed on the select shape, not on query order: the organization, one device, and an
+    // active Cloud Backup connection ({ status, provider }); every other query is empty.
+    vi.mocked(db.select).mockImplementation(((selection: Record<string, unknown> | undefined) => {
+      const keys = selection ? Object.keys(selection).sort().join(',') : '';
+      if (keys === 'id,name,partnerId') return selectChain([{ id: ORG, name: 'Acme Co', partnerId: null }]);
+      if (selection && 'hostname' in selection) return selectChain([{ id: 'dev-1', hostname: 'pc-1', osType: 'windows', siteName: 'HQ' }]);
+      if (keys === 'provider,status') return selectChain([{ status: 'active', provider: 'm365' }]);
+      return selectChain([]);
+    }) as never);
+    const result = await generateSecurityCompliancePostureReport(ORG, {});
+    expect((result.summary as any).controls.backupConfigured).toBe(expected);
   });
 
   it('keeps endpoint backup unconfigured with provider SaaS evidence alone', async () => {
@@ -574,6 +625,22 @@ describe('generateSecurityCompliancePostureReport', () => {
     expect(p.elevationsApproved).toBe(1);
     expect(p.elevationsDenied).toBe(1);
     expect(p.mfaStepUpEnforced).toBe(true);
+  });
+
+  it('counts UAC interception per device, by the policies, and is "on" only when every Windows device has it', async () => {
+    const read = async (count: { windowsDevices: number; enabledDevices: number }) => {
+      uacMocks.countUacInterception.mockResolvedValue(count);
+      mockGeneratorQueries();
+      return ((await generateSecurityCompliancePostureReport(ORG, {})).summary as any).privilegedAccess;
+    };
+    expect(await read({ windowsDevices: 2, enabledDevices: 1 }))
+      .toMatchObject({ uacInterceptionEnabled: false, uacInterceptionDevices: 1, uacInterceptionWindowsDevices: 2 });
+    expect(uacMocks.countUacInterception).toHaveBeenCalledWith(ORG, expect.arrayContaining([
+      expect.objectContaining({ id: 'dev-1', osType: 'windows' }), expect.objectContaining({ id: 'dev-2', osType: 'macos' }),
+    ]));
+    const none = await read({ windowsDevices: 0, enabledDevices: 0 });
+    expect(none).not.toHaveProperty('uacInterceptionEnabled');
+    expect(none.uacInterceptionWindowsDevices).toBe(0);
   });
 
   it('reports MFA step-up as not enforced for a partner that explicitly chose "not required"', async () => {

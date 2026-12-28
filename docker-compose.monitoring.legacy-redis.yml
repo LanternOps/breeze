@@ -1,0 +1,30 @@
+# Breeze RMM - Optional override for the monitoring stack's Redis exporter
+# Usage: docker compose -f docker-compose.yml -f docker-compose.monitoring.yml \
+#          -f docker-compose.monitoring.legacy-redis.yml up -d
+#
+# docker-compose.monitoring.yml's exporter reads Redis metrics only as the
+# read-only `breeze-metrics` user (REDIS_METRICS_PASSWORD) and does not mount
+# the full Redis password. This override restores the earlier behaviour for a
+# deployment that has not set REDIS_METRICS_PASSWORD yet: it mounts the
+# `redis_password` secret into the exporter and, while REDIS_METRICS_PASSWORD
+# is unset, reads metrics with the full Redis password and warns at start.
+# When REDIS_METRICS_PASSWORD is set it still uses the read-only user.
+#
+# Prefer setting REDIS_METRICS_PASSWORD (guided-setup.sh --upgrade adds one)
+# and dropping this file.
+
+services:
+  redis-exporter:
+    command: >
+      sh -ec 'metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
+      if [ -n "$$metrics_password" ]; then
+        export REDIS_USER=breeze-metrics;
+        export REDIS_PASSWORD="$$metrics_password";
+        export REDIS_EXPORTER_CONFIG_COMMAND=-;
+      else
+        echo "[redis-exporter] WARNING: REDIS_METRICS_PASSWORD is not set, so the exporter uses the full Redis password. Set REDIS_METRICS_PASSWORD (openssl rand -hex 32), recreate redis and redis-exporter, and drop docker-compose.monitoring.legacy-redis.yml to give it a read-only Redis user." >&2;
+        export REDIS_PASSWORD="$$(cat /run/secrets/redis_password)";
+      fi;
+      exec /redis_exporter'
+    secrets:
+      - redis_password

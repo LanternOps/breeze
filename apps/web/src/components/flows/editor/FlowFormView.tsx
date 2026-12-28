@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { FlowFormAction, FlowFormTarget, FlowFormTrigger, FlowFormValues, FlowIssue } from '@breeze/shared';
-import { fetchWithAuth } from '../../../stores/auth';
-import { ActionsSection, type ChannelOption, type ScriptOption } from './ActionsSection';
+import { isFlowFormDeviceAction, triggersAllowTriggerDevice, type FlowFormAction, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues, type FlowIssue } from '@breeze/shared';
+import { FlowTriggerList } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
+import { nameWithOrg, type OrgNamer } from '@/lib/nameWithOrg';
+import { useFlowLookup } from '../flowLookups';
+import { ActionsSection } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
 import { TargetSection } from './TargetSection';
-import { TriggerSection } from './TriggerSection';
 
 export interface FlowFormViewProps {
   values: FlowFormValues;
@@ -16,76 +17,62 @@ export interface FlowFormViewProps {
   /** Live validation issues, for inline hints (e.g. event delivery not durable). */
   issues: FlowIssue[];
   readOnly?: boolean;
-  /** The owning org, to scope pickers. Undefined for a partner-wide flow. */
+  /** The owning org, to scope pickers. Undefined for a partner-wide flow, and while a new flow has none. */
   orgId?: string;
+  /** Names an organization, so that entries of several organizations can be told apart. */
+  orgName?: OrgNamer;
+  /** Whether a list the form offers could not be read. Must be stable. */
+  onListsFailedChange?: (failed: boolean) => void;
 }
 
-const isDeviceAction = (a: FlowFormAction) => a.type === 'run_script' || a.type === 'create_alert';
-
 /**
- * The target a trigger implies: an event targets the device that raised it;
- * every other trigger needs a real target, so a triggering-device target left
- * over from an event becomes "all devices" (the person is asked to confirm).
+ * The target once the trigger list becomes `next` (#14538 review). The form
+ * never chooses devices for the person:
+ * - The triggering device under a list where it names no device (a schedule,
+ *   a webhook, or no trigger at all) becomes unset, never "all devices". The
+ *   target section asks the person to choose and the editor holds Save until
+ *   they do (`formNeedsTarget`).
+ * - Every other target is kept exactly as it is. A list that becomes
+ *   event-only keeps "all devices", a group or a filter: the triggering device
+ *   is offered in the target section, not chosen.
+ * Every change to the list (add, remove, change kind, a loaded draft's first
+ * edit) comes through FlowTriggerList's onChange and so through here.
  */
-export function targetForTrigger(trigger: FlowFormTrigger, target: FlowFormTarget): FlowFormTarget {
-  if (trigger.type === 'event') return { kind: 'trigger_device' };
-  return target.kind === 'trigger_device' ? { kind: 'target', target: { type: 'all' } } : target;
+export function targetForTriggers(next: readonly FlowFormTrigger[], target: FlowFormTarget): FlowFormTarget {
+  return target.kind === 'trigger_device' && !triggersAllowTriggerDevice(next) ? { kind: 'unset' } : target;
 }
 
-/** A picker list; throws on a failed or unrecognized response, so an empty picker always means "none". */
-async function readList<T>(path: string, keys: string[]): Promise<T[]> {
-  const res = await fetchWithAuth(path);
-  if (!res.ok) throw new Error(`${path} answered ${res.status}`);
-  const body = (await res.json()) as Record<string, unknown>;
-  for (const k of keys) if (Array.isArray(body[k])) return body[k] as T[];
-  throw new Error(`${path} returned an unexpected shape`);
-}
+const logPickerError = (reason: unknown) => console.error('[FlowFormView] could not load picker lists', reason);
 
 /**
- * The guided form (spec §3.1): one trigger, one target, an ordered list of
+ * The guided form (spec §3.1): a list of triggers, one target, an ordered list of
  * script / notification / alert actions and an on-failure rule. Every change
  * is handed up as values; the editor compiles them into the document.
  */
-export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId }: FlowFormViewProps) {
+export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId, orgName, onListsFailedChange }: FlowFormViewProps) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
-  const [scripts, setScripts] = useState<ScriptOption[]>([]);
-  const [channels, setChannels] = useState<ChannelOption[]>([]);
-  const [listsFailed, setListsFailed] = useState(false);
-  // Set when a device action is added to a flow that had none: the target shown is only a default.
+  const { rows: scriptRows, failed: scriptsFailed, loaded: scriptsLoaded } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
+  const channelsRead = useFlowLookup('channels', true, logPickerError, orgId ?? null);
+  const { rows: channelRows, failed: channelsFailed } = channelsRead;
+  const scripts = nameWithOrg(scriptRows, orgId ? undefined : orgName);
+  const channels = nameWithOrg(channelRows, orgId ? undefined : orgName);
+  const listsFailed = scriptsFailed || channelsFailed;
+  const [targetReadFailed, setTargetReadFailed] = useState(false);
+  const anyFailed = listsFailed || targetReadFailed;
+  useEffect(() => onListsFailedChange?.(anyFailed), [anyFailed, onListsFailedChange]);
+  // Set when a device action is added to a flow that had none and kept a target from before: that target is only a default.
   const [targetNeedsChoice, setTargetNeedsChoice] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.allSettled([
-      readList<ScriptOption>('/scripts', ['data', 'scripts']),
-      readList<ChannelOption>('/alerts/channels', ['data', 'channels']),
-    ]).then(([s, c]) => {
-      if (cancelled) return;
-      if (s.status === 'fulfilled') setScripts(s.value);
-      if (c.status === 'fulfilled') setChannels(c.value);
-      const failures = [s, c].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
-      if (failures.length > 0) {
-        console.error('[FlowFormView] could not load picker lists', failures.map((f) => f.reason));
-        setListsFailed(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const hasDeviceAction = values.actions.some(isFlowFormDeviceAction);
 
-  const hasDeviceAction = values.actions.some(isDeviceAction);
-
-  const setTrigger = (trigger: FlowFormTrigger) => {
-    const target = targetForTrigger(trigger, values.target);
-    if (values.target.kind === 'trigger_device' && target.kind === 'target' && hasDeviceAction) setTargetNeedsChoice(true);
-    if (trigger.type === 'event') setTargetNeedsChoice(false);
-    onChange({ ...values, trigger, target });
+  const setTriggers = (triggers: FlowFormTrigger[], quietPeriodMinutes: number) => {
+    onChange({ ...values, triggers, quietPeriodMinutes, target: targetForTriggers(triggers, values.target) });
   };
 
   const setActions = (actions: FlowFormAction[]) => {
-    if (!hasDeviceAction && actions.some(isDeviceAction) && values.trigger.type !== 'event') setTargetNeedsChoice(true);
+    // A target kept from before the flow had a device action is only a default: say so (an unset one is held at Save).
+    if (!hasDeviceAction && actions.some(isFlowFormDeviceAction) && values.target.kind === 'target') setTargetNeedsChoice(true);
     onChange({ ...values, actions });
   };
 
@@ -97,8 +84,9 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   const field = 'w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60';
 
   return (
-    <fieldset className="space-y-6 rounded-lg border bg-card p-4" disabled={readOnly} data-testid="flow-form-fieldset">
-      <div className="grid gap-4 md:grid-cols-2" data-testid="flow-editor-form">
+    <div className="space-y-6 rounded-lg border bg-card p-4">
+    <fieldset className="min-w-0 space-y-6" disabled={readOnly} data-testid="flow-form-fieldset">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="flow-editor-form">
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t('flowEditor.form.name')}</span>
           <input
@@ -129,11 +117,22 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
 
       {listsFailed && <p className="text-sm text-destructive" data-testid="flow-form-lists-failed">{t('flowEditor.form.listsFailed')}</p>}
 
-      <TriggerSection trigger={values.trigger} onChange={setTrigger} partnerWide={partnerWide} issues={issues} readOnly={readOnly} />
+      <section className="space-y-3" data-testid="flow-form-trigger">
+        <h2 className="text-sm font-semibold">{t('flowEditor.form.trigger.title')}</h2>
+        <FlowTriggerList
+          idPrefix="flow-form"
+          triggers={values.triggers}
+          quietPeriodMinutes={values.quietPeriodMinutes}
+          partnerWide={partnerWide}
+          issues={issues}
+          disabled={readOnly}
+          onChange={setTriggers}
+        />
+      </section>
 
       {hasDeviceAction && (
         <TargetSection
-          trigger={values.trigger}
+          triggers={values.triggers}
           target={values.target}
           onChange={setTarget}
           partnerWide={partnerWide}
@@ -141,14 +140,17 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
           readOnly={readOnly}
           needsChoice={targetNeedsChoice}
           onConfirm={() => setTargetNeedsChoice(false)}
+          onReadFailedChange={setTargetReadFailed}
         />
       )}
 
-      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} channels={channels} readOnly={readOnly} />
+      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} />
 
-      {values.actions.some((a) => a.type === 'run_script') && (
-        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} readOnly={readOnly} />
-      )}
     </fieldset>
+      {/* Outside the fieldset: a flow that is only read still offers Retry. The section disables its own controls. */}
+      {values.actions.some((a) => a.type === 'run_script') && (
+        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} channelsRead={channelsRead} readOnly={readOnly} />
+      )}
+    </div>
   );
 }

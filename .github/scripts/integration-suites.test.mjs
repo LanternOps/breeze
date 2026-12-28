@@ -120,6 +120,12 @@ test('neutral paths are a subset of the PR classifier\'s integration=false set',
   assert.equal(neutralPath('apps/api/src/services/x.test.ts'), true);
   assert.equal(neutralPath('apps/api/src/services/x.integration.test.ts'), false);
   assert.equal(neutralPath('apps/api/src/__tests__/integration/x.test.ts'), false);
+  // #12956 W02: the Wisp trust integration tests compare live bodies with these committed web fixtures.
+  const fixture = 'apps/web/src/lib/__fixtures__/wispTrust/report.json';
+  assert.equal(neutralPath(fixture), false, fixture);
+  assert.equal(integrationOf(fixture), 'true', `classifier skips integration for ${fixture}`);
+  // No suite owns a path outside apps/api/src, so a fixture change selects every suite.
+  assert.equal(suitesForChange(loadSuiteMap(read(SUITE_MAP_PATH)), [fixture]).suites, 'all');
 });
 
 test('direct imports: literal static, re-export, side-effect and dynamic imports, resolved', () => {
@@ -370,7 +376,8 @@ function runSelectionStep({ gh, node }) {
     const stub = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     if (gh === 'fail') stub('gh', 'echo "gh: HTTP 502" >&2; exit 1');
     else { writeFileSync(join(dir, 'files.txt'), gh); stub('gh', `cat '${join(dir, 'files.txt')}'`); }
-    if (node) stub('node', node);
+    // Read the list first, as the selector does: without a reader the step's pipe can fail (pipefail).
+    if (node) stub('node', `cat > /dev/null\n${node}`);
     const output = join(dir, 'output');
     writeFileSync(output, '');
     const run = spawnSync('bash', ['-c', script], {

@@ -45,6 +45,10 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
+  // The real module always exports this; the requester-authority admission
+  // check (scriptRequesterAuthority.ts) reads it to decide whether to join an
+  // ambient system context. No context is open in these route tests.
+  getCurrentDbAccessContext: vi.fn(() => undefined),
   SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null },
 }));
 

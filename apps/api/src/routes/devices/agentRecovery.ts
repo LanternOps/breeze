@@ -11,6 +11,7 @@ import { enqueueWatchdogCommand } from '../../services/commandQueue';
 import { WATCHDOG_RECOVERY_COMMAND_TYPES } from '../../services/watchdogCommands';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { trustDenyBody, type TrustDenyCode } from '../../services/partnerTrust';
+import { tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 
 export const agentRecoveryRoutes = new Hono();
 
@@ -111,6 +112,9 @@ agentRecoveryRoutes.post(
       }
       if (queued.reason === 'not_found') {
         return c.json({ error: 'Device not found' }, 404);
+      }
+      if (queued.reason === 'tenant_inactive') {
+        return tenantInactiveRefusalResponse(c);
       }
       if (queued.reason === 'insert_failed') {
         // A server fault, not a device state: never tell the tech to wait.

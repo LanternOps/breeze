@@ -97,6 +97,7 @@ const THREE = ['cancel_check_in', 'list_check_ins', 'schedule_check_in'];
 const INSTRUCTION = 'Verify no msiexec processes remain on device WS-01; if clear, rerun the memory report.';
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: GRANT,
   revisionId: REVISION,
   partnerId: PARTNER,

@@ -43,6 +43,19 @@ describe("BackupProviderConnectionCard", () => {
   });
 
   it.each([
+    ["axcient", "maturity-badge-backup_provider_axcient"],
+    ["dropsuite", "maturity-badge-backup_provider_dropsuite"],
+  ])("labels a %s connection as Beta", (provider, testId) => {
+    render(<BackupProviderConnectionCard connection={connection({ provider })} onChanged={onChanged} onTestResult={onTestResult} />);
+    expect(screen.getByTestId(testId)).toBeInTheDocument();
+  });
+
+  it("does not label a Cove connection", () => {
+    render(<BackupProviderConnectionCard connection={connection()} onChanged={onChanged} onTestResult={onTestResult} />);
+    expect(screen.queryByTestId(/^maturity-badge-/)).toBeNull();
+  });
+
+  it.each([
     ["success", "backup-connection-badge-active"],
     ["partial", "backup-connection-badge-active"],
     ["running", "backup-connection-badge-syncing"],
@@ -267,7 +280,7 @@ describe("Dropsuite card", () => {
   it("labels its provider and workloads without device-link counters", () => {
     renderCard();
     expect(screen.getByTestId("backup-connection-provider")).toHaveTextContent("NinjaOne SaaS Backup (Dropsuite)");
-    expect(screen.getByTestId("backup-connection-devices")).toHaveTextContent("Workloads");
+    expect(screen.getByTestId("backup-connection-devices")).toHaveTextContent("Workload types");
     expect(screen.getByTestId("backup-connection-customers")).toHaveTextContent("Customers");
     expect(screen.getByTestId("backup-connection-unmapped-devices")).toHaveTextContent("Unmapped workloads");
     expect(screen.queryByTestId("backup-connection-linked")).toBeNull();

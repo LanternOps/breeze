@@ -30,6 +30,9 @@ export const AGENT_PROFILE_ROLE = {
   // Wisp delegation W1 (#11084) — a device investigation that only proposes
   // changes (forced shadow): the analysis role, never act-mode remediation.
   device_troubleshooting: 'analysis',
+  // AI-run helpdesk loop W04 (#4176) — a ticket's device diagnosis that only
+  // proposes changes (forced shadow): the analysis role, never act-mode.
+  ticket_work: 'analysis',
 } as const satisfies Record<AiAgentRunProfile, AiAgentEscalationRole>;
 
 /** Profiles whose act mode executes actions on devices. */

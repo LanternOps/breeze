@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * AI Backup VM Restore Tools
  *
@@ -5,6 +6,7 @@
  * restore_as_vm, instant_boot_vm, get_vm_restore_estimate
  */
 
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import {
   backupSnapshots,
@@ -20,7 +22,9 @@ import { deviceSiteDenied, deviceIdSiteDenied } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore, type AiRestoreAuthorization } from './aiToolsRestoreAuthorization';
 import { startRebuildEngineVmRestore } from './vmRestoreRebuildEngine';
+import { isFeatureVisible } from './featureMaturity';
 import type { HypervOptions } from './bareMetalRebuildSchemas';
+import { snapshotVmRestoreRefusal } from './vmRestoreEligibility';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
 
@@ -83,7 +87,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'restore_as_vm',
       description:
-        'Restore a snapshot as a VM. hyperv (default) creates a Hyper-V VM on a Windows host from a Hyper-V backup; rebuild turns a whole-machine snapshot with a disk layout into a VHDX on a rebuild host, always with a NEW machine identity.',
+        'Restore a snapshot as a VM. hyperv (default) creates a Hyper-V VM on a Windows host from a Windows file or system image backup (not a SQL Server or Hyper-V backup); rebuild turns a whole-machine snapshot with a disk layout into a VHDX on a rebuild host, always with a NEW machine identity.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -137,6 +141,11 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
     handler: safeHandler('restore_as_vm', async (input, auth) => {
       const snapshotId = input.snapshotId as string;
       const engine = input.engine === 'rebuild' ? 'rebuild' : 'hyperv';
+      // The Hyper-V engine is a hidden feature (feature maturity registry, backup_vm_restore_new);
+      // the tool stays listed because the rebuild engine shares it.
+      if (engine === 'hyperv' && !isFeatureVisible('backup_vm_restore_new')) {
+        return JSON.stringify({ error: 'Restore engine "hyperv" is not available on this server. Use engine "rebuild" with a rebuildHostDeviceId to rebuild the snapshot into a VHDX instead.' });
+      }
 
       if (engine === 'rebuild') {
         const rebuildHostDeviceId = input.rebuildHostDeviceId as string;
@@ -159,6 +168,10 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
           targetDeviceId: rebuildHostDeviceId,
         }));
         if (rebuildDenied) return rebuildDenied;
+        if (snapshotResult.snapshot.coverageKind === 'seed_checkpoint') {
+          const refusal = checkpointRestoreRefusal(snapshotResult.snapshot, 'full');
+          return JSON.stringify({ error: refusal.code, message: refusal.error });
+        }
 
         // `identity` is deliberately not read from the input: the server forces
         // `identity: 'new'` for engine-produced images (spec §9).
@@ -240,6 +253,11 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       // same org; a cross-site target needs backup:cross_site_restore (route parity).
       const targetDenied = restoreDenied(await authorizeAiRestore(auth, { snapshot, targetDeviceId }));
       if (targetDenied) return targetDenied;
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
+      }
+      const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+      if (unsuitable) return JSON.stringify(unsuitable);
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({
@@ -334,7 +352,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['targetDeviceId'],
     definition: {
       name: 'instant_boot_vm',
-      description: 'Instant boot a backup snapshot as a VM on a target device.',
+      description: 'Instant boot a Windows file or system image backup snapshot as a VM on a target device (not a SQL Server or Hyper-V backup).',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -384,6 +402,11 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       // same org; a cross-site target needs backup:cross_site_restore (route parity).
       const targetDenied = restoreDenied(await authorizeAiRestore(auth, { snapshot, targetDeviceId }));
       if (targetDenied) return targetDenied;
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
+      }
+      const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+      if (unsuitable) return JSON.stringify(unsuitable);
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({
@@ -494,6 +517,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
         .select({
           id: backupSnapshots.id,
           size: backupSnapshots.size,
+          coverageKind: backupSnapshots.coverageKind,
           metadata: backupSnapshots.metadata,
           hardwareProfile: backupSnapshots.hardwareProfile,
           deviceId: backupSnapshots.deviceId,
@@ -509,6 +533,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: 'Snapshot not found or access denied' });
       }
 
+      if (isPrivateCheckpoint(snapshot)) return JSON.stringify(PRIVATE_CHECKPOINT);
       const hardwareProfile = snapshot.hardwareProfile as {
         cpuCores?: number;
         totalMemoryMB?: number;

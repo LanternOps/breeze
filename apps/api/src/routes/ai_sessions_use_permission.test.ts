@@ -56,7 +56,6 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   searchSessions: vi.fn(),
   listM365Connections: vi.fn(),
   resolveDefaultModel: vi.fn(() => 'model'),
@@ -177,6 +176,7 @@ describe('own-session chat routes are gated on ai_sessions:use (#6396)', () => {
 
   it('GET /sessions (own list) allows ai_sessions:use', async () => {
     currentAuth = authWith([AI_SESSIONS_USE]);
+    vi.mocked(listSessions).mockResolvedValueOnce([]);
     const res = await app.request(`/ai/sessions?orgId=${ORG_ID}`, { headers: { Authorization: 'Bearer t' } });
     expect(res.status).toBe(200);
     expect(listSessions).toHaveBeenCalled();

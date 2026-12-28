@@ -11,8 +11,8 @@
  *   - the row read works as `breeze_app` for a row outside the session org;
  *   - the intent row is org B's, and the approval card goes to org B's approver only, never org A's;
  *   - org B's approver approves, the worker releases, and org B's channel is deleted;
- *   - CONTROL (the defect): filed in the session org, the same call cards org A's approver, and the worker's rebuilt
- *     authority cannot find org B's channel, so the release changes nothing;
+ *   - CONTROL: filed in the session org, the same call asks neither organization's approver, only partner staff with
+ *     every organization, and the release refuses because the channel is not org A's;
  *   - a channel of another partner, and one that does not exist, get the same refusal, and nothing is filed anywhere;
  *   - a partner-wide channel of the caller's own partner stays in the session org.
  */
@@ -58,9 +58,9 @@ function partnerSession(user: Person, partnerId: string, sessionOrgId: string, r
   } as unknown as AuthContext;
 }
 
-async function approve(approver: Person, orgId: string, partnerId: string, approvalRowId: string) {
+async function approve(approver: Person, orgId: string | null, partnerId: string, approvalRowId: string) {
   const token = await createAccessToken({
-    sub: approver.id, email: approver.email, roleId: approver.roleId, orgId, partnerId, scope: 'organization', mfa: false, aep: 1, mep: 1, sid: randomUUID(),
+    sub: approver.id, email: approver.email, roleId: approver.roleId, orgId, partnerId, scope: orgId ? 'organization' : 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
   });
   const app = new Hono();
   app.route('/approvals', approvalRoutes);
@@ -162,22 +162,25 @@ describe('manage_notification_channels:delete by a partner session bound to a si
     await expect(channelExists(f.channelB.id)).resolves.toBe(false);
   });
 
-  runDb('CONTROL (the defect): filed in the session org, org A\'s approver gets the card and the release cannot reach the row', async () => {
+  runDb('CONTROL: filed in the session org, neither organization is asked and the release refuses', async () => {
     const f = await seed();
+    const role = await createRole({ scope: 'partner', partnerId: f.partner.id, name: `11222 staff ${randomUUID()}` });
+    await grantRolePermissions(role.id, [PERMISSIONS.APPROVALS_DECIDE]);
+    const staffRow = await createUser({ partnerId: f.partner.id, orgId: null, email: `i11222-staff-${randomUUID()}@example.com` });
+    await assignUserToPartner(staffRow.id, f.partner.id, role.id, 'all');
+    const staff: Person = { id: staffRow.id, email: staffRow.email, roleId: role.id };
     const snapshot = await createActionIntent(f.session, {
       toolName: 'manage_notification_channels', input: del(f.channelB.id), source: 'chat', orgId: f.orgA.id,
     } as never);
     const cards = await cardsOf(snapshot.id);
-    expect(cards.map((c) => c.userId)).toContain(f.approverA.id);
-    expect(cards.map((c) => c.userId)).not.toContain(f.approverB.id);
+    expect(cards.map((c) => c.userId)).toEqual([staff.id]);
 
-    const card = cards.find((c) => c.userId === f.approverA.id)!;
-    const res = await approve(f.approverA, f.orgA.id, f.partner.id, card.id);
+    const res = await approve(staff, null, f.partner.id, cards[0]!.id);
     expect(res.status, await res.clone().text()).toBe(200);
     clearPermissionCache();
     await releaseApprovedIntent(snapshot.id);
     const [released] = await withSystemDbAccessContext(() => db.select().from(actionIntents).where(eq(actionIntents.id, snapshot.id)));
-    expect(JSON.stringify(released!.result)).toContain('not found or access denied');
+    expect(released).toMatchObject({ status: 'failed', errorCode: 'target_org_changed' });
     await expect(channelExists(f.channelB.id)).resolves.toBe(true);
   });
 

@@ -178,4 +178,21 @@ describe('SettingsSectionNav — status slot (#12469)', () => {
     expect(screen.getByRole('navigation')).toHaveAccessibleName('Policy features');
     expect(screen.getByLabelText('Policy feature').tagName).toBe('SELECT');
   });
+
+  it('a beta item shows the tag on the rail and " (Beta)" in its name and phone option', () => {
+    const betaGroups: SettingsNavGroup[] = [
+      { label: 'Security', items: [
+        { key: 'pam', hash: 'pam', label: 'PAM', description: 'Elevation', icon: Shield, feature: 'pam' },
+        { key: 'circuits', hash: 'circuits', label: 'Circuits', description: 'WAN', icon: Ticket, feature: 'asset_circuits' },
+      ] },
+    ];
+    render(<SettingsSectionNav groups={betaGroups} activeKey="pam" onNavigate={vi.fn()} selectId="s" testIdPrefix="nav" />);
+    const rail = screen.getByTestId('nav-tab-pam');
+    expect(rail.querySelector('[data-testid="maturity-badge-pam"]')).not.toBeNull();
+    expect(rail).toHaveAttribute('aria-label', 'PAM (Beta)');
+    expect(screen.getByRole('option', { name: 'PAM (Beta)' })).toBeInTheDocument();
+    // A hidden, un-previewed feature gets no label; hiding the item is the caller's job.
+    expect(screen.getByTestId('nav-tab-circuits').querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+    expect(screen.getByRole('option', { name: 'Circuits' })).toBeInTheDocument();
+  });
 });

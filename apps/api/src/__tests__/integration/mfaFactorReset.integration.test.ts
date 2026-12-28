@@ -44,21 +44,27 @@ async function seedPasskey(userId: string, suffix: string, disabledAt: Date | nu
   });
 }
 
-async function seedProtectedUser() {
+async function seedProtectedUser({ withMembership = true } = {}) {
   const partner = await createPartner();
-  const user = await createUser({ partnerId: partner.id, withMembership: true, mfaEnabled: true });
+  const user = await createUser({ partnerId: partner.id, withMembership, mfaEnabled: true });
   await getTestDb().update(users).set({ mfaMethod: 'totp', mfaSecret: 'enc:seed', mfaRecoveryCodes: ['h'] }).where(eq(users.id, user.id));
   await seedPasskey(user.id, 'live');
   return { partner, user };
 }
 
 describe('resetAllFactors — RLS guard, atomicity, disabled rows (RMM-QA-166)', () => {
-  it('rolls back a stale tombstone preflight when a concurrent invite already resurrected the account', async () => {
-    const { user } = await seedProtectedUser();
+  it.each([
+    ['active with a password and a membership', { withMembership: true, set: {} }],
+    ['invited, with no password and no membership', { withMembership: false, set: { status: 'invited' as const, passwordHash: null } }],
+    ['disabled with a password and no membership', { withMembership: false, set: { status: 'disabled' as const } }],
+    ['disabled with no password and a membership', { withMembership: true, set: { status: 'disabled' as const, passwordHash: null } }],
+  ])('onlyIfTombstone writes nothing for an account that is %s', async (_label, { withMembership, set }) => {
+    const { user } = await seedProtectedUser({ withMembership });
+    await getTestDb().update(users).set({ ...set, updatedAt: new Date() }).where(eq(users.id, user.id));
     const familyId = await mintRefreshTokenFamily(user.id);
     const before = await readUser(user.id);
-    // Model the stale preflight decision: another invite has already committed
-    // resurrection and enrollment by the time the reset acquires its lock.
+    // Model the stale preflight decision: the account stopped being a removed
+    // one (a concurrent invite, for example) before the reset took its lock.
     const result = await resetAllFactorsAndInvalidate(user.id, 'invite-resurrect', { onlyIfTombstone: true });
     expect(result).toBeNull();
     expect(await readUser(user.id)).toEqual(before);

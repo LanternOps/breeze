@@ -30,6 +30,14 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     createConfigPolicy: createConfigPolicyMock,
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: parentPolicyArmsOemUpdatesMock,
+    // #13202: the BitLocker suspension door on the same create (crud.patchBitLocker.test.ts covers it).
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
+    parentPolicyArmsSecurityAgents: vi.fn(async () => false),
+    parentPolicyCarriesPamLink: vi.fn(async () => false),
+    // The executable-rules door runs on the same create (crud.securityAgents.test.ts covers it).
+    parentPolicyBringsExecutableRules: vi.fn(async () => false),
+    // #13622's automation door runs on the same create; crud.automationExecute.test.ts covers it.
+    parentPolicyRunsDeviceActingAutomation: vi.fn(async () => false),
     // The parent is readable (W03a's parent read check is covered in crud.test.ts).
     readablePolicyIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => [...ids]),
     getConfigPolicy: getConfigPolicyMock,
@@ -53,6 +61,11 @@ vi.mock('../../middleware/auth', () => ({
   // here makes the no-MFA cases prove the oem_updates gate's own MFA check.
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
+}));
+
+vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
 }));
 
 import { crudRoutes } from './crud';

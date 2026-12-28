@@ -34,7 +34,6 @@ const SRC_ROOT = resolve(__dirname, '../..'); // apps/web/src
  */
 const CLIPPED_TABLE_ALLOWLIST = new Set<string>([
   'components/devices/DeviceEffectiveConfigTab.tsx',
-  'components/devices/DeviceHardwareInventory.tsx',
   'components/devices/DeviceScriptHistory.tsx',
 ]);
 

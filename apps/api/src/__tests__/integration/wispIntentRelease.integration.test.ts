@@ -76,7 +76,7 @@ type Scenario = Awaited<ReturnType<typeof seed>>;
 
 /**
  * Partner P → orgs A + B, a ticket in A. Grantor U (partner role holding the
- * grant keys, org_access 'all') is the requester; an org-A admin holding
+ * grant keys, org_access 'all') is the requester; a second partner user holding
  * `approvals:decide` is the (four-eyes) approver. Grant G is partner-wide with
  * a pinned revision; the chat session row is pinned to it and linked to G's
  * thread, exactly as `createSession` leaves it.
@@ -91,10 +91,10 @@ async function seed(options: { deniedTools?: string[]; wisp?: boolean } = {}) {
   const grantor = await createUser({ partnerId: partner.id, orgId: null, email: `wisp-release-${randomUUID()}@wisp.test` });
   await assignUserToPartner(grantor.id, partner.id, grantorRole.id, 'all');
 
-  const approverRole = await createRole({ scope: 'organization', orgId: orgA.id });
+  const approverRole = await createRole({ scope: 'partner', partnerId: partner.id });
   await grantRolePermissions(approverRole.id, [PERMISSIONS.APPROVALS_DECIDE]);
-  const approver = await createUser({ partnerId: partner.id, orgId: orgA.id, email: `wisp-approver-${randomUUID()}@wisp.test` });
-  await assignUserToOrganization(approver.id, orgA.id, approverRole.id);
+  const approver = await createUser({ partnerId: partner.id, orgId: null, email: `wisp-approver-${randomUUID()}@wisp.test` });
+  await assignUserToPartner(approver.id, partner.id, approverRole.id, 'all');
 
   const [ticket] = await getTestDb()
     .insert(tickets)
@@ -189,8 +189,9 @@ async function createApprovedMoveOrgIntent(s: Scenario): Promise<string> {
   const [approvalRow] = await withSystemDbAccessContext(() =>
     db.select({ id: approvalRequests.id }).from(approvalRequests).where(eq(approvalRequests.intentId, snapshot.id)));
   const payload: Omit<TokenPayload, 'type'> = {
-    sub: s.approver.id, email: s.approver.email, roleId: s.approverRoleId, orgId: s.orgAId,
-    partnerId: s.partnerId, scope: 'organization', mfa: false, aep: 1, mep: 1, sid: randomUUID(),
+    sub: s.approver.id, email: s.approver.email, roleId: s.approverRoleId, orgId: null,
+    // approving a high-risk intent needs the session MFA claim
+    partnerId: s.partnerId, scope: 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
   };
   const token = await createAccessToken(payload);
   const app = new Hono();

@@ -258,3 +258,34 @@ describe('software_install payloads of framework EDR providers (#8170)', () => {
   });
 });
 
+
+describe('claim-eligibility cancel detail in command history (#12493)', () => {
+  it('keeps the ids of the patches that stopped being eligible, so the operator can see which ones', () => {
+    const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    const out = sanitizeCommandForHistory({
+      type: 'install_patches',
+      payload: null,
+      result: {
+        status: 'cancelled',
+        reason: 'requested_patches_no_longer_eligible',
+        cancelledBy: 'claim_eligibility',
+        detail: { ineligiblePatchIds: ids },
+      },
+    });
+    expect(out.result).toMatchObject({
+      reason: 'requested_patches_no_longer_eligible',
+      detail: { ineligiblePatchIds: ids },
+    });
+  });
+});
+
+describe('the captured requester stays server-side (#5137)', () => {
+  it('command history does not return authorizationSubject', () => {
+    const out = sanitizeCommandForHistory({
+      id: 'cmd-1', type: 'rollback_patches', payload: null, result: null, createdBy: 'u1',
+      authorizationSubject: { v: 1, kind: 'user', userId: 'u1', permission: { resource: 'devices', action: 'execute' } },
+    });
+    expect(out).not.toHaveProperty('authorizationSubject');
+    expect(out).toMatchObject({ id: 'cmd-1', createdBy: 'u1' });
+  });
+});

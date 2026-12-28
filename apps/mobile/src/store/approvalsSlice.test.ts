@@ -432,6 +432,18 @@ describe('approvalsSlice — decisions made elsewhere', () => {
     expect(next.focusId).toBeNull();
   });
 
+  it.each([
+    ['approve', approve.rejected.type, 'a'],
+    ['deny', deny.rejected.type, { id: 'a' }],
+  ] as const)('%s.rejected with TARGET_REMOVED removes the request, with no banner', (_label, type, arg) => {
+    let s = reducer(initial, upsert(makeApproval({ id: 'a' })));
+    s = reducer(s, setFocus('a'));
+    const next = reducer(s, { type, error: { message: 'TARGET_REMOVED' }, meta: { arg } });
+    expect(next.pending).toHaveLength(0);
+    expect(next.focusId).toBeNull();
+    expect(next.error).toBeNull();
+  });
+
   it('fetchOne.fulfilled does not re-add a request that was already decided', () => {
     const s = reducer(initial, upsert(makeApproval({ id: 'b' })));
     const next = reducer(s, {

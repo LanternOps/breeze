@@ -17,6 +17,7 @@
     "description": "Watch a condition, respond on the device, notify, and escalate when it keeps happening.",
     "new": "New monitor",
     "empty": "No monitors yet.",
+    "emptyDescription": "Create a monitor to watch a condition on your devices and raise an alert when it is met.",
     "columns": {
       "name": "Name",
       "kind": "Kind",
@@ -26,22 +27,62 @@
       "owner": "Owner"
     },
     "allOrgs": "All orgs",
-    "policiesCount_one": "{{count}} policy",
-    "policiesCount_other": "{{count}} policies",
+    "policiesCount_one": "{{count}} configuration policy",
+    "policiesCount_other": "{{count}} configuration policies",
+    "policiesTitle": "Configuration policies with “{{name}}”",
+    "policiesHidden": "Not listed here: {{total}}",
     "notDeployed": "Not deployed",
     "toggleEnabled": "Enabled: {{name}}",
+    "switchedOn": "Monitor {{name}} enabled",
+    "switchedOff": "Monitor {{name}} disabled",
+    "deleted": "Monitor {{name}} deleted",
     "errors": {
       "fetch": "Failed to load monitors",
       "delete": "Failed to delete monitor",
       "toggle": "Failed to update monitor"
     },
     "deleteConfirm": "Delete monitor {{name}}? Its alert rule and response automation are removed too.",
+    "bulk": {
+      "codeNotFound": "No longer exists or is out of reach",
+      "codeOwnershipForbidden": "Changing it is not allowed with your access",
+      "codeHasDependents": "Still in use",
+      "codeValidationFailed": "The saved settings are no longer valid",
+      "deleteConfirm": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
+      "deleteConfirm_one": "Delete {{formatted}} monitor? Its alert rule and response automation are removed too.",
+      "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
+      "disableTitle_one": "Disable this monitor?",
+      "disableTitle_other": "Disable {{formatted}} monitors?",
+      "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
+      "attached_one": "{{formatted}} of them is attached to configuration policies: its alerts stop on the devices of those policies.",
+      "attached_other": "{{formatted}} of them are attached to configuration policies: their alerts stop on the devices of those policies.",
+      "disableTitle": "Disable {{formatted}} monitors?",
+      "attached": "{{formatted}} of them are attached to configuration policies: their alerts stop on the devices of those policies."
+    },
     "builtIn": "Built-in",
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
-      "description": "Attach the built-in monitors to a policy."
-    }
+      "description": "Attach the built-in monitors to a configuration policy."
+    },
+    "attachedOne_one": "It is attached to {{formatted}} configuration policy: its alerts stop on the devices of that policy.",
+    "attachedOne_other": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies.",
+    "readOnly": "You do not have permission to change monitors.",
+    "attachedOne": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies."
+  },
+  "monitorFilters": {
+    "searchScope": "Search monitors by name, kind, severity, deployment or owner",
+    "disabled": "Disabled",
+    "notHere": "The Monitors list cannot be filtered by this",
+    "ownerNotKnown": "Organization not known",
+    "leftEnabled": "{{name}} is now enabled and no longer matches the filter",
+    "leftDisabled": "{{name}} is now disabled and no longer matches the filter",
+    "noOrgNames": "Organization names are not available, so the search does not find a monitor by its organization.",
+    "attachesHidden_one": "Attaches {{formatted}} monitor, hidden by the filter.",
+    "attachesHidden_other": "Attaches {{formatted}} monitors, all hidden by the filter.",
+    "attachesHidden": "Attaches {{formatted}} monitors, all hidden by the filter.",
+    "attachesSomeHidden_one": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter.",
+    "attachesSomeHidden_other": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter.",
+    "attachesSomeHidden": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter."
   },
   "lifecycle": {
     "autoResolveOn": "On",
@@ -78,7 +119,8 @@
     "errors": {
       "load": "Could not load the lifecycle defaults.",
       "save": "Could not save the lifecycle defaults."
-    }
+    },
+    "readOnlyOrg": "You do not have permission to change these defaults."
   },
   "editor": {
     "attachedToPolicy": "Monitor created and attached to the policy",
@@ -111,6 +153,7 @@
       "settings": "Settings",
       "activity": "Activity"
     },
+    "kindFixed": "The kind is set when a monitor is created. To watch something else, create a new monitor.",
     "fields": {
       "match": "Match",
       "name": "Name",
@@ -146,8 +189,7 @@
       "create": "Create monitor",
       "test": "Test on a device",
       "deploy": "Deploy to…",
-      "delete": "Delete",
-      "backToMonitors": "Back to Monitors"
+      "delete": "Delete"
     },
     "errors": {
       "load": "Failed to load monitor",
@@ -157,13 +199,14 @@
       "generic": "Something went wrong",
       "invalidCondition": "Some condition values are missing or out of range. Nothing was saved.",
       "invalidResponses": "Some response settings are missing or out of range. Nothing was saved.",
-      "restartServiceRequiresName": "Restart service requires a service name."
+      "restartServiceRequiresName": "Restart service requires a service name.",
+      "attachments": "The list of policies could not be refreshed."
     },
     "saved": "Monitor saved",
     "deleted": "Monitor deleted",
     "detached": "Monitor detached",
     "loading": "Loading monitor…",
-    "noAttachments": "Not deployed to any policy yet.",
+    "noAttachments": "Not deployed to any configuration policy yet.",
     "testResult": {
       "triggered": "Condition met on {{device}}",
       "notTriggered": "Condition not met on {{device}}"
@@ -185,7 +228,8 @@
       "orgRule": "Organization rule: {{name}}",
       "partnerDefault": "Partner default: {{name}}",
       "orgDefault": "Organization default: {{name}}",
-      "noRow": "No delivery row is configured.",
+      "everythingElse": "Everything else",
+      "inboxOnly": "Inbox only",
       "monitorOverride": "Monitor override",
       "escalation": "Escalates via {{name}}",
       "withoutSite": "No site selected; site-specific routing rows are excluded.",
@@ -197,7 +241,8 @@
       "sitesFailed": "Could not load sites.",
       "manage": "Manage delivery",
       "draft": "Preview uses the current editor values.",
-      "skipped": "Skipped {{id}}: {{reason}}",
+      "skipped": "Skipped {{name}}: {{reason}}",
+      "skippedUnknown": "Skipped a channel that is not in this list: {{reason}}",
       "skipReasons": {
         "disabled": "disabled",
         "unavailable": "unavailable"
@@ -236,6 +281,19 @@
       "replaceCustom": "Replace",
       "invalid": "One of the recovery condition's values isn't valid.",
       "customUnusable": "This condition can't be evaluated, so this monitor's alerts won't auto-resolve. Replace it to fix this."
+    },
+    "load": {
+      "notFound": "This monitor was not found. It may have been deleted.",
+      "noAccess": "You do not have access to this monitor.",
+      "reloadFailed": "The monitor could not be loaded again. Your changes are still in the form."
+    },
+    "pickers": {
+      "scriptsFailed": "The scripts could not be loaded.",
+      "softwareFailed": "The software titles could not be loaded.",
+      "aiAgentsFailed": "The AI agents could not be loaded.",
+      "testDevicesFailed": "The devices could not be loaded.",
+      "truncated": "Only the first {{shown}} entries are listed.",
+      "unknownPolicy": "Unknown escalation policy ({{id}})"
     }
   },
   "kinds": {
@@ -260,7 +318,8 @@
     "network_check": "Network check",
     "hardware_health": "Hardware health",
     "time_sync": "Time synchronization",
-    "container_image_currency": "Container image currency"
+    "container_image_currency": "Container image currency",
+    "disk_runway": "Disk projected to fill"
   },
   "fields": {
     "operator": "Comparison",
@@ -270,6 +329,9 @@
     "level": "Level",
     "sourcePattern": "Source matches",
     "messagePattern": "Message matches",
+    "eventIds": "Windows event IDs",
+    "eventIdsHint": "Optional. Comma-separated, for example 4625, 4740. Only Windows events with these IDs are counted; leave empty to count every event.",
+    "eventIdsInvalid": "Enter whole numbers from 0 to 65535, separated by commas.",
     "countThreshold": "Occurrences",
     "windowMinutes": "Within (minutes)",
     "serviceName": "Service name",
@@ -296,6 +358,7 @@
     "intervalMinutes": "Run every (minutes)",
     "timeoutSeconds": "Timeout (seconds)",
     "breachOnNonZeroExit": "Breach on non-zero exit code",
+    "scriptDurationHint": "Optional. Alerts only once the script has kept failing this long, from its first to its latest failing run. A duration shorter than the run interval means two failures in a row.",
     "checkType": "Check type",
     "target": "Target",
     "port": "Port",
@@ -382,27 +445,41 @@
   },
   "deploy": {
     "title": "Deploy monitor",
+    "monitor": "Monitor to deploy",
+    "selectMonitor": "Select a monitor",
+    "noMonitorsForPartnerGroup": "No monitor can watch this group. A partner-wide group takes only partner-wide monitors, and there are none.",
+    "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
+    "partnerWideMonitorsHidden": "Partner-wide monitors are not listed: deploying one takes full partner access.",
     "existingPolicy": "Attach to an existing configuration policy",
-    "newPolicy": "Create a policy for",
+    "newPolicy": "Create a configuration policy for",
     "levels": {
       "organization": "this organization",
       "site": "a site",
       "device_group": "a device group"
     },
     "selectPolicy": "Configuration policy",
-    "attachToPolicy": "Attach to policy…",
+    "attachToPolicy": "Attach to configuration policy…",
     "selectTarget": "Target",
     "noOrgSelected": "Select an organization to deploy to.",
-    "policyName": "Policy name",
+    "unknownOrganization": "Unknown organization",
+    "policyName": "Name of the configuration policy",
+    "defaultName": "Monitors — {{target}}",
     "attach": "Attach",
     "attached": "Monitor attached",
     "cancel": "Cancel",
     "detachConfirm": "Detach from {{policy}}?",
+    "detach": "Detach",
+    "detachFrom": "Detach from {{policy}}",
+    "detachMessage": "The monitor “{{name}}” no longer watches the devices that get it from “{{policy}}”: its alerts stop there, unless another configuration policy still attaches it.",
     "errors": {
       "loadGroups": "Couldn't load device groups.",
+      "loadSites": "Couldn't load sites.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
-      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one."
+      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
+      "notAttachable": "This monitor cannot be attached to that configuration policy. A policy for all organizations takes only monitors for all organizations, and the policy of one organization takes no monitor of another.",
+      "loadMonitors": "Couldn't load monitors.",
+      "loadPolicies": "Couldn't load configuration policies."
     },
     "partnerWideGroups": "All orgs (partner-wide)",
     "organizationGroups": "Organization groups"
@@ -441,6 +518,12 @@
       "owner": "Owner",
       "active": "Active"
     },
+    "targets": {
+      "all": "All devices",
+      "org": "Organization",
+      "group": "Device group",
+      "device": "Device"
+    },
     "convert": "Convert to monitor",
     "converted": "Converted",
     "notConvertible": "This rule's conditions cannot be expressed as a single monitor.",
@@ -448,7 +531,8 @@
     "errors": {
       "fetch": "Failed to load alert rules",
       "convert": "Failed to convert rule"
-    }
+    },
+    "truncated": "Not every rule is listed. Convert the rules shown here, then open this list again to see the rest."
   },
   "builtInRules": {
     "title": "Built-in alerts",
@@ -479,6 +563,7 @@
       "source": "Source policy"
     },
     "empty": "No devices are covered by this monitor yet.",
+    "openPolicy": "Open policy",
     "errors": {
       "fetch": "Failed to load devices"
     }
@@ -512,8 +597,13 @@
       "title": "No activity yet",
       "body": "This monitor hasn't evaluated any device yet."
     },
+    "loadFailed": "The activity of this monitor could not be loaded.",
     "episodes": {
       "title": "Episodes",
+      "empty": "No episodes on this device yet.",
+      "loadFailed": "The episodes of this device could not be loaded.",
+      "openAlert": "Open the alert",
+      "noAlert": "No alert",
       "endReason": {
         "recovered": "Recovered",
         "monitorDetached": "Monitor detached"
@@ -531,12 +621,12 @@
     "banner": {
       "rowsCount_one": "{{count}} legacy rule",
       "rowsCount_other": "{{count}} legacy rules",
-      "policiesCount_one": "{{count}} policy",
-      "policiesCount_other": "{{count}} policies",
+      "policiesCount_one": "{{count}} configuration policy",
+      "policiesCount_other": "{{count}} configuration policies",
       "text": "{{rows}} across {{policies}} have not been converted to monitors.",
       "review": "Review",
       "convertEverything": "Convert everything…",
-      "confirmTitle": "Convert every legacy rule, watch and alert-triggered automation across all your policies?",
+      "confirmTitle": "Convert every legacy rule, watch and alert-triggered automation across all your configuration policies?",
       "confirmBody": "{{rows}} in {{policies}} across the whole partner. Converted rows retire in place. Unconvertible rows remain for review or manual retirement now; a future release converts leftovers and retires those it cannot convert.",
       "confirmRun": "Convert everything",
       "convertedAll": "Converted {{rows}} across {{policies}}; {{unconvertible}} could not be converted.",
@@ -548,7 +638,7 @@
       "title": "Policies with legacy rules",
       "loading": "Loading policies…",
       "empty": "No policy carries inline alert rules, watches or alert-triggered automations.",
-      "error": "Couldn't load the policies with legacy rules. Refresh to try again."
+      "error": "The policies with legacy rules could not be loaded."
     },
     "title": "Needs conversion",
     "description": "Inline alert rules, service/process watches and alert-triggered automations on this policy have not been converted to monitors yet. Converting retires the source row in place; nothing is deleted.",
@@ -608,6 +698,7 @@
       "undo": "Undo",
       "more": "Load more",
       "empty": "No conversion history.",
+      "loadFailed": "The conversion history could not be loaded.",
       "system": "System",
       "unknownUser": "Unknown user",
       "reverted": "Reverted",
@@ -722,6 +813,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Minimum days behind"
+      },
+      "disk_runway": {
+        "withinDays": "Projected to fill within (days)",
+        "withinDaysHint": "Checked once a day after the nightly storage forecast. Only volumes with about three weeks of recorded history and a steady trend can alert."
       }
     }
   },
@@ -739,5 +834,168 @@
     "CNAME": "CNAME (alias)",
     "TXT": "TXT (text)",
     "NS": "NS (nameserver)"
+  },
+  "printers": {
+    "pages30dPartial": "Readings do not cover the full 30 days",
+    "title": "Printers",
+    "subtitle": "Toner levels, run-out estimates and page counts across your printers.",
+    "loading": "Loading printers…",
+    "cards": {
+      "monitored": "Monitored",
+      "low": "Low supplies",
+      "runsOutSoon": "Runs out in 14 days",
+      "notReporting": "Not reporting",
+      "notMonitored": "Not monitored"
+    },
+    "tabs": {
+      "supplies": "Supplies",
+      "usage": "Usage"
+    },
+    "filters": {
+      "allSites": "All sites",
+      "allStates": "All printers",
+      "search": "Search printers",
+      "clear": "Clear filters",
+      "site": "Filter by site",
+      "state": "Filter by state"
+    },
+    "columns": {
+      "printer": "Printer",
+      "organization": "Organization",
+      "site": "Site",
+      "supplies": "Supplies",
+      "lowest": "Lowest",
+      "runsOut": "Runs out",
+      "pages30d": "Pages, 30 days",
+      "lastReading": "Last reading"
+    },
+    "state": {
+      "notMonitored": "Not monitored",
+      "noSupplyData": "No supply data",
+      "notReporting": "Not reporting",
+      "paused": "Monitoring paused",
+      "notReportingSince": "Not reporting since {{date}}"
+    },
+    "reason": {
+      "failing": "Polling is failing",
+      "noAgent": "No agent can reach it",
+      "noTemplate": "No SNMP template",
+      "assetMoved": "The printer moved",
+      "neverPolled": "Not polled yet"
+    },
+    "supply": {
+      "ok": "Some remaining",
+      "unknown": "Level unknown",
+      "spaceLeft": "{{percent}} % space left",
+      "level": "{{label}}: {{percent}} % left"
+    },
+    "asOf": "As of {{date}}",
+    "flags": {
+      "lowToner": "Low toner",
+      "noToner": "Out of toner"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} day",
+      "days_other": "~{{count}} days",
+      "days_many": "~{{count}} days",
+      "capped": "180+ days",
+      "basis": "{{from}} % to {{to}} % over {{days}} days",
+      "learning": "Needs at least 7 days of readings",
+      "historyTooLong": "The supply history is too long to read"
+    },
+    "actions": {
+      "setUp": "Set up monitoring",
+      "exportCsv": "Export CSV",
+      "retry": "Try again"
+    },
+    "empty": {
+      "noPrinters": "No printers found yet",
+      "noPrintersHint": "Run a network discovery to find printers",
+      "noMatch": "No printers match these filters",
+      "runsOutUnknown": "It is not known which printers run out in 14 days"
+    },
+    "truncated": "Showing the first {{count}} printers, and the figures above count only these.",
+    "narrow": {
+      "orgOrSite": "Pick an organization or a site to see all of it.",
+      "site": "Pick a site to see all of it."
+    },
+    "error": "Could not load printers",
+    "errors": {
+      "forbidden": "You don't have access to printers in this scope."
+    },
+    "export": {
+      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest.",
+      "noEstimates": "This export is without run-out estimates: the supply history is too long to read."
+    },
+    "usage": {
+      "period": {
+        "label": "Period",
+        "last30": "Last 30 days",
+        "thisMonth": "This month",
+        "lastMonth": "Last month",
+        "last90": "Last 90 days",
+        "custom": "Custom"
+      },
+      "from": "From",
+      "to": "To",
+      "pickRange": "Pick a start and end date, with the start on or before the end.",
+      "utcHint": "Days are counted in UTC.",
+      "columns": {
+        "serial": "Serial",
+        "startCount": "Start count",
+        "endCount": "End count",
+        "pages": "Pages",
+        "perDay": "Per day",
+        "replaced": "Replaced",
+        "coverage": "Coverage"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} page",
+        "pages_other": "{{formatted}} pages",
+        "pages_many": "{{formatted}} pages",
+        "printers_one": "{{formatted}} printer",
+        "printers_other": "{{formatted}} printers",
+        "printers_many": "{{formatted}} printers",
+        "replaced_one": "{{formatted}} supply replaced",
+        "replaced_other": "{{formatted}} supplies replaced",
+        "replaced_many": "{{formatted}} supplies replaced"
+      },
+      "coverage": "{{covered}} of {{days}} days",
+      "partial": "Readings begin {{date}}",
+      "withoutReadings_one": "{{count}} printer has no readings in this period and is not listed.",
+      "withoutReadings_other": "{{count}} printers have no readings in this period and are not listed.",
+      "withoutReadings_many": "{{count}} printers have no readings in this period and are not listed.",
+      "break": {
+        "reset": "Counter reset on {{date}}",
+        "implausibleJump": "Counter jumped on {{date}}, not counted"
+      },
+      "empty": "No readings in this period",
+      "truncated": "Showing part of this report.",
+      "error": "Could not load the usage report",
+      "tooLarge": "This report is too large. Choose a shorter period (at most 366 days), or narrow it to one organization or site."
+    },
+    "csv": {
+      "organization": "Organization",
+      "site": "Site",
+      "printer": "Printer",
+      "model": "Model",
+      "serial": "Serial number",
+      "state": "State",
+      "lowestSupply": "Lowest supply",
+      "lowestPercent": "Lowest percent",
+      "runsOutDays": "Runs out in days",
+      "pages30d": "Pages, 30 days",
+      "lifeCount": "Lifetime page count",
+      "lastReading": "Last reading",
+      "startCount": "Start count",
+      "endCount": "End count",
+      "pages": "Pages printed",
+      "pagesPerDay": "Pages per day",
+      "daysCovered": "Days with readings",
+      "partial": "Partial period",
+      "replaced": "Supplies replaced",
+      "notes": "Counter notes"
+    },
+    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone."
   }
 }

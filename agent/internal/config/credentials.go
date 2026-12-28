@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/viper"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Issue #2621 — durable credential persistence for two-phase token rotation.

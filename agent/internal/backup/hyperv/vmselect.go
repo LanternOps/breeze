@@ -5,9 +5,12 @@ package hyperv
 // and the operation is refused unless exactly one VM matches.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -73,8 +76,9 @@ type crashExportPlan struct {
 	// restart runs Start-VM after the export (or after a failed export) to
 	// return a saved VM to the Running state it was found in.
 	restart bool
-	// warning, when set, is reported once the export succeeds.
-	warning string
+	// leftSaved: the VM was Paused and save leaves it Saved, which is
+	// reported whether or not the export succeeds (ExportLeftBehind).
+	leftSaved bool
 }
 
 // planCrashExport maps a VM's power state (a Microsoft.HyperV.PowerShell.VMState
@@ -93,19 +97,32 @@ func planCrashExport(vmName, state string) (crashExportPlan, error) {
 		// Start-VM would resume the guest, which a VM paused by its operator
 		// must not do behind their back; Saved keeps it frozen until they
 		// start it.
-		return crashExportPlan{
-			save:    true,
-			warning: fmt.Sprintf("VM %q was Paused; it was saved for the crash-consistent export and left in the Saved state (Start-VM resumes it)", vmName),
-		}, nil
+		return crashExportPlan{save: true, leftSaved: true}, nil
 	default:
 		return crashExportPlan{}, fmt.Errorf("cannot take a crash-consistent backup of VM %q in state %q; retry when it is Running, Off, Saved or Paused", vmName, state)
 	}
 }
 
 // exportVMWith resolves vmName once and runs save/export/start against that
-// VM's ID only. It returns the VM ID and any non-fatal warnings.
-func exportVMWith(run psRunner, vmName, exportPath, consistencyType string) (string, []string, error) {
-	id, err := resolveVMIDWith(run, vmName)
+// VM's ID only. It returns the VM ID and, after a successful export, what it
+// left behind for the customer to act on (nil when nothing); after a failed
+// one that is wrapped into the error instead.
+//
+// Export-VM runs under ctx alone; every other step is bounded by
+// psStepTimeout. When ctx is cancelled during the export, VMMS's export job
+// is stopped and a VM this export saved is started again, both on a context
+// the cancellation does not reach; the returned error wraps ctx's cause.
+// Save-VM and Start-VM are never killed mid-way either: VMMS finishes them
+// regardless, and a half-observed save would leave the VM down.
+func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, consistencyType string) (string, *ExportLeftBehind, error) {
+	step := func(script string) (string, error) { return run(ctx, script, psStepTimeout) }
+	// uncancelled runs a step that must finish even after ctx is cancelled.
+	uncancelled := func(script string) (string, error) {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), exportCleanupTimeout)
+		defer cancel()
+		return run(cleanupCtx, script, psStepTimeout)
+	}
+	id, err := resolveVMIDWith(step, vmName)
 	if err != nil {
 		return "", nil, err
 	}
@@ -113,44 +130,111 @@ func exportVMWith(run psRunner, vmName, exportPath, consistencyType string) (str
 	if err != nil {
 		return "", nil, err
 	}
+	out, err := step("(" + sel + ").State.ToString()")
+	if err != nil {
+		return id, nil, fmt.Errorf("failed to read VM state: %w", err)
+	}
+	state := lastLine(out)
+	// Crash mode exports a VM that is not running (it saves a Running one
+	// first), so it passes no -CaptureLiveState. Application mode asks for a
+	// data-consistent export of a Running VM and refuses states that cannot
+	// give one (#13218).
 	var plan crashExportPlan
-	if consistencyType == "crash" {
-		out, err := run("(" + sel + ").State.ToString()")
-		if err != nil {
-			return id, nil, fmt.Errorf("failed to read VM state: %w", err)
-		}
-		if plan, err = planCrashExport(vmName, lastLine(out)); err != nil {
-			return id, nil, err
-		}
+	var liveState string
+	if isApplicationConsistency(consistencyType) {
+		liveState, err = planApplicationExport(vmName, state)
+	} else {
+		plan, err = planCrashExport(vmName, state)
+	}
+	if err != nil {
+		return id, nil, err
 	}
 	if plan.save {
-		if _, err := run(sel + " | Save-VM"); err != nil {
+		if ctx.Err() != nil {
+			return id, nil, fmt.Errorf("export of VM %q cancelled before Save-VM: %w", vmName, context.Cause(ctx))
+		}
+		if _, err := uncancelled(sel + " | Save-VM"); err != nil {
 			return id, nil, fmt.Errorf("failed to save VM state: %w", err)
 		}
 	}
-	if _, err := run(sel + " | Export-VM -Path " + psQuote(exportPath)); err != nil {
-		// A Running VM was saved by this backup: bring it back even though the
-		// export failed, or the backup leaves it down.
+	left := &ExportLeftBehind{VMName: vmName, PausedLeftSaved: plan.leftSaved}
+	if ctx.Err() != nil {
+		// Stopped while Save-VM ran: Export-VM never starts, so there is no
+		// export job to stop. Only bring back the VM this backup saved.
+		err := fmt.Errorf("export of VM %q cancelled before Export-VM: %w", vmName, context.Cause(ctx))
+		left.afterFailedExport = true
 		if plan.restart {
-			if _, startErr := run(sel + " | Start-VM"); startErr != nil {
-				return id, nil, fmt.Errorf("%w; additionally failed to restart VM %q after the failed export: %v", err, vmName, startErr)
+			if _, startErr := uncancelled(sel + " | Start-VM"); startErr != nil {
+				left.RestartErr = startErr
 			}
-		} else if plan.warning != "" {
-			// The VM's state was still changed (Paused → Saved); say so.
-			return id, nil, fmt.Errorf("%w; %s", err, plan.warning)
+		}
+		if left.any() {
+			return id, nil, fmt.Errorf("%w; %w", err, left)
 		}
 		return id, nil, err
 	}
-	var warnings []string
+	if _, err := run(ctx, buildExportCommand(sel, exportPath, liveState), 0); err != nil {
+		left.afterFailedExport = true
+		if liveState == liveStateDataConsistent && ctx.Err() == nil {
+			// No fallback: a refused data-consistent export fails the backup.
+			err = mapDataConsistentExportError(vmName, err)
+		}
+		if ctx.Err() != nil {
+			// The client was killed, not the VMMS job: stop it before the
+			// caller removes the export directory under it.
+			if cause := context.Cause(ctx); !errors.Is(err, cause) {
+				err = fmt.Errorf("%w: %w", err, cause)
+			}
+			stopped, stopErr := stopVMExportJobs(uncancelled, id)
+			switch {
+			case stopErr != nil:
+				left.JobStopErr = stopErr
+			case stopped == 0:
+				// Not an error (the export may have ended on its own), but the
+				// stop is unconfirmed: say so.
+				slog.Warn("hyperv: no live export job found to stop after a cancelled export",
+					"vm", vmName, "vmId", id)
+				left.JobNotFound = true
+			}
+		}
+		// A Running VM was saved by this backup: bring it back even though the
+		// export failed, or the backup leaves it down.
+		if plan.restart {
+			if _, startErr := uncancelled(sel + " | Start-VM"); startErr != nil {
+				left.RestartErr = startErr
+			}
+		}
+		// What was left behind (a job still running, a VM still Saved) travels
+		// typed with the error, so a caller that words the failure itself
+		// can still report it.
+		if left.any() {
+			return id, nil, fmt.Errorf("%w; %w", err, left)
+		}
+		return id, nil, err
+	}
 	if plan.restart {
-		if _, err := run(sel + " | Start-VM"); err != nil {
-			warnings = append(warnings, fmt.Sprintf("failed to restart VM %q after export: %s", vmName, err.Error()))
+		if _, err := uncancelled(sel + " | Start-VM"); err != nil {
+			left.RestartErr = err
 		}
 	}
-	if plan.warning != "" {
-		warnings = append(warnings, plan.warning)
+	if !left.any() {
+		return id, nil, nil
 	}
-	return id, warnings, nil
+	return id, left, nil
+}
+
+// stopVMExportJobs runs the job-stop script for the VM with ID vmID and
+// returns how many live export jobs it found and stopped.
+func stopVMExportJobs(run psRunner, vmID string) (int, error) {
+	script, err := buildStopVMExportScript(vmID)
+	if err != nil {
+		return 0, err
+	}
+	out, err := run(script)
+	if err != nil {
+		return 0, err
+	}
+	return parseStopVMExportOutput(out)
 }
 
 // buildCheckpointScript returns a script that creates, deletes or applies a
@@ -254,6 +338,10 @@ func requireVMNameFreeWith(run psRunner, vmName string) error {
 	_, err := run(script)
 	return err
 }
+
+// NewRestoreDirName returns a unique per-restore directory name for vmName,
+// the folder name every restore path creates under the VM root.
+func NewRestoreDirName(vmName string) (string, error) { return newRestoreDirName(vmName) }
 
 // newRestoreDirName returns a unique per-restore directory name for vmName.
 func newRestoreDirName(vmName string) (string, error) {

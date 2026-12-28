@@ -61,6 +61,8 @@ describe('ContractDetail — related contracts notice (#9303)', () => {
     expect(notice).toHaveTextContent('Hand-built MSA');
     expect(notice).toHaveTextContent('24 deliverables');
     expect(within(notice).getByTestId('contract-related-overlap-warning')).toBeInTheDocument();
+    // The column may be narrower than its tables, which scroll on their own.
+    expect(notice.parentElement).toHaveClass('min-w-0');
   });
 
   it('renders no overlap warning when no sibling overlaps', async () => {

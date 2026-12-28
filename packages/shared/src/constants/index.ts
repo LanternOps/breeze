@@ -9,6 +9,10 @@ export * from './permissions';
 // by api, agent helpers, and the web layer). See ./configFeatureTypes.ts (#2004).
 export * from './configFeatureTypes';
 
+// Event types a policy automation (and the AI tool that authors one) may offer;
+// published-only, contract-tested against the API publishers (#12710).
+export * from './policyAutomationEventTypes';
+
 // Canonical in-app notification types shared by API filters and web UI.
 export * from './notificationTypes';
 
@@ -27,8 +31,21 @@ export * from './googleDwdScopes';
 // alert resolution reasons. Leaf module, no imports.
 export * from './fixMemory';
 
+// The reason an approval decide's expiry answer names when the request's
+// target was removed. Leaf module, no imports.
+export * from './approvalDecideRefusals';
+
+// The refusal codes of a change that hands devices to another configuration
+// policy. Leaf module, no imports.
+export * from './policyHandoverRefusals';
+
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
+
+// Why an automation run was recorded as skipped (#9900 A1a): the API run
+// writers and the web run history both import it. Leaf module, no imports.
+export * from './automationRunSkipReasons';
+export * from './automationRunTriggers';
 
 // Backup recovery-readiness score bands shared by the API summary/alerts and
 // the web readiness views. Leaf module, no imports.
@@ -41,6 +58,10 @@ export * from './aiBudgetDefaults';
 // AI chat session lifetime (#11430): the API's expiry rule and the web's resume
 // check both import it. Leaf module, no imports.
 export * from './aiSessionLimits';
+
+// Limits on the start, end and length of a time entry, for the API, the
+// validators and the web form. Leaf module, no imports.
+export * from './timeEntryLimits';
 
 // OS Types
 export const OS_TYPES = ['windows', 'macos', 'linux'] as const;
@@ -210,3 +231,24 @@ export * from './oauthErrorPage';
 // DR plan group step types + case-insensitive normaliser, shared by the plan
 // editor and the execution dispatcher (#11856). Leaf module, no imports.
 export * from './drStepTypes';
+// Headers the portal adds to its server-side API calls so the API can charge
+// them to the end client's address. Leaf module, no imports.
+export * from './ssrClientHeaders';
+export * from './deviceListColumns';
+export * from './deviceListSecurityStatus';
+export * from './deviceBulkActions';
+
+// Per-request device cap of the device group membership routes. Leaf module.
+export * from './groupMembership';
+export * from './channelTemplatePlaceholders';
+
+// Software removal from the Software inventory page.
+export * from './softwareRemoval';
+// Software policy timing the compliance worker and the policy editor share (#14840).
+export * from './softwarePolicy';
+
+// Multi-select bulk action caps (#7947)
+export * from './bulkActionCaps';
+
+// Line limit of the audit export, shared by the API and the Audit Trail page.
+export * from './auditExport';

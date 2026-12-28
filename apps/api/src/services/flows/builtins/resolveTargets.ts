@@ -69,7 +69,7 @@ export async function executeResolveTargets(input: ResolveTargetsInput, ctx: Bui
     if (input.deviceIds.length > FLEET_MAX_TARGETS) return policyFailure('targets_over_cap', overCapMessage(input.deviceIds.length));
     found = await resolveDeviceIdsInRunOrg(run, input.deviceIds);
   } else {
-    const resolved = await resolveTargetsOnce(run, input.target ? { target: input.target } : { conditions: input.conditions! });
+    const resolved = await resolveTargetsOnce(run, input.target ? { target: input.target } : { conditions: input.conditions! }, ctx.owner);
     if (resolved.problems.length > 0) {
       return policyFailure('targets_unresolvable', resolved.problems.join('; '));
     }

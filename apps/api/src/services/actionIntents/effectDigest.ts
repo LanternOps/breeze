@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { AI_AGENT_KINDS, type AiAgentKind } from '@breeze/shared';
 import type { Database } from '../../db';
 import {
@@ -16,6 +16,7 @@ import {
 } from '../softwareDependencyIdentity';
 import { aiOperatorPlanApprovalEffects } from '../../db/schema/aiOperatorPlanApprovals';
 import { yaraRuleSets } from '../../db/schema/yara';
+import { wispOperationPromotions } from '../../db/schema/wispOperationPromotions';
 import { canonicalizeArguments } from './canonicalize';
 import { canonicalizeEffectSet } from '@breeze/shared/canonicalize/effectSet';
 import { scriptProposals, type ScriptProposalRow } from '../../db/schema/scriptProposals';
@@ -557,6 +558,36 @@ const EFFECT_DIGEST_RESOLVERS: Record<
     return material(canonicalJson({ v: 1, orgId, requested: Object.fromEntries(requested), current }));
   },
 
+  // manage_software_inventory:remove (#8959 W7; supervised, one approver, OD-6). Pins what the approver read: the
+  // organization, the title (name and vendor), keepRemoving and the device ids the AI proposed from the preview,
+  // deduplicated and sorted. Nothing live is hashed: the run reads only these ids at release and never widens
+  // them, and a device that left the organization or the caller's sites since is dropped or refused by the
+  // removal service, never added. Mandatory per action, so an intent without this pin never runs. An
+  // organization other than the intent's, or a deleted one, pins nothing.
+  'manage_software_inventory:remove': async (args, database, { intentOrgId }) => {
+    const orgId = typeof args.orgId === 'string' ? args.orgId.toLowerCase() : null;
+    const name = typeof args.softwareName === 'string' && args.softwareName.length > 0 ? args.softwareName : null;
+    const rawIds = Array.isArray(args.deviceIds) ? args.deviceIds : [];
+    if (!orgId || !name || rawIds.length === 0) return MISSING_ARG;
+    if (!UUID_RE.test(orgId) || rawIds.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) return TARGET_ABSENT;
+    if (!intentOrgId || intentOrgId.toLowerCase() !== orgId) return TARGET_ABSENT;
+    const [org] = await database
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt)))
+      .limit(1);
+    if (!org) return TARGET_ABSENT;
+    const deviceIds = [...new Set((rawIds as string[]).map((id) => id.toLowerCase()))].sort(cmp);
+    return material(canonicalJson({
+      v: 1,
+      orgId,
+      softwareName: name,
+      vendor: typeof args.vendor === 'string' && args.vendor.length > 0 ? args.vendor : null,
+      keepRemoving: args.keepRemoving === true,
+      deviceIds,
+    }));
+  },
+
   // manage_ai_agent_schedules:delete (full-control W16 PR B, #6786; four-eyes). Pins the row and every override's
   // contents: a baseline delete cascades them and cannot be undone (scheduleDeleteDigest.ts). Mandatory per action.
   'manage_ai_agent_schedules:delete': async (args, database) => {
@@ -691,6 +722,51 @@ const EFFECT_DIGEST_RESOLVERS: Record<
       : null;
     const opKey = typeof args.opKey === 'string' && args.opKey.length > 0 ? args.opKey : null;
     if (!orgId || !kind || !opKey) return MISSING_ARG;
+
+    // #12956 W03a (plan D7): the Wisp lane records a promotion in
+    // `wisp_operation_promotions` and never touches the ordinary key list, so
+    // its authority set is the promotion HISTORY of this operation for the
+    // org: how many promotions were ever recorded and how many of them are
+    // revoked. Every grant adds one to the first and every revoke (operator or
+    // merge) adds one to the second, and nothing else changes either: the
+    // table's guard trigger allows no update but a revoke, once and final, no
+    // move of `org_id`/`op_key`, and no delete but the tenant's own erasure.
+    // So the pair never returns to an earlier value, and any grant or revoke
+    // while the request waits fails the release `content_changed`, including
+    // a grant followed by its revoke, which leaves "no unrevoked row" exactly
+    // as before (a pin of the unrevoked id alone would match again there). No
+    // clock is involved: an order by `promoted_at` would depend on the
+    // database clock never stepping back.
+    //
+    // The promotion executor (`aiAgents/supervisedKeyGrant.ts`) recomputes
+    // this digest through `computeEffectDigestForRelease` again under the
+    // operation lock, immediately before its insert, and refuses
+    // `content_changed` on a difference: the release's own check below runs
+    // before that lock, and a revoke takes no operation lock.
+    //
+    // Counts only: whether a promotion is valid is decided by
+    // `wisp/promotions.ts` at its own points of use, never here. The ordinary
+    // lane (no `lane`, or any other value) is unchanged below.
+    if (args.lane === 'wisp') {
+      const [history] = await database
+        .select({
+          recorded: sql<number>`count(*)::int`,
+          revoked: sql<number>`count(${wispOperationPromotions.revokedAt})::int`,
+        })
+        .from(wispOperationPromotions)
+        .where(and(
+          eq(wispOperationPromotions.orgId, orgId),
+          eq(wispOperationPromotions.opKey, opKey),
+        ));
+      return material(JSON.stringify({
+        orgId,
+        kind,
+        opKey,
+        lane: 'wisp',
+        promotionsRecorded: Number(history?.recorded ?? 0),
+        promotionsRevoked: Number(history?.revoked ?? 0),
+      }));
+    }
 
     const [orgAgent] = await database
       .select({ id: aiAgents.id, actAssets: aiAgents.actAssets })

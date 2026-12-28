@@ -51,13 +51,23 @@ const WRITERS: Record<string, Classification> = {
   'services/actionIntents/revokeIntentsForSubject.ts': { kind: 'wakes' },
   'services/aiOperator/planApproval.ts': { kind: 'wakes' },
   'services/scriptProposals/intentLink.ts': { kind: 'wakes' },
-  'services/flows/versions.ts': { kind: 'wakes' },
+  'services/flows/disable.ts': { kind: 'wakes' },
+  // W07 (#4176): withdrawing an AI reply card publishes intent_cancelled.
+  'services/ticketReply/cancelOfferedReply.ts': { kind: 'wakes' },
   'services/aiAgentSdk.ts': { kind: 'wakes' },
   'services/flows/intentClaimStore.ts': { kind: 'delegated', publishedBy: 'services/flows/intentClaim.ts' },
   'services/actionIntents/policyDecide.ts': {
     kind: 'non_terminal',
     reason: 'policy decide only CASes pending_approval → approved; release terminalizes',
   },
+  // W03b (#12956): the unattended Wisp decision only CASes pending_approval →
+  // approved (its person:/sample: records change no status); the claim's
+  // withdrawal (approved → cancelled) publishes through the shared helper.
+  'services/wisp/unattendedDecision.ts': {
+    kind: 'non_terminal',
+    reason: 'the unattended decision only CASes pending_approval → approved; release terminalizes',
+  },
+  'services/wisp/unattendedDelivery.ts': { kind: 'wakes' },
   'services/aiOperator/dispatchClaim.ts': {
     kind: 'non_terminal',
     reason: 'the task-linked claim CASes approved → executing and its revert executing → approved',
@@ -121,7 +131,7 @@ describe('flow intent terminal writers', () => {
   it('discovery found the known writers (guards the regexes themselves)', () => {
     expect(discovered).toContain('jobs/intentExpiryReaper.ts');
     expect(discovered).toContain('services/approvals/decideApprovalRequest.ts');
-    expect(discovered).toContain('services/flows/versions.ts');
+    expect(discovered).toContain('services/flows/disable.ts');
     expect(discovered.length).toBeGreaterThanOrEqual(10);
   });
 

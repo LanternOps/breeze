@@ -89,7 +89,8 @@ function partnerAuth(user: Person, partnerId: string, orgId: string, partnerOrgA
 
 async function approve(approver: Person, orgId: string, partnerId: string, approvalRowId: string, scope: 'organization' | 'partner' = 'organization') {
   const token = await createAccessToken({
-    sub: approver.id, email: approver.email, roleId: approver.roleId, orgId: scope === 'organization' ? orgId : null, partnerId, scope, mfa: false, aep: 1, mep: 1, sid: randomUUID(),
+    // approving a high-risk intent needs the session MFA claim
+    sub: approver.id, email: approver.email, roleId: approver.roleId, orgId: scope === 'organization' ? orgId : null, partnerId, scope, mfa: true, aep: 1, mep: 1, sid: randomUUID(),
   });
   const app = new Hono();
   app.route('/approvals', approvalRoutes);
@@ -475,7 +476,7 @@ describe('manage_org_portal_settings:set_sensitive_access released by the worker
 
   runDb('filed by a partner admin, approved by a second user, released with the session gone: it lands', async () => {
     const f = await seedPartner(grants);
-    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), f.approver);
+    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), await addPartnerApprover(f.partner.id), { approverScope: 'partner' });
     expect(intent.status, JSON.stringify(intent.result)).toBe('completed');
     const [row] = await getTestDb().select().from(portalBranding).where(eq(portalBranding.orgId, f.org.id));
     expect(row?.enablePatchDetail).toBe(true);
@@ -484,7 +485,8 @@ describe('manage_org_portal_settings:set_sensitive_access released by the worker
   runDb('a flag changed after approval still refuses: the digest re-check is intact', async () => {
     const f = await seedPartner(grants);
     await getTestDb().insert(portalBranding).values({ orgId: f.org.id });
-    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), f.approver, {
+    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), await addPartnerApprover(f.partner.id), {
+      approverScope: 'partner',
       beforeRelease: async () => {
         await getTestDb().update(portalBranding).set({ enablePhysicalPlacement: true }).where(eq(portalBranding.orgId, f.org.id));
       },

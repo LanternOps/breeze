@@ -18,6 +18,7 @@ import {
   recallForGrant,
   rememberForGrant,
   rememberInstructionGroupForGrant,
+  replacesAnothersMemory,
   type RememberInput,
 } from '../../services/wisp/memoryBroker';
 import { standingInstructionSubjectKey } from '../../services/wisp/standingInstructions';
@@ -30,6 +31,7 @@ import {
 afterEach(cleanupMemoryBlocks);
 
 const ceiling = (f: MemoryFixture, over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: randomUUID(),
   revisionId: randomUUID(),
   partnerId: f.partnerA,
@@ -483,5 +485,32 @@ describe('rememberInstructionGroupForGrant (#10428, W05)', () => {
     expect(defs).toHaveLength(1);
     expect(defs[0]).toContain("(content ->> 'deviceId'::text)");
     expect(defs[0]).toContain("block_type = 'standing_instruction'::text");
+  });
+});
+
+describe('replacesAnothersMemory: may a stated customer fact go in without a card?', () => {
+  const KEY = { blockType: 'fact' as const, subjectKey: 'hours:friday-close' };
+
+  it("is true only for a colleague's live unconfirmed note under the same customer, type and key", async () => {
+    const f = await seedMemoryFixture();
+    const mine = ceiling(f);
+    const colleague = ceiling(f);
+    const orgA1 = { kind: 'org', orgId: f.orgA1 } as const;
+    const ask = (over: Partial<Parameters<typeof replacesAnothersMemory>[1]> = {}) =>
+      replacesAnothersMemory(mine, { orgId: f.orgA1, ...KEY, ...over });
+
+    expect(await ask()).toBe(false);
+    // Correcting your own note is fine.
+    await rememberForGrant(mine, remember({ owner: orgA1, ...KEY }));
+    expect(await ask()).toBe(false);
+    // The colleague's write supersedes mine, so it is the live one now.
+    const theirs = await rememberForGrant(colleague, remember({ owner: orgA1, ...KEY }));
+    expect(await ask()).toBe(true);
+    expect(await ask({ subjectKey: 'hours:monday' })).toBe(false);
+    expect(await ask({ blockType: 'decision' })).toBe(false);
+    // Confirmed: an agent write leaves it in place, so there is nothing to lose.
+    await withDbAccessContext(SYSTEM_CTX, () =>
+      db.update(aiMemoryBlocks).set({ status: 'confirmed' }).where(eq(aiMemoryBlocks.id, theirs.id)));
+    expect(await ask()).toBe(false);
   });
 });

@@ -14,10 +14,9 @@
  * strings below rather than left as raw RE2 error text.
  *
  * This module is server-only (apps/api). `re2-wasm` is not a dependency of
- * `packages/shared`, deliberately — that package's DLP validators
- * (`validateRegexSafety`/`validateDlpPattern`) are also called from the
- * browser-side policy editor for instant feedback (see that module's
- * header), and must stay WASM-free.
+ * `packages/shared`, deliberately — that package (including its DLP
+ * validators `validateRegexSafety`/`validateDlpPattern`) is also bundled
+ * for the browser (see that module's header), and must stay WASM-free.
  */
 
 import { RE2, type RE2ExecArray } from 're2-wasm';

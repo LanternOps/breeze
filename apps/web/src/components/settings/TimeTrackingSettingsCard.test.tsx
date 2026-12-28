@@ -11,6 +11,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
 import TimeTrackingSettingsCard from './TimeTrackingSettingsCard';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 // GET /orgs/partners/me returns the partner row itself, not a { data } envelope.
 const partnerRes = (settings: unknown) =>
@@ -290,5 +291,22 @@ describe('TimeTrackingSettingsCard', () => {
       expect((screen.getByTestId('approval-enabled') as HTMLInputElement).disabled).toBe(true);
       expect((screen.getByTestId('approval-ttl') as HTMLInputElement).disabled).toBe(true);
     });
+  });
+});
+
+describe('TimeTrackingSettingsCard: leaving the page', () => {
+  it('asks while a value is changed, not once it is put back or saved', async () => {
+    mockPartner({ timeTracking: { sessionSuggestions: { enabled: true, minSessionSeconds: 300, mergeGapMinutes: 5 } } });
+    render(<PageWithGuard><TimeTrackingSettingsCard /></PageWithGuard>);
+    const min = await screen.findByTestId('time-suggestions-min-session');
+    await waitFor(() => expect(min).toHaveValue(300));
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(min, { target: { value: '400' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(min, { target: { value: '300' } });
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(min, { target: { value: '400' } });
+    fireEvent.click(screen.getByTestId('time-suggestions-save'));
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
   });
 });

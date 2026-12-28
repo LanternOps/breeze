@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { DeviceOption } from '@breeze/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
+import '@/lib/i18n';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 
 function option(id: string, hostname = id): DeviceOption {
@@ -192,5 +193,28 @@ describe('DeviceOptionPicker', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: /workstation a/i }));
     expect(onChange).toHaveBeenCalledWith(['device-a']);
+  });
+
+  // The OS and status read as the Devices list reads them (#14388).
+  it.each([
+    ['macos', 'online', 'macOS', 'Online'],
+    ['windows', 'offline', 'Windows', 'Offline'],
+    ['linux', 'maintenance', 'Linux', 'Maintenance'],
+  ])('shows osType %s and status %s as "%s" and "%s"', (osType, status, osLabel, statusLabel) => {
+    render(
+      <DeviceOptionPicker
+        result={result({ state: 'ready', canSubmit: true, options: [{ ...option('device-a', 'mac-01'), osType, status }] })}
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        search=""
+        onSearchChange={vi.fn()}
+      />,
+    );
+
+    const row = screen.getByRole('checkbox', { name: /mac-01/i }).closest('label')!;
+    expect(row).toHaveTextContent(osLabel);
+    expect(row).toHaveTextContent(statusLabel);
+    expect(row).not.toHaveTextContent(new RegExp(`\\b${osType}\\b`));
+    expect(row).not.toHaveTextContent(new RegExp(`\\b${status}\\b`));
   });
 });

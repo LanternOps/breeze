@@ -60,7 +60,7 @@ describe('resolveConfirmedContact', () => {
       // The org comes from the CALLER (already reachability-checked by the
       // route), never re-derived from the address — that is what keeps the link
       // inside one tenant.
-      { orgId: ORG_ID, email: 'New.Person@acme.com', name: 'New Person', actor, roles: [], unionRoles: [] },
+      { orgId: ORG_ID, email: 'New.Person@acme.com', name: 'New Person', actor, createdVia: 'staff', roles: [], unionRoles: [] },
     );
   });
 

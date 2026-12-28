@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 By default a single Breeze API container does everything: it serves the
 dashboard and API, holds the WebSocket connections your agents connect to, and
@@ -21,7 +22,8 @@ rollup can no longer make the dashboard feel slow.
 
 <Aside>
   This is entirely opt-in. If you do nothing, your deployment keeps running
-  exactly as before, with one container doing all the work.
+  exactly as before, with one container doing all the work. The signs that it is
+  time to split are in [Scaling](/deploy/scaling/#from-one-container-to-api-and-worker).
 </Aside>
 
 ## What moves and what stays
@@ -49,7 +51,7 @@ Two settings decide who runs what:
 | Setting | Values | Meaning |
 |---|---|---|
 | `BREEZE_API_ROLE` | `all` (default), `api` | `all` keeps today's single-container behaviour. `api` tells the API container to stop running background jobs because a worker container is running them. |
-| `BREEZE_ROLE` | `all`, `api`, `worker` | The role the process actually runs as. You normally leave this alone — the compose file derives it from `BREEZE_API_ROLE`, and the worker container sets it to `worker` for you. |
+| `BREEZE_ROLE` | `all`, `api`, `worker` | The role the process actually runs as. You normally leave this alone — the compose file derives it from `BREEZE_API_ROLE`, and the worker container sets it to `worker` for you. Any other value stops the process at start, so a mistyped `BREEZE_API_ROLE` fails loudly instead of running as `all`. |
 
 ## Before you start
 
@@ -151,6 +153,12 @@ container running your heaviest jobs is invisible.
 
 - Authentication is the same `METRICS_SCRAPE_TOKEN` bearer token the API uses,
   so the worker already has it.
+- From v0.130.0, the production Caddyfile (`docker/Caddyfile.prod`) also
+  exposes the worker's metrics at `https://<your-domain>/metrics/worker`,
+  behind the same token, so a Prometheus outside the Docker network can scrape
+  it. Without a running worker, that path returns `502`. If you take the new
+  Caddyfile and use `METRICS_SCRAPE_IP_ALLOWLIST` on the worker, the connecting
+  address is now Caddy's, so add Caddy's address to the allowlist.
 - If you use `METRICS_SCRAPE_IP_ALLOWLIST`, note that the worker matches the
   address that actually connects to it and ignores forwarding headers. Put a
   proxy's own address on the allowlist, not the scraper's.
@@ -174,6 +182,12 @@ line across.
 
 ## Container name and scaling
 
+<BetaNote feature="ha_scale_out" detail="Running more than one worker replica is Beta." />
+
+<Aside type="note" title="More than one API container">
+  This page is about one `api` container and a worker. Do not start more `api` containers with `--scale`: a remote desktop, terminal or tunnel session works only when the device and the technician reach the same API container, and the shipped `docker-compose.yml` and proxy do not arrange that. To run two to four API containers on one host (Beta, from v0.134.0), use the second Compose file described in [Scaling](/deploy/scaling/#several-api-containers).
+</Aside>
+
 From v0.128.0 the shipped Compose files no longer give the worker the fixed
 container name `breeze-worker`. Compose names it after your project (for
 example `breeze-worker-1`), so address it by service name:
@@ -193,6 +207,7 @@ reports the version you just deployed.
 
 ## Related
 
+- [Scaling](/deploy/scaling/): when to use this shape, and what comes after it
 - [Production Deployment](/deploy/production/)
 - [Environment Variables](/deploy/environment/)
 - [Monitoring Stack](/monitoring/stack/)

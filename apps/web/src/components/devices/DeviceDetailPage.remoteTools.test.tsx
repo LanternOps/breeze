@@ -32,13 +32,16 @@ vi.mock('./MoveDeviceOrgDialog', () => ({ default: () => null }));
 
 // Surface exactly the props under test.
 vi.mock('./DeviceDetails', () => ({
-  default: ({ device }: { device: { remoteAccessProviders?: unknown; remoteAccessDefaultProviderId?: unknown } }) => (
-    <div data-testid="remote-tools">
-      {JSON.stringify({
-        providers: device.remoteAccessProviders,
-        defaultId: device.remoteAccessDefaultProviderId,
-      })}
-    </div>
+  default: ({ device }: { device: { remoteAccessProviders?: unknown; remoteAccessDefaultProviderId?: unknown; noDefaultRemoteTool?: unknown } }) => (
+    <>
+      <div data-testid="remote-tools">
+        {JSON.stringify({
+          providers: device.remoteAccessProviders,
+          defaultId: device.remoteAccessDefaultProviderId,
+        })}
+      </div>
+      <div data-testid="no-default-tool">{String(device.noDefaultRemoteTool)}</div>
+    </>
   ),
 }));
 
@@ -92,5 +95,43 @@ describe('DeviceDetailPage — remote tool menu fields (#10922)', () => {
     serveDevice({});
 
     expect(await renderedTools()).toEqual({ providers: [], defaultId: null });
+  });
+});
+
+/**
+ * On Linux the main click opens the browser only when this is true (#12361).
+ * Wrongly true passes over the tool, wrongly false never opens the browser.
+ */
+describe('DeviceDetailPage — whether no default tool is set up', () => {
+  const none = { hasRemoteAccessLauncher: false, remoteAccessLaunchSkipReason: 'no_provider_configured' };
+  const rustdesk = { hasRemoteAccessLauncher: true, remoteAccessLaunchSkipReason: null };
+
+  it.each([
+    ['no default tool', none, 'true'],
+    ['a default tool', { ...rustdesk, remoteAccessDefaultProviderId: 'rustdesk' }, 'false'],
+    ['a default tool that cannot be started', { ...none, remoteAccessLaunchSkipReason: 'missing_device_identifier' }, 'false'],
+    // The API names neither the tools nor the default to this person.
+    ['a default tool that is not in the list for this person', { ...rustdesk, remoteAccessProviders: [], remoteAccessDefaultProviderId: null }, 'false'],
+    ['an answer without the fields', {}, 'false'],
+  ])('%s', async (_, answer, expected) => {
+    serveDevice(answer);
+    await renderedTools();
+    expect(screen.getByTestId('no-default-tool')).toHaveTextContent(expected);
+  });
+
+  it('says nothing before the answer is read', async () => {
+    let read!: () => void;
+    const reading = new Promise<void>((resolve) => { read = resolve; });
+    serveDevice(none);
+    const serve = vi.mocked(fetchWithAuth).getMockImplementation()!;
+    vi.mocked(fetchWithAuth).mockImplementation(async (...args) => {
+      if (args[0] === `/devices/${DEVICE_ID}`) await reading;
+      return serve(...args);
+    });
+    render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(`/devices/${DEVICE_ID}`));
+    expect(screen.queryByTestId('no-default-tool')).not.toBeInTheDocument();
+    read();
+    expect(await screen.findByTestId('no-default-tool')).toHaveTextContent('true');
   });
 });

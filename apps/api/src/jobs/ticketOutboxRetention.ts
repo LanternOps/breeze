@@ -38,6 +38,8 @@ import { jobSchedule } from './scheduleRegistry';
 import { ticketOutbox } from '../db/schema/ticketOutbox';
 import { MAX_PUBLISH_ATTEMPTS } from './ticketOutboxPublisher';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -98,9 +100,9 @@ export interface PruneTicketOutboxResult {
  */
 export async function pruneTicketOutbox(data: RetentionJobData = {}): Promise<PruneTicketOutboxResult> {
   const startTime = Date.now();
-  const retentionDays = resolveRetentionDays(data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
-  const batchSize = Math.max(1, data.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, data.maxBatches ?? MAX_BATCHES);
+  const retentionDays = jobRetentionDays(data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
+  const batchSize = jobBatchBound(data.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(data.maxBatches, MAX_BATCHES);
   // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
 

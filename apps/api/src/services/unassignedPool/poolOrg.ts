@@ -18,7 +18,9 @@ export const HOLDING_ORG_NAME = 'Unassigned devices';
  * organizations_partner_unassigned_pool_uniq) and the site are created exactly
  * once.
  *
- * No production caller yet; deploy-key minting will be the first.
+ * Callers: deploy-key mint and rotate (services/deployKeys/manage.ts), before
+ * their own transaction. Enrollment never creates it: it uses
+ * findUnassignedPoolOrg below.
  */
 export async function getOrCreateUnassignedPoolOrg(
   partnerId: string,
@@ -78,5 +80,29 @@ export async function getOrCreateUnassignedPoolOrg(
     if (!site) throw new Error('unassigned pool site provisioning failed');
 
     return { orgId: org.id, siteId: site.id };
+  }));
+}
+
+/**
+ * Read-only lookup of the partner's holding org and its site, in a fresh
+ * system context; null when either is missing. Never creates anything.
+ *
+ * Caller: deploy-key enrollment (routes/agents/enrollmentDeployKey.ts). A
+ * deploy key never creates an org or a site; mint (and rotate) provision the
+ * holding org before the key exists, so a missing one means it was removed
+ * since, and the enrollment is refused.
+ */
+export async function findUnassignedPoolOrg(
+  partnerId: string,
+): Promise<{ orgId: string; siteId: string } | null> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const [row] = await db
+      .select({ orgId: organizations.id, siteId: sites.id })
+      .from(organizations)
+      .innerJoin(sites, eq(sites.orgId, organizations.id))
+      .where(and(eq(organizations.partnerId, partnerId), eq(organizations.type, UNASSIGNED_POOL_ORG_TYPE)))
+      .orderBy(sites.createdAt, sites.id)
+      .limit(1);
+    return row ?? null;
   }));
 }

@@ -77,6 +77,12 @@ test('floor file: every entry classifies integration=true on a PR', () => {
     assert.equal(out.code, 'true', path);
   }
 });
+for (const script of ['prepare-integration.sh', 'run-integration-pair.py']) {
+  test(`a PR changing only ${script} schedules integration-test`, () => {
+    const { code, app, integration } = classifyPr([`.github/scripts/${script}`]);
+    assert.deepEqual([code, app, integration], ['true', 'true', 'true']);
+  });
+}
 test('floor: applied independently of the exclusion rules', () => withPolicies((dir) => {
   writeFileSync(join(dir, 'integration-floor-paths.txt'), 'apps/web/src/floor-probe.ts\n');
   assert.equal(classifyPr(['apps/web/src/floor-probe.ts'], dir).integration, 'true');
@@ -158,6 +164,8 @@ test('reader map: every row names an existing test and matches tracked docs-clas
     assert.ok(matches.length, `dead map row: ${row.test} ${row.pattern}`);
     for (const path of matches) {
       const out = cachedClassify(path);
+      // The Go pin check reads code paths too (#12687); its rows are asserted by the pin-check test below.
+      if (row.test === 'scripts/security/check-security-guards.test.mjs' && !row.pattern.startsWith('apps/docs/')) continue;
       assert.equal(out.docs, 'true', path);
       if (path !== 'apps/docs/package.json') assert.equal(out.code, 'false', path);
     }
@@ -219,7 +227,7 @@ test('classifier: mapped docs name their sorted readers; unmapped docs and code 
   assert.equal(out.code, 'false');
   assert.equal(out.docs, 'true');
   assert.equal(out.path_readers, 'true');
-  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts');
+  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
   for (const file of ['docs/guide.md', 'apps/api/src/index.ts']) {
     const other = classify([file]);
     assert.equal(other.path_readers, 'false');
@@ -351,6 +359,16 @@ test('the seven agent jobs are gated on agent_code; recovery-media-e2e is unchan
   }
   assert.match(job('recovery-media-e2e'), /^    if: needs\.changes\.outputs\.code == 'true' && needs\.changes\.outputs\.agent == 'true'$/mu);
 });
+test('Windows agent tests and lint can run in parallel and both feed CI Success', () => {
+  const needs = (name) => job(name).match(/^    needs: \[([^\]]+)\]$/mu)?.[1].split(/,\s*/u);
+  const dependencies = needs('ci-success');
+  for (const name of ['lint', 'test-agent-windows']) {
+    assert.deepEqual(needs(name), ['changes'], name);
+    assert.ok(dependencies?.includes(name), `CI Success must wait for ${name}`);
+  }
+  assert.match(summary, /^          LINT_RESULT: \$\{\{ needs\.lint\.result \}\}$/mu);
+  assert.match(summary, /^          TEST_AGENT_WINDOWS_RESULT: \$\{\{ needs\.test-agent-windows\.result \}\}$/mu);
+});
 test('ci-success asserts each agent job with the three-branch pattern and the waiver is gone', () => {
   for (const rv of Object.keys(agentResults('success'))) assert.match(summaryScript, triState('AGENT_CODE_CHANGED', rv));
   assert.doesNotMatch(summary, /6943|waived/u);
@@ -366,7 +384,9 @@ const appPassing = () => ({
 for (const IS_PR of ['true', 'false']) {
   for (const [label, flag, results, passes] of [
     ['agent green', 'true', agentResults('success'), true],
+    ['agent green with lint failure', 'true', { ...agentResults('success'), LINT_RESULT: 'failure' }, false],
     ['agent Windows failure', 'true', { ...agentResults('success'), TEST_AGENT_WINDOWS_RESULT: 'failure' }, false],
+    ['agent Windows skipped without reuse', 'true', { ...agentResults('success'), TEST_AGENT_WINDOWS_RESULT: 'skipped', THIN_SKIP: '' }, false],
     ['non-agent skipped', 'false', agentResults('skipped'), true],
     ['non-agent build ran', 'false', { ...agentResults('skipped'), BUILD_AGENT_RESULT: 'success' }, false],
     ['non-agent Windows failed', 'false', { ...agentResults('skipped'), TEST_AGENT_WINDOWS_RESULT: 'failure' }, false],
@@ -393,4 +413,26 @@ test('scanner: Go reads outside agent/ are covered', () => {
     }
   }
   assert.ok(targets.size >= 4, 'Go reference scan must not be vacuous');
+});
+
+// #12687: the Go toolchain pin guard reads code paths (go.mod, Dockerfiles,
+// workflows), not only docs. A bump to any of them must run the guards test,
+// or the pin check only fires on the next scheduled run on main.
+test('reader map: every path the Go pin check reads maps to the guards test and sets path_readers', () => {
+  const guards = 'scripts/security/check-security-guards.test.mjs';
+  const src = readFileSync(join(REPO_ROOT, guards), 'utf8');
+  const block = src.match(/const PIN_FILES = \[([\s\S]*?)\n\];/u);
+  assert.ok(block, 'PIN_FILES block not found in the guards test');
+  const body = block[1].split('\n').filter((l) => !/^\s*\/\//u.test(l)).join('\n');
+  const reads = [...body.matchAll(/'([^']+)'|PIN_SCRIPT/gu)].map((m) => m[1] ?? 'scripts/security/check-go-version-pins.sh');
+  assert.ok(reads.length >= 8, 'vacuous PIN_FILES parse');
+  // A directory entry (.github/workflows) is read through its descendants.
+  const targets = reads.flatMap((p) => (p === '.github/workflows' ? ['.github/workflows/ci.yml', '.github/workflows/security.yml'] : [p]));
+  const rows = readerMap().filter((r) => r.test === guards);
+  for (const path of targets) {
+    assert.ok(rows.some((r) => bashMatches(r.pattern, [path]).length), `guards test reads ${path} but the reader map does not cover it`);
+    const out = classify([path]);
+    assert.equal(out.path_readers, 'true', path);
+    assert.match(out.reader_tests, /scripts\/security\/check-security-guards\.test\.mjs/u, path);
+  }
 });

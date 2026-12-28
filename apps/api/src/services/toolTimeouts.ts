@@ -63,6 +63,9 @@ const TOOL_TIMEOUT_OVERRIDES: Record<string, number> = {
   workspace_collect: 180_000,
 };
 
+/** The longest any single tool call may run before its caller gives up. */
+export const MAX_TOOL_TIMEOUT_MS = Math.max(TOOL_EXECUTION_TIMEOUT_MS, ...Object.values(TOOL_TIMEOUT_OVERRIDES));
+
 export function getToolTimeout(toolName: string): number {
   return TOOL_TIMEOUT_OVERRIDES[toolName] ?? TOOL_EXECUTION_TIMEOUT_MS;
 }

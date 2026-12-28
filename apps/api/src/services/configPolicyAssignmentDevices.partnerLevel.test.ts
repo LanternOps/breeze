@@ -73,3 +73,20 @@ describe('buildPartnerLevelCondition — holding org', () => {
     expect(params[2]).toBe('unassigned_pool');
   });
 });
+
+describe('buildPartnerLevelCondition — the policy\'s own partner', () => {
+  const PARTNER_B = '22222222-2222-4222-8222-222222222222';
+
+  it('also requires the policy\'s partner for a partner-owned policy, so another partner\'s id reaches nothing', () => {
+    const query = dialect.sqlToQuery(buildPartnerLevelCondition(PARTNER_B, null, PARTNER_A));
+    const partnerPredicates = query.sql.match(/"organizations"\."partner_id" = \$\d+/g) ?? [];
+    expect(partnerPredicates).toHaveLength(2);
+    expect(query.params).toContain(PARTNER_A);
+    expect(query.params).toContain(PARTNER_B);
+  });
+
+  it('keeps one partner predicate when the policy has no partner owner', () => {
+    const query = dialect.sqlToQuery(buildPartnerLevelCondition(PARTNER_A, null, null));
+    expect(query.sql.match(/"organizations"\."partner_id" = \$\d+/g) ?? []).toHaveLength(1);
+  });
+});

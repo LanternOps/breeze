@@ -1,7 +1,13 @@
 import { DEFAULT_PROMPT_LOCALE, negotiatePromptLocale } from '@prompt-catalog/negotiate';
 
 import en from '../locales/en.json';
+import deDE from '../locales/de-DE.json';
+import es419 from '../locales/es-419.json';
+import frFR from '../locales/fr-FR.json';
+import frCA from '../locales/fr-CA.json';
+import itIT from '../locales/it-IT.json';
 import ptBR from '../locales/pt-BR.json';
+import trTR from '../locales/tr-TR.json';
 
 /*
  * Helper UI localization (BRZ-7567, Phase 2, Wave 3).
@@ -19,10 +25,19 @@ export type MessageKey = keyof typeof en;
 
 type Catalog = Readonly<Partial<Record<MessageKey, string>>>;
 
-/** Locales with a Helper catalog. Add a locale by adding its file here. */
+/**
+ * One catalog per shared locale (`PROMPT_LOCALES`); a test pins the key set.
+ * Rust embeds the same files (`src-tauri/src/ui_context.rs`) for native titles.
+ */
 const CATALOGS: Readonly<Record<string, Catalog>> = {
   en,
+  'de-DE': deDE,
+  'es-419': es419,
+  'fr-FR': frFR,
+  'fr-CA': frCA,
+  'it-IT': itIT,
   'pt-BR': ptBR,
+  'tr-TR': trTR,
 };
 
 export const CATALOG_LOCALES: readonly string[] = Object.keys(CATALOGS);

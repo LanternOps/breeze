@@ -113,7 +113,7 @@
       "noReasonGiven": "No reason given",
       "review": "Review",
       "pagination": {
-        "showing": "Showing {{from}}–{{to}}",
+        "showing": "Showing {{from}}–{{to}} of {{total}}",
         "previous": "Previous",
         "next": "Next"
       }
@@ -198,6 +198,12 @@
       "loading": "Loading quarantined devices...",
       "refresh": "Refresh",
       "retry": "Try again",
+      "success": {
+        "approve": "Approved {{hostname}}.",
+        "approveNoName": "Device approved.",
+        "deny": "Denied {{hostname}}.",
+        "denyNoName": "Device denied."
+      },
       "errors": {
         "fetch": "Failed to fetch quarantined devices",
         "generic": "An error occurred",
@@ -210,6 +216,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "Agent ID",
         "os": "OS",
         "quarantinedAt": "Quarantined At",
         "reason": "Reason",
@@ -227,7 +234,6 @@
         "descriptionPrefix": "Are you sure you want to deny",
         "descriptionSuffix": "This will permanently decommission the device and revoke its certificate. The agent will stop reporting and the device will no longer be managed.",
         "cancel": "Cancel",
-        "denying": "Denying...",
         "confirm": "Deny & Decommission"
       }
     },
@@ -247,7 +253,6 @@
       "confirmDelete": "Delete \"{{name}}\" from the catalog?",
       "errors": {
         "load": "Failed to load catalog",
-        "generic": "An error occurred",
         "queueTestStatus": "Failed to queue test ({{status}})",
         "queueTest": "Failed to queue test",
         "deleteEntry": "Failed to delete entry",
@@ -411,12 +416,12 @@
       },
       "errors": {
         "load": "Failed to load catalog",
-        "generic": "An error occurred",
         "createEntry": "Failed to create provider",
         "createRevision": "Failed to create revision",
         "activate": "Failed to activate revision",
         "setStatus": "Failed to update status",
-        "verify": "Verification request failed"
+        "verify": "Verification request failed",
+        "loadModels": "The models that can be mapped could not be loaded"
       },
       "notice": {
         "entryCreated": "Provider \"{{name}}\" created.",
@@ -500,7 +505,8 @@
         "submit": "Create revision",
         "cancel": "Cancel",
         "errors": {
-          "noModelsMapped": "Map at least one model before creating a revision."
+          "noModelsMapped": "Map at least one model before creating a revision.",
+          "priceMissing": "Enter every price as a whole number of cents. Type 0 only if the model costs nothing."
         }
       },
       "verifyForm": {
@@ -888,10 +894,111 @@
         "empty": "No prompt variants are registered.",
         "error": "Couldn't load the prompt variant report."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "More partners could not be loaded"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "Suspended {{domain}}",
+      "unsuspended": "Unsuspended {{domain}}",
+      "forceReleased": "Force released {{domain}}",
+      "suspendConfirm": {
+        "title": "Suspend {{domain}}?",
+        "message": "Mail that {{partner}} sends from {{domain}} is held from now on and does not go out. It can go out again after you unsuspend the domain.",
+        "confirm": "Suspend"
+      },
+      "releaseConfirm": {
+        "title": "Force release {{domain}}?",
+        "message": "This drops Breeze's claim on {{domain}} and removes the row for {{partner}}. It cannot be undone.",
+        "confirm": "Force release"
+      }
     }
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correction of an earlier entry",
+      "script.execute_group_target": "Requested a script run on device groups",
+      "automation.run.cancel": "Cancelled an automation run",
+      "alert.suppress": "Suppressed an alert",
+      "deployment.create": "Created a deployment",
+      "deployment.start": "Started a deployment",
+      "deployment.cancel": "Cancelled a deployment",
+      "software.deployment.create": "Created a software deployment",
+      "software.deployment.cancel": "Cancelled a software deployment",
+      "software.uninstall.queue": "Queued a software uninstall",
+      "patch.approve": "Approved a patch",
+      "patch.decline": "Declined a patch",
+      "patch.defer": "Deferred a patch",
+      "patch.bulk_approve": "Approved several patches",
+      "discovery.scan.queue": "Queued a discovery scan",
+      "admin.device.approve": "Approved a device",
+      "admin.device.deny": "Denied a device",
+      "monitor.check.queue": "Queued a monitor check",
+      "agent.heartbeat.state_change": "Device state changed",
+      "agent.mtls.renewed": "Agent certificate renewed",
+      "agent.mtls.quarantined": "Quarantined device: certificate",
+      "agent.recovery_keys.submit": "Escrowed recovery keys",
+      "agent.command.install_patches": "Queued command: Install patches",
+      "agent.command.rollback_patches": "Queued command: Roll back patches",
+      "agent.command.script": "Queued command: Run script",
+      "agent.command.script_cancel": "Queued command: Cancel script",
+      "agent.command.software_uninstall": "Queued command: Uninstall software",
+      "agent.command.software_update": "Queued command: Update software",
+      "device.command.queue": "Queued a command",
+      "device.command.cancel": "Cancelled a command",
+      "device.agent_recovery.request": "Requested an agent restart through the watchdog",
+      "device.agent_token.rotate": "Rotated the agent token",
+      "device.move_org.source": "Moved device to another organization",
+      "device.move_org.target": "Received device from another organization",
+      "device.move_org.failed": "Move to another organization failed",
+      "device.site_move": "Moved device to another site",
+      "device.site_assignment_confirmed": "Confirmed the site assignment",
+      "device.site_assignment_unconfirmed": "Cleared the site assignment confirmation",
+      "device.decommission": "Removed device",
+      "device.permanent_delete": "Permanently deleted device",
+      "device.restore": "Restored device",
+      "device.reinstall_suspected": "Possible reinstall detected",
+      "device.reinstall.requested": "Requested reattaching a reinstalled machine",
+      "device.reinstall.staged": "Reattach staged by the new install",
+      "device.reinstall.cancelled": "Reattach cancelled",
+      "device.reinstall.expired": "Reattach request expired",
+      "device.reinstall.reattached": "Reattached a reinstalled machine",
+      "device.tpm_baseline.mismatch_accepted": "Accepted a new TPM key as the baseline",
+      "device.tpm_baseline.mismatch_dismissed": "Dismissed a held TPM key change",
+      "device.patch.install.queue": "Queued a patch installation",
+      "device.patch.rollback.queue": "Queued a patch rollback",
+      "device.software.uninstall.queue": "Queued a software uninstall",
+      "device.software.update.queue": "Queued a software update",
+      "device.filesystem.scan": "Started a filesystem scan",
+      "device.filesystem.cleanup.preview": "Previewed a disk cleanup",
+      "device.filesystem.cleanup.execute": "Ran a disk cleanup",
+      "device.maintenance.enable": "Turned on maintenance mode",
+      "device.maintenance.extend": "Extended maintenance mode",
+      "device.maintenance.disable": "Turned off maintenance mode",
+      "device.reliability.baseline_set": "Set the reliability baseline",
+      "device.reliability.baseline_cleared": "Cleared the reliability baseline",
+      "device.reboot.user_postponed": "Restart postponed at the device",
+      "device.reboot.user_restart_now": "Restart now chosen at the device",
+      "device.reboot.expired": "Scheduled restart expired, not performed",
+      "device.reboot.expired_audit_log_disabled": "Scheduled restart expired, not performed: audit log disabled",
+      "device.reboot.bitlocker_suspended": "BitLocker suspended for a restart",
+      "device.reboot.bitlocker_not_needed": "BitLocker suspension not needed for a restart",
+      "device.reboot.bitlocker_suspend_failed": "Restart stopped: BitLocker could not be suspended",
+      "device.reboot.bitlocker_resumed": "BitLocker protection back on",
+      "device.reboot.bitlocker_released": "BitLocker left as found",
+      "device.reboot.bitlocker_resume_failed": "BitLocker could not be switched back on",
+      "device.reboot.bitlocker_other": "BitLocker restart report",
+      "device.reboot.bitlocker_agent_too_old": "Restart not sent: the agent is too old for BitLocker suspension",
+      "device.reboot.bitlocker_policy_unavailable": "BitLocker policy could not be read; restarted as usual",
+      "script.execution.cancel": "Cancelled a script run",
+      "script.execution.cancel.unconfirmed": "Script stop could not be confirmed",
+      "config_policy.assign": "Assigned configuration policy",
+      "config_policy.unassign": "Unassigned configuration policy",
+      "config_policy.assignment_update": "Changed configuration policy assignment",
+      "backup.job.run": "Started a backup",
+      "backup.job.cancel": "Cancelled a backup",
+      "maintenance_occurrence.start": "Maintenance window started",
+      "maintenance_occurrence.end": "Maintenance window ended",
       "agent.sessions.submit": "Reported sessions",
       "agent.security_status.submit": "Reported security status",
       "agent.management_posture.submit": "Reported management posture",
@@ -969,10 +1076,14 @@
       "automation.create": "Created automation",
       "automation.update": "Updated automation",
       "automation.delete": "Deleted automation",
+      "ticket.assist_conversation.view": "Opened the assistant conversation",
       "unifi.controller.register": "Registered UniFi controller",
       "unifi.controller.remove": "Removed UniFi controller",
       "unifi.site.map": "Mapped UniFi site",
-      "unifi.site.unmap": "Unmapped UniFi site"
+      "unifi.site.unmap": "Unmapped UniFi site",
+      "unifi.key.add": "Added UniFi API key",
+      "unifi.key.update": "Updated UniFi API key",
+      "unifi.key.remove": "Removed UniFi API key"
     },
     "resourceTypes": {
       "abuse_signal": "Abuse signal",
@@ -988,6 +1099,7 @@
       "ai_agent": "AI agent",
       "ai_agent_impact": "AI agent impact",
       "ai_agent_impact_weights": "AI agent impact weights",
+      "ai_agent_run": "AI agent run",
       "ai_agent_schedule": "AI agent schedule",
       "ai_alert_verdict": "AI alert verdict",
       "ai_budget": "AI budget",
@@ -1011,6 +1123,7 @@
       "analytics_query": "Analytics query",
       "analytics_widget": "Analytics widget",
       "api_key": "API key",
+      "api_process": "API process",
       "approval_request": "Approval request",
       "asset_checkout": "Asset checkout",
       "audit_baseline": "Audit baseline",
@@ -1026,6 +1139,7 @@
       "backup_provider_connection": "Backup provider connection",
       "backup_provider_customer": "Backup provider customer",
       "backup_provider_device": "Backup provider device",
+      "backup_seed_series": "Backup seed series",
       "backup_sla_config": "Backup SLA",
       "backup_snapshot": "Backup snapshot",
       "backup_storage_credential": "Backup storage credential",
@@ -1138,15 +1252,20 @@
       "pam_rule": "PAM rule",
       "pam_signer_group": "PAM signer group",
       "partner": "Partner",
+      "partner_deploy_key": "Partner deploy key",
       "partner_entitlement": "Partner entitlement",
       "partner_export": "Partner export",
+      "partner_feature_preview": "Partner preview feature",
       "partner_login_branding": "Partner sign-in branding",
       "partner_sender_identity": "Partner sender identity",
       "partner_sending_domain": "Partner sending domain",
       "partner_service_principal": "Partner service principal",
       "partner_service_principal_key": "Partner service principal secret",
       "patch": "Patch",
+      "patch_job": "Patch job",
       "patch_compliance_report": "Patch compliance report",
+      "patch_version_hold": "Patch version hold",
+      "patch_advisory": "Patch advisory",
       "pax8_company_mapping": "Pax8 company mapping",
       "pax8_integration": "Pax8 integration",
       "pax8_order": "Pax8 order",
@@ -1200,12 +1319,15 @@
       "software_catalog": "Software catalog",
       "software_catalog_item": "Software catalog item",
       "software_deployment": "Software deployment",
+      "software_deployment_request": "Software deployment request",
       "software_install_method": "Software install method",
       "software_policy": "Software policy",
+      "software_removal_run": "Software removal",
       "software_version": "Software version",
       "sso_provider": "SSO provider",
       "sso_verified_domain": "SSO verified domain",
       "system": "System",
+      "td_synnex_sftp_integration": "TD SYNNEX SFTP integration",
       "tenant_variable": "Tenant variable",
       "ticket": "Ticket",
       "ticket_approval_request": "Ticket approval request",
@@ -1244,6 +1366,7 @@
       "tunnel_allowlist": "Tunnel allowlist",
       "tunnel_session": "Tunnel session",
       "unifi_collector": "UniFi controller",
+      "unifi_integration_key": "UniFi API key",
       "unifi_site_mapping": "UniFi site mapping",
       "update_ring": "Update ring",
       "user": "User",
@@ -1252,6 +1375,7 @@
       "webhook": "Webhook",
       "wisp_concern": "Wisp concern",
       "wisp_grant": "Wisp grant",
+      "wisp_operation_promotion": "Wisp promotion",
       "wisp_thread": "Wisp thread",
       "wisp_thread_attachment": "Wisp thread attachment",
       "wisp_watch": "Wisp watch",
@@ -1312,7 +1436,8 @@
         "today": "Today",
         "last7Days": "Last 7 days",
         "last30Days": "Last 30 days",
-        "custom": "Custom"
+        "custom": "Custom",
+        "any": "Any time"
       },
       "actions": {
         "login": "login",
@@ -1329,7 +1454,9 @@
         "identity": "identity",
         "automation": "automation",
         "asset": "asset"
-      }
+      },
+      "userNotPicked": "Pick the user from the list. The filter is not applied.",
+      "result": "Result"
     },
     "auditLogDetail": {
       "title": "Audit Log Detail",
@@ -1349,13 +1476,24 @@
         "details": "Details:",
         "ip": "IP:",
         "userAgent": "User Agent:",
-        "session": "Session:"
+        "session": "Session:",
+        "result": "Result:"
       }
+    },
+    "correction": {
+      "notSaved": "Request not saved",
+      "unknown": "Request outcome unknown",
+      "notSavedSentence": "The request that recorded this did not save its database changes.",
+      "partNotSavedSentence": "The part of the request that recorded this did not save its database changes.",
+      "unknownSentence": "It is not known whether the request that recorded this saved its database changes.",
+      "correctsAction": "Corrects the entry: {{action}}",
+      "showCorrecting": "Show the correcting entry",
+      "showCorrected": "Show the corrected entry",
+      "loadFailed": "The other entry could not be loaded."
     },
     "auditLogViewer": {
       "title": "Audit Trail",
       "description": "Track user actions, sensitive operations, and system changes.",
-      "retry": "Try again",
       "filters": "Filters",
       "clear": "Clear",
       "exportLogs": "Export Logs",
@@ -1363,8 +1501,7 @@
       "viewDetails": "View details",
       "errors": {
         "export": "Failed to export audit logs",
-        "fetch": "Failed to fetch audit logs",
-        "load": "Failed to load audit logs"
+        "fetch": "Failed to fetch audit logs"
       },
       "columns": {
         "timestamp": "Timestamp",
@@ -1372,7 +1509,8 @@
         "action": "Action",
         "resource": "Resource",
         "details": "Details",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Result"
       },
       "expanded": {
         "fullDetails": "Full Details",
@@ -1389,6 +1527,20 @@
         "previous": "Previous",
         "page": "Page {{page}}",
         "next": "Next"
+      },
+      "results": {
+        "success": "Succeeded",
+        "failure": "Failed",
+        "denied": "Denied",
+        "dispatched": "Sent"
+      },
+      "object": "audit logs",
+      "exportCut": "{{total}} lines match. The export writes only the newest {{limit}} and says so in the file. Filter by a shorter date range to get the rest.",
+      "exportLimit": "An export writes at most the newest {{limit}} lines. If more match, the file says so.",
+      "timeout": {
+        "addDates": "A date range makes the search faster.",
+        "lastSevenDays": "Show the last 7 days",
+        "shortenDates": "Choose a shorter date range to make the search faster."
       }
     },
     "userActivityReport": {
@@ -1423,6 +1575,172 @@
         "resource": "Resource",
         "ip": "IP"
       }
+    }
+  },
+  "previewFeatures": {
+    "title": "Preview features",
+    "description": "Switch an unfinished feature on for one partner. Previews are unsupported.",
+    "serverCount_one": "Server: {{count}} preview on for everyone",
+    "serverCount_other": "Server: {{count}} previews on for everyone",
+    "partnerLabel": "Partner",
+    "searchPartners": "Search partners…",
+    "noPartner": {
+      "title": "No partner selected",
+      "description": "Choose a partner to see its previews and switch them on or off."
+    },
+    "columns": {
+      "feature": "Feature",
+      "everyone": "Everyone",
+      "thisPartner": "This partner",
+      "switchedOn": "Switched on"
+    },
+    "everyone": {
+      "on": "On (server)",
+      "off": "Off"
+    },
+    "thisPartner": {
+      "onForAll": "On for all",
+      "notYet": "Not yet",
+      "switchLabel": "{{feature}} for this partner"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · \"{{reason}}\"",
+      "none": "–",
+      "unknownUser": "Unknown user"
+    },
+    "where": {
+      "title": "Where previews are on",
+      "partnerCount_one": "{{count}} partner",
+      "partnerCount_other": "{{count}} partners",
+      "serverWide": "On for everyone (server)",
+      "serverOnly": "Server-wide only for now"
+    },
+    "dialog": {
+      "onTitle": "Switch {{feature}} on for {{partner}}?",
+      "onConfirm": "Switch on",
+      "unsupported": "Unsupported preview: it may not work and may change",
+      "offTitle": "Switch {{feature}} off for {{partner}}?",
+      "offConfirm": "Switch off",
+      "offMessage": "The feature disappears for this partner. Its data is kept, and work already running finishes.",
+      "reasonLabel": "Reason",
+      "reasonHint": "At least {{min}} characters. The reason is kept in the audit log."
+    },
+    "notice": {
+      "on": "{{feature}} is on for {{partner}}",
+      "off": "{{feature}} is off for {{partner}}"
+    },
+    "errors": {
+      "load": "Could not load preview features.",
+      "loadPartner": "Could not load this partner's previews.",
+      "search": "Could not search partners.",
+      "partnerNotFound": "That partner was not found. It may have been deleted.",
+      "save": "Could not change the preview.",
+      "mfaRequired": "Switching a preview feature on or off requires multi-factor authentication. Enable MFA in your profile security settings, then try again.",
+      "notPreviewable": "This feature cannot be switched on per partner yet.",
+      "unknownFeature": "This server does not know that feature."
+    },
+    "accessDenied": "Only platform administrators can switch preview features.",
+    "features": {
+      "c2c_backup": {
+        "name": "Cloud Backup",
+        "description": "Cloud-to-cloud backup of Microsoft 365 data."
+      },
+      "device_compare": {
+        "name": "Device comparison",
+        "description": "Compare the hardware and software of selected devices side by side."
+      },
+      "session_recording": {
+        "name": "Session recording link",
+        "description": "A link to a remote session's recording in session history."
+      },
+      "asset_circuits": {
+        "name": "Asset circuits",
+        "description": "WAN circuits on devices and network assets, with provider and served sites."
+      },
+      "backup_client_encryption": {
+        "name": "Backup encryption",
+        "description": "The Encryption tab of the backup page."
+      },
+      "backup_vm_restore_new": {
+        "name": "VM restore",
+        "description": "Restore a backup as a new Hyper-V virtual machine."
+      },
+      "backup_instant_boot": {
+        "name": "Instant boot",
+        "description": "Start a virtual machine directly from a backup."
+      },
+      "hp_warranty_collection": {
+        "name": "HP warranty collection",
+        "description": "Collect HP warranty details from the device."
+      }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Patch advisories",
+    "description": "Versions that fail on devices across several partners. Candidates appear here for review.",
+    "note": "Candidates are computed for review and are not enforced until activated. An active advisory shows to every partner that has the package in its fleet until it expires or is withdrawn.",
+    "loading": "Loading patch advisories",
+    "loadFailed": "Patch advisories could not be loaded.",
+    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "unauthorized": "Patch advisories are available to platform admins only.",
+    "empty": "No advisories yet.",
+    "columns": {
+      "package": "Package",
+      "version": "Version",
+      "severity": "Severity",
+      "state": "State",
+      "partners": "Partners",
+      "devices": "Devices",
+      "expires": "Expires",
+      "actions": "Actions"
+    },
+    "severity": {
+      "removes_app": "Removes the app",
+      "fails_to_install": "Fails to install"
+    },
+    "state": {
+      "candidate": "Candidate",
+      "active": "Active",
+      "withdrawn": "Withdrawn",
+      "expired": "Expired"
+    },
+    "activate": "Activate",
+    "withdraw": "Withdraw",
+    "activateRow": "Activate {{packageId}} {{version}}",
+    "withdrawRow": "Withdraw {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Activate this advisory?",
+      "message": "{{packageId}} {{version}} will show as a Breeze advisory to every partner that has this package in its fleet."
+    },
+    "withdrawDialog": {
+      "title": "Withdraw this advisory",
+      "explain": "{{packageId}} {{version}} stops showing to partners. Say why, for the audit log.",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Why this advisory is withdrawn",
+      "reasonHint": "At least {{min}} characters.",
+      "submit": "Withdraw advisory"
+    },
+    "toasts": {
+      "activated": "Activated advisory for {{packageId}} {{version}}",
+      "withdrawn": "Withdrew advisory for {{packageId}} {{version}}",
+      "published": "Approved advisory for publication: {{packageId}} {{version}}",
+      "unpublished": "Revoked publication approval for {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activating or withdrawing an advisory requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "activateFailed": "Could not activate the advisory",
+      "withdrawFailed": "Could not withdraw the advisory",
+      "publishFailed": "Could not approve the advisory for publication",
+      "unpublishFailed": "Could not revoke the publication approval"
+    },
+    "publish": "Approve for publication",
+    "unpublish": "Revoke approval",
+    "publishRow": "Approve {{packageId}} {{version}} for publication",
+    "unpublishRow": "Revoke publication approval for {{packageId}} {{version}}",
+    "publishedLabel": "Approved for publication",
+    "publishConfirm": {
+      "title": "Approve this advisory for publication?",
+      "message": "{{packageId}} {{version}} will be included the next time the signed advisory feed is published. Every Breeze install that pulls the feed will then hold this version. Publication still needs the feed workflow to be run."
     }
   }
 }

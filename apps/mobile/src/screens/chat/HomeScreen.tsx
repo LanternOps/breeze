@@ -79,7 +79,7 @@ import {
   withinCap,
   type ModelChoice,
 } from './modelPicker';
-import { isPlanTool, parsePlanSteps, planDecisionFailure } from './planState';
+import { isPlanTool, parsePlanSteps, planDecisionFailure, PLAN_POLICY_REFUSED_MESSAGE } from './planState';
 import { isStreamLostError, isTurnComplete, isTurnSettlingError, transcriptSignature } from './turnState';
 import { useChatModelPicker } from './useChatModelPicker';
 
@@ -676,7 +676,9 @@ export function HomeScreen() {
         dispatch(planDecision({ messageId, decision: approved ? 'approved' : 'rejected' }));
         return null;
       }
-      if (planDecisionFailure(res.status) === 'gone') {
+      const failure = planDecisionFailure(res.status, res.error);
+      if (failure === 'policy') return PLAN_POLICY_REFUSED_MESSAGE;
+      if (failure === 'gone') {
         dispatch(planNoLongerPending({ messageId }));
         return null;
       }

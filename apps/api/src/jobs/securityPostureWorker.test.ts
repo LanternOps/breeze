@@ -47,6 +47,19 @@ vi.mock('../db', () => ({
   assertOutsideHeldDbContext: vi.fn()
 }));
 
+// Per-org jobs select only live tenants: the shared predicate is mocked to a
+// sentinel so the test can prove the org-selection WHERE carries it.
+const LIVE_TENANT = vi.hoisted(() => ({ marker: 'live-tenant-predicate' }));
+// A per-org child rechecks its tenant's liveness itself; tests choose the answer.
+const isLiveTenantOrgMock = vi.hoisted(() => vi.fn(async (_executor: unknown, _orgId: string) => true));
+vi.mock('../services/partnerFanoutOrgs', () => ({ orgIsLiveTenant: vi.fn(() => LIVE_TENANT), isLiveTenantOrg: isLiveTenantOrgMock }));
+function carriesLiveTenant(node: unknown, seen = new Set<unknown>()): boolean {
+  if (node === LIVE_TENANT) return true;
+  if (!node || typeof node !== 'object' || seen.has(node)) return false;
+  seen.add(node);
+  return Object.values(node as Record<string, unknown>).some((value) => carriesLiveTenant(value, seen));
+}
+
 vi.mock('../db/schema', () => ({
   devices: {
     orgId: 'org_id',
@@ -188,6 +201,32 @@ describe('scan-orgs enqueue context (#1105, BREEZE-K class)', () => {
     expect(result).toEqual({ queued: 1 });
     expect(depthAtRead).toBe(1);
     expect(depthAtEnqueue).toEqual([0]);
+  });
+
+  it('selects only orgs that are live under a live partner', async () => {
+    createSecurityPostureWorker();
+    groupByMock.mockResolvedValue([]);
+    await workerProcessors[0]!({ data: { type: 'scan-orgs', queuedAt: '2026-02-22T00:00:00.000Z' } });
+    expect(whereMock).toHaveBeenCalled();
+    expect(whereMock.mock.calls.every(([where]) => carriesLiveTenant(where))).toBe(true);
+  });
+
+  it('a compute-org job for a tenant that is no longer live computes nothing, checked inside its system context', async () => {
+    const { computeAndPersistOrgSecurityPosture } = await import('../services/securityPosture');
+    const ORG = '11111111-1111-1111-1111-111111111111';
+    let depthAtCheck = -1;
+    isLiveTenantOrgMock.mockImplementationOnce(async () => { depthAtCheck = dbCtx.depth; return false; });
+    createSecurityPostureWorker();
+
+    const result = await workerProcessors[0]!({ data: { type: 'compute-org', orgId: ORG, queuedAt: '2026-02-22T00:00:00.000Z' } });
+
+    expect(isLiveTenantOrgMock).toHaveBeenCalledWith(expect.anything(), ORG);
+    expect(depthAtCheck).toBe(1);
+    expect(computeAndPersistOrgSecurityPosture).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      orgId: ORG, devicesAudited: 0, changedEventsPublished: 0, changedEventsFailed: 0, skipped: 'tenant_inactive',
+    });
   });
 });
 

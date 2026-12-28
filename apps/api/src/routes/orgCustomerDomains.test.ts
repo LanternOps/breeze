@@ -42,6 +42,8 @@ const h = vi.hoisted(() => {
   };
 });
 
+const managedOrgRefusalMock = vi.hoisted(() => vi.fn(async (_orgId: string) => null as null | { error: string; code: string }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: managedOrgRefusalMock }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
     if (!h.authRef.current) return c.json({ error: 'Not authenticated' }, 401);
@@ -169,6 +171,26 @@ beforeEach(() => {
   h.crud.updateCustomerEmailDomain.mockResolvedValue(view(DOMAIN_ID, { isActive: false }));
   h.crud.deleteCustomerEmailDomain.mockResolvedValue(undefined);
   h.rate.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+});
+
+describe('a Breeze-managed org (the partner\'s Quick Support org)', () => {
+  it('refuses adding, editing and verifying a domain with 409, and still allows removing one', async () => {
+    const app = makeApp();
+    managedOrgRefusalMock.mockResolvedValue({ error: 'managed by Breeze', code: 'ORG_PROTECTED' });
+    try {
+      for (const [method, path, body] of ALL_ROUTES) {
+        const res = await app.request(path, json(method, body));
+        const writes = method !== 'GET' && method !== 'DELETE';
+        expect(res.status, `${method} ${path}`).toBe(writes ? 409 : method === 'DELETE' && path.endsWith('/verification') ? 200 : method === 'DELETE' ? 204 : 200);
+      }
+      expect(h.crud.createCustomerEmailDomain).not.toHaveBeenCalled();
+      expect(h.crud.updateCustomerEmailDomain).not.toHaveBeenCalled();
+      expect(h.svc.startDnsVerification).not.toHaveBeenCalled();
+      expect(h.svc.verifyCustomerDomain).not.toHaveBeenCalled();
+    } finally {
+      managedOrgRefusalMock.mockResolvedValue(null);
+    }
+  });
 });
 
 describe('governance', () => {

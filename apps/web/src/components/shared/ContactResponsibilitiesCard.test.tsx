@@ -26,6 +26,7 @@ describe('ContactResponsibilitiesCard', () => {
     canMock.mockReturnValue(true);
   });
 
+  // The card stands on the record of a site or device, whose organization need not be the header's.
   it('requests the site-scoped resolution and renders responsible contacts with their scope', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({
       responsibilities: [
@@ -44,6 +45,7 @@ describe('ContactResponsibilitiesCard', () => {
     expect(await screen.findByText('Maria Silva')).toBeTruthy();
     expect(fetchWithAuth).toHaveBeenCalledWith(
       `/orgs/organizations/${ORG_ID}/contact-responsibilities?siteId=${SITE_ID}`,
+      { orgIdOverride: ORG_ID },
     );
     expect(screen.getByText('This site')).toBeTruthy();
     expect(screen.getByText('Primary')).toBeTruthy();
@@ -68,6 +70,7 @@ describe('ContactResponsibilitiesCard', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
     expect(fetchWithAuth).toHaveBeenCalledWith(
       `/orgs/organizations/${ORG_ID}/contact-responsibilities?deviceId=33333333-3333-4333-8333-333333333333`,
+      { orgIdOverride: ORG_ID },
     );
   });
 
@@ -77,6 +80,36 @@ describe('ContactResponsibilitiesCard', () => {
     render(<ContactResponsibilitiesCard orgId={ORG_ID} siteId={SITE_ID} />);
 
     expect(await screen.findByText('No responsible contacts are assigned yet.')).toBeTruthy();
+  });
+
+  it('lists the same person once per role (same email, or same phone however formatted)', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({
+      responsibilities: [
+        {
+          role: 'billing',
+          level: 'organization',
+          contacts: [
+            { contactId: 'c1', name: 'Dana Whitfield', email: 'dana.whitfield@example.com', phone: '+1 555-0142', mobile: null, title: 'Office Manager', isPrimary: true },
+            { contactId: 'c2', name: 'Dana Whitfield', email: 'dana.whitfield@example.com', phone: '+1 555 0142', mobile: null, title: null, isPrimary: true },
+          ],
+        },
+        {
+          role: 'site',
+          level: 'site',
+          contacts: [
+            { contactId: 'c3', name: null, email: null, phone: '+1 555 0199', mobile: null, title: null, isPrimary: true },
+            { contactId: 'c4', name: null, email: null, phone: '+1 555-0199', mobile: null, title: null, isPrimary: true },
+          ],
+        },
+      ],
+    }));
+
+    render(<ContactResponsibilitiesCard orgId={ORG_ID} deviceId="dev-1" />);
+
+    expect(await screen.findAllByText('Dana Whitfield')).toHaveLength(1);
+    expect(screen.getByText(/Office Manager/)).toBeTruthy();
+    expect(screen.getAllByText(/555.0199/)).toHaveLength(1);
+    expect(screen.getAllByText('Primary')).toHaveLength(2);
   });
 
   it('shows the failure state when the request fails', async () => {

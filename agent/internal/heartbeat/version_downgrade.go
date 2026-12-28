@@ -36,12 +36,14 @@ func mainAgentUpgradeDecision(target, current string) versionpolicy.Decision {
 // An empty installed version is only treated as a fresh install (allowed)
 // when it is ALSO genuinely absent from disk (installedOnDisk false) — both
 // signals must agree. installedOnDisk and installed come from independent
-// sources (helper.Manager.IsInstalled() stats the binary path; InstalledVersion()
-// reads the binary's stamped version, falling back to per-session status
-// files where that is unreadable), and a partial uninstall can
+// sources (helper.Manager.IsInstalled() stats the binary path;
+// DowngradeFloorVersion() reads the binary's stamped version, falling back to
+// per-session status files where that is unreadable, and keeps doing so after
+// the binary is gone, unlike InstalledVersion(), which the heartbeat reports
+// and which is "" without a binary, #13141), and a partial uninstall can
 // desync them: e.g. package removal succeeds but clearing the sessions
 // directory fails (locked file, permission error) and only logs a warning,
-// leaving IsInstalled() == false while InstalledVersion() still returns the
+// leaving IsInstalled() == false while DowngradeFloorVersion() still returns the
 // last real installed version. If installedOnDisk alone selected the
 // fresh-install policy, that stale non-empty "installed" would be discarded
 // entirely and any signed-but-older target would sail through as a "fresh

@@ -337,3 +337,33 @@ describe('POST /yara/rule-sets/:id/ioc-import — writes', () => {
     }
   });
 });
+
+describe('IOC import into a set that auto-quarantines needs devices:execute', () => {
+  const armedLock = () => selectMock.mockReturnValueOnce({
+    from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: SET, autoQuarantine: true }]) }) }),
+  });
+
+  it('without devices:execute the import is refused under the set lock and inserts nothing', async () => {
+    mockVisibleSet({ ...orgSet, autoQuarantine: true });
+    armedLock();
+    const res = await post(app(), body);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it('with devices:execute the import into an armed set proceeds', async () => {
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }],
+      partnerId: null, orgId: ORG, roleId: 'r', scope: 'organization',
+    });
+    mockVisibleSet({ ...orgSet, autoQuarantine: true });
+    armedLock();
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => Promise.resolve([]) }) });
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => Promise.resolve([{ value: 0 }]) }) });
+    mockInsert();
+    const res = await post(app(), body);
+    expect(res.status).toBe(201);
+  });
+});

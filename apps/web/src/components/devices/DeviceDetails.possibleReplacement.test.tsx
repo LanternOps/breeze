@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceDetails from './DeviceDetails';
 import DeviceDetailPage from './DeviceDetailPage';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 /**
  * Wiring coverage for the collision-enrollment review banner (#2764).

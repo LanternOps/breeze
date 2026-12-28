@@ -377,33 +377,6 @@ func TestCapturerOpenedAfterStopIsClosedNotInstalled(t *testing.T) {
 	}
 }
 
-// The same for a monitor switch that loses the race with stop.
-func TestSwapCapturerAfterStopClosesNewCapturer(t *testing.T) {
-	isolatedCaptureHealth(t)
-	first, late := &countingCapturer{}, &countingCapturer{}
-	s := newTestSession("s")
-	s.capturer = first
-	s.Stop()
-	if s.swapCapturer(late, 1, CaptureConfig{DisplayIndex: 1}) {
-		t.Fatal("a stopped session accepted a monitor switch")
-	}
-	if late.closed.Load() != 1 || first.closed.Load() != 1 {
-		t.Errorf("closed: late=%d first=%d, want 1 each", late.closed.Load(), first.closed.Load())
-	}
-}
-
-func TestSwapCapturerKeepsOldForTheLoopToClose(t *testing.T) {
-	first, next := &countingCapturer{}, &countingCapturer{}
-	s := newTestSession("s")
-	s.capturer = first
-	if !s.swapCapturer(next, 1, CaptureConfig{DisplayIndex: 1}) {
-		t.Fatal("live session refused a monitor switch")
-	}
-	if s.capturer != ScreenCapturer(next) || len(s.oldCapturers) != 1 || s.displayIndex != 1 || first.closed.Load() != 0 {
-		t.Errorf("swap state wrong: old=%d display=%d closed=%d", len(s.oldCapturers), s.displayIndex, first.closed.Load())
-	}
-}
-
 // While a stop is still running the process is busy: replacing it then would
 // lose the stop's own reply.
 func TestTeardownInProgressWhileStopping(t *testing.T) {

@@ -2,7 +2,14 @@ import type { WispState } from '@/stores/aiStore';
 import type { WispEntityKind } from '@breeze/shared';
 import { registerLogoutHook } from '@/stores/logoutHooks';
 
-export type WispTalkTarget = { kind: WispEntityKind; id: string; orgId: string | null; label: string };
+export type WispTalkTarget = {
+  kind: WispEntityKind;
+  id: string;
+  orgId: string | null;
+  label: string;
+  /** Prefilled instead of the default "About {{label}}: " (a concern card's Discuss). */
+  draft?: string;
+};
 
 // Astro page loads reset this cache. All header buttons for an org share the
 // full grant, so opening chat uses the same thread the affordance looked up.

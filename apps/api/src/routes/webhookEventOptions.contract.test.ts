@@ -59,3 +59,7 @@ describe('webhook form event options', () => {
     expect(unpublished).toEqual([]);
   });
 });
+
+it('keeps requester replies internal', () => {
+  expect(Object.values(EVENT_TYPES)).not.toContain('ticket.requester_replied');
+});

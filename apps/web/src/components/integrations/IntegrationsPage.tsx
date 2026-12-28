@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { BookOpen } from "lucide-react";
 import { DOCS_BASE_URL } from "@breeze/shared";
 import { PageHeader } from "../shared/PageHeader";
 import WebhooksPage from "../webhooks/WebhooksPage";
-import CommunicationIntegrations from "./CommunicationIntegrations";
 import PsaConnectionsPage from "../psa/PsaConnectionsPage";
 import SecurityIntegration from "./SecurityIntegration";
 import HuntressIntegration from "./HuntressIntegration";
-import MonitoringIntegration from "./MonitoringIntegration";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import M365TenantSection from "./M365TenantSection";
 import M365ActionsStaleManifestTable from "./M365ActionsStaleManifestTable";
@@ -34,10 +33,12 @@ import ConnectionHealthPanel from "./ConnectionHealthPanel";
 import ConnectionHealthSettingsCard from "./ConnectionHealthSettingsCard";
 import { useConnectionHealth } from "./useConnectionHealth";
 import { usePermissions } from "../../lib/permissions";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { useHelpStore, rebaseDocsUrl } from "../../stores/helpStore";
 import { useOrgStore } from "../../stores/orgStore";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
+import type { FeatureKey } from "@breeze/shared";
+import MaturityBadge from "../shared/MaturityBadge";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import {
@@ -51,10 +52,8 @@ import {
 type TabId =
   | "overview"
   | "webhooks"
-  | "notifications"
   | "psa"
   | "security"
-  | "monitoring"
   | "cloud-tenants"
   | "distributors"
   | "accounting"
@@ -72,12 +71,10 @@ const tabs: { id: TabId; labelKey: string }[] = [
   { id: "psa", labelKey: "integrationsPage.psa" },
   { id: "security", labelKey: "integrationsPage.security" },
   { id: "cloud-tenants", labelKey: "integrationsPage.cloudTenants" },
-  { id: "monitoring", labelKey: "integrationsPage.monitoring" },
   { id: "backup", labelKey: "integrationsPage.backup" },
   { id: "unifi", labelKey: "integrationsPage.unifi" },
   { id: "distributors", labelKey: "integrationsPage.distributors" },
   { id: "accounting", labelKey: "integrationsPage.accounting" },
-  { id: "notifications", labelKey: "integrationsPage.notifications" },
   { id: "webhooks", labelKey: "integrationsPage.webhooks" },
 ];
 
@@ -86,9 +83,7 @@ const tabs: { id: TabId; labelKey: string }[] = [
 const tabScope: Record<TabId, "org" | "partner" | null> = {
   overview: null,
   webhooks: "org",
-  notifications: "org",
   psa: "org",
-  monitoring: "org",
   "cloud-tenants": "org",
   security: "partner",
   distributors: "partner",
@@ -133,10 +128,8 @@ const accountingSubTabs: AccountingSubTab[] = [...ACCOUNTING_PROVIDER_IDS, "stri
 const tabDocsPaths: Record<TabId, string> = {
   overview: "/features/integrations/",
   webhooks: "/features/webhooks/",
-  notifications: "/features/notifications/",
   psa: "/features/psa-integrations/",
   security: "/features/edr-integrations/",
-  monitoring: "/features/monitoring-integrations/",
   // The docs page keeps its original slug; only the tab was renamed.
   "cloud-tenants": "/features/identity-integrations/",
   distributors: "/features/distributor-integrations/",
@@ -236,6 +229,13 @@ type NavItem = {
   tab: TabId;
 };
 
+/** Nav entries whose integration is Beta. Entries not listed carry no label. */
+const NAV_FEATURE: Partial<Record<string, FeatureKey>> = {
+  edr: "edr_framework",
+  m365: "m365",
+  google: "google_workspace",
+};
+
 function navItemsFor(tab: TabId, isOrgScoped: boolean): NavItem[] {
   switch (tab) {
     case "security":
@@ -298,11 +298,13 @@ interface IntegrationsPageProps {
 export default function IntegrationsPage({
   initialTab = "overview",
 }: IntegrationsPageProps) {
+  usePageHistory();
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
-  const claims = getJwtClaims();
+  const jwt = useJwtClaims();
+  const tokenScope = jwt.status === "resolved" ? jwt.claims.scope : null;
   const callbackOrgId = currentOrgId
-    || (claims.scope === "organization" ? claims.orgId ?? null : null);
+    || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   // #9318: name the org every card below configures. Same id the cards and the
   // save calls use (callbackOrgId), so the label cannot disagree with the write
   // target.
@@ -366,11 +368,11 @@ export default function IntegrationsPage({
   // Pax8 and TD SYNNEX APIs both enforce requireScope('partner','system'). Gate
   // the Distributors tab on the JWT scope (never on useOrgStore().partners.length,
   // which is empty for real partner users — a known broken anti-pattern here) so
-  // org-scope users get a clear message instead of 403 errors. getJwtClaims returns
-  // null scope on a missing/undecodable token, so only a confirmed 'organization'
+  // org-scope users get a clear message instead of 403 errors. The scope is
+  // null until the token arrives (or when it is undecodable), so only a confirmed 'organization'
   // scope is blocked; everything else falls through to the server's own check.
   // The connection-health overview is partner/system only for the same reason.
-  const isOrgScoped = claims.scope === "organization";
+  const isOrgScoped = tokenScope === "organization";
   const visibleTabs = tabs.filter(
     (tab) =>
       (tab.id !== "webhooks" || canReadWebhooks)
@@ -760,6 +762,9 @@ export default function IntegrationsPage({
                       }`}
                     >
                       <span className="min-w-0 truncate">{t(/* i18n-dynamic */ item.labelKey)}</span>
+                      {NAV_FEATURE[item.hash] && (
+                        <MaturityBadge feature={NAV_FEATURE[item.hash]!} variant="tag" />
+                      )}
                       {navStatusBadge(item.hash)}
                     </a>
                   </li>
@@ -825,7 +830,6 @@ export default function IntegrationsPage({
             </div>
           )}
           {activeTab === "webhooks" && <WebhooksPage embedded />}
-          {activeTab === "notifications" && <CommunicationIntegrations />}
           {activeTab === "psa" && <PsaConnectionsPage embedded />}
           {activeTab === "security" && securitySubTab === "sentinelone" && (
             <SecurityIntegration />
@@ -836,7 +840,6 @@ export default function IntegrationsPage({
           {activeTab === "security" && securitySubTab === "edr" && (
             <EdrProvidersIntegration />
           )}
-          {activeTab === "monitoring" && <MonitoringIntegration />}
           {activeTab === "cloud-tenants" && cloudTenantsSubTab === "google" && (
             <GoogleWorkspaceIntegration />
           )}
@@ -850,7 +853,7 @@ export default function IntegrationsPage({
               />
               {/* Partner-scoped view of connections still on an older permission
                   manifest. Gated on the JWT scope (never useOrgStore partners). */}
-              {claims.scope === "partner" && <M365ActionsStaleManifestTable />}
+              {tokenScope === "partner" && <M365ActionsStaleManifestTable />}
             </>
           )}
           {activeTab === "distributors" && isOrgScoped && (

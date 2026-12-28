@@ -44,7 +44,7 @@ function concern(id: string, kind: Concern['subject']['kind'] = 'ticket', status
   return {
     id: 'concern-' + id, partnerId: 'partner', orgId: 'org', subject: { kind, id },
     summary: 'Untrusted summary', severity: 'high', status, evidence: {}, outcome: null,
-    signature: null, childConcernIds: [], approvalIntentId: null,
+    signature: null, childConcernIds: [], approvalIntentId: null, proposal: null,
     createdAt: date(1).toISOString(), updatedAt: date(8).toISOString(), resolvedAt: null,
   };
 }

@@ -96,8 +96,10 @@ import {
   parkedSource,
   readDevice,
   readIntent,
+  recordParkedEnrollment,
   seedAgentDevice,
   seedReattachTenant,
+  setTechnicianTriage,
   sha256,
   silentTarget,
   stagedSet,
@@ -107,6 +109,7 @@ import {
   targetVersionOf,
 } from './deviceReattachFixtures';
 import { getTestDb } from './setup';
+import { disconnectGeneration } from '../../services/agentRouting';
 
 // Redis down for one test: every getRedis() caller sees "not configured".
 // The install boundary's LAST handler fails for one test (review finding 15).
@@ -123,6 +126,12 @@ vi.mock('../../services/deviceInstallBoundary/handlers/installState', async (imp
       },
     },
   };
+});
+
+// #13656 W2c: the revocations go through the routing module (real, spied).
+vi.mock('../../services/agentRouting', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/agentRouting')>();
+  return { ...actual, disconnectGeneration: vi.fn(actual.disconnectGeneration) };
 });
 
 const redisSeam = vi.hoisted(() => ({ down: false }));
@@ -227,6 +236,21 @@ beforeEach(() => {
 });
 
 describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
+  it('reattachment revokes every Assist issuance on source and target', async () => {
+    const { source, target, set } = await arrangeStaged();
+    const ids = [source.id, target.id];
+    await getTestDb().execute(sql`
+      INSERT INTO helper_principal_tokens (device_id, org_id, agent_id, ownership_epoch,
+        principal_key, principal_kind, token_hash, expires_at)
+      SELECT id, org_id, agent_id, ownership_epoch, 'win:S-1-5-21-1001', 'windows_sid',
+        encode(sha256(convert_to(agent_id, 'UTF8')), 'hex'), now() + interval '1 hour'
+      FROM devices WHERE id IN (${source.id}, ${target.id})`);
+    expect((await confirm(source.agentId, set.tokens.confirmationToken)).status).toBe(200);
+    const rows = await getTestDb().execute(sql`SELECT device_id FROM helper_principal_tokens
+      WHERE revoked_at IS NOT NULL AND device_id IN (${source.id}, ${target.id})`);
+    expect(rows.map(row => row.device_id).sort()).toEqual(ids.sort());
+  });
+
   it('directive → phase 1 → confirm → the target answers as incarnation n+1, the old install\'s work is cancelled', async () => {
     const { tenant, source, target, intent } = await arrange();
     const signingKey = await ensureActiveSigningKey();
@@ -348,6 +372,9 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
       targetPreviousAgentId: target.agentId, stagedAgentId: staged.body.stagedAgentId,
       targetPreviousIncarnation: 1, targetNewIncarnation: 2, actorUserId: tenant.admin.id,
       confirmationTokenHash: set.hashes.confirmationTokenHash,
+      // Parking provenance: this parked source has no `enrolled` row, so it
+      // counts as key-parked (§9.3 fails closed) with no key to name.
+      sourceKeyParked: true, sourceDeployKeyId: null,
     });
     expect((ledger!.invalidationCounts as Record<string, Record<string, number>>).commands).toBeDefined();
     expect(await readIntent(intent.id)).toMatchObject({
@@ -406,7 +433,7 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
   // with 4001; the target's new current hashes are never broadcast.
   it('broadcasts revocation of every old hash: 4040 for the source install, 4001 for the target\'s old install', async () => {
     const { source, target, set } = await arrangeStaged();
-    const subscriber = getRedis()!.duplicate();
+    const subscriber = getRedis()!.duplicate({ commandTimeout: undefined });
     const messages: Array<{ agentId: string; revokedTokenHashes: string[]; closeCode?: number; closeReason?: string }> = [];
     subscriber.on('message', (_channel: string, message: string) => messages.push(JSON.parse(message)));
     await subscriber.subscribe('agent-credential:revoked');
@@ -431,6 +458,11 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
     for (const current of [set.hashes.stagedTokenHash, set.hashes.stagedWatchdogTokenHash, set.hashes.stagedHelperTokenHash]) {
       expect(broadcast.has(current)).toBe(false);
     }
+    // uses agentRouting: one disconnectGeneration and one publish per install.
+    expect(vi.mocked(disconnectGeneration).mock.calls.map(([agentId, , , code]) => [agentId, code]))
+      .toEqual(expect.arrayContaining([[source.agentId, 4040], [target.agentId, 4001]]));
+    expect(messages.filter((m) => m.agentId === source.agentId)).toHaveLength(1);
+    expect(messages.filter((m) => m.agentId === target.agentId)).toHaveLength(1);
   });
 
   it('a real-org source is retired without a holding-area exit, and a decommissioned target is restored when asked', async () => {
@@ -445,6 +477,42 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
     expect(await readDevice(source.id)).toMatchObject({ status: 'decommissioned', agentTokenHash: null });
     const exits = await getTestDb().select().from(devicePoolAssignmentEvents).where(eq(devicePoolAssignmentEvents.deviceId, source.id));
     expect(exits).toEqual([]);
+    // Never parked: not key-parked, no key.
+    const [ledger] = await getTestDb().select().from(deviceReattachments).where(eq(deviceReattachments.intentId, intent.id));
+    expect(ledger).toMatchObject({ sourceParked: false, sourceKeyParked: false, sourceDeployKeyId: null });
+  });
+
+  // #14051 follow-up: the ledger names the deploy key that parked the source,
+  // so adopting a key-parked device is auditable from the reattach row alone.
+  it('records the deploy key that parked the source; a source parked without a key is not key-parked', async () => {
+    for (const deployKeyId of [randomUUID(), null]) {
+      const tenant = await seedReattachTenant();
+      const source = await parkedSource(tenant);
+      await recordParkedEnrollment(tenant, source, deployKeyId);
+      const target = await silentTarget(tenant.orgA);
+      const intent = await requestIntent(tenant, source, target);
+      const set = stagedSet();
+      expect((await phase1(source, intent.id, set.hashes)).status).toBe(200);
+      expect((await confirm(source.agentId, set.tokens.confirmationToken)).status).toBe(200);
+      const [ledger] = await getTestDb().select().from(deviceReattachments).where(eq(deviceReattachments.intentId, intent.id));
+      expect(ledger).toMatchObject({ sourceParked: true, sourceKeyParked: deployKeyId !== null, sourceDeployKeyId: deployKeyId });
+    }
+  });
+
+  // #14584 follow-up: for a technician's intent, confirm records the ledger
+  // read its revalidation made under the same lock.
+  it('a technician\'s confirmed reattach records the same provenance', async () => {
+    const tenant = await seedReattachTenant();
+    await setTechnicianTriage(tenant, true);
+    const source = await parkedSource(tenant);
+    await recordParkedEnrollment(tenant, source, null);
+    const target = await silentTarget(tenant.orgA);
+    const intent = await requestIntent(tenant, source, target, { actor: { userId: tenant.techA.id } });
+    const set = stagedSet();
+    expect((await phase1(source, intent.id, set.hashes)).status).toBe(200);
+    expect((await confirm(source.agentId, set.tokens.confirmationToken)).status).toBe(200);
+    const [ledger] = await getTestDb().select().from(deviceReattachments).where(eq(deviceReattachments.intentId, intent.id));
+    expect(ledger).toMatchObject({ actorUserId: tenant.techA.id, sourceParked: true, sourceKeyParked: false, sourceDeployKeyId: null });
   });
 });
 
@@ -843,6 +911,23 @@ describe('rebind-confirm (#8318 §6.4, §6.5)', () => {
     expect(await confirm(source.agentId, set.tokens.confirmationToken))
       .toMatchObject({ status: 409, body: { code: 'target_changed' } });
     expect(await readIntent(intent.id)).toMatchObject({ state: 'cancelled', cancelReason: 'target_changed' });
+  });
+
+  it('refuses with requester_revoked when technician triage was turned off after a technician\'s request (#8318 §9.3)', async () => {
+    const tenant = await seedReattachTenant();
+    await setTechnicianTriage(tenant, true);
+    const source = await parkedSource(tenant);
+    await recordParkedEnrollment(tenant, source, null);
+    const target = await silentTarget(tenant.orgA);
+    const intent = await requestIntent(tenant, source, target, { actor: { userId: tenant.techA.id } });
+    const set = stagedSet();
+    expect((await phase1(source, intent.id, set.hashes)).status).toBe(200);
+    await setTechnicianTriage(tenant, false);
+    const targetBefore = await identitySnapshot(target.id);
+    expect(await confirm(source.agentId, set.tokens.confirmationToken))
+      .toMatchObject({ status: 409, body: { code: 'requester_revoked' } });
+    expect(await readIntent(intent.id)).toMatchObject({ state: 'cancelled', cancelReason: 'requester_revoked' });
+    expect(await identitySnapshot(target.id)).toEqual(targetBefore);
   });
 
   it('refuses with requester_revoked when the requester was disabled after the request', async () => {

@@ -1,5 +1,6 @@
 ---
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import { PageHeader } from '../../components/shared/PageHeader';
 import SettingsCatalog from '../../components/settings/SettingsCatalog';
 import { tServer } from '../../lib/i18n/server';
 
@@ -8,7 +9,7 @@ const locale = Astro.locals.locale;
 
 <DashboardLayout titleKey="titles.settingsAi">
   <div class="space-y-6">
-    <h1 class="text-xl font-semibold tracking-tight">{tServer(locale, 'titles.settingsAi')}</h1>
+    <PageHeader title={tServer(locale, 'titles.settingsAi')} />
 
     <!--
       W04 (#10135): the Settings → AI hub. It lists the AI group of the settings

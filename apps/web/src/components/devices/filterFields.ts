@@ -10,9 +10,9 @@ import type { CustomFieldDefinition } from '../../stores/customFieldDefinitions'
 
 export const V2_FILTER_FIELDS: FilterFieldDefinition[] = FILTER_FIELDS;
 
-// The backend's filterEngine.getFieldDefinition() synthesizes every
+// The backend's getFieldDefinition() (filterFieldCatalog.ts) synthesizes every
 // `custom.<key>` field as { type: 'string', operators: <string operator set> }
-// regardless of the custom field's own declared type (filterEngine.ts:141-152)
+// regardless of the custom field's own declared type
 // — validateFilter enforces exactly that operator set server-side. Mirroring
 // it here (rather than mapping the definition's real type) keeps every
 // operator the picker offers backend-valid; widening this would let the UI
@@ -63,7 +63,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   software: 'Software',
   hierarchy: 'Hierarchy',
   computed: 'Computed',
-  custom: 'Custom Fields'
+  custom: 'Custom Fields',
+  patches: 'Patches'
 };
 
 export function fieldCategoryLabel(category: string): string {
@@ -75,35 +76,4 @@ export function getFieldDef(key: string): FilterFieldDefinition | undefined {
     ?? customFilterFieldsCache.find(f => f.key === key);
 }
 
-const OPERATOR_LABEL: Record<FilterOperator, string> = {
-  equals: 'is',
-  below: 'below',
-  atLeast: 'at least',
-  notEquals: 'is not',
-  contains: 'contains',
-  notContains: 'does not contain',
-  startsWith: 'starts with',
-  endsWith: 'ends with',
-  matches: 'matches regex',
-  greaterThan: '>',
-  greaterThanOrEquals: '>=',
-  lessThan: '<',
-  lessThanOrEquals: '<=',
-  in: 'is any of',
-  notIn: 'is none of',
-  hasAny: 'has any of',
-  hasAll: 'has all of',
-  isEmpty: 'is empty',
-  isNotEmpty: 'is not empty',
-  isNull: 'is null',
-  isNotNull: 'is not null',
-  before: 'before',
-  after: 'after',
-  between: 'between',
-  withinLast: 'within last',
-  notWithinLast: 'not within last'
-};
-
-export function operatorLabel(op: FilterOperator): string {
-  return OPERATOR_LABEL[op] ?? op;
-}
+export { operatorLabel } from '../filters/OperatorSelector';

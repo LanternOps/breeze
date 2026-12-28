@@ -207,8 +207,42 @@ export function detectBrowserTimeFormat(): TimeFormatPreference {
   }
 }
 
-export function readResolvedTimeFormatPreference(): TimeFormatPreference {
-  return readTimeFormatPreference() ?? detectBrowserTimeFormat();
+function hasCountryRegion(locale: string): boolean {
+  try {
+    return /^[A-Z]{2}$/.test(new Intl.Locale(locale).region ?? '');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The 12h/24h default when the user has not chosen one (#12619).
+ *
+ * A console language tied to one country (de-DE, fr-CA, pt-BR, it-IT, tr-TR,
+ * fr-FR) uses that country's clock: its dates already render in that
+ * country's format, and a German page reading "29.11.2026, 7:57 PM" follows
+ * no convention. `en` and `es-419` name no country (es-419 is all of Latin
+ * America), so they tell us nothing about the clock and the browser decides,
+ * which keeps a 24-hour browser on the English console at 24 hours (#4231).
+ */
+export function defaultTimeFormatForLocale(locale: string | undefined): TimeFormatPreference {
+  if (!locale || typeof Intl === 'undefined' || !hasCountryRegion(locale)) {
+    return detectBrowserTimeFormat();
+  }
+  try {
+    const hourCycle = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    return hourCycle === 'h23' || hourCycle === 'h24' ? '24h' : '12h';
+  } catch {
+    return detectBrowserTimeFormat();
+  }
+}
+
+/**
+ * The saved 12h/24h choice, else the default for `locale` (the console
+ * language). Without a locale the default is the browser's clock.
+ */
+export function readResolvedTimeFormatPreference(locale?: string): TimeFormatPreference {
+  return readTimeFormatPreference() ?? defaultTimeFormatForLocale(locale);
 }
 
 export function detectBrowserLocale(): LocalePreference {

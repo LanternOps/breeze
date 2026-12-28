@@ -186,6 +186,29 @@ describe('formatActionMessage (restart decisions made at the device, #10190 W05)
     expect(formatActionMessage('device.reboot.user_restart_now', null, 'success'))
       .toBe('Restart now chosen at the device');
   });
+
+  it('labels a restart the agent dropped instead of humanizing the key (#12833)', () => {
+    expect(formatActionMessage('device.reboot.expired', null, 'success'))
+      .toBe('Scheduled restart expired, not performed');
+    expect(formatActionMessage('device.reboot.expired_audit_log_disabled', null, 'success'))
+      .toBe('Scheduled restart expired, not performed: audit log disabled');
+  });
+});
+
+describe('formatActionMessage (BitLocker restart reports from the agent, #12321)', () => {
+  it.each([
+    ['device.reboot.bitlocker_suspended', 'BitLocker suspended for a restart'],
+    ['device.reboot.bitlocker_not_needed', 'BitLocker suspension not needed for a restart'],
+    ['device.reboot.bitlocker_suspend_failed', 'Restart stopped: BitLocker could not be suspended'],
+    ['device.reboot.bitlocker_resumed', 'BitLocker protection back on'],
+    ['device.reboot.bitlocker_released', 'BitLocker left as found'],
+    ['device.reboot.bitlocker_resume_failed', 'BitLocker could not be switched back on'],
+    ['device.reboot.bitlocker_other', 'BitLocker restart report'],
+    ['device.reboot.bitlocker_agent_too_old', 'Restart not sent: the agent is too old for BitLocker suspension'],
+    ['device.reboot.bitlocker_policy_unavailable', 'BitLocker policy could not be read; restarted as usual'],
+  ])('labels %s', (action, label) => {
+    expect(formatActionMessage(action, null, 'success')).toBe(label);
+  });
 });
 
 describe('GET /devices/:id/events validation', () => {
@@ -636,5 +659,43 @@ describe('mergeFeedPage (two-arm page merge)', () => {
     const a = [row('a3', '20260103000000000000'), row('a2', '20260102000000000000'), row('a1', '20260101000000000000')];
     expect(mergeFeedPage(a, [], 1, 1).map((r) => r.id)).toEqual(['a2']);
     expect(mergeFeedPage([], a, 2, 5).map((r) => r.id)).toEqual(['a1']);
+  });
+});
+
+describe('GET /devices/:id/events search matches only returned fields', () => {
+  let app: Hono;
+
+  // Flatten a drizzle SQL tree into its literal text so a test can see which
+  // clauses a condition carries (the schema is mocked with string columns, so
+  // the tree cannot be rendered by a dialect here).
+  const sqlText = (node: unknown): string => {
+    if (node === null || node === undefined) return '';
+    if (typeof node !== 'object') return '';
+    const n = node as { queryChunks?: unknown[]; value?: unknown };
+    if (Array.isArray(n.queryChunks)) return n.queryChunks.map(sqlText).join('');
+    if (Array.isArray(n.value) && n.value.every((v) => typeof v === 'string')) return (n.value as string[]).join('');
+    return '';
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCappedCounts = [];
+    feedWhereArgs.length = 0;
+    app = new Hono();
+    app.route('/devices', eventsRoutes);
+  });
+
+  it('search never matches the stored details JSON, only action and resource name', async () => {
+    const res = await app.request('/devices/11111111-1111-1111-1111-111111111111/events?search=abc', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(200);
+    expect(feedWhereArgs.length).toBeGreaterThan(0);
+    for (const where of feedWhereArgs) {
+      const text = sqlText(where);
+      expect(text).toContain(' ilike ');
+      expect(text).not.toMatch(/::text ILIKE/i);
+    }
   });
 });

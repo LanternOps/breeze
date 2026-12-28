@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildSessionContextSnapshot,
   pageContextWriteDefaultOrgId,
+  FALLBACK_ORG_ANCHOR,
   PAGE_CONTEXT_ORG_ANCHOR,
   SESSION_ORG_ANCHOR_KEY,
 } from './aiSessionOrgAnchor';
@@ -13,19 +14,25 @@ const anchored = { ...devicePage, [SESSION_ORG_ANCHOR_KEY]: PAGE_CONTEXT_ORG_ANC
 
 describe('buildSessionContextSnapshot (#6675)', () => {
   it('records the page-context anchor when the session org came from the page', () => {
-    expect(buildSessionContextSnapshot(devicePage, true)).toEqual(anchored);
+    expect(buildSessionContextSnapshot(devicePage, PAGE_CONTEXT_ORG_ANCHOR)).toEqual(anchored);
   });
 
   it('records nothing when the org came from elsewhere', () => {
-    expect(buildSessionContextSnapshot(devicePage, false)).toEqual(devicePage);
+    expect(buildSessionContextSnapshot(devicePage, undefined)).toEqual(devicePage);
   });
 
   it('strips an anchor key smuggled in with the page context', () => {
-    expect(buildSessionContextSnapshot(anchored as never, false)).toEqual(devicePage);
+    expect(buildSessionContextSnapshot(anchored as never, undefined)).toEqual(devicePage);
+  });
+
+  it('records that nobody chose the org, with or without a page', () => {
+    expect(buildSessionContextSnapshot(undefined, FALLBACK_ORG_ANCHOR)).toEqual({ orgAnchor: 'fallback' });
+    expect(buildSessionContextSnapshot(anchored as never, FALLBACK_ORG_ANCHOR)).toEqual({ ...devicePage, orgAnchor: 'fallback' });
+    expect(pageContextWriteDefaultOrgId({ orgId: ORG, contextSnapshot: { ...devicePage, orgAnchor: 'fallback' } })).toBeUndefined();
   });
 
   it('is null without a page context', () => {
-    expect(buildSessionContextSnapshot(undefined, false)).toBeNull();
+    expect(buildSessionContextSnapshot(undefined, undefined)).toBeNull();
   });
 });
 
@@ -58,17 +65,17 @@ const recordPage = { type: 'record' as const, kind: 'ticket' as const, id: DEVIC
 
 describe('record page org anchor', () => {
   it('preserves the record snapshot and sets only the server anchor', () => {
-    expect(buildSessionContextSnapshot(recordPage, true)).toEqual({ ...recordPage, orgAnchor: PAGE_CONTEXT_ORG_ANCHOR });
-    expect(buildSessionContextSnapshot({ ...recordPage, orgAnchor: PAGE_CONTEXT_ORG_ANCHOR } as never, false)).toEqual(recordPage);
+    expect(buildSessionContextSnapshot(recordPage, PAGE_CONTEXT_ORG_ANCHOR)).toEqual({ ...recordPage, orgAnchor: PAGE_CONTEXT_ORG_ANCHOR });
+    expect(buildSessionContextSnapshot({ ...recordPage, orgAnchor: PAGE_CONTEXT_ORG_ANCHOR } as never, undefined)).toEqual(recordPage);
   });
 
   it("write default org is the record's resolved session org, never the snapshot hint", () => {
-    expect(pageContextWriteDefaultOrgId({ orgId: ORG, contextSnapshot: buildSessionContextSnapshot(recordPage, true) })).toBe(ORG);
+    expect(pageContextWriteDefaultOrgId({ orgId: ORG, contextSnapshot: buildSessionContextSnapshot(recordPage, PAGE_CONTEXT_ORG_ANCHOR) })).toBe(ORG);
   });
 
   it('requires the server anchor and excludes device-bound sessions', () => {
     expect(pageContextWriteDefaultOrgId({ orgId: ORG, contextSnapshot: recordPage })).toBeUndefined();
     expect(pageContextWriteDefaultOrgId({ orgId: ORG, contextSnapshot: { ...recordPage, orgAnchor: 'client' } })).toBeUndefined();
-    expect(pageContextWriteDefaultOrgId({ orgId: ORG, deviceId: DEVICE, contextSnapshot: buildSessionContextSnapshot(recordPage, true) })).toBeUndefined();
+    expect(pageContextWriteDefaultOrgId({ orgId: ORG, deviceId: DEVICE, contextSnapshot: buildSessionContextSnapshot(recordPage, PAGE_CONTEXT_ORG_ANCHOR) })).toBeUndefined();
   });
 });

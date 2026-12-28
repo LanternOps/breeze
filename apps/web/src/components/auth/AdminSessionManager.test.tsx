@@ -37,6 +37,12 @@ const handleSessionExpiredMock = vi.mocked(handleSessionExpired);
 
 const ORG_ID = 'org-123';
 
+// jsdom keeps localStorage for the whole file, and the shared idle clock lives
+// there: one test's last activity must not keep the next test's session alive.
+beforeEach(() => {
+  localStorage.clear();
+});
+
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
     ok,
@@ -853,5 +859,171 @@ describe('AdminSessionManager idle warning modal (Task 4)', () => {
 
     await advance(8 * 60_000);
     expect(screen.getByTestId('idle-warning-dialog')).toBeInTheDocument();
+  });
+
+  // #13022: one idle clock for every tab of the browser.
+  describe('across tabs', () => {
+    const SHARED_ACTIVITY_KEY = 'breeze.session.lastActivityAt';
+
+    /** jsdom does not relay storage events between tabs, so play the other tab's part. */
+    const writeFromOtherTab = (newValue = String(Date.now())) => {
+      localStorage.setItem(SHARED_ACTIVITY_KEY, newValue);
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key: SHARED_ACTIVITY_KEY, newValue }));
+      });
+    };
+
+    it('an untouched tab neither warns nor logs out while another tab is in use', async () => {
+      await renderSettled();
+
+      for (let minute = 0; minute < 20; minute += 1) {
+        await advance(60_000);
+        writeFromOtherTab();
+        expect(screen.queryByTestId('idle-warning-dialog')).toBeNull();
+      }
+
+      expect(apiLogoutMock).not.toHaveBeenCalled();
+      expect(handleSessionExpiredMock).not.toHaveBeenCalled();
+    });
+
+    it('still logs out once every tab has been idle for the whole budget', async () => {
+      await renderSettled();
+      await advance(5 * 60_000);
+      writeFromOtherTab();
+
+      // 14:00 is past this tab's own 10 minutes, but the other tab was used at
+      // 5:00, so the warning counts down to 15:00. Two steps, so the countdown
+      // timer is running (not just mounted) by the time it is checked.
+      await advance(8 * 60_000 + 30_000);
+      await advance(30_000);
+      expect(apiLogoutMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('idle-warning-body')).toHaveTextContent('1:00');
+
+      await advance(60_000);
+      expect(apiLogoutMock).toHaveBeenCalledTimes(1);
+      expect(handleSessionExpiredMock).toHaveBeenCalledWith('idle');
+    });
+
+    it('dismisses an open warning when another tab reports activity', async () => {
+      await renderSettled();
+      await advance(8 * 60_000);
+      expect(screen.getByTestId('idle-warning-dialog')).toBeInTheDocument();
+
+      writeFromOtherTab();
+      expect(screen.queryByTestId('idle-warning-dialog')).toBeNull();
+
+      // The other tab's time now governs: no re-warn or logout at this tab's old deadline.
+      await advance(5 * 60_000);
+      expect(screen.queryByTestId('idle-warning-dialog')).toBeNull();
+      expect(apiLogoutMock).not.toHaveBeenCalled();
+    });
+
+    it("shares this tab's activity with the other tabs, at most once a second", async () => {
+      await renderSettled();
+      const start = Date.now();
+      const keyDown = () => act(() => {
+        fireEvent.keyDown(window, { key: 'a' });
+      });
+
+      keyDown();
+      await advance(500);
+      keyDown();
+      expect(localStorage.getItem(SHARED_ACTIVITY_KEY)).toBe(String(start));
+
+      await advance(500);
+      keyDown();
+      expect(localStorage.getItem(SHARED_ACTIVITY_KEY)).toBe(String(start + 1000));
+    });
+
+    it('answering the warning here reaches the other tabs', async () => {
+      await renderSettled();
+      await advance(8 * 60_000);
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('idle-warning-stay'));
+      });
+
+      expect(localStorage.getItem(SHARED_ACTIVITY_KEY)).toBe(String(Date.now()));
+    });
+
+    it.each([
+      ['a non-numeric', () => 'not-a-number'],
+      ['an infinite', () => 'Infinity'],
+      // Written while the system clock ran a day fast, then corrected.
+      ['a future-dated', () => String(Date.now() + 24 * 60 * 60_000)]
+    ])('ignores %s shared value: the warning stays and the logout lands on time', async (_kind, makeValue) => {
+      await renderSettled();
+      await advance(8 * 60_000);
+
+      writeFromOtherTab(makeValue());
+      expect(screen.getByTestId('idle-warning-dialog')).toBeInTheDocument();
+
+      await advance(2 * 60_000);
+      expect(apiLogoutMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("accepts another tab's time a moment ahead of this tab's clock (timer fuzz)", async () => {
+      await renderSettled();
+      await advance(8 * 60_000);
+
+      writeFromOtherTab(String(Date.now() + 50));
+      expect(screen.queryByTestId('idle-warning-dialog')).toBeNull();
+    });
+
+    it('passive input inside the warning window does not answer it, even before this tab has warned', async () => {
+      await renderSettled();
+      // Activity at 0:10, off the 30s heartbeat grid: the warning window opens
+      // at 8:10, but this tab's heartbeat only raises the dialog at 8:30.
+      await advance(10_000);
+      act(() => {
+        fireEvent.keyDown(window, { key: 'a' });
+      });
+      const sharedBefore = localStorage.getItem(SHARED_ACTIVITY_KEY);
+
+      await advance(8 * 60_000 + 10_000);
+      expect(screen.queryByTestId('idle-warning-dialog')).toBeNull();
+      act(() => {
+        fireEvent.mouseMove(window);
+        fireEvent.scroll(window);
+      });
+      expect(localStorage.getItem(SHARED_ACTIVITY_KEY)).toBe(sharedBefore);
+
+      await advance(10_000);
+      expect(screen.getByTestId('idle-warning-dialog')).toBeInTheDocument();
+    });
+
+    it("passive input counts when only this tab's own clock is in the warning window", async () => {
+      await renderSettled();
+      await advance(5 * 60_000);
+      writeFromOtherTab();
+
+      // 8:30: this tab is untouched since 0:00, but the session was in use at 5:00.
+      await advance(3 * 60_000 + 30_000);
+      act(() => {
+        fireEvent.mouseMove(window);
+      });
+      expect(localStorage.getItem(SHARED_ACTIVITY_KEY)).toBe(String(Date.now()));
+    });
+
+    it("falls back to this tab's own clock when storage is blocked", async () => {
+      const blocked = () => {
+        throw new DOMException('blocked', 'SecurityError');
+      };
+      const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+      const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+      try {
+        await renderSettled();
+        await act(async () => {
+          fireEvent.keyDown(window, { key: 'a' });
+        });
+
+        await advance(10 * 60_000);
+        expect(apiLogoutMock).toHaveBeenCalledTimes(1);
+        expect(handleSessionExpiredMock).toHaveBeenCalledWith('idle');
+      } finally {
+        getItemSpy.mockRestore();
+        setItemSpy.mockRestore();
+      }
+    });
   });
 });

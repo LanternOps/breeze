@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Layers3,
   Loader2,
@@ -8,10 +8,11 @@ import {
 } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
-import { scrollErrorIntoView, useScrollToError } from '../../lib/scrollToError';
+import { useScrollToError } from '../../lib/scrollToError';
 import { runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { isAbsoluteRebuildPath } from '../../lib/rebuildPaths';
+import { randomUuid } from '../../lib/randomUuid';
 import DRPlanGroupCard, {
   DEFAULT_REBUILD_OUTPUT_DIR,
   DEFAULT_REBUILD_WAIT_TIMEOUT_MINUTES,
@@ -39,6 +40,7 @@ type DRPlanDetails = {
     devices: string[];
     estimatedDurationMinutes: number | null;
     restoreConfig?: Record<string, unknown> | null;
+    rebuildHostWithheld?: boolean;
   }>;
 };
 
@@ -97,6 +99,7 @@ function restoreConfigFromGroup(group: DRGroupForm): Record<string, unknown> {
 }
 
 function loadedGroupToForm(group: LoadedGroup): DRGroupForm {
+  const step = stepFieldsFromRestoreConfig(group.restoreConfig);
   return {
     localId: group.id,
     id: group.id,
@@ -105,8 +108,58 @@ function loadedGroupToForm(group: LoadedGroup): DRGroupForm {
     estimatedDurationMinutes:
       typeof group.estimatedDurationMinutes === 'number' ? `${group.estimatedDurationMinutes}` : '',
     dependsOnGroupKey: group.dependsOnGroupId,
-    ...stepFieldsFromRestoreConfig(group.restoreConfig),
+    sequence: group.sequence,
+    rebuildHostWithheld: group.rebuildHostWithheld === true && step.stepType === 'BARE_METAL_REBUILD',
+    ...step,
   };
+}
+
+/** The fields of a group as the API stores them. */
+function groupFields(group: DRGroupForm, sequence: number | undefined, dependsOnGroupId: string | null) {
+  return {
+    name: group.name.trim(),
+    sequence,
+    dependsOnGroupId,
+    devices: group.deviceIds,
+    estimatedDurationMinutes: group.estimatedDurationMinutes ? Number(group.estimatedDurationMinutes) : null,
+    restoreConfig: restoreConfigFromGroup(group),
+  };
+}
+
+type GroupFields = ReturnType<typeof groupFields>;
+
+function changedFields(fields: GroupFields, stored: DRGroupForm | undefined): Partial<GroupFields> {
+  if (!stored) return fields;
+  const before = groupFields(stored, stored.sequence, stored.dependsOnGroupKey);
+  return Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) =>
+      JSON.stringify(value) !== JSON.stringify(before[key as keyof GroupFields]))
+  );
+}
+
+/**
+ * The order number of each group. While the stored groups keep their order (new
+ * ones may follow them), they keep their numbers, so none of them counts as
+ * changed. Otherwise the groups are numbered from 0.
+ */
+function groupSequences(groups: DRGroupForm[], stored: DRGroupForm[]): { numbers: number[]; renumbered: boolean } {
+  const positions = groups.map((group) => stored.findIndex((entry) => entry.localId === group.localId));
+  const renumbered = positions.some((position, index) =>
+    position !== -1
+    && (stored[position]!.sequence === undefined
+      || (index > 0 && (positions[index - 1] === -1 || positions[index - 1]! > position))));
+  if (renumbered) return { numbers: groups.map((_group, index) => index), renumbered };
+  let last = -1;
+  const numbers = positions.map((position) => {
+    last = position === -1 ? last + 1 : stored[position]!.sequence!;
+    return last;
+  });
+  return { numbers, renumbered };
+}
+
+/** A stored rebuild host that this user is not shown and has not replaced. */
+function keepsHiddenHost(group: DRGroupForm): boolean {
+  return group.rebuildHostWithheld === true && group.stepType === 'BARE_METAL_REBUILD' && !group.rebuildHostDeviceId;
 }
 
 type DRPlanEditorProps = {
@@ -124,10 +177,7 @@ type DRPlanEditorProps = {
 };
 
 function createLocalId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `group-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return randomUuid();
 }
 
 function createEmptyGroup(): DRGroupForm {
@@ -162,8 +212,16 @@ export default function DRPlanEditor({
   const [originalGroups, setOriginalGroups] = useState<DRGroupForm[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  // A fresh object per failure, so useScrollToError re-scrolls when the same
+  // message repeats (#6494), and only after the banner has rendered (#12860).
+  const [error, setError] = useState<{ message: string; field?: 'name' }>();
   const errorRef = useScrollToError<HTMLDivElement>(error);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  // Runs after useScrollToError's effect, which focuses the banner.
+  useEffect(() => {
+    if (error?.field === 'name') nameInputRef.current?.focus({ preventScroll: true });
+  }, [error]);
 
   const isEdit = !!planId;
 
@@ -207,7 +265,7 @@ export default function DRPlanEditor({
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load plan editor');
+          setError({ message: err instanceof Error ? err.message : 'Failed to load plan editor' });
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -244,22 +302,12 @@ export default function DRPlanEditor({
   };
 
   const handleSave = useCallback(async () => {
-    // #6494 repeat-submit: a validation failure clears then re-sets `error`
-    // to the SAME string within this one handler invocation — React batches
-    // those into a single commit, so useScrollToError's error-changed check
-    // never observes the transition and skips the re-scroll on the second
-    // (and every later) submit. Scrolling explicitly here, right where the
-    // error is set, sidesteps that diffing entirely (matches the pattern in
-    // BackupProfilesTab.validate()).
-    const fail = (message: string) => {
-      setError(message);
-      scrollErrorIntoView(errorRef.current);
-    };
+    const fail = (message: string, field?: 'name') => setError({ message, field });
 
     setError(undefined);
 
     if (!name.trim()) {
-      fail('Plan name is required.');
+      fail('Plan name is required.', 'name');
       return;
     }
     if (groups.length === 0) {
@@ -317,6 +365,17 @@ export default function DRPlanEditor({
       );
       return;
     }
+    // The step configuration is stored as a whole, and this one would go out
+    // without its host.
+    const missingHost = groups.find((group) => {
+      const stored = originalGroups.find((entry) => entry.localId === group.localId);
+      return keepsHiddenHost(group) && !!stored
+        && JSON.stringify(restoreConfigFromGroup(group)) !== JSON.stringify(restoreConfigFromGroup(stored));
+    });
+    if (missingHost) {
+      fail(t('dRPlanEditor.rebuildHostNotShown', { group: missingHost.name.trim() }));
+      return;
+    }
     if (groups.some((group) => groupReadiness[group.localId] !== true)) {
       fail('Device choices are not ready. Retry or finish loading devices before saving.');
       return;
@@ -368,39 +427,47 @@ export default function DRPlanEditor({
         if (group.id) persistedIds.set(group.localId, group.id);
       });
 
+      const { numbers, renumbered } = groupSequences(groups, originalGroups);
+      // A save can stop halfway. `originalGroups` follows what is stored, so the
+      // next save compares with that; a half-written order is numbered again.
+      if (renumbered) {
+        setOriginalGroups((prev) => prev.map((group) => ({ ...group, sequence: undefined })));
+      }
+
       for (let index = 0; index < groups.length; index += 1) {
         const group = groups[index]!;
         const dependencyId = group.dependsOnGroupKey
           ? persistedIds.get(group.dependsOnGroupKey) ?? null
           : null;
-        const body = {
-          name: group.name.trim(),
-          sequence: index,
-          dependsOnGroupId: dependencyId ?? undefined,
-          devices: group.deviceIds,
-          estimatedDurationMinutes: group.estimatedDurationMinutes
-            ? Number(group.estimatedDurationMinutes)
-            : undefined,
-          restoreConfig: restoreConfigFromGroup(group),
-        };
+        const sequence = numbers[index]!;
+        const fields = groupFields(group, sequence, dependencyId);
 
         if (group.id) {
+          persistedIds.set(group.localId, group.id);
+          const changes = changedFields(fields, originalGroups.find((entry) => entry.id === group.id));
+          if (Object.keys(changes).length === 0) continue;
           await runAction({
             request: () =>
               fetchWithAuth(`/dr/plans/${activePlanId}/groups/${group.id}`, {
                 method: 'PATCH',
-                body: JSON.stringify(body),
+                body: JSON.stringify(changes),
               }),
             errorFallback: `Failed to update group "${group.name}"`,
           });
           wroteSomething = true;
-          persistedIds.set(group.localId, group.id);
+          setOriginalGroups((prev) =>
+            prev.map((entry) => (entry.id === group.id ? { ...group, sequence } : entry))
+          );
         } else {
           const payload = await runAction<{ data?: { id?: string }; id?: string }>({
             request: () =>
               fetchWithAuth(`/dr/plans/${activePlanId}/groups`, {
                 method: 'POST',
-                body: JSON.stringify(body),
+                body: JSON.stringify({
+                  ...fields,
+                  dependsOnGroupId: fields.dependsOnGroupId ?? undefined,
+                  estimatedDurationMinutes: fields.estimatedDurationMinutes ?? undefined,
+                }),
               }),
             errorFallback: `Failed to create group "${group.name}"`,
           });
@@ -470,13 +537,13 @@ export default function DRPlanEditor({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={saving ? () => {} : onClose}
       title={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
       maxWidth="5xl"
       alignTop
-      className="max-h-[92vh] overflow-hidden"
+      className="flex max-h-[92vh] flex-col overflow-hidden"
     >
-      <div className="flex items-center justify-between border-b px-6 py-4">
+      <div className="flex shrink-0 items-center justify-between border-b px-6 py-4">
         <div>
           <h2 className="text-lg font-semibold text-foreground">
             {isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
@@ -489,13 +556,13 @@ export default function DRPlanEditor({
         </button>
       </div>
 
-      <div className="space-y-6 overflow-y-auto p-6">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
         {error && (
           <div
             ref={errorRef}
             className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
-            {error}
+            {error.message}
           </div>
         )}
 
@@ -513,6 +580,8 @@ export default function DRPlanEditor({
                     {t('dRPlanEditor.planName')} </label>
                   <input
                     id="dr-plan-name"
+                    ref={nameInputRef}
+                    aria-invalid={error?.field === 'name' && !name.trim() ? true : undefined}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     placeholder={t('dRPlanEditor.branchOfficeFailover')}
@@ -634,7 +703,7 @@ export default function DRPlanEditor({
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t px-6 py-4">
+      <div className="flex shrink-0 items-center justify-between border-t px-6 py-4">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <Layers3 className="h-4 w-4 text-primary" />
           {t('dRPlanEditor.groupCount', { count: groups.length })} {t('dRPlanEditor.covering')} {t('dRPlanEditor.uniqueDeviceCount', { count: selectedDeviceCount })}

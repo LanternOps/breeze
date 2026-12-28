@@ -1,4 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// #12726: every integration behind these fixtures' agent rows is connected.
+// The disconnected case runs on real Postgres in
+// edrCoverageDisconnectedIntegration.integration.test.ts.
+vi.mock('../securityIntegrationDisconnect', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../securityIntegrationDisconnect')>()),
+  activeIntegrationIds: vi.fn(async (_vendor: string, ids: readonly string[]) => new Set(ids)),
+  activeIntegrationIdsByVendor: vi.fn(async (ids: { sentinelone?: readonly string[]; huntress?: readonly string[] }) => ({
+    sentinelone: new Set(ids.sentinelone ?? []),
+    huntress: new Set(ids.huntress ?? []),
+  })),
+  activeIntegrationIdsOfReadableAgents: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+  activeAgentIntegrationIdsForOrg: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+}));
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
@@ -254,6 +274,23 @@ describe('securityReadModel', () => {
       expect(query.sql).toContain('"org_id" = $');
       expect(query.params).toContain(ORG_ID);
     }
+  });
+
+  it('does not count a restored threat as cleared: the file is back on the device', async () => {
+    posture.trend.mockResolvedValue([]);
+    const seen = { detectedAt: new Date('2026-08-30T00:00:00Z'), resolvedAt: new Date('2026-09-01T00:00:00Z') };
+    state.rows.push(
+      [{ ...seen, status: 'allowed' }, { ...seen, status: 'removed' }],
+      [],
+      [],
+      [],
+    );
+
+    const { threatEvents } = await securityOverview(ORG_ID, { days: 30, timezone: 'UTC', now: NOW });
+
+    const total = (kind: 'detected' | 'resolved') => threatEvents.weeks.reduce((sum, week) => sum + week[kind], 0);
+    expect(total('detected')).toBe(2);
+    expect(total('resolved')).toBe(1);
   });
 
   it('treats a catalog lookup failure as unknown instead of failing the overview', async () => {

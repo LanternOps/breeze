@@ -76,6 +76,7 @@ const BLOCKED_ROWS: Row[] = [
   { label: '169.254.0.0/16', host: '169.254.1.1' },
   { label: 'AWS/OpenStack metadata 169.254.169.254', host: '169.254.169.254' },
   { label: 'ECS task metadata 169.254.170.2', host: '169.254.170.2' },
+  { label: 'Azure platform address 168.63.129.16', host: '168.63.129.16' },
 
   // ---- IPv4 "this network" ---------------------------------------------
   { label: '0.0.0.0/8 unspecified', host: '0.0.0.0' },
@@ -91,6 +92,8 @@ const BLOCKED_ROWS: Row[] = [
   // ---- IPv6 ------------------------------------------------------------
   { label: 'IPv6 loopback ::1', host: '[::1]', bare: '::1' },
   { label: 'IPv6 unspecified ::', host: '[::]', bare: '::' },
+  { label: 'IPv6 cloud metadata fd00:ec2::254', host: '[fd00:ec2::254]', bare: 'fd00:ec2::254' },
+  { label: 'IPv6 cloud metadata fd20:ce::254', host: '[fd20:ce::254]', bare: 'fd20:ce::254' },
   { label: 'IPv6 ULA fc00::/7 (fc)', host: '[fc00::1]', bare: 'fc00::1', allowedIn: ONPREM, rfc1918OrUla: true },
   { label: 'IPv6 ULA fc00::/7 (fd)', host: '[fd12:3456:789a::1]', bare: 'fd12:3456:789a::1', allowedIn: ONPREM, rfc1918OrUla: true },
   { label: 'IPv6 link-local fe80::/10 low', host: '[fe80::1]', bare: 'fe80::1' },

@@ -132,13 +132,13 @@ func (s *Shipper) publishAttempt(next func(prev *attemptRecord) *attemptRecord) 
 	}
 }
 
-// shipHeld ships a batch the loop holds in a local slice, exposing its size
-// to QueueDepth for the duration: during an outage the buffer channel reads
-// ~empty while hundreds of entries wait in hand.
-func (s *Shipper) shipHeld(batch []LogEntry) {
-	s.pendingBatch.Store(int32(len(batch)))
-	defer s.pendingBatch.Store(0)
-	s.shipBatch(batch)
+// shipHeld reuses the loop's batch storage and publishes the retained depth.
+func (s *Shipper) shipHeld(batch []LogEntry) []LogEntry {
+	consumed := s.shipBatch(batch)
+	held := copy(batch, batch[consumed:])
+	clear(batch[held:])
+	s.pendingBatch.Store(int32(held))
+	return batch[:held]
 }
 
 // sanitizeShipError maps a terminal ship failure to a closed vocabulary. It

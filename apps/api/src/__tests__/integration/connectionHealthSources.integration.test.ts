@@ -19,6 +19,7 @@ import {
   pax8Integrations,
   s1Integrations,
   ticketMailboxConnections,
+  unifiIntegrationKeys,
   unifiIntegrations,
 } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
@@ -98,13 +99,40 @@ describe('vendor sources', () => {
   it('unifi reauth, backup sync error and edr stream error are observed', async () => {
     const [u, b, e] = [randomUUID(), randomUUID(), randomUUID()];
     await asSystem(async () => {
-      await db.insert(unifiIntegrations).values({ id: u, partnerId: await partner(), apiKeyEncrypted: 'x', status: 'reauth_required', createdAt: OLD });
+      await db.insert(unifiIntegrations).values({ id: u, partnerId: await partner(), status: 'reauth_required', createdAt: OLD });
       await db.insert(backupProviderConnections).values({ id: b, partnerId: await partner(), provider: 'cove', name: 'Main', credentialsEncrypted: 'x', lastSyncStatus: 'error', lastSyncError: 'fetch failed', createdAt: OLD });
       await db.insert(edrConnections).values({ id: e, partnerId: await partner(), provider: 'gravityzone', name: 'GZ', credentialsEncrypted: 'x', lastDetectionSyncStatus: 'error', lastDetectionSyncError: '503', createdAt: OLD });
     });
     expect((await observe(unifiSource)).find((o) => o.sourceId === u)).toMatchObject({ state: 'broken', severity: 'permanent' });
     expect((await observe(backupProviderSource)).find((o) => o.sourceId === b)).toMatchObject({ state: 'broken', displayName: 'Main' });
     expect((await observe(edrSource)).find((o) => o.sourceId === e)).toMatchObject({ state: 'broken', detail: '503' });
+  });
+
+  // #11808 W3: one observation per UniFi API key beside the connection's own.
+  it('unifi: one failing key of two is broken while the connection stays healthy; disabled and deleted keys retire', async () => {
+    const [conn, failing, working, disabled, gone] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const p = await partner();
+    await asSystem(async () => {
+      await db.insert(unifiIntegrations).values({
+        id: conn, partnerId: p, status: 'connected', lastSyncStatus: 'partial', lastSyncAt: NOW,
+        lastSyncError: '1 of 2 keys failed', createdAt: OLD,
+      });
+      await db.insert(unifiIntegrationKeys).values([
+        { id: failing, integrationId: conn, partnerId: p, label: 'Macera', apiKeyEncrypted: 'x', status: 'reauth_required', lastSyncStatus: 'failed', lastSyncError: 'UniFi API error 401', createdAt: OLD },
+        { id: working, integrationId: conn, partnerId: p, label: 'Independent', apiKeyEncrypted: 'x', status: 'connected', lastSyncStatus: 'success', createdAt: OLD },
+        { id: disabled, integrationId: conn, partnerId: p, label: 'Old Fabric', apiKeyEncrypted: 'x', isEnabled: false, status: 'error', lastSyncStatus: 'failed', createdAt: OLD },
+      ]);
+    });
+    const untracked = await observe(unifiSource);
+    const mine = new Set<string>([conn, failing, working, disabled]);
+    expect(untracked.filter((o) => mine.has(o.sourceId))).toEqual([
+      expect.objectContaining({ sourceId: failing, state: 'broken', severity: 'permanent', condition: 'reauth_required', partnerId: p, orgId: null, displayName: 'UniFi: Macera', detail: 'UniFi API error 401' }),
+    ]);
+    const tracked = await observe(unifiSource, [conn, working, disabled, gone]);
+    expect(tracked.find((o) => o.sourceId === conn)).toMatchObject({ state: 'healthy', displayName: 'UniFi' });
+    expect(tracked.find((o) => o.sourceId === working)).toMatchObject({ state: 'healthy', displayName: 'UniFi: Independent' });
+    expect(tracked.find((o) => o.sourceId === disabled)).toMatchObject({ state: 'retired' });
+    expect(ids(tracked)).not.toContain(gone);
   });
 
   it('backup: a retry in progress (running, error cleared) reports unknown for a tracked incident', async () => {
@@ -207,8 +235,8 @@ describe('broken query covers every broken verdict branch', () => {
     const [box4, box5] = [id(), id()];
     await asSystem(async () => {
       await db.insert(unifiIntegrations).values([
-        { id: uConnFailed, partnerId: await partner(), apiKeyEncrypted: 'x', status: 'connected', lastSyncStatus: 'failed', createdAt: OLD },
-        { id: uStatusErr, partnerId: await partner(), apiKeyEncrypted: 'x', status: 'error', lastSyncStatus: 'success', createdAt: OLD },
+        { id: uConnFailed, partnerId: await partner(), status: 'connected', lastSyncStatus: 'failed', createdAt: OLD },
+        { id: uStatusErr, partnerId: await partner(), status: 'error', lastSyncStatus: 'success', createdAt: OLD },
       ]);
       await db.insert(backupProviderConnections).values([
         { id: bReauth, partnerId: p, provider: 'cove', name: 'R', credentialsEncrypted: 'x', status: 'reauth_required', lastSyncStatus: 'success', createdAt: OLD },

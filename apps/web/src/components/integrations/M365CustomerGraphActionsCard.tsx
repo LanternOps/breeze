@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { M365_PERMISSION_PROFILES } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { handleActionError, runAction } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
@@ -38,10 +38,12 @@ const STATUSES = [
 type ConnectionStatus = (typeof STATUSES)[number];
 
 // Actions mirrors the read lifecycle-outcome enum. Grant reconciliation reads
-// the app's appRoleAssignments, which Microsoft Graph gates on
-// Application.Read.All; the actions manifest does not hold it, so a tenant can
-// report `grant_reconciliation_unavailable` here too (#12085) and it needs
-// its own explanation rather than the generic `unknown` copy.
+// the app's appRoleAssignments and the Microsoft Graph role list, which Graph
+// can gate on Application.Read.All; the actions manifest does not hold it (and
+// granting it by hand is itself unexpected drift). The executor falls back to
+// its token and the manifest's fixed role ids, but when those cannot verify the
+// grants a tenant reports `grant_reconciliation_unavailable` here too (#12085)
+// and it needs its own explanation rather than the generic `unknown` copy.
 const STABLE_ERROR_CODES = [
   "consent_expired",
   "consent_state_mismatch",
@@ -429,8 +431,8 @@ export default function M365CustomerGraphActionsCard({
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const { can } = usePermissions();
-  const claims = getJwtClaims();
-  const orgId = currentOrgId || (claims.scope === "organization" ? claims.orgId : null);
+  const jwt = useJwtClaims();
+  const orgId = currentOrgId || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   const scopeRef = useRef<OrgGeneration>({ orgId, generation: 0, requestSequence: 0 });
   if (scopeRef.current.orgId !== orgId) {
     scopeRef.current = {

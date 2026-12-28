@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db, withSystemDbAccessContext } from '../../db';
-import { portalBranding } from '../../db/schema';
+import { partnerUsers, portalBranding } from '../../db/schema';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { approvalRequests } from '../../db/schema/approvals';
 import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
@@ -30,7 +30,7 @@ import { decideIntentOrg, INTENT_ORG_OUT_OF_REACH, resolveIntentTarget } from '.
 import { createAccessToken } from '../../services/jwt';
 import { clearPermissionCache, PERMISSIONS } from '../../services/permissions';
 import {
-  assignUserToOrganization, assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions,
+  assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions,
 } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -56,9 +56,9 @@ function partnerSession(user: Person, partnerId: string, sessionOrgId: string, r
   } as unknown as AuthContext;
 }
 
-async function approve(approver: Person, orgId: string, partnerId: string, approvalRowId: string) {
+async function approve(approver: Person, partnerId: string, approvalRowId: string) {
   const token = await createAccessToken({
-    sub: approver.id, email: approver.email, roleId: approver.roleId, orgId, partnerId, scope: 'organization', mfa: false, aep: 1, mep: 1, sid: randomUUID(),
+    sub: approver.id, email: approver.email, roleId: approver.roleId, orgId: null, partnerId, scope: 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
   });
   const app = new Hono();
   app.route('/approvals', approvalRoutes);
@@ -69,11 +69,13 @@ async function approve(approver: Person, orgId: string, partnerId: string, appro
   });
 }
 
+/** Partner staff who reach this one organization: portal disclosure is the partner's to approve. */
 async function orgApprover(partnerId: string, orgId: string): Promise<Person> {
-  const role = await createRole({ scope: 'organization', orgId, name: `11181 approver ${randomUUID()}` });
+  const role = await createRole({ scope: 'partner', partnerId, name: `11181 approver ${randomUUID()}` });
   await grantRolePermissions(role.id, [PERMISSIONS.APPROVALS_DECIDE]);
-  const user = await createUser({ partnerId, orgId, email: `i11181-app-${randomUUID()}@example.com` });
-  await assignUserToOrganization(user.id, orgId, role.id);
+  const user = await createUser({ partnerId, orgId: null, email: `i11181-app-${randomUUID()}@example.com` });
+  await assignUserToPartner(user.id, partnerId, role.id, 'selected');
+  await withSystemDbAccessContext(() => db.update(partnerUsers).set({ orgIds: [orgId] }).where(eq(partnerUsers.userId, user.id)));
   return { id: user.id, email: user.email, roleId: role.id };
 }
 
@@ -126,7 +128,7 @@ describe('set_sensitive_access by a partner session bound to another org (#11181
     expect(cards.map((c) => c.userId)).not.toContain(f.approverA.id);
 
     const card = cards.find((c) => c.userId === f.approverB.id)!;
-    const res = await approve(f.approverB, f.orgB.id, f.partner.id, card.id);
+    const res = await approve(f.approverB, f.partner.id, card.id);
     expect(res.status, await res.clone().text()).toBe(200);
     clearPermissionCache();
     await releaseApprovedIntent(snapshot.id);

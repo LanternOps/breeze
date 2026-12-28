@@ -164,7 +164,6 @@ describe('QuoteEditor — SKU vs PN help text', () => {
 describe('QuoteEditor — Alt+ArrowDown/Up block-jump shortcut', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it('Alt+ArrowDown from the first block focuses the next block container', async () => {

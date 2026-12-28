@@ -1,30 +1,38 @@
 ---
 title: Monitoring & Observability Integrations
-description: Publish Breeze metrics and route alerts to Prometheus, Grafana, PagerDuty, OpsGenie, and outbound webhooks from the Integrations → Monitoring tab.
+description: Deprecated settings API for Prometheus, Grafana, PagerDuty, OpsGenie, and outbound monitoring webhooks.
+sidebar:
+  hidden: true
 ---
 
-import { Steps, Aside, Tabs, TabItem, Card } from '@astrojs/starlight/components';
+import { Aside, Card } from '@astrojs/starlight/components';
 
-The **Monitoring** tab of the Integrations page connects Breeze to the observability and on-call tools your team already runs. From a single screen you can publish Breeze metrics to a **Prometheus** scrape endpoint, deep-link to **Grafana** dashboards, route critical alerts to **PagerDuty** and **OpsGenie**, forward monitoring events to any number of **outbound webhooks**, and choose exactly which **metrics** are exposed to external monitors.
+<Aside type="caution" title="Deprecated">
+  The monitoring settings endpoints (`/api/v1/integrations/monitoring*`) are deprecated and will not be removed before 22 December 2026; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). For alert delivery, use notification channels under **Alerts → Delivery → Channels**. For metrics, use the API's Prometheus metrics endpoint (see [Observability Stack](/monitoring/stack/)).
+</Aside>
 
-Open it from **Integrations → Monitoring** (`/integrations#monitoring`).
+The web app no longer has a Monitoring tab on the Integrations page. These settings are reachable only through the API:
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/integrations/monitoring` | Read the settings for an organization |
+| `PUT` | `/integrations/monitoring` | Save the settings (requires MFA) |
+| `POST` | `/integrations/monitoring/test` | Test a provider (requires MFA) |
 
 <Aside type="caution" title="Not the internal Monitoring stack">
   This page is about sending Breeze's telemetry and alerts *out* to your third-party tools. It is **not** the self-hosted observability stack that monitors the Breeze platform itself. If you are looking to stand up Prometheus, Grafana, Loki, and Alertmanager to watch the Breeze API/agents, see the [Observability Stack](/monitoring/stack/) instead — that's a different thing entirely.
 </Aside>
 
 <Aside title="Per-organization settings">
-  Monitoring integrations are configured **per organization**. Select a specific organization first — while the **All orgs** view is active there is no single org to load or save against, and the tab shows a prompt asking you to switch to one organization to view or edit its settings.
+  Monitoring settings are stored **per organization**. Pass `orgId` to say which organization you are reading or saving.
 </Aside>
 
-Each provider block has its own **enabled** toggle, a **Test connection** button that reports a status badge (Not tested / Testing / Active / Failed), and a per-provider result message. Nothing is persisted until you click **Save settings** in the header — an **Unsaved changes** indicator appears while you have pending edits.
-
 <Aside type="caution">
-  **Save settings** stores monitoring integration settings in the API process's memory, not the database. They do not survive an API restart or redeploy, and are not shared across multiple API instances -- expect to re-enter them after a deploy.
+  Monitoring settings are held in the API process's memory, not the database. They do not survive an API restart or redeploy, and are not shared across multiple API instances.
 </Aside>
 
 <Aside type="note">
-  **Test connection** makes a live check against the provider: Prometheus and webhook endpoints are contacted for reachability, Grafana and Opsgenie are asked to validate the API key, and a PagerDuty integration key is format-checked only (the Events API has no dry-run, so a live call would page someone). A credential you have already saved is used as stored, so you can re-test without re-typing it; a credential you have never saved must be entered and saved first. A failed test names the provider's HTTP status or the connection error, never the credential.
+  The test endpoint makes a live check against the provider: Prometheus and webhook endpoints are contacted for reachability, Grafana and Opsgenie are asked to validate the API key, and a PagerDuty integration key is format-checked only (the Events API has no dry-run, so a live call would page someone). A credential sent in the request's `config` is tested as sent; a masked value stands for the credential already saved. A saved credential stays with the URL it was saved for: a save or test that moves the provider's URL to another origin (scheme, host or port), or adds or removes it, while sending a masked credential is refused with `400`, and the credential has to be entered again. A failed test names the provider's HTTP status or the connection error, never the credential.
 </Aside>
 
 ---
@@ -40,22 +48,6 @@ Publish Breeze metrics so a Prometheus server can scrape them on a schedule you 
 | **Scrape interval** | How often Prometheus should scrape, as a duration string (e.g. `30s`). |
 | **Scrape timeout** | How long a single scrape may take before it is abandoned (e.g. `10s`). |
 
-<Steps>
-1. In **Integrations → Monitoring**, find the **Prometheus** card and turn its toggle to **Enabled**.
-
-2. Set the **Endpoint URL** and **Metrics path** for where metrics should be published, then set the **Scrape interval** and **Scrape timeout** to match your Prometheus scrape config.
-
-3. Choose which metrics are exposed in the [Metric export](#metric-selection) panel — only selected metrics are surfaced to external monitors.
-
-4. Click **Test connection** — the status badge turns **Active** once the endpoint answers, or **Failed** with the HTTP status or connection error.
-
-5. Click **Save settings** in the page header to persist the configuration.
-</Steps>
-
-<Aside type="tip">
-  The **Scrape interval** and **Scrape timeout** are plain duration strings — use the same format your Prometheus `scrape_configs` expect (`15s`, `30s`, `1m`, and so on).
-</Aside>
-
 ---
 
 ## Grafana
@@ -67,8 +59,6 @@ Link your Grafana instance so Breeze can deep-link into the right dashboards.
 | **Dashboard URL** | The base URL of your Grafana instance (e.g. `https://grafana.example.com`). |
 | **API key** | A Grafana API key/token used to authenticate. Stored as a secret field (masked input). |
 | **Organization ID** | The numeric Grafana org ID that owns the dashboards (Grafana's own org identifier, e.g. `1`). |
-
-Toggle the **Grafana** card **Enabled**, fill in the three fields, use **Test connection** to confirm the instance is reachable, and **Save settings**.
 
 <Aside>
   The **Organization ID** here is Grafana's internal org number — it is unrelated to your Breeze organization. Leave it at `1` unless your Grafana setup uses multiple orgs.
@@ -94,29 +84,11 @@ Route incident responses to the right OpsGenie team.
 | **API key** | The OpsGenie API key. Stored as a secret field (masked input). |
 | **Team** | The OpsGenie team that should receive the routed incidents. |
 
-### Wiring up PagerDuty or OpsGenie
-
-<Steps>
-1. In your PagerDuty or OpsGenie account, create an integration and copy its key — a PagerDuty **Events API integration key**, or an **OpsGenie API key**.
-
-2. In **Integrations → Monitoring**, toggle the **PagerDuty** or **OpsGenie** card to **Enabled** (both start disabled).
-
-3. Paste the key into **Integration key** (PagerDuty) or **API key** (OpsGenie), then add the **Service ID** (PagerDuty) or **Team** (OpsGenie) that should own the incidents.
-
-4. Click **Test connection** and confirm the badge reads **Active**.
-
-5. Click **Save settings** to persist.
-</Steps>
-
-<Aside type="tip">
-  The **Test connection** button is disabled while a provider is toggled off — enable the provider first, then test.
-</Aside>
-
 ---
 
 ## Outbound webhooks
 
-Forward monitoring events to any number of external HTTP endpoints — a Datadog relay, a CloudWatch bridge, or your own ingestion service. Each endpoint has:
+Each outbound webhook entry describes an external HTTP endpoint:
 
 | Field | Description |
 |-------|-------------|
@@ -124,23 +96,15 @@ Forward monitoring events to any number of external HTTP endpoints — a Datadog
 | **Endpoint URL** | The destination URL events are forwarded to. |
 | **Active** | A per-endpoint checkbox controlling whether this endpoint receives events. |
 
-Manage endpoints from the **Custom monitoring webhooks** card:
-
-- **Add an endpoint** — enter a **Name** and **Endpoint URL** in the row at the bottom of the card and click **Add endpoint**.
-- **Test one endpoint** — click **Test** on that endpoint's row to send it a probe; its own status badge reports the result.
-- **Test all** — the **Test all** button in the card header probes the whole set at once.
-- **Remove an endpoint** — click **Remove** on its row.
-- **Enable/disable the whole card** — the card's **Enabled** toggle gates all outbound webhook delivery for the org.
-
 <Aside>
-  These outbound monitoring webhooks are the lightweight per-org forwarders configured on this tab. They are separate from Breeze's full-featured, signed, retrying [event webhooks](/features/webhooks/), which offer HMAC signatures, delivery history, and automatic retries. Use event webhooks when you need guaranteed, verifiable delivery of specific event types.
+  These outbound monitoring webhooks are the lightweight per-org entries in the monitoring settings. They are separate from Breeze's full-featured, signed, retrying [event webhooks](/features/webhooks/), which offer HMAC signatures, delivery history, and automatic retries. Use event webhooks when you need guaranteed, verifiable delivery of specific event types.
 </Aside>
 
 ---
 
 ## Metric selection
 
-The **Metric export** panel controls which metric families are exposed to external monitors (including the Prometheus scrape endpoint above). Toggle the panel on with its **Enabled** switch, then check the metrics you want to publish. A counter at the bottom shows how many are selected.
+The metric selection lists these metric families:
 
 | Metric | What it covers |
 |--------|----------------|
@@ -152,23 +116,10 @@ The **Metric export** panel controls which metric families are exposed to extern
 | **Automation runs** | Run counts, duration, and failures |
 | **Alerts & incidents** | Open alerts and escalations |
 
-<Aside>
-  Only the metrics you check are surfaced to external monitors. Unchecking a metric family stops it from being exported without affecting how Breeze collects or displays it internally.
-</Aside>
-
----
-
-## Saving and testing
-
-- **Save settings** (header button) persists every provider block, the webhook endpoint list, and the metric selection together. An **Unsaved changes** note appears while edits are pending, and a confirmation banner shows once the save succeeds.
-- **Test connection** / **Test** / **Test all** send a live probe using the values currently in the form (including unsaved edits) and report success or a failure message per provider or per webhook endpoint.
-
----
-
 ## Related
 
 <Card title="Alerts & Rules" icon="warning">
-  Define the alert rules and severities that feed PagerDuty and OpsGenie routing. See [Alerts & Rules](/features/alerts/).
+  Define alert rules, severities, and notification channels. See [Alerts & Rules](/features/alerts/).
 </Card>
 
 <Card title="Webhooks" icon="puzzle">
@@ -176,5 +127,5 @@ The **Metric export** panel controls which metric families are exposed to extern
 </Card>
 
 <Card title="Observability Stack" icon="setting">
-  The self-hosted Prometheus/Grafana/Loki/Alertmanager stack that monitors the Breeze platform itself — a different thing from this tab. See [Observability Stack](/monitoring/stack/).
+  The self-hosted Prometheus/Grafana/Loki/Alertmanager stack that monitors the Breeze platform itself — a different thing from these settings. See [Observability Stack](/monitoring/stack/).
 </Card>
