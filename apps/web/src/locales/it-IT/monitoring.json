@@ -576,8 +576,8 @@
   },
   "devices": {
     "title": "Dispositivi",
+    "count": "Dispositivi ({{formatted}})",
     "columns": {
-      "device": "Dispositivo",
       "enabled": "Abilitato",
       "overrides": "Sovrascritture",
       "source": "Criterio di origine"
@@ -591,7 +591,6 @@
   "activity": {
     "title": "Attività",
     "columns": {
-      "device": "Dispositivo",
       "state": "Stato",
       "openSince": "Aperto da",
       "episodesInWindow": "Episodi nella finestra",
@@ -613,13 +612,17 @@
       "success": "Escalation reimpostata",
       "error": "Impossibile reimpostare l’escalation"
     },
-    "empty": {
-      "title": "Nessuna attività finora",
-      "body": "Questo monitor non ha ancora valutato alcun dispositivo."
+    "filters": {
+      "search": "Cerca dispositivi per nome o sede",
+      "responsesPaused": "Risposte sospese",
+      "notHere": "I dispositivi di un monitor non possono essere filtrati in base a questo"
     },
     "loadFailed": "Impossibile caricare l’attività di questo monitor.",
+    "factsFailed": "Impossibile caricare lo stato, il sistema operativo e la sede dei dispositivi.",
     "episodes": {
       "title": "Episodi",
+      "titleOf": "Episodi su {{device}}",
+      "show": "Mostra episodi",
       "empty": "Ancora nessun episodio su questo dispositivo.",
       "loadFailed": "Impossibile caricare gli episodi di questo dispositivo.",
       "openAlert": "Apri l’avviso",

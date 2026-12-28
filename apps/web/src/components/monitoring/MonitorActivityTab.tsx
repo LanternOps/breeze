@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EntityLink } from '../shared/EntityLink';
 import { fetchWithAuth } from '../../stores/auth';
@@ -6,11 +6,13 @@ import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Drawer } from '../shared/Drawer';
 import ReadFailed from '../shared/ReadFailed';
 import AccessDenied from '../shared/AccessDenied';
 import { readBody, useRead } from '../shared/states/useRead';
 import { ReadRegion } from '../shared/states/ReadRegion';
 import { StateRegion } from '../shared/states/StateRegion';
+import MonitorDevicesList from './MonitorDevicesList';
 // Initializes the shared i18next singleton — same reasoning as the sibling
 // monitoring components (see MonitorEditor.tsx).
 import '../../lib/i18n';
@@ -20,6 +22,9 @@ type MonitorLastState = 'ok' | 'breach' | 'unknown';
 export interface MonitorActivityRow {
   deviceId: string;
   deviceName: string;
+  /** False where the policy that wins on the device switches the monitor off. */
+  enabled: boolean;
+  sourcePolicyId: string | null;
   lastState: MonitorLastState;
   lastEvaluatedAt: string | null;
   currentEpisodeId: string | null;
@@ -48,17 +53,13 @@ export interface MonitorEpisodeView {
 
 export interface MonitorActivityTabProps {
   monitorId: string;
+  /** The organization of the monitor; null for one that is for every organization. */
+  orgId?: string | null;
   /** Renders "N / threshold" for the episodes-in-window column when set. */
   recurrenceThreshold?: number | null;
 }
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
-
-const STATE_STYLES: Record<MonitorLastState, string> = {
-  ok: 'bg-success/15 text-success border-success/30',
-  breach: 'bg-destructive/15 text-destructive border-destructive/30',
-  unknown: 'bg-muted text-muted-foreground border-border',
-};
 
 // Only the reasons/outcomes this UI has copy for are mapped to a translation
 // key; anything else (e.g. `device_deleted`, a real end reason with no
@@ -88,7 +89,8 @@ async function loadRows<T>(url: string, signal: AbortSignal): Promise<T[]> {
   return body.data as T[];
 }
 
-const loadActivity = (url: string, signal: AbortSignal) => loadRows<MonitorActivityRow>(url, signal);
+/** The devices a monitor covers, evaluated or not. */
+export const loadCoveredDevices = (url: string, signal: AbortSignal) => loadRows<MonitorActivityRow>(url, signal);
 const loadEpisodes = async (url: string, signal: AbortSignal) =>
   sortEpisodesNewestFirst(await loadRows<MonitorEpisodeView>(url, signal));
 
@@ -145,11 +147,12 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
   );
 }
 
-export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: MonitorActivityTabProps) {
+export default function MonitorActivityTab({ monitorId, orgId = null, recurrenceThreshold }: MonitorActivityTabProps) {
   const { t } = useTranslation('monitoring');
-  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadActivity, { keepOnFailure: (rows) => rows.length > 0 });
-  const [expandedDeviceId, setExpandedDeviceId] = useState<string | null>(null);
-  const [resettingDeviceId, setResettingDeviceId] = useState<string | null>(null);
+  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadCoveredDevices, { keepOnFailure: (rows) => rows.length > 0 });
+  const [episodesOf, setEpisodesOf] = useState<MonitorActivityRow | null>(null);
+  // The device the question was asked for, whatever the list reads meanwhile.
+  const [resetOf, setResetOf] = useState<MonitorActivityRow | null>(null);
   const [resetting, setResetting] = useState(false);
 
   const handleReset = async (deviceId: string) => {
@@ -161,7 +164,7 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
         successMessage: t('activity.reset.success'),
         onUnauthorized: UNAUTHORIZED,
       });
-      setResettingDeviceId(null);
+      setResetOf(null);
       read.reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -171,120 +174,44 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
     }
   };
 
-  const resettingRow = read.data?.find((r) => r.deviceId === resettingDeviceId);
-
   return (
     <ReadRegion read={read} label={t('activity.title')} errorTitle={t('activity.loadFailed')} layout="rows" testId="monitor-activity">
-    {(rows) => rows.length === 0 ? (
-      <div className="rounded-lg border bg-card p-8 text-center" data-testid="monitor-activity-empty">
-        <p className="text-sm font-medium">{t('activity.empty.title')}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{t('activity.empty.body')}</p>
-      </div>
-    ) : (
-    <div className="space-y-4 rounded-lg border bg-card p-6 shadow-xs" data-testid="monitor-activity-tab">
-      <h2 className="text-sm font-semibold">{t('activity.title')}</h2>
-      <table className="w-full text-sm">
-        <thead className="text-left text-xs font-medium uppercase text-muted-foreground">
-          <tr>
-            <th className="py-1">{t('activity.columns.device')}</th>
-            <th className="py-1">{t('activity.columns.state')}</th>
-            <th className="py-1">{t('activity.columns.openSince')}</th>
-            <th className="py-1">{t('activity.columns.episodesInWindow')}</th>
-            <th className="py-1">{t('activity.columns.escalated')}</th>
-            <th className="py-1">{t('activity.columns.responses')}</th>
-            <th className="py-1" />
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {rows.map((row) => {
-            const escalated = row.escalatedAt != null;
-            const expanded = expandedDeviceId === row.deviceId;
-            return (
-              <Fragment key={row.deviceId}>
-                <tr data-testid={`monitor-activity-row-${row.deviceId}`}>
-                  <td className="py-2">
-                    <button
-                      type="button"
-                      data-testid={`monitor-activity-expand-${row.deviceId}`}
-                      onClick={() => setExpandedDeviceId(expanded ? null : row.deviceId)}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      {row.deviceName}
-                    </button>
-                  </td>
-                  <td className="py-2">
-                    <span
-                      data-testid={`monitor-activity-state-${row.deviceId}`}
-                      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${STATE_STYLES[row.lastState]}`}
-                    >
-                      {t(/* i18n-dynamic */ `activity.state.${row.lastState}`)}
-                    </span>
-                  </td>
-                  <td className="py-2" data-testid={`monitor-activity-open-since-${row.deviceId}`}>
-                    {row.openSince ? formatTimeAgo(row.openSince) : '—'}
-                  </td>
-                  <td className="py-2" data-testid={`monitor-activity-episodes-count-${row.deviceId}`}>
-                    {recurrenceThreshold ? `${row.episodesInWindow} / ${recurrenceThreshold}` : row.episodesInWindow}
-                  </td>
-                  <td className="py-2">
-                    {escalated && (
-                      <span
-                        data-testid={`monitor-activity-escalated-${row.deviceId}`}
-                        className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning"
-                      >
-                        {t('activity.columns.escalated')}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2">
-                    {row.responsesPaused ? (
-                      <span data-testid={`monitor-activity-paused-${row.deviceId}`} className="text-xs text-warning">
-                        {t('activity.responses.paused')}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">{t('activity.responses.active')}</span>
-                    )}
-                  </td>
-                  <td className="py-2 text-right">
-                    {escalated && (
-                      <button
-                        type="button"
-                        data-testid={`monitor-activity-reset-${row.deviceId}`}
-                        onClick={() => setResettingDeviceId(row.deviceId)}
-                        className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
-                      >
-                        {t('activity.reset.button')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-                {expanded && (
-                  <tr>
-                    <td colSpan={7} className="bg-muted/30 px-4 py-3" data-testid={`monitor-activity-episodes-${row.deviceId}`}>
-                      <h3 className="text-xs font-semibold uppercase text-muted-foreground">{t('activity.episodes.title')}</h3>
-                      <DeviceEpisodes monitorId={monitorId} deviceId={row.deviceId} />
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-
-      <ConfirmDialog
-        open={resettingDeviceId != null}
-        onClose={() => setResettingDeviceId(null)}
-        onConfirm={() => resettingDeviceId && void handleReset(resettingDeviceId)}
-        title={t('activity.reset.button')}
-        message={t('activity.reset.confirm', { device: resettingRow?.deviceName ?? '' })}
-        confirmLabel={t('activity.reset.button')}
-        isLoading={resetting}
-        variant="warning"
-        confirmTestId="monitor-activity-reset-confirm"
-      />
-    </div>
-    )}
+      {(devices) => devices.length === 0 ? (
+        <div className="rounded-lg border bg-card p-8 text-center" data-testid="monitor-activity-empty">
+          <p className="text-sm font-medium">{t('devices.empty')}</p>
+        </div>
+      ) : (
+        <div className="space-y-4" data-testid="monitor-activity-tab">
+          <MonitorDevicesList
+            key={monitorId}
+            monitorId={monitorId}
+            devices={devices}
+            orgId={orgId}
+            recurrenceThreshold={recurrenceThreshold}
+            onShowEpisodes={setEpisodesOf}
+            onReset={setResetOf}
+          />
+          <Drawer
+            open={episodesOf !== null}
+            onClose={() => setEpisodesOf(null)}
+            title={t('activity.episodes.titleOf', { device: episodesOf?.deviceName ?? '' })}
+            dataTestId="monitor-activity-episodes"
+          >
+            {episodesOf && <DeviceEpisodes monitorId={monitorId} deviceId={episodesOf.deviceId} />}
+          </Drawer>
+          <ConfirmDialog
+            open={resetOf !== null}
+            onClose={() => setResetOf(null)}
+            onConfirm={() => resetOf && void handleReset(resetOf.deviceId)}
+            title={t('activity.reset.button')}
+            message={t('activity.reset.confirm', { device: resetOf?.deviceName ?? '' })}
+            confirmLabel={t('activity.reset.button')}
+            isLoading={resetting}
+            variant="warning"
+            confirmTestId="monitor-activity-reset-confirm"
+          />
+        </div>
+      )}
     </ReadRegion>
   );
 }

@@ -576,8 +576,8 @@
   },
   "devices": {
     "title": "Cihazlar",
+    "count": "Cihazlar ({{formatted}})",
     "columns": {
-      "device": "Cihaz",
       "enabled": "Etkin",
       "overrides": "Geçersiz Kılmalar",
       "source": "Kaynak politika"
@@ -591,7 +591,6 @@
   "activity": {
     "title": "Etkinlik",
     "columns": {
-      "device": "Cihaz",
       "state": "Durum",
       "openSince": "Şu zamandan beri açık",
       "episodesInWindow": "Pencere içindeki olaylar",
@@ -613,13 +612,17 @@
       "success": "Yükseltme sıfırlandı",
       "error": "Yükseltme sıfırlanamadı"
     },
-    "empty": {
-      "title": "Henüz etkinlik yok",
-      "body": "Bu izleyici henüz hiçbir cihazı değerlendirmedi."
+    "filters": {
+      "search": "Cihazları ada veya siteye göre arayın",
+      "responsesPaused": "Yanıtlar duraklatıldı",
+      "notHere": "Bir monitörün cihazları buna göre filtrelenemez"
     },
     "loadFailed": "Bu izleyicinin etkinliği yüklenemedi.",
+    "factsFailed": "Cihazların durumu, işletim sistemi ve sitesi yüklenemedi.",
     "episodes": {
       "title": "Olaylar",
+      "titleOf": "{{device}} üzerindeki olaylar",
+      "show": "Olayları göster",
       "empty": "Bu cihazda henüz olay yok.",
       "loadFailed": "Bu cihazın olayları yüklenemedi.",
       "openAlert": "Uyarıyı aç",

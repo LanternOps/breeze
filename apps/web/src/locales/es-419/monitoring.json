@@ -576,8 +576,8 @@
   },
   "devices": {
     "title": "Dispositivos",
+    "count": "Dispositivos ({{formatted}})",
     "columns": {
-      "device": "Dispositivo",
       "enabled": "Habilitado",
       "overrides": "Anulaciones",
       "source": "Política de origen"
@@ -591,7 +591,6 @@
   "activity": {
     "title": "Actividad",
     "columns": {
-      "device": "Dispositivo",
       "state": "Estado",
       "openSince": "Abierto desde",
       "episodesInWindow": "Episodios en la ventana",
@@ -613,13 +612,17 @@
       "success": "Escalamiento restablecido",
       "error": "No se pudo restablecer el escalamiento"
     },
-    "empty": {
-      "title": "Aún no hay actividad",
-      "body": "Este monitor todavía no ha evaluado ningún dispositivo."
+    "filters": {
+      "search": "Buscar dispositivos por nombre o sitio",
+      "responsesPaused": "Respuestas en pausa",
+      "notHere": "Los dispositivos de un monitor no se pueden filtrar por esto"
     },
     "loadFailed": "No se pudo cargar la actividad de este monitor.",
+    "factsFailed": "No se pudieron cargar el estado, el sistema operativo y el sitio de los dispositivos.",
     "episodes": {
       "title": "Episodios",
+      "titleOf": "Episodios en {{device}}",
+      "show": "Ver episodios",
       "empty": "Aún no hay episodios en este dispositivo.",
       "loadFailed": "No se pudieron cargar los episodios de este dispositivo.",
       "openAlert": "Abrir la alerta",

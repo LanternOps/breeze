@@ -49,7 +49,7 @@ import MonitorConditionFields from './MonitorConditionFields';
 import NetworkCheckAssetBinding, { bindNetworkAsset, type NetworkAsset } from './NetworkCheckAssetBinding';
 import { RestartResponseFields } from './MonitorAuthoringFields';
 import DeployMonitorDialog from './DeployMonitorDialog';
-import MonitorDevicesTable from './MonitorDevicesTable';
+import MonitorDevicesLink from './MonitorDevicesLink';
 import MonitorActivityTab from './MonitorActivityTab';
 import MonitorLifecycleFields from './MonitorLifecycleFields';
 import { defaultConditionFor, NEW_MONITOR_AUTO_RESOLVE } from './monitorKindFields';
@@ -969,7 +969,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         )}
 
         {activeTab === 'activity' && !isNew && monitorId ? (
-          <MonitorActivityTab monitorId={monitorId} recurrenceThreshold={watch('recurrenceThreshold')} />
+          <MonitorActivityTab monitorId={monitorId} orgId={monitorOrgId} recurrenceThreshold={watch('recurrenceThreshold')} />
         ) : null}
 
         {activeTab === 'settings' && (
@@ -1500,7 +1500,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   ))}
                 </ul>
               )}
-              <MonitorDevicesTable key={attachmentsVersion} monitorId={monitorId!} />
+              <MonitorDevicesLink key={attachmentsVersion} monitorId={monitorId!} onOpen={() => switchTab('activity')} />
             </section>
           )}
 

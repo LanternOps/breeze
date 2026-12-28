@@ -1,0 +1,37 @@
+import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
+import AccessDenied from '../shared/AccessDenied';
+import ReadFailed from '../shared/ReadFailed';
+import { useRead } from '../shared/states/useRead';
+import { loadCoveredDevices } from './MonitorActivityTab';
+
+/**
+ * How many devices the monitor covers right now (#5289), as the link to the
+ * list of them on the Activity tab. Both read `GET /monitor-definitions/:id/devices`,
+ * so the number and the list are the same rows.
+ */
+export default function MonitorDevicesLink({ monitorId, onOpen }: { monitorId: string; onOpen(): void }) {
+  const { t } = useTranslation('monitoring');
+  const { data, error, reload, loading } = useRead(`/monitor-definitions/${monitorId}/devices`, loadCoveredDevices);
+  if (error?.kind === 'forbidden') return <AccessDenied testId="monitor-devices-denied" />;
+  if (error) {
+    // Never "no devices": it would say of a monitor that runs that it runs nowhere.
+    return <ReadFailed message={t('devices.errors.fetch')} onRetry={reload} retrying={loading} testId="monitor-devices-failed" />;
+  }
+  if (!data) return <p className="text-sm text-muted-foreground" data-state-loading="">{t('editor.loading')}</p>;
+  if (data.length === 0) return <p className="text-sm text-muted-foreground">{t('devices.empty')}</p>;
+  return (
+    <a
+      href="#activity"
+      data-testid="monitor-devices-link"
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        onOpen();
+      }}
+      className="inline-block text-sm font-medium text-primary hover:underline"
+    >
+      {t('devices.count', { formatted: formatNumber(data.length) })}
+    </a>
+  );
+}

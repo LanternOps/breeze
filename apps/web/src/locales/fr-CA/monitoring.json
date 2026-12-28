@@ -576,8 +576,8 @@
   },
   "devices": {
     "title": "Appareils",
+    "count": "Appareils ({{formatted}})",
     "columns": {
-      "device": "Appareil",
       "enabled": "Activé",
       "overrides": "Outremises",
       "source": "Politique source"
@@ -591,7 +591,6 @@
   "activity": {
     "title": "Activité",
     "columns": {
-      "device": "Appareil",
       "state": "État",
       "openSince": "Ouvert depuis",
       "episodesInWindow": "Épisodes dans la fenêtre",
@@ -613,13 +612,17 @@
       "success": "Escalade réinitialisée",
       "error": "Échec de la réinitialisation de l’escalade"
     },
-    "empty": {
-      "title": "Aucune activité pour le moment",
-      "body": "Ce moniteur n’a encore évalué aucun appareil."
+    "filters": {
+      "search": "Rechercher des appareils par nom ou site",
+      "responsesPaused": "Réponses en pause",
+      "notHere": "Les appareils d’un moniteur ne peuvent pas être filtrés par ceci"
     },
     "loadFailed": "Impossible de charger l’activité de ce moniteur.",
+    "factsFailed": "Impossible de charger l’état, le système d’exploitation et le site des appareils.",
     "episodes": {
       "title": "Épisodes",
+      "titleOf": "Épisodes sur {{device}}",
+      "show": "Afficher les épisodes",
       "empty": "Aucun épisode sur cet appareil pour l’instant.",
       "loadFailed": "Impossible de charger les épisodes de cet appareil.",
       "openAlert": "Ouvrir l’alerte",

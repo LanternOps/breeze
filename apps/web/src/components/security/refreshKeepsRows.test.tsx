@@ -30,7 +30,7 @@ import { answer, FAULTS, refuse, serve, type Handler } from './readStatesTestKit
 
 beforeEach(() => {
   cleanup();
-  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'alerts', action: 'write' }] } } as never);
   window.history.replaceState(null, '', '/');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -129,7 +129,8 @@ const PAGES: Page[] = [
   {
     name: 'Monitor activity', el: <MonitorActivityTab monitorId="m1" />, url: '/monitor-definitions/m1/devices', id: 'monitor-activity',
     again: async () => {
-      fireEvent.click(screen.getByTestId('monitor-activity-reset-d1'));
+      fireEvent.click(screen.getAllByTestId('monitor-devices-list-menu-agent:d1')[0]!);
+      fireEvent.click(screen.getByTestId('monitor-devices-list-action-monitor-reset-agent:d1'));
       fireEvent.click(await screen.findByTestId('monitor-activity-reset-confirm'));
     },
     full: { data: [{ deviceId: 'd1', deviceName: 'row-kept', lastState: 'ok', openSince: null, episodesInWindow: 0, escalatedAt: at, responsesPaused: false }] },

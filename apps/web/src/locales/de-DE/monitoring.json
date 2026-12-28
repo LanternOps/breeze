@@ -576,8 +576,8 @@
   },
   "devices": {
     "title": "Geräte",
+    "count": "Geräte ({{formatted}})",
     "columns": {
-      "device": "Gerät",
       "enabled": "Aktiviert",
       "overrides": "Überschreibungen",
       "source": "Quellrichtlinie"
@@ -591,7 +591,6 @@
   "activity": {
     "title": "Aktivität",
     "columns": {
-      "device": "Gerät",
       "state": "Status",
       "openSince": "Offen seit",
       "episodesInWindow": "Episoden im Zeitfenster",
@@ -613,13 +612,17 @@
       "success": "Eskalation zurückgesetzt",
       "error": "Eskalation konnte nicht zurückgesetzt werden"
     },
-    "empty": {
-      "title": "Noch keine Aktivität",
-      "body": "Dieser Monitor hat noch kein Gerät ausgewertet."
+    "filters": {
+      "search": "Geräte nach Name oder Standort suchen",
+      "responsesPaused": "Reaktionen pausiert",
+      "notHere": "Die Geräte eines Monitors können hiernach nicht gefiltert werden"
     },
     "loadFailed": "Die Aktivität dieses Monitors konnte nicht geladen werden.",
+    "factsFailed": "Status, Betriebssystem und Standort der Geräte konnten nicht geladen werden.",
     "episodes": {
       "title": "Episoden",
+      "titleOf": "Episoden auf {{device}}",
+      "show": "Episoden anzeigen",
       "empty": "Noch keine Episoden auf diesem Gerät.",
       "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
       "openAlert": "Alarm öffnen",

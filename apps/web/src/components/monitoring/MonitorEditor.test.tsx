@@ -2,7 +2,7 @@ import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import MonitorEditor from './MonitorEditor';
+import MonitorEditor, { tabFromHash } from './MonitorEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
@@ -148,6 +148,23 @@ describe('MonitorEditor (#5289)', () => {
       expect(errors).toHaveLength(1);
       expect(errors[0][0].message).toContain('Monitor saved');
       expect(errors[0][0].message).toContain('Failed to attach');
+    } finally { window.history.replaceState(null, '', '/'); }
+  });
+
+  it('the number of covered devices opens the tab that lists them', async () => {
+    window.history.replaceState(null, '', '/alerts/monitors/m1');
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/monitor-definitions/m1') return json({ data: MONITOR_M1_FIXTURE });
+      if (input === '/monitor-definitions/m1/devices') return json({ data: [{ deviceId: 'd1', deviceName: 'HOST-1' }] });
+      return defaultFetchImpl(input);
+    });
+    try {
+      render(<MonitorEditor monitorId="m1" />);
+      const link = await screen.findByRole('link', { name: 'Devices (1)' });
+      fetchMock.mockImplementation(() => new Promise(() => {}));
+      fireEvent.click(link);
+      expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
+      expect(tabFromHash(window.location.hash)).toBe('activity');
     } finally { window.history.replaceState(null, '', '/'); }
   });
 
