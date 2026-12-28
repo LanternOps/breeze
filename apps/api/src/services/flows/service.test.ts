@@ -299,7 +299,7 @@ describe('saveDraftFlow — update', () => {
     expect(r.saved).toBe(true);
     expect(resolveFlowOwnerForCaller).not.toHaveBeenCalled();
     expect(ownerForFlowRow).toHaveBeenCalled();
-    expect(validateFlowDocument).toHaveBeenCalledWith(DOC, { owner: { orgId: ORG, partnerId: PARTNER } });
+    expect(validateFlowDocument).toHaveBeenCalledWith(DOC, { owner: { orgId: ORG, partnerId: PARTNER }, storedDefinition: row({}).definition });
     const set = callsOf('update')[0]!.ops.find((o) => o.op === 'set')!.args[0] as Record<string, unknown>;
     expect(set).toHaveProperty('definitionVersion');
     expect(set).not.toHaveProperty('slug');
@@ -313,7 +313,7 @@ describe('saveDraftFlow — update', () => {
     const r = await saveDraftFlow(auth(), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
     expect(r.saved).toBe(true);
     const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
-    expect(Object.keys(ctx).sort()).toEqual(['owner', 'scriptReadExecutor']);
+    expect(Object.keys(ctx).sort()).toEqual(['owner', 'scriptReadExecutor', 'storedDefinition']);
     expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
     expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
   });
@@ -326,7 +326,7 @@ describe('saveDraftFlow — update', () => {
     const r = await saveDraftFlow(auth({ allowedSiteIds: [SITE] }), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
     expect(r.saved).toBe(true);
     const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
-    expect(Object.keys(ctx).sort()).toEqual(['callerReach', 'owner', 'scriptReadExecutor']);
+    expect(Object.keys(ctx).sort()).toEqual(['callerReach', 'owner', 'scriptReadExecutor', 'storedDefinition']);
     expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
     expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
     expect(ctx.callerReach).toStrictEqual({ allowedSiteIds: [SITE], allowedDeviceIds: undefined });

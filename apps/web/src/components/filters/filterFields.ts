@@ -58,6 +58,9 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   // failing for >= 30 min. Refused as an execution-target field (see
   // lib/executionRefusedFields.ts).
   { key: 'logShippingFailing', label: 'Log Shipping Failing', category: 'core', type: 'boolean', operators: B },
+  // An app went missing after an update and is still missing (#14129, an open
+  // device_broken_installs row). Refused as an execution-target field.
+  { key: 'hasBrokenInstall', label: 'App Missing After Update', category: 'core', type: 'boolean', operators: B },
 
   // OS
   { key: 'osType', label: 'OS Type', category: 'os', type: 'enum', operators: E, enumValues: ['windows', 'macos', 'linux'] },
@@ -102,10 +105,13 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
 
   // Hierarchy
   { key: 'orgId', label: 'Organization', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
-  { key: 'siteId', label: 'Site', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
+  { key: 'siteId', label: 'Site', category: 'hierarchy', type: 'string', operators: ['equals', 'notEquals', 'in', 'notIn'] },
   { key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'string', operators: ['equals', 'notEquals', 'in', 'notIn'], description: 'Group membership. Excluding a dynamic group uses its last evaluated membership.' },
 
   // Computed
   { key: 'daysSinceLastSeen', label: 'Days Since Last Seen', category: 'computed', type: 'number', operators: N, computed: true },
   { key: 'daysSinceEnrolled', label: 'Days Since Enrolled', category: 'computed', type: 'number', operators: N, computed: true },
 ];
+
+/** The name of a field as the filter builder shows it; the key itself for one it does not know. */
+export const fieldLabel = (key: string): string => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;

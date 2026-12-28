@@ -618,6 +618,8 @@ describe('manage_maintenance_windows get — device targets are narrowed', () =>
     mockWindow();
     const body = JSON.parse(await handlerFor('manage_maintenance_windows')({ action: 'get', windowId: 'w1' }, unrestrictedAuth()));
     expect(body.window.deviceIds).toEqual(['dev-1', 'dev-2']);
+    // The stored suppress options are on; the read says that they do nothing (#15483).
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i);
   });
 });
 
@@ -802,11 +804,11 @@ describe('manage_patches compliance — the org-wide snapshot is not for narrowe
         const where = () => Promise.resolve([{ pending: 2, installed: 1, failed: 0, missing: 1, devicesNeedingPatches: 1 }]);
         return { from: () => ({ innerJoin: () => ({ where }) }) };
       }
+      if (keys.includes('scanned')) {
+        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ total: deviceCount, scanned: 1 }]); } }) };
+      }
       if (keys.includes('total')) {
         return { from: () => ({ where: () => Promise.resolve([{ total: 3 }]) }) };
-      }
-      if (keys.includes('deviceCount')) {
-        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ deviceCount }]); } }) };
       }
       throw new Error(`unexpected select: ${keys.join(',')}`);
     });

@@ -9,7 +9,7 @@ parent_issue: 13199
 
 **Goal:** The web gets the policy switch "Suspend BitLocker before restart" on the configuration policy Patch tab, an off-only "Don't suspend BitLocker this time" box on every restart dialog, and the patch job page shows why a device's restart was held; the docs describe the feature.
 
-**Architecture:** No API change. The Patch tab adds `rebootSuspendBitLocker` to the patch settings it already saves through `useFeatureLink.save`, and shows the server's arming refusal (`patch_bitlocker_execute_required`, `MFA_REQUIRED`) in one alert. One shared component, `RestartBitLockerChoiceBox`, is used by all five restart confirms (DeviceActions ×2, DevicesPage single and bulk, ForceRebootDialog) and sends `bitLockerChoice: 'none'` through the three request builders in `services/deviceActions.ts`. The job page keeps `restartHoldReason` from `GET /patches/jobs/:id` and renders it per device.
+**Architecture:** No API change. The Patch tab adds `rebootSuspendBitLocker` to the patch settings it already saves through `useFeatureLink.save`, and shows the server's arming refusal (`patch_bitlocker_execute_required`) in one alert. One shared component, `RestartBitLockerChoiceBox`, is used by all five restart confirms (DeviceActions ×2, DevicesPage single and bulk, ForceRebootDialog) and sends `bitLockerChoice: 'none'` through the three request builders in `services/deviceActions.ts`. The job page keeps `restartHoldReason` from `GET /patches/jobs/:id` and renders it per device.
 
 **Tech Stack:** Astro + React islands, Vitest + Testing Library, i18next JSON locales (8), Starlight docs.
 
@@ -31,7 +31,7 @@ parent_issue: 13199
 2. **Windows-only, shown even when the policy is off.** The dialogs do not know the policy state; the wording covers both cases. Reading the policy per device just to hide a box would add a request to every restart.
 3. **The mobile app stays policy-only** (it restarts through `POST /devices/:id/commands` without the field). The docs say so.
 4. **The hold reason** shows as its own line on the device's row in the job page ("Restart held: the agent is too old to suspend BitLocker" / "Restart held: BitLocker could not be suspended"), not as a fake patch result.
-5. **The arming refusal** shows in one alert on the Patch tab for both `patch_bitlocker_execute_required` and `MFA_REQUIRED` (the vendor-update tab is the precedent; it shows only the first).
+5. **The arming refusal** shows in one alert on the Patch tab for `patch_bitlocker_execute_required`, on save and on remove; `MFA_REQUIRED` keeps the generic MFA banner. *Revised during execution:* the first draft also showed the alert for `MFA_REQUIRED`, but the feature-link routes run `requireMfa()` before the BitLocker gate, so that refusal is never BitLocker-specific and the alert's "turn the switch off" advice would not help. The alert is marked as a field error, so a refused save keeps the form unsaved and the shell reveals it; turning the switch off clears it.
 6. Settings rule 9 is stated in the PR (home: Patch tab restart section; level: partner-wide with the existing assignment overrides; resolver `resolvePatchConfigPolicyForDevice`; places configured 0 → 1), although `PatchTab` is not a `*Settings*` component.
 
 ## Review Focus
@@ -66,7 +66,7 @@ parent_issue: 13199
 
 **Files:** `apps/web/src/components/configurationPolicies/featureTabs/PatchTab.tsx` (type, defaults, restart section ~:881, error handling), locales `*/policies.json` (`configurationPolicies.featureTabs.patchTab.*`). Test `PatchTab.test.tsx` (add `errorDetail` to the `useFeatureLink` mock).
 
-- [ ] Failing tests: the switch (`data-testid="patch-reboot-suspend-bitlocker-toggle"`, shared `components/shared/Switch.tsx`) shows off by default, shows the help text, and saves `rebootSuspendBitLocker: true`; a loaded policy with it on shows on; it stays visible when the reboot policy is "never"; a save refused with `patch_bitlocker_execute_required` or `MFA_REQUIRED` shows the alert `data-testid="patch-bitlocker-execute-required"` (and not the generic banner), while any other refusal keeps the generic banner.
+- [ ] Failing tests: the switch (`data-testid="patch-reboot-suspend-bitlocker-toggle"`, shared `components/shared/Switch.tsx`) shows off by default, shows the help text, and saves `rebootSuspendBitLocker: true`; a loaded policy with it on shows on; it stays visible when the reboot policy is "never"; a save refused with `patch_bitlocker_execute_required` shows the alert `data-testid="patch-bitlocker-execute-required"` (and not the generic banner), while any other refusal, `MFA_REQUIRED` included, keeps the generic banner (see ruling 5).
 - [ ] Implement; strings in all 8 locales; run `PatchTab.test.tsx` + locale tests → PASS. Commit `feat(web): the Patch tab's "Suspend BitLocker before restart" switch (#13204)`.
 
 ### Task 4: The patch job page shows a held restart

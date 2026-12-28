@@ -173,9 +173,7 @@ export async function finalizeContainmentAction(params: {
   await executor
     .update(incidents)
     .set({
-      // Appended in SQL, not read-modify-written: a writer that rewrites the
-      // whole array without locking (routes/incidents.ts) must not be able to
-      // make this entry disappear by racing a stale copy over it.
+      // Appended in SQL: the timeline itself is not read under the lock above.
       timeline: sql`coalesce(${incidents.timeline}, '[]'::jsonb) || ${JSON.stringify([entry])}::jsonb`,
       updatedAt: completedAt,
       ...(contains ? { status: 'contained' as const, containedAt: completedAt } : {}),

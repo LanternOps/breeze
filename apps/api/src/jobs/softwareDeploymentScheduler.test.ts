@@ -5,6 +5,7 @@ const {
   updateMock,
   buildAndDispatchMock,
   captureExceptionMock,
+  noteFeatureSupportMock,
   softwareDeploymentsTable,
   deploymentResultsTable,
   maintenanceWindowsTable,
@@ -16,6 +17,7 @@ const {
   updateMock: vi.fn(),
   buildAndDispatchMock: vi.fn(),
   captureExceptionMock: vi.fn(),
+  noteFeatureSupportMock: vi.fn(),
   softwareDeploymentsTable: {
     id: 'software_deployments.id',
     orgId: 'software_deployments.org_id',
@@ -102,15 +104,20 @@ vi.mock('../services/softwareDeployment', () => ({
   buildAndDispatchSoftwareInstalls: (...args: unknown[]) => buildAndDispatchMock(...(args as [])),
 }));
 
+vi.mock('../services/serverFeatures', () => ({
+  noteFeatureSupport: (...args: unknown[]) => noteFeatureSupportMock(...(args as [])),
+}));
+
 import {
   isDeploymentDue,
   isMaintenanceWindowOpen,
+  resetDueCursorForTests,
   runSoftwareDeploymentSchedulerTick,
-  MAINTENANCE_SCHEDULE_TYPES,
   MAX_DEPLOYMENTS_PER_TICK,
   SCHEDULER_INTERVAL_MS,
   type DueDeploymentCandidate,
 } from './softwareDeploymentScheduler';
+import { MAINTENANCE_SCHEDULE_TYPES } from '../services/softwareDeploymentScheduleTypes';
 import { fingerprintSoftwareVersionDependency } from '../services/softwareDependencyIdentity';
 
 // ---------------------------------------------------------------------------
@@ -210,10 +217,12 @@ function queueHappyPathSelects(pendingDeviceIds: string[]) {
 }
 
 beforeEach(() => {
+  resetDueCursorForTests();
   selectMock.mockReset();
   updateMock.mockReset();
   buildAndDispatchMock.mockReset();
   captureExceptionMock.mockReset();
+  noteFeatureSupportMock.mockReset();
   updateSetCalls = [];
   buildAndDispatchMock.mockResolvedValue({ status: 'pending', dispatchedDeviceIds: [] });
 });
@@ -376,7 +385,151 @@ describe('the maintenance window a deployment waits for', () => {
   });
 });
 
+// #13183: the per-tick limit applied before the due check let 200 future
+// scheduled rows hide a due one forever. Dueness of a scheduled row is now in
+// SQL, ahead of the limit.
+describe('which scheduled rows the candidate read returns', () => {
+  it('201 future scheduled rows and one due row: the due row is a candidate', async () => {
+    const now = Date.now();
+    const future = Array.from({ length: 201 }, (_, i) => scheduledCandidate({
+      id: `future-${i}`,
+      scheduledAt: new Date(now + (i + 1) * MINUTE),
+    }));
+    const due = scheduledCandidate({ id: 'due-1', scheduledAt: new Date(now - MINUTE) });
+    // The fake database applies the scheduled-row predicates the query states
+    // (a `scheduled_at <= $now` condition, when present), then the limit, in
+    // table order, with the future rows first.
+    let limitApplied: number | undefined;
+    const chain: Record<string, any> = {};
+    let rows: DueDeploymentCandidate[] = [...future, due];
+    chain.from = vi.fn(() => chain);
+    chain.leftJoin = vi.fn(() => chain);
+    chain.where = vi.fn((condition: unknown) => {
+      const parts = sqlStrings(condition);
+      const at = parts.findIndex((part, i) => part === 'software_deployments.scheduled_at' && parts[i + 1] === ' <= ');
+      if (at >= 0) rows = rows.filter((row) => row.scheduledAt !== null && row.scheduledAt.getTime() <= Date.now());
+      return chain;
+    });
+    chain.orderBy = vi.fn(() => chain);
+    chain.limit = vi.fn((n: number) => {
+      limitApplied = n;
+      return Promise.resolve(rows.slice(0, n));
+    });
+    selectMock.mockReturnValueOnce(chain);
+    // The due row: claim, then the standard per-deployment selects.
+    updateMock.mockReturnValueOnce(updChain([{ id: 'due-1' }]));
+    queueHappyPathSelects(['dev-1']);
+
+    await runSoftwareDeploymentSchedulerTick();
+
+    expect(limitApplied).toBe(MAX_DEPLOYMENTS_PER_TICK);
+    expect(buildAndDispatchMock).toHaveBeenCalledTimes(1);
+    expect(buildAndDispatchMock.mock.calls[0]![0]).toMatchObject({ deploymentId: 'due-1' });
+  });
+});
+
+// The window's status and times are conditions of the read too, not only of the
+// JS check that runs on what the read returned.
+describe('which maintenance rows the candidate read returns', () => {
+  it.each<[string, (now: number) => Partial<DueDeploymentCandidate>]>([
+    ['has ended', (now) => ({ windowStartTime: new Date(now - 120 * MINUTE), windowEndTime: new Date(now - 60 * MINUTE) })],
+    ['is cancelled', () => ({ windowStatus: 'cancelled' })],
+    ['has not started', (now) => ({ windowStartTime: new Date(now + 60 * MINUTE), windowEndTime: new Date(now + 120 * MINUTE) })],
+    ['is not joined', () => ({ windowStatus: null, windowStartTime: null, windowEndTime: null })],
+  ])('returns the due deployment and none whose window %s', async (_label, window) => {
+    const now = Date.now();
+    let rows: DueDeploymentCandidate[] = [
+      ...Array.from({ length: MAX_DEPLOYMENTS_PER_TICK + 1 }, (_, i) =>
+        maintenanceCandidate({ id: `not-open-${i}`, ...window(now) })),
+      maintenanceCandidate({ id: 'dep-mw' }),
+    ];
+    // The fake database applies each window condition only when the query states it.
+    const chain: Record<string, any> = {};
+    for (const method of ['from', 'leftJoin', 'orderBy']) chain[method] = vi.fn(() => chain);
+    chain.where = vi.fn((condition: unknown) => {
+      const parts = sqlStrings(condition);
+      const states = (column: string, operator: string) =>
+        parts.some((part, i) => part === column && parts[i + 1] === operator);
+      if (states('maintenance_windows.status', ' = ')) rows = rows.filter((row) => row.windowStatus === 'scheduled');
+      if (states('maintenance_windows.start_time', ' <= ')) rows = rows.filter((row) => row.windowStartTime !== null && row.windowStartTime.getTime() <= now);
+      if (states('maintenance_windows.end_time', ' >= ')) rows = rows.filter((row) => row.windowEndTime !== null && row.windowEndTime.getTime() >= now);
+      return chain;
+    });
+    chain.limit = vi.fn((n: number) => Promise.resolve(rows.slice(0, n)));
+    selectMock.mockReturnValueOnce(chain);
+    updateMock.mockReturnValueOnce(updChain([{ id: 'dep-mw' }]));
+    queueHappyPathSelects(['dev-1']);
+
+    expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 1, skipped: 0, errors: 0 });
+    expect(buildAndDispatchMock.mock.calls[0]![0]).toMatchObject({ deploymentId: 'dep-mw' });
+  });
+});
+
+describe('where the next read starts', () => {
+  const FULL = MAX_DEPLOYMENTS_PER_TICK;
+  const dueAtOf = (i: number) => `2026-07-28 12:00:00.${String(i).padStart(6, '0')}`;
+
+  /** One read of `length` rows. Each claim is lost, except that the first `failed` ones throw. */
+  function queueRead(length: number, failed: number) {
+    const chain = selectChain(Array.from({ length }, (_, i) => ({ ...scheduledCandidate({ id: `row-${i}` }), dueAt: dueAtOf(i) })));
+    selectMock.mockReturnValueOnce(chain);
+    for (let i = 0; i < length; i += 1) {
+      if (i < failed) updateMock.mockImplementationOnce(() => { throw new Error('claim failed'); });
+      else updateMock.mockReturnValueOnce(updChain([]));
+    }
+    return chain;
+  }
+  /** The row the read starts behind; null when it starts from the oldest due deployment. */
+  const startsBehind = (chain: ReturnType<typeof selectChain>): number | null => {
+    const parts = sqlStrings(chain.where.mock.calls[0]![0]);
+    if (!parts.join('').includes('::timestamp')) return null;
+    return Array.from({ length: FULL }, (_, i) => i).find((i) => parts.includes(dueAtOf(i)) && parts.includes(`row-${i}`)) ?? -1;
+  };
+
+  it.each([
+    ['a full page with a failed claim: behind its last row', FULL, 1, FULL - 1],
+    ['a full page without a failed claim: from the oldest', FULL, 0, null],
+    ['a page that is not full, with a failed claim: from the oldest', FULL - 1, 1, null],
+  ])('after %s', async (_label, length, failed, expected) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const first = queueRead(length, failed);
+    expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 0, skipped: length - failed, errors: failed });
+    expect(startsBehind(first)).toBe(null);
+
+    const next = queueRead(0, 0);
+    await runSoftwareDeploymentSchedulerTick();
+    expect(startsBehind(next)).toBe(expected);
+
+    // The read behind a page returned nothing more, so the one after it starts over.
+    const afterNext = queueRead(0, 0);
+    await runSoftwareDeploymentSchedulerTick();
+    expect(startsBehind(afterNext)).toBe(null);
+  });
+});
+
 describe('runSoftwareDeploymentSchedulerTick', () => {
+  it('notes the server features first, before it reads due deployments', async () => {
+    noteFeatureSupportMock.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+    selectMock.mockReturnValueOnce(selectChain([]));
+    await runSoftwareDeploymentSchedulerTick();
+    expect(noteFeatureSupportMock).toHaveBeenCalledTimes(1);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed note does not stop due deployments', async () => {
+    const failure = new Error('note failed');
+    noteFeatureSupportMock.mockRejectedValueOnce(failure);
+    selectMock.mockReturnValueOnce(selectChain([scheduledCandidate()]));
+    updateMock.mockReturnValueOnce(updChain([{ id: 'dep-1' }]));
+    queueHappyPathSelects(['dev-1']);
+    buildAndDispatchMock.mockResolvedValueOnce({ status: 'pending', dispatchedDeviceIds: ['dev-1'] });
+    expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 1, skipped: 0, errors: 0 });
+    expect(captureExceptionMock).toHaveBeenCalledWith(failure);
+  });
+
   it('claims a due scheduled deployment and dispatches its pending result rows exactly once', async () => {
     selectMock.mockReturnValueOnce(selectChain([scheduledCandidate()]));
     updateMock.mockReturnValueOnce(updChain([{ id: 'dep-1' }])); // claim won

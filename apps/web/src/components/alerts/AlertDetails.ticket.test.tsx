@@ -49,7 +49,12 @@ describe('AlertDetails create-ticket flow (#9624)', () => {
   it('links to the existing open ticket instead of offering a duplicate', () => {
     render(<AlertDetails alert={alert} isOpen onClose={() => {}} serviceManagementMode="native" linkedTickets={[ticket()]} />);
     expect(screen.queryByTestId('alert-create-ticket-button')).toBeNull();
-    expect(screen.getByTestId('alert-view-ticket')).toHaveAttribute('href', '/tickets#TKT-42');
+    expect(screen.getByTestId('alert-view-ticket')).toHaveAttribute('href', '/tickets/t-1');
+  });
+
+  it('names a ticket without a number by its subject, as the alert page does', () => {
+    render(<AlertDetails alert={alert} isOpen onClose={() => {}} serviceManagementMode="native" linkedTickets={[ticket({ internalNumber: null })]} />);
+    expect(screen.getByTestId('alert-view-ticket')).toHaveTextContent('View ticket CPU high');
   });
 
   it('still offers Create ticket when the only linked ticket is closed', () => {

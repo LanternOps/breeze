@@ -92,6 +92,18 @@ describe('GET /connection-health/incidents', () => {
     expect((await res.json()).data.map((d: { id: string }) => d.id)).toEqual(['a']);
   });
 
+  it('shows no internal text of a backup provider sync that an incident was stored with', async () => {
+    state.permissions = [ORGS_READ, { resource: 'backup', action: 'read' }, { resource: 'connected_apps', action: 'read' }];
+    const stored = '[backup-provider-reauth] connection s-1 has no vendor root id — re-test the connection';
+    rowsMock.mockResolvedValue([
+      row({ id: 'a', sourceKind: 'backup_provider', viewPermission: 'backup:read', detail: stored }),
+      row({ id: 'b', detail: 'alerts: kept for another kind' }),
+    ]);
+    const details = (await (await get()).json()).data.map((d: { detail: string }) => d.detail);
+    expect(details[0]).toMatch(/Test the connection, then sync again/);
+    expect(details[1]).toBe('alerts: kept for another kind');
+  });
+
   it.each(['open', 'recent'])('hides partner webhook incidents from restricted partner users in the %s view', async (status) => {
     state.permissions = [ORGS_READ, { resource: 'webhooks', action: 'read' }];
     distinctMock.mockReturnValue([{ viewPermission: 'webhooks:read' }]);

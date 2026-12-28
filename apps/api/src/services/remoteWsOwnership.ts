@@ -132,13 +132,16 @@ export async function renewExactRemoteConnectionLease<T extends RemoteConnection
     return false;
   }
 
+  // The deadline stays in force while the renewal runs: it belongs to the lease
+  // already held and ends before that lease does, so the session goes on, and a
+  // renewal that never answers still stops it in time.
   const expectedState = current.state;
-  current.safeForwardingUntilMonotonicMs = 0;
 
   let renewed: RemoteWsSharedLeaseClaim;
   try {
     renewed = await renewShared();
   } catch {
+    current.safeForwardingUntilMonotonicMs = 0;
     return false;
   }
 
@@ -152,6 +155,7 @@ export async function renewExactRemoteConnectionLease<T extends RemoteConnection
     || !hasExactIdentity(renewed, identity)
     || !Number.isFinite(renewed.safeForwardingUntilMonotonicMs)
   ) {
+    current.safeForwardingUntilMonotonicMs = 0;
     return false;
   }
   afterRenewal.safeForwardingUntilMonotonicMs = renewed.safeForwardingUntilMonotonicMs;

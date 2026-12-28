@@ -14,10 +14,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [{ id: 'org-1', name: 'Acme Corp' }] });
@@ -64,6 +61,52 @@ describe('PatchesPage Run Scan is permission-gated (#7215)', () => {
     render(<PatchesPage />);
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(await screen.findByTestId('patch-run-scan')).toBeInTheDocument();
+  });
+});
+
+// Deploy starts an install (POST /devices/patches/install), which requires devices.execute.
+describe('PatchesPage Deploy follows devices:execute', () => {
+  const ROWS = [
+    { id: 'patch-1', title: 'Pending Update', approvalStatus: 'pending', severity: 'critical', source: 'microsoft', os: 'windows', releaseDate: '2026-04-01T00:00:00.000Z' },
+    { id: 'patch-2', title: 'Approved Update', approvalStatus: 'approved', severity: 'critical', source: 'microsoft', os: 'windows', releaseDate: '2026-04-01T00:00:00.000Z' },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.granted.clear();
+    h.permissions = [];
+    h.scope = 'partner';
+    window.history.replaceState({}, '', '/#patches');
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return json({ data: [] });
+      if (url === '/patches?limit=200') return json({ data: ROWS });
+      if (url === '/patches/compliance') {
+        return json({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
+      }
+      return json({}, false, 404);
+    });
+  });
+
+  it.each([
+    ['devices:read and devices:execute', ['devices:read', 'devices:execute'], [], true],
+    ['devices:read alone', ['devices:read'], [], false],
+    ['permissions still loading', [], undefined, false],
+  ] as const)('%s', async (_name, grants, permissions, offered) => {
+    for (const grant of grants) h.granted.add(grant);
+    h.permissions = permissions as unknown[] | undefined;
+    render(<PatchesPage />);
+    const table = within(await screen.findByTestId('responsive-table-desktop'));
+    // Every row stays readable and opens, whatever the permission.
+    expect(await table.findByText('Pending Update')).toBeInTheDocument();
+    expect(table.getByText('Approved Update')).toBeInTheDocument();
+    expect(table.getByTestId('patch-row-patch-1-details')).toBeEnabled();
+    expect(table.getByTestId('patch-row-patch-2-details')).toBeEnabled();
+    expect(table.queryByTestId('patch-row-patch-2-deploy') !== null).toBe(offered);
+
+    fireEvent.click(table.getByRole('button', { name: 'Select Approved Update' }));
+    expect(await screen.findByTestId('patch-bulk-decline')).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-bulk-deploy') !== null).toBe(offered);
   });
 });
 
@@ -140,9 +183,28 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
     fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
     expect(await screen.findByTestId('patch-approval-submit')).toBeEnabled();
     fireEvent.click(approve);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/patches/bulk-approve', expect.objectContaining({ method: 'POST' })),
     );
+  });
+
+  it('offers New Ring, and Edit and Delete of a ring, only with devices:write', async () => {
+    window.history.replaceState({}, '', '/#rings');
+    const ring = { id: 'r-1', name: 'Pilot', ringOrder: 1, deferralDays: 0, deadlineDays: null, status: 'active' };
+    fetchMock.mockImplementation(async (input) => (String(input) === '/update-rings' ? json({ data: [ring] }) : json({ data: [] })));
+    const viewer = render(<PatchesPage />);
+    expect((await screen.findAllByText('Pilot')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('patch-new-ring')).toBeNull();
+    expect(screen.queryByTestId('ring-edit-r-1')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete Pilot' })).toBeNull();
+    viewer.unmount();
+
+    h.granted.add('devices:write');
+    render(<PatchesPage />);
+    expect(await screen.findByTestId('ring-edit-r-1')).toBeEnabled();
+    expect(screen.getByTestId('patch-new-ring')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete Pilot' })).toBeEnabled();
   });
 
   it('claims no missing permission while the permissions are still loading', async () => {

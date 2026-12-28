@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { resetUnmatchedBackupProgressCache } from '../services/backupProgress';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 // #3409 PR4a: sealing a secret envelope requires v3 (AAD-bound) encryption,
 // which only happens when a key id and keyring are configured. Set before the
 // secretCrypto import so the module sees them.
 process.env.APP_ENCRYPTION_KEY_ID = 'current';
 process.env.APP_ENCRYPTION_KEYRING = JSON.stringify({ current: 'current-key-material' });
-import { and, eq, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 const updateRestoreJobFromResultMock = vi.fn().mockResolvedValue(true);
@@ -273,10 +273,12 @@ vi.mock('./tunnelWs', () => ({
   registerTunnelOwnership: vi.fn(),
 }));
 
+vi.mock('../services/remoteSessionTeardown', () => ({ teardownDisconnectedTunnels: vi.fn(async () => {}) }));
 vi.mock('./agentMoveTeardown', () => ({ agentSocketEnded: vi.fn(), endRemoteSessionsOnAgentMove: vi.fn() }));
 vi.mock('../services/agentReconnectGrace', () => ({ agentReconnectedHere: vi.fn(), agentOnlineWriteSettled: vi.fn() }));
 vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStopUntilTaken: vi.fn(), noteAgentStopAnswer: vi.fn(() => false) }));
 vi.mock('./tunnelRelayState', () => ({
+  endTunnelWithoutViewer: vi.fn(async () => false),
   releaseTunnelRelayState: vi.fn(() => true),
   noteTunnelAgentDisconnected: vi.fn(),
   noteTunnelAgentReconnected: vi.fn(),
@@ -413,6 +415,16 @@ vi.mock('../services/softwareDeploymentResult', async (importOriginal) => {
   };
 });
 
+// #14640 W1: software_uninstall results reach the compliance row over the
+// socket too. Only the result handler is replaced; the rest of the module is real.
+vi.mock('./agents/helpers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./agents/helpers')>();
+  return {
+    ...actual,
+    handleSoftwareRemediationCommandResult: vi.fn(),
+  };
+});
+
 vi.mock('../services/auditService', () => ({
   createAuditLogAsync: vi.fn().mockResolvedValue(undefined),
   createAuditLog: vi.fn().mockResolvedValue(undefined),
@@ -513,7 +525,7 @@ import { localAgentSockets } from '../services/localAgentSockets';
 import { holdsLiveAgentSocket } from './liveAgentSocket';
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext } from '../db';
 import { getPoolLaneStore, type PoolLaneStore } from '../db/poolLane';
-import { devices, deviceCommands, discoveryJobs, scriptExecutions, supportSessions } from '../db/schema';
+import { devices, deviceCommands, discoveryJobs, scriptExecutions, supportSessions, tunnelSessions } from '../db/schema';
 import { captureException, captureMessage } from '../services/sentry';
 import { dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
 import {
@@ -548,6 +560,7 @@ import {
   MISSING_BEARER_WARN_MAX_TRACKED,
   __missingBearerWarnStateSizeForTests,
   __resetMissingBearerWarnStateForTests,
+  listDrainableAgentSockets,
 } from './agentWs';
 import { metricsRegistry } from '../services/metricsRegistry';
 import { sendCommandToAgentAwaitResult } from '../services/agentCommandAwait';
@@ -558,6 +571,7 @@ import {
   applySoftwareInstallResult,
   reconcileSoftwareInstallResult,
 } from '../services/softwareDeploymentResult';
+import { handleSoftwareRemediationCommandResult } from './agents/helpers';
 import { getRedis, isRedisAvailable } from '../services/redis';
 import { orphanedResultExpectationKey } from '../services/orphanedResultExpectations';
 import { openServerSealedGrant } from '../services/serverSealedGrant';
@@ -591,8 +605,10 @@ import {
 } from './terminalWs';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { createAuditLogAsync } from '../services/auditService';
-import { registerTunnelOwnership } from './tunnelWs';
+import { handleTunnelDataFromAgent, isTunnelOwnedByAgent, registerTunnelOwnership } from './tunnelWs';
+import { teardownDisconnectedTunnels } from '../services/remoteSessionTeardown';
 import {
+  endTunnelWithoutViewer,
   noteTunnelAgentDisconnected,
   noteTunnelAgentReconnected,
   releaseTunnelRelayState,
@@ -1216,6 +1232,37 @@ describe('validateAgentToken — tenant-status gate', () => {
     const result = await validateAgentToken('agent-1', TOKEN);
 
     expect(result.ok).toBe(true);
+  });
+
+  it.each([
+    { report: undefined, watchdog: false },
+    { report: '[invalid', watchdog: false },
+    { report: '[]', watchdog: true },
+    { report: '[]', watchdog: false },
+  ])('backup startup with report $report and watchdog $watchdog', async ({ report, watchdog }) => {
+    const startup = await import('../services/backupStartup');
+    const reconcile = startup.reconcileBackupStartup;
+    const update = vi.fn(() => { throw new Error('database error'); });
+    const check = vi.spyOn(startup, 'reconcileBackupStartup').mockImplementation((_db, agent, value, received) =>
+      reconcile({ update }, agent, value, received));
+    try {
+      const headers = new Headers();
+      if (report) headers.set('X-Breeze-Backup-In-Flight', report);
+      headers.set('Authorization', `Bearer ${TOKEN}`);
+      queueDeviceSelect(watchdog
+        ? { ...deviceRow, watchdogTokenHash: deviceRow.agentTokenHash, agentTokenHash: null }
+        : deviceRow);
+      vi.mocked(rateLimiter).mockResolvedValue({ allowed: true, remaining: 5, resetAt: new Date() });
+      const upgrade = vi.fn(async () => new Response('ws'));
+      const app = createAgentWsRoutes((() => upgrade) as any);
+      const response = await app.request('/agent-1/ws', { headers });
+      expect(response.status).toBe(watchdog ? 401 : 200);
+      expect(upgrade).toHaveBeenCalledTimes(watchdog ? 0 : 1);
+      expect(check).toHaveBeenCalledTimes(report && !watchdog ? 1 : 0);
+      expect(update).toHaveBeenCalledTimes(report === '[]' && !watchdog ? 1 : 0);
+    } finally {
+      check.mockRestore();
+    }
   });
 
   it('never runs the upgrade handler for a parked device', async () => {
@@ -1966,6 +2013,94 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
     expect(vi.mocked(publishEvent).mock.calls.filter(([type]) => type === 'device.offline')).toEqual([]);
   });
 
+  describe('operator drain (#14262)', () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+
+    async function openSocket(readyState = 1) {
+      const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+      const ws = wsMock(readyState);
+      vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) } as any);
+      vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+      await handlers.onOpen({}, ws as any);
+      vi.clearAllMocks();
+      transitionDeviceOfflineMock.mockClear();
+      transitionDeviceOfflineMock.mockResolvedValue({ transitioned: true });
+      vi.mocked(db.select).mockReturnValue(selectAgentDevice([
+        { id: 'device-123', siteId: 'site-1', status: 'online', hostname: 'host-1' },
+      ]) as any);
+      return { handlers, ws };
+    }
+
+    it('sends the drain frame before closing with 1001, and that close leaves the offline flip to the offline detector', async () => {
+      const { handlers, ws } = await openSocket();
+      const socket = listDrainableAgentSockets().find((s) => s.agentId === 'agent-123');
+      expect(socket).toBeDefined();
+      expect(socket!.drain(10_000)).toEqual({ hinted: true, closed: true });
+      expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'drain', reconnectWithinMs: 10_000, reason: 'api-drain' }));
+      expect(ws.close).toHaveBeenCalledWith(1001, 'api-drain');
+      expect(ws.send.mock.invocationCallOrder[0]).toBeLessThan(ws.close.mock.invocationCallOrder[0]!);
+
+      await handlers.onClose({}, ws as any);
+      expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
+      expect(beginOfflineTransitionMock).not.toHaveBeenCalled();
+      expect(isAgentConnected('agent-123')).toBe(false);
+    });
+
+    it('an ordinary socket (not drained) that errors does write offline', async () => {
+      const { handlers, ws } = await openSocket();
+      handlers.onError({}, ws as any);
+      await vi.waitFor(() => expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object)));
+    });
+
+    it('a drained socket that errors instead of closing writes no offline either', async () => {
+      const { handlers, ws } = await openSocket();
+      listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000);
+      handlers.onError({}, ws as any);
+      await new Promise((r) => setImmediate(r));
+      expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
+    });
+
+    it('a socket that is not OPEN, or whose write throws, is closed without counting a hint', async () => {
+      const { ws } = await openSocket(2);
+      expect(listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000)).toEqual({ hinted: false, closed: true });
+      expect(ws.send).not.toHaveBeenCalled();
+      expect(ws.close).toHaveBeenCalledWith(1001, 'api-drain');
+
+      const second = await openSocket();
+      second.ws.send.mockImplementation(() => { throw new Error('write after end'); });
+      expect(listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000)).toEqual({ hinted: false, closed: true });
+      expect(second.ws.close).toHaveBeenCalledWith(1001, 'api-drain');
+    });
+
+    it('lists neither a superseded nor a revoked socket: they are closing themselves', () => {
+      const trust = { partnerId: 'p', trustState: 'trusted' as const };
+      registerConnection('agent-live', { readyState: 1, send: vi.fn(), close: vi.fn() } as any, { ...trust, connectionToken: 'tok-live' });
+      registerConnection('agent-superseded', { readyState: 1, send: vi.fn(), close: vi.fn() } as any, { ...trust, connectionToken: 'tok-sup', superseded: true });
+      registerConnection('agent-revoked', { readyState: 1, send: vi.fn(), close: vi.fn() } as any, { ...trust, connectionToken: 'tok-rev', credentialTokenHash: 'hash-rev' });
+      const listed = () => listDrainableAgentSockets().map((s) => s.agentId).filter((id) => ['agent-live', 'agent-superseded', 'agent-revoked'].includes(id));
+      expect(listed().sort()).toEqual(['agent-live', 'agent-revoked']);
+      expect(disconnectAgentCredentialGeneration('agent-revoked', ['hash-rev'], 'revoked')).toBe('closed');
+      expect(listed()).toEqual(['agent-live']);
+      for (const id of ['agent-live', 'agent-superseded', 'agent-revoked']) disconnectAgent(id);
+    });
+
+    it('a close that throws reports the socket not closed and unmarks it, so its later close writes offline as usual', async () => {
+      const { handlers, ws } = await openSocket();
+      ws.close.mockImplementationOnce(() => { throw new Error('socket in a bad state'); });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000)).toEqual({ hinted: true, closed: false });
+      errorSpy.mockRestore();
+      await handlers.onClose({}, ws as any);
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
+    });
+
+    it('an ordinary close still writes the device offline', async () => {
+      const { handlers, ws } = await openSocket();
+      await handlers.onClose({}, ws as any);
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
+    });
+  });
+
   it('never calls transitionDeviceOffline on disconnect while the device is updating (#6503)', async () => {
     const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
 
@@ -2424,6 +2559,84 @@ describe('agent websocket command results', () => {
     expect(passedResult).toMatchObject({ status: 'completed' });
     expect(captureException).not.toHaveBeenCalled();
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
+
+  // ── #14640 W1: software_uninstall results over the socket ────
+  //
+  // Only the HTTP route used to call the compliance-row handler, so a policy
+  // uninstall answered over the socket left its row `pending` forever.
+  it('a software_uninstall result over the socket calls handleSoftwareRemediationCommandResult once with the finalized command', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const commandId = '35353535-3535-4353-8353-353535353535';
+    const command = {
+      id: commandId,
+      type: 'software_uninstall',
+      payload: { name: 'Unwanted App', version: '1.0', policyId: 'pol-1', complianceStatusId: 'cs-1', source: 'software_policy' },
+      deviceId: 'device-123',
+    };
+
+    vi.mocked(db.select).mockReturnValueOnce(selectOwnedCommandResult([command]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult([{ id: commandId }]) as any);
+
+    await handlers.onMessage({ data: JSON.stringify({
+      type: 'command_result', commandId, status: 'failed', exitCode: 1603, error: 'uninstaller exited with 1603',
+    }) } as any, ws as any);
+
+    expect(handleSoftwareRemediationCommandResult).toHaveBeenCalledTimes(1);
+    const [passedCommand, passedResult] = vi.mocked(handleSoftwareRemediationCommandResult).mock.calls[0]!;
+    expect(passedCommand).toMatchObject({ id: commandId, type: 'software_uninstall', deviceId: 'device-123' });
+    expect(passedResult).toMatchObject({ status: 'failed', exitCode: 1603, error: 'uninstaller exited with 1603' });
+    expect(reconcileSoftwareInstallResult).not.toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
+
+  it('a software_uninstall handler failure rolls the result back and is nacked, never acked', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const commandId = '37373737-3737-4373-8373-373737373737';
+
+    vi.mocked(db.select).mockReturnValueOnce(selectOwnedCommandResult([{
+      id: commandId,
+      type: 'software_uninstall',
+      payload: { name: 'Unwanted App', policyId: 'pol-1' },
+      deviceId: 'device-123',
+    }]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult([{ id: commandId }]) as any);
+    vi.mocked(handleSoftwareRemediationCommandResult).mockRejectedValueOnce(new Error('compliance write failed'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await expect(handlers.onMessage({ data: JSON.stringify({
+        type: 'command_result', commandId, status: 'failed', exitCode: 1,
+      }) } as any, ws as any)).resolves.toBeUndefined();
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(ws.send).not.toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"RESULT_PROCESSING_FAILED"'));
+  });
+
+  it('a replayed software_uninstall result is a no-op: the terminal CAS finds no row and the handler is not called', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const commandId = '36363636-3636-4363-8363-363636363636';
+
+    vi.mocked(db.select).mockReturnValueOnce(selectOwnedCommandResult([{
+      id: commandId,
+      type: 'software_uninstall',
+      payload: { name: 'Unwanted App', policyId: 'pol-1' },
+      deviceId: 'device-123',
+    }]) as any);
+    // The row is already terminal: the CAS updates nothing.
+    vi.mocked(db.update).mockReturnValue(updateResult([]) as any);
+
+    await handlers.onMessage({ data: JSON.stringify({
+      type: 'command_result', commandId, status: 'completed', exitCode: 0,
+    }) } as any, ws as any);
+
+    expect(handleSoftwareRemediationCommandResult).not.toHaveBeenCalled();
   });
 
   it('a reconcile failure is reported and nacked, never rethrown into the socket handler (#3530)', async () => {
@@ -4453,8 +4666,8 @@ describe('backup command_result non-terminal guards (guard ordering integration)
   const jobId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const backupJobRow = { id: jobId, orgId: 'org-123', deviceId: 'device-123', agentId: 'agent-123' };
 
-  async function enqueueRunResult(stdout: object) {
-    vi.mocked(isRedisAvailable).mockReturnValue(true);
+  async function sendRunResult(result: object | string, queued: boolean) {
+    vi.mocked(isRedisAvailable).mockReturnValue(queued);
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
     vi.mocked(db.select)
       .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
@@ -4463,12 +4676,61 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
     await handlers.onMessage({
       data: JSON.stringify({
-        type: 'command_result', commandId: jobId, status: 'completed', result: JSON.stringify(stdout),
+        type: 'command_result', commandId: jobId, status: 'completed', result,
       }),
     } as any, ws as any);
+  }
+
+  async function enqueueRunResult(stdout: object) {
+    await sendRunResult(JSON.stringify(stdout), true);
     expect(enqueueBackupResults).toHaveBeenCalledOnce();
     return JSON.stringify(vi.mocked(enqueueBackupResults).mock.calls[0]![3]);
   }
+
+  const fit = { seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedFit: true };
+  it.each([true, false])('keeps the fit echoes from an outbox replay (queued %s)', async (queued) => {
+    const result = {
+      ...fit, jobId, status: 'completed', snapshot: { id: 'new', baseSnapshotId: 'parent' },
+      filesBackedUp: 3, bytesBackedUp: 18, referencedFiles: 1, attestation: { statement: 'signed' },
+    };
+    vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
+      applied: true, snapshotDbId: 'db-new', providerSnapshotId: 'new',
+    });
+    await sendRunResult(result, queued);
+    if (queued) {
+      const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+      const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+      const call = vi.mocked(enqueueBackupResults).mock.calls[0]!;
+      expect(call[0]).toBe(jobId);
+      expect(call[5]).toMatchObject({ dispatchExpectationVerified: true });
+      const payload = backupProcessResultSchema.parse(JSON.parse(JSON.stringify(call[3])));
+      expect(backupCommandResultSchema.parse(payload)).toEqual(result);
+    } else {
+      expect(applyBackupCommandResultToJob).toHaveBeenCalledWith(expect.objectContaining({
+        jobId, dispatchExpectationVerified: true, result: expect.objectContaining(result),
+      }));
+    }
+  });
+
+  it('preserves a fit with coverage for the job to reject', async () => {
+    const result = { ...fit, seedCoverageKind: 'seed_checkpoint', snapshotId: 'new' };
+    expect(JSON.parse(await enqueueRunResult(result))).toMatchObject(result);
+  });
+
+  it('keeps snapshot coverage identifiers and the parent for fit checks without forwarding paths', async () => {
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+    const snapshot = {
+      id: 'new', baseSnapshotId: 'parent', coverageKind: 'seed_checkpoint',
+      coverage: { seriesId: null, ordinal: 1 }, seedExcludeFingerprint: 'a'.repeat(64),
+    };
+    const queued = backupProcessResultSchema.parse(JSON.parse(await enqueueRunResult({
+      status: 'partial', seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedCoverageKind: 'seed_checkpoint',
+      snapshot: { ...snapshot, coverage: { ...snapshot.coverage, pendingRoots: ['private'] } },
+    })));
+    expect(queued.agentStatus).toBe('partial');
+    expect(backupCommandResultSchema.parse(queued).snapshot).toStrictEqual(snapshot);
+  });
 
   // Outbox Flush resends the original CommandResult, including its JSON string.
   // Exercise both schemas and the hand-maintained forwarding literal.
@@ -4478,7 +4740,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     const seed = {
       seedCoverageKind: 'seed_checkpoint', seedSeriesId: jobId, seedOrdinal: 2, seedBaseEpoch: 1,
       seedCaptureStartedAt: '2026-12-08T10:00:00Z', seedCaptureEndedAt: '2026-12-08T11:00:00Z',
-      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedBytesCovered: 100,
+      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedFilesCoveredOnly: 3, seedBytesCovered: 100, seedBytesCoveredCumulative: true,
       seedFilesInventoried: 6, seedBytesInventoried: 120, seedFilesCarried: 4, seedFilesReplaced: 1,
       seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0, seedBytesRemaining: 20,
       seedInventoryComplete: true, seedStopReason: 'slice_time', seedUnknownSubtrees: 0,
@@ -4515,6 +4777,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
         { seedOrdinal: 0 }, { seedFilesCarried: -1 }, { seedBytesCovered: 1.5 }, { seedBaseEpoch: '1' },
         { seedCoverageKind: 'completed' }, { seedSeriesId: 'bogus' }, { seedCaptureEndedAt: 'not-a-date' },
         { seedDeclinedReason: 'unknown' }, { seedStopReason: {} }, { seedInventoryComplete: 1 },
+        { seedFit: 'true' }, { seedFit: null }, { seedFit: false },
       ]) {
         expect(schema.safeParse({ status: 'completed', ...invalid }).success).toBe(false);
       }
@@ -4925,7 +5188,8 @@ describe('D20 — queued-workload (mssql_backup/hyperv_backup) queue-ack handlin
       };
       vi.mocked(db.select)
         .mockReturnValueOnce(selectOwnedCommandResult([commandRow]) as any)
-        .mockReturnValueOnce(selectOwnedCommandResult([]) as any); // isAgentDeviceStillAuthorized: no row → fail-open
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any) // isAgentDeviceStillAuthorized: no row → fail-open
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any); // the job the ack is recorded on
       const updateChain = updateResult([{ id: commandId }]);
       vi.mocked(db.update).mockReturnValue(updateChain as any);
 
@@ -4957,14 +5221,36 @@ describe('D20 — queued-workload (mssql_backup/hyperv_backup) queue-ack handlin
       // (all fields optional → vacuous success) and complete the backup job
       // with no snapshot.
       expect(applyBackupCommandResultToJob).not.toHaveBeenCalled();
-      // The device_commands lookup and the Finding #3 lifecycle recheck only —
-      // a THIRD db.select would mean the handler dispatched and tried its own
-      // backupJobs lookup.
-      expect(db.select).toHaveBeenCalledTimes(2);
+      // The device_commands lookup, the Finding #3 lifecycle recheck and the
+      // ack's own job lookup only — a FOURTH db.select would mean the handler
+      // dispatched and tried its own backupJobs lookup.
+      expect(db.select).toHaveBeenCalledTimes(3);
 
       expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
     },
   );
+
+  it('keeps the acknowledgement when recording it on the job fails', async () => {
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectOwnedCommandResult([{
+        id: commandId, type: 'mssql_backup', payload: { jobId }, deviceId: 'device-123', status: 'sent',
+      }]) as any)
+      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
+      .mockImplementationOnce(() => { throw new Error('connection lost'); });
+    vi.mocked(db.update).mockReturnValue(updateResult([{ id: commandId }]) as any);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await handlers.onMessage({
+      data: JSON.stringify({ type: 'command_result', commandId, status: 'completed', result: JSON.stringify({ queued: true }) }),
+    } as any, ws as any);
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('Failed to record the backup acknowledgement'), expect.any(Error));
+    logged.mockRestore();
+    // Acknowledged to the agent, not parked as a processing failure.
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
 
   it('a started-ack (legacy async, non-queue) is treated the same as a queued-ack', async () => {
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
@@ -9731,6 +10017,175 @@ describe('message-rate budget — terminal-state exemption and drop signalling',
       .filter((frame) => frame.type === 'error' && frame.code === 'MESSAGE_RATE_BUDGET_EXCEEDED');
     expect(errorFrames).toHaveLength(1);
     expect(errorFrames[0].messageType).toBe('update_status');
+  });
+});
+
+// Tunnel data is a byte stream: it has a lane of its own, and one that is over
+// its limit ends instead of getting a gap (#15164).
+describe('message-rate budget — tunnel data', () => {
+  let TUNNEL_A = '';
+  let TUNNEL_B = '';
+  const agent = { deviceId: 'device-tunnel', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-tunnel', partnerId: 'partner-tunnel' };
+  const tunnelFrame = (tunnelId: string, n: number) => ({
+    data: Buffer.concat([Buffer.from([0x03]), Buffer.from(tunnelId), Buffer.from(String(n))]),
+  });
+  const relayed = (tunnelId: string) => vi.mocked(handleTunnelDataFromAgent).mock.calls
+    .filter(([id]) => id === tunnelId).map(([, data]) => Number(Buffer.from(data).toString()));
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+  let rowSet: ReturnType<typeof vi.fn>;
+  let rowWhere: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.mocked(endTunnelWithoutViewer).mockReset().mockResolvedValue(false);
+    [TUNNEL_A, TUNNEL_B] = [randomUUID(), randomUUID()]; // an ended tunnel is remembered
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(handleTunnelDataFromAgent).mockReset();
+    vi.mocked(teardownDisconnectedTunnels).mockReset().mockResolvedValue(undefined);
+    vi.mocked(isTunnelOwnedByAgent).mockReset().mockReturnValue(true);
+    rowWhere = vi.fn(() => ({ returning: vi.fn(async () => [{ id: TUNNEL_A, deviceId: 'device-tunnel' }]) }));
+    rowSet = vi.fn(() => ({ where: rowWhere }));
+  });
+
+  afterEach(() => {
+    vi.mocked(isTunnelOwnedByAgent).mockReset().mockReturnValue(true);
+    vi.mocked(console.warn).mockRestore();
+    vi.useRealTimers();
+  });
+
+  /** An agent whose tunnel row updates are recorded from now on. */
+  async function tunnelAgent(agentId: string) {
+    const connected = await connectedAgent(agentId, agent);
+    vi.mocked(db.update).mockReturnValue({ set: rowSet } as never);
+    connected.ws.close.mockClear();
+    return connected;
+  }
+
+  it('relays 5,000 small frames in 50 ms, all of them and in order', async () => {
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-1');
+    const sent: Promise<unknown>[] = [];
+    for (let i = 0; i < 5_000; i += 1) {
+      if (i % 100 === 0) vi.advanceTimersByTime(1);
+      sent.push(handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never));
+    }
+    await Promise.all(sent);
+    expect(relayed(TUNNEL_A)).toEqual(upTo(5_000));
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(teardownDisconnectedTunnels).not.toHaveBeenCalled();
+  });
+
+  it('over the limit ends that tunnel once, with its reason, and keeps the connection', async () => {
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-2');
+    await Promise.all(upTo(11_000).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    await Promise.all(upTo(50).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_B, i) as never, ws as never)));
+
+    expect(relayed(TUNNEL_A)).toEqual(upTo(10_000)); // whole up to the end, and nothing after it
+    expect(relayed(TUNNEL_B)).toEqual(upTo(50));
+    expect(endTunnelWithoutViewer).toHaveBeenCalledTimes(1);
+    expect(rowSet).toHaveBeenCalledExactlyOnceWith({
+      status: 'disconnected',
+      endedAt: expect.any(Date),
+      errorMessage: 'The device sent more data than the server accepts for one session. Start the session again.',
+    });
+    expect(teardownDisconnectedTunnels).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ id: TUNNEL_A, deviceId: 'device-tunnel' }),
+    ]);
+    // The reason is on the row before the teardown closes the viewer.
+    expect(rowSet.mock.invocationCallOrder[0]!)
+      .toBeLessThan(vi.mocked(teardownDisconnectedTunnels).mock.invocationCallOrder[0]!);
+    expect(ws.close).not.toHaveBeenCalled();
+  });
+
+  it('writes its reason only on a row that is still open', async () => {
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-7');
+    await Promise.all(upTo(10_001).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    expect(rowWhere).toHaveBeenCalledTimes(1);
+    // Two conditions name the tunnel and the device, the third the statuses.
+    const open = inArray(tunnelSessions.status, ['pending', 'connecting', 'active']);
+    expect(rowWhere.mock.calls[0]![0]).toEqual(and(
+      eq(tunnelSessions.id, TUNNEL_A), eq(tunnelSessions.deviceId, 'device-tunnel'), open,
+    ));
+  });
+
+  it('leaves the end to the relay state, which tries again, while no viewer is attached', async () => {
+    vi.mocked(endTunnelWithoutViewer).mockResolvedValue(true);
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-8');
+    await Promise.all(upTo(10_001).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    expect(endTunnelWithoutViewer).toHaveBeenCalledExactlyOnceWith(TUNNEL_A, expect.stringContaining('sent more data than the server accepts'));
+    expect(rowSet).not.toHaveBeenCalled();
+    expect(teardownDisconnectedTunnels).not.toHaveBeenCalled();
+  });
+
+  it('still ends the tunnel for viewer and agent when its row cannot be written', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-3');
+    vi.mocked(db.update).mockImplementation(() => { throw new Error('no database'); });
+    await Promise.all(upTo(10_001).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    expect(teardownDisconnectedTunnels).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(TUNNEL_A), expect.any(Error));
+    error.mockRestore();
+  });
+
+  it('asks for the authorization before it ends a tunnel', async () => {
+    const handlers = createAgentWsHandlers('agent-tunnel-6', { ...agent, credentialTokenHash: 'hash' });
+    const ws = wsMock();
+    await connectAgentSocket(handlers, ws, [{
+      status: 'online', agentTokenSuspendedAt: null, agentTokenHash: 'hash', previousTokenHash: null, previousTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
+    }]);
+    vi.mocked(db.update).mockReturnValue({ set: rowSet } as never);
+    await Promise.all(upTo(10_000).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    // The next frame is the first over the limit, and its socket is not authorized any more.
+    expect(relayed(TUNNEL_A)).toHaveLength(10_000);
+    expect(disconnectAgentCredentialGeneration('agent-tunnel-6', ['hash'], 'Agent credentials revoked')).toBe('closed');
+    await handlers.onMessage(tunnelFrame(TUNNEL_A, 10_000) as never, ws as never);
+    expect(rowSet).not.toHaveBeenCalled();
+    expect(endTunnelWithoutViewer).not.toHaveBeenCalled();
+    expect(teardownDisconnectedTunnels).not.toHaveBeenCalled();
+
+    // Nor is anything of it left for another connection.
+    vi.mocked(handleTunnelDataFromAgent).mockClear();
+    const next = await tunnelAgent('agent-tunnel-9');
+    await next.handlers.onMessage(tunnelFrame(TUNNEL_A, 0) as never, next.ws as never);
+    expect(relayed(TUNNEL_A)).toEqual([0]);
+  });
+
+  it('ends a tunnel that went over its limit again on the next connection', async () => {
+    const first = await tunnelAgent('agent-tunnel-10');
+    await Promise.all(upTo(10_001).map((i) => first.handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, first.ws as never)));
+    vi.mocked(handleTunnelDataFromAgent).mockClear();
+    vi.mocked(teardownDisconnectedTunnels).mockClear();
+    const next = await tunnelAgent('agent-tunnel-10');
+    await next.handlers.onMessage(tunnelFrame(TUNNEL_A, 0) as never, next.ws as never);
+    expect(relayed(TUNNEL_A)).toEqual([]);
+    expect(teardownDisconnectedTunnels).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts frames for a tunnel of another agent in the general lane', async () => {
+    vi.mocked(isTunnelOwnedByAgent).mockImplementation((id) => id === TUNNEL_A);
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-4');
+    for (let i = 0; i < 499; i += 1) await handlers.onMessage(tunnelFrame(TUNNEL_B, i) as never, ws as never);
+    expect(ws.close).not.toHaveBeenCalled();
+    await handlers.onMessage(tunnelFrame(TUNNEL_A, 0) as never, ws as never);
+    await handlers.onMessage(tunnelFrame(TUNNEL_B, 0) as never, ws as never);
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Message rate budget exceeded');
+    expect(relayed(TUNNEL_B)).toEqual([]);
+    expect(relayed(TUNNEL_A)).toEqual([0]);
+  });
+
+  it('late frames of a tunnel that has ended are dropped, and the connection stays', async () => {
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-5');
+    await handlers.onMessage(tunnelFrame(TUNNEL_A, 0) as never, ws as never);
+    vi.mocked(isTunnelOwnedByAgent).mockReturnValue(false); // the viewer closed it
+    for (let i = 1; i < 2_000; i += 1) await handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never);
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(relayed(TUNNEL_A)).toEqual([0]);
+    // The general lane was not touched: a desktop frame still gets through.
+    vi.mocked(handleDesktopFrame).mockClear();
+    vi.mocked(isDesktopSessionOwnedByAgent).mockReturnValue(true);
+    const desktop = Buffer.concat([Buffer.from([0x02]), Buffer.from(TUNNEL_B), Buffer.from('jpeg')]);
+    for (let i = 0; i < 301; i += 1) await handlers.onMessage({ data: desktop } as never, ws as never);
+    expect(handleDesktopFrame).toHaveBeenCalledTimes(300); // and has its old limit
   });
 });
 

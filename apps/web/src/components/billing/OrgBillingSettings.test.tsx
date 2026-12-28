@@ -253,6 +253,39 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     await waitFor(() => expect(screen.queryByTestId('org-billing-currency-panel')).not.toBeInTheDocument());
   });
 
+  it('asks before the change of currency discards values that were typed and not saved', async () => {
+    mockCurrencyFlow();
+    render(<OrgBillingSettings orgId="org-1" />);
+    fireEvent.change(await screen.findByTestId('org-billing-taxid'), { target: { value: 'TEST-TAX' } });
+    selectCurrency('EUR');
+    fireEvent.click(await screen.findByTestId('org-billing-currency-confirm'));
+    const question = await screen.findByTestId('settings-discard-dialog');
+    expect(findPatch()).toBeUndefined();
+    fireEvent.click(within(question.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('org-billing-taxid')).toHaveValue('TEST-TAX');
+    expect(findPatch()).toBeUndefined();
+
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(findPatch()).toBeTruthy());
+  });
+
+  it('closes the panel when the billing settings are read again after a save', async () => {
+    mockCurrencyFlow();
+    render(<OrgBillingSettings orgId="org-1" />);
+    await waitFor(() => expect(screen.getByTestId('org-billing-settings')).toBeInTheDocument());
+
+    selectCurrency('EUR');
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency-panel')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('org-billing-save'));
+    await waitFor(() => expect(findPatch()).toBeTruthy());
+
+    // The select is back on the stored currency, so its preview must be gone too.
+    await waitFor(() => expect(screen.queryByTestId('org-billing-currency-panel')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency')).toHaveValue('USD'));
+    expect(screen.queryByTestId('org-billing-currency-panel')).not.toBeInTheDocument();
+  });
+
   it('re-renders the panel with the server summary on a 409 and keeps it open', async () => {
     const fresh = impactPayload({
       currentCurrencyCode: 'GBP',
@@ -742,5 +775,29 @@ describe('OrgBillingSettings — currency is not inherited (#7510)', () => {
     render(<OrgBillingSettings orgId="org-1" />);
     await waitFor(() => expect(screen.getByTestId('org-billing-settings')).toBeInTheDocument());
     expect(screen.queryByTestId('org-billing-currency-partner-default')).not.toBeInTheDocument();
+  });
+});
+
+describe('OrgBillingSettings: tells the page what is unsaved', () => {
+  it('a value that is put back is not unsaved; a failed save stays unsaved, a stored one does not', async () => {
+    profileApi(null, 'USD', true);
+    const onDirty = vi.fn();
+    render(<OrgBillingSettings orgId="org-1" onDirty={onDirty} />);
+    const taxId = await screen.findByTestId('org-billing-taxid');
+    expect(onDirty).not.toHaveBeenCalled();
+    fireEvent.change(taxId, { target: { value: 'TEST-TAX' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(taxId, { target: { value: '' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+
+    fireEvent.change(taxId, { target: { value: 'TEST-TAX' } });
+    fireEvent.click(screen.getByTestId('org-billing-save'));
+    await waitFor(() => expect(findPatch()).toBeDefined());
+    await waitFor(() => expect(screen.getByTestId('org-billing-save')).toBeEnabled());
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+
+    profileApi();
+    fireEvent.click(screen.getByTestId('org-billing-save'));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
   });
 });

@@ -92,6 +92,12 @@ export interface WorkerRegistration {
 
 export interface StartWorkersHooks {
   onResult: (name: string, ok: boolean, err?: unknown) => void;
+  /**
+   * Ends the process in the normal way, so that its supervisor starts a new
+   * one. Called when a recurring job cannot be registered again
+   * (`jobSchedulerLoss.ts`). Only a process that serves nothing else passes it.
+   */
+  endProcess?: () => void;
 }
 
 /**
@@ -292,6 +298,49 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
       return {
         init: m.initializeEndpointMessageRetentionWorker,
         shutdown: m.shutdownEndpointMessageRetentionWorker,
+      };
+    },
+  },
+  {
+    // #14129 W2a: re-checks apps a winget update left missing, raises the "App missing after
+    // update" alerts a maintenance window deferred, and settles interrupted / reboot-pending
+    // installs. Queues verify_packages through the relay facade, so the entry is `global`.
+    name: 'brokenInstallSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/brokenInstallSweep');
+      return {
+        init: m.initializeBrokenInstallSweepWorker,
+        shutdown: m.shutdownBrokenInstallSweepWorker,
+      };
+    },
+  },
+  {
+    // #14129 W4a (#14135): instance advisories for third-party patch versions, every 15 minutes in
+    // one system-scope transaction. Reads outcome rows and writes patch_advisories only; queues no
+    // command and touches no socket, so `global`.
+    name: 'patchAdvisoryAggregator',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryAggregator');
+      return {
+        init: m.initializePatchAdvisoryAggregatorWorker,
+        shutdown: m.shutdownPatchAdvisoryAggregatorWorker,
+      };
+    },
+  },
+  {
+    // #14129 W5a (#14137): hourly pull of the signed patch advisory feed (scheduled only when a
+    // feed URL and key are configured). A few outbound GETs (manifest, signature, new pages), then
+    // patch_advisories and signed_feed_cursors in one system transaction; no command, no socket,
+    // so `global`.
+    name: 'patchAdvisoryFeedSync',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryFeedSync');
+      return {
+        init: m.initializePatchAdvisoryFeedSyncWorker,
+        shutdown: m.shutdownPatchAdvisoryFeedSyncWorker,
       };
     },
   },
@@ -635,6 +684,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/wispNudgeDigest');
       return { init: m.initializeWispNudgeDigestWorker, shutdown: m.shutdownWispNudgeDigestWorker };
+    },
+  },
+  {
+    // #11990: 15-minute silent trial of the AI action reviewer over approvals a
+    // person already decided; returns zeros, with no read, while
+    // BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS is empty.
+    name: 'aiActionReviewShadow',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/aiActionReviewShadow');
+      return { init: m.initializeAiActionReviewShadow, shutdown: m.shutdownAiActionReviewShadow };
     },
   },
   {
@@ -1743,7 +1803,7 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     placement: 'global',
     load: async () => {
       const m = await import('../jobs/retiredQueues');
-      return { init: m.initializeRetiredQueueCleanup };
+      return { init: m.initializeRetiredQueueCleanup, shutdown: m.shutdownRetiredQueueCleanup };
     },
   },
   {
@@ -2462,15 +2522,24 @@ export async function startRegisteredWorkers(
   role: BreezeRole,
   hooks: StartWorkersHooks,
 ): Promise<void> {
-  // #13592: armed before any init, so losing the sentinel later means losing the
-  // schedulers those inits register. A failure here never gates boot.
+  // #13592: before any init, so that every schedule the inits register is recorded
+  // and losing the sentinel later means losing them. A failure here never gates boot.
   try {
-    schedulerLossDetector = (await import('./jobSchedulerLoss')).armJobSchedulerLossDetector();
+    const { recordSchedules } = await import('./jobScheduleRecord');
+    const { armJobSchedulerLossDetector } = await import('./jobSchedulerLoss');
+    schedulerLossDetector = armJobSchedulerLossDetector(recordSchedules(), hooks.endProcess);
   } catch (error) {
     console.error('[workerRegistry] Job scheduler loss detection did not start:', error);
+    (await import('./sentry')).captureException(error);
   }
-  await runEntries(selectWorkers(role), hooks);
-  schedulerLossDetector?.start();
+  let failed = false;
+  await runEntries(selectWorkers(role), {
+    onResult: (name, ok, error) => {
+      failed ||= !ok;
+      hooks.onResult(name, ok, error);
+    },
+  });
+  schedulerLossDetector?.start(failed);
 }
 
 async function runRedisIndependentEntries(

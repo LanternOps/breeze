@@ -39,8 +39,8 @@
     "alerts": "Alerts",
     "analytics": "Analytics",
     "approvals": "Action approvals",
-    "auditBaselinesDetail": "Audit Baseline",
-    "auditBaselines": "Audit Baselines",
+    "auditBaselinesDetail": "Compliance Baseline",
+    "auditBaselines": "Compliance Baselines",
     "audit": "Audit Trail",
     "auth": "Sign in or create account",
     "authConnectSso": "Connect your sign-in",
@@ -49,7 +49,7 @@
     "jobsDetail": "Edit Job",
     "jobs": "Jobs",
     "jobsNew": "New Job",
-    "backup": "Backup",
+    "backup": "Device Backup",
     "billingInvoices": "Invoices",
     "billingInvoicesDetail": "Invoice",
     "billingQuotes": "Quotes",
@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Network Proxy",
     "remoteQuickSupport": "Quick Support",
     "remoteSessions": "Session History",
+    "remoteDesktopDevice": "Remote Desktop",
     "remoteTerminalDevice": "Remote Terminal",
     "remoteTerminal": "Start Terminal Session",
     "remoteTools": "Remote Tools",
@@ -191,7 +192,8 @@
     "aiTask": "AI task",
     "settingsAi": "AI settings",
     "settingsFlowLimits": "Flow limits",
-    "ticketsImport": "Import Tickets"
+    "ticketsImport": "Import Tickets",
+    "adminPatchAdvisories": "Patch advisories"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Remote Monitoring and Management",
@@ -332,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Connected apps",
-    "description": "AI clients that have been authorized to access your tenant via OAuth. Revoke access at any time — the app's token will be rejected within 10 minutes."
+    "description": "AI clients that have been authorized to access your partner's data via OAuth. Revoke access at any time — the app's token will be rejected within 10 minutes."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organization settings",
@@ -340,7 +342,6 @@
     "description": "Tax identity and billing address used on this organization's invoices."
   },
   "alertsCorrelationsPage": {
-    "heading": "Alert Correlations",
     "description": "Review grouped alert incidents, shared evidence, and on-demand RCA."
   },
   "reportsBuilderPage": {
@@ -362,6 +363,9 @@
   "remoteToolsPage": {
     "loading": "Loading Remote Tools...",
     "loadingHint": "Select a device to access remote management tools"
+  },
+  "remoteDesktopPage": {
+    "loading": "Loading Remote Desktop..."
   },
   "remoteTerminalPage": {
     "loading": "Loading Remote Terminal...",

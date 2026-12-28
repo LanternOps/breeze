@@ -79,19 +79,26 @@ export const ASSESSMENT_TOOL_ALLOWLIST: readonly string[] = [
 
 /**
  * #11978 — the extra reads a run-mode check-in's assessment gets for the
- * subject its trigger waits on, keyed by every trigger event so a new event
- * makes a deliberate choice. The floor above covers a device (`device_online`:
- * `get_device_details`); the trigger's evidence carries a script's or a
- * command's result. An AI agent run has neither, so a `run_settled` check-in
- * gets `get_ai_agent_run` — and only that run's check-in, not every
+ * subject it is about, keyed by every trigger event so a new event makes a
+ * deliberate choice; only that subject's check-in gets them, not every
  * assessment. Same four guarantees as the floor (assessmentProfile.test.ts):
  * tier 1, registered, agent-reachable, declared on the breeze MCP server. The
- * per-call grant-ceiling check still applies (`ai_agents:read`, the same
- * permission scheduling a `run_settled` check-in required).
+ * per-call grant-ceiling check still applies, with the permission scheduling
+ * the check-in required (`scripts:read`, `ai_agents:read`).
+ *
+ *   device_online     the floor covers a device (`get_device_details`).
+ *   script_finished   the evidence carries the output's two ends
+ *                     (wisp/checkInEvidence.ts); `get_script_execution` pages
+ *                     through what it leaves out. Without it a check-in on a
+ *                     longer output could only report that it was cut off.
+ *   command_finished  the evidence is all there is: no read tool returns a
+ *                     device command's result.
+ *   run_settled       a run's evidence is its status; `get_ai_agent_run`
+ *                     reads the rest.
  */
 export const CHECK_IN_SUBJECT_READ_TOOLS: Readonly<Record<WispCheckInTriggerEvent, readonly string[]>> = {
   device_online: [],
-  script_finished: [],
+  script_finished: ['get_script_execution'],
   command_finished: [],
   run_settled: ['get_ai_agent_run'],
 };

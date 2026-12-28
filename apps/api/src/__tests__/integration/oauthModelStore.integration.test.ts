@@ -24,6 +24,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Provider } from 'oidc-provider';
 import { oauthRevocationRetries } from '../../db/schema';
+import { sealServerSealedGrant } from '../../services/serverSealedGrant';
 import { createPartner, createUser } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
 
@@ -91,6 +92,9 @@ afterAll(async () => {
 
 const adapter = (instance: Instance, model: string) => new instance.adapter.BreezeOidcAdapter(model);
 const keys = () => getTestRedis().keys('oauth:model*');
+/** A record as the store keeps it: sealed for its own key. */
+const sealedRecord = (key: string, expiresAt: number | null) => sealServerSealedGrant('oauth-provider-model', key,
+  { payload: {}, restoreJti: true, save: randomUUID(), expiresAt }, { ttlSeconds: expiresAt === null ? null : 61 });
 const sleep = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 
 describe('an OAuth provider model without a table, on two API processes', () => {
@@ -149,6 +153,29 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     expect(await keys()).toEqual([]);
   });
 
+  it('reads only what the API sealed for that very record', async () => {
+    const entry = (model: string, id: string) => `oauth:model:${model}:${createHash('sha256').update(id).digest('hex')}`;
+    const redis = getTestRedis();
+    const record = { payload: { clientId: 'c1', kind: 'RegistrationAccessToken' }, restoreJti: true, save: 'x', expiresAt: null };
+    const seal = (at: string) => sealServerSealedGrant('oauth-provider-model', at, record, { ttlSeconds: null });
+    const key = entry('RegistrationAccessToken', 'token-1');
+    for (const value of [
+      JSON.stringify(record),
+      seal(entry('RegistrationAccessToken', 'another-id')),
+      seal(entry('InitialAccessToken', 'token-1')),
+      sealServerSealedGrant('password-reset', key, record, { ttlSeconds: 60 }),
+      seal(key).replace(/[^.]+$/, 'A'.repeat(43)),
+    ]) {
+      await redis.set(key, value);
+      await expect(adapter(A, 'RegistrationAccessToken').find('token-1')).resolves.toBeUndefined();
+    }
+    await redis.set(key, seal(key));
+    await expect(adapter(B, 'RegistrationAccessToken').find('token-1')).resolves.toMatchObject({ clientId: 'c1', jti: 'token-1' });
+    // A replay record nobody can read still refuses the second use.
+    await redis.set(entry('ReplayDetection', 'proof'), 'overwritten', 'PX', 60_000);
+    await expect(adapter(A, 'ReplayDetection').upsert('proof', { jti: 'proof' }, 60)).rejects.toThrow();
+  });
+
   it('writes neither the id nor its copy in the payload to Redis', async () => {
     const id = `secret-${randomUUID()}`;
     for (const model of MODELS) await adapter(A, model).upsert(id, { jti: id, clientId: 'c1' }, 60);
@@ -161,6 +188,7 @@ describe('an OAuth provider model without a table, on two API processes', () => 
         ? JSON.stringify(await getTestRedis().zrange(key, 0, -1))
         : await getTestRedis().get(key);
       expect(value, key).not.toContain(id);
+      if (kind !== 'zset') expect(Buffer.from(value!.split('.')[1]!, 'base64url').toString('utf8'), key).not.toContain(id);
     }
   });
 
@@ -205,9 +233,8 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     const redis = getTestRedis();
     // What the previous release leaves: records and an insertion-ordered index, nothing else.
     for (const [i, id] of ['old-1', 'old-2'].entries()) {
-      await redis.set(`oauth:model:PushedAuthorizationRequest:${hash(id)}`, JSON.stringify({
-        payload: {}, restoreJti: true, save: randomUUID(), expiresAt: Date.now() + 60_000,
-      }), 'PX', 60_000);
+      const key = `oauth:model:PushedAuthorizationRequest:${hash(id)}`;
+      await redis.set(key, sealedRecord(key, Date.now() + 60_000), 'PX', 60_000);
       await redis.zadd('oauth:model-index:PushedAuthorizationRequest', i + 1, hash(id));
     }
     await A.store.saveRedisModel('PushedAuthorizationRequest', 'new-1', { jti: 'new-1' }, { expiresInSeconds: 60, cap: 2 });
@@ -224,9 +251,7 @@ describe('an OAuth provider model without a table, on two API processes', () => 
     const redis = getTestRedis();
     const record = (id: string) => `oauth:model:PushedAuthorizationRequest:${hash(id)}`;
     // Previous release: an older live record A, a newer B whose record has expired.
-    await redis.set(record('inherited-a'), JSON.stringify({
-      payload: {}, restoreJti: true, save: randomUUID(), expiresAt: Date.now() + 60_000,
-    }), 'PX', 60_000);
+    await redis.set(record('inherited-a'), sealedRecord(record('inherited-a'), Date.now() + 60_000), 'PX', 60_000);
     await redis.zadd('oauth:model-index:PushedAuthorizationRequest', 1, hash('inherited-a'), 2, hash('inherited-b'));
 
     await A.store.saveRedisModel('PushedAuthorizationRequest', 'arrives-c', { jti: 'arrives-c' }, { expiresInSeconds: 60, cap: 2 });
@@ -356,11 +381,11 @@ describe('through the provider library', () => {
     await expect(provider(B).ReplayDetection.unique('client', jti, inAMinute())).resolves.toBe(false);
   });
 
-  it('a record that cannot be read back is refused as unavailable, not as a server fault', async () => {
+  it('a damaged record reads as no record, not as a server fault', async () => {
     await adapter(A, 'PushedAuthorizationRequest').upsert('damaged', { jti: 'damaged' }, 60);
     const [key] = await getTestRedis().keys('oauth:model:PushedAuthorizationRequest:*');
     await getTestRedis().set(key!, '{');
-    await expect(adapter(B, 'PushedAuthorizationRequest').find('damaged')).rejects.toMatchObject({ statusCode: 503 });
+    await expect(adapter(B, 'PushedAuthorizationRequest').find('damaged')).resolves.toBeUndefined();
   });
 
   it('a pushed request saved on A is valid on B', async () => {

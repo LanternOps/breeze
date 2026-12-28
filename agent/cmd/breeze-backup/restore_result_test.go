@@ -21,6 +21,10 @@ type flakyRestoreProvider struct {
 	callCounts map[string]int
 }
 
+func (p *flakyRestoreProvider) DownloadContext(_ context.Context, key, dest string) error {
+	return p.Download(key, dest)
+}
+
 func (p *flakyRestoreProvider) Download(key, dest string) error {
 	p.mu.Lock()
 	p.callCounts[key]++

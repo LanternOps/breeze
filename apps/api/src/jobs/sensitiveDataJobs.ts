@@ -8,9 +8,11 @@ import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
 import { captureException } from '../services/sentry';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
 import { isCronDue } from '../services/cronDue';
+import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { attachWorkerObservability } from './workerObservability';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
+import { PG_UUID_REGEX } from '../utils/uuid';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { sensitiveDataQueueJobDataSchema, type SensitiveDataQueueJobData } from './queueSchemas';
 import {
@@ -205,6 +207,19 @@ export function shouldSchedulePolicy(rawSchedule: unknown, now: Date): boolean {
   if (!schedule.cron) return false;
   if (hasLastRun && sameMinute(lastRun as Date, now)) return false;
   return isCronDue(schedule.cron, schedule.timezone, now);
+}
+
+/** False for an enabled schedule that cannot be evaluated; its policy is then reported. */
+function policyScheduleIsEvaluable(policyId: string, rawSchedule: unknown): boolean {
+  const schedule = parsePolicySchedule(rawSchedule);
+  if (!schedule.enabled || schedule.type === 'manual') return true;
+  const row = { kind: 'sensitive_data_policy', id: policyId } as const;
+  // The device query casts each id to uuid.
+  if (!schedule.deviceIds.every((id) => PG_UUID_REGEX.test(id))) {
+    reportUnevaluableSchedule(row, 'malformed_schedule');
+    return false;
+  }
+  return schedule.type !== 'cron' || scheduleIsEvaluable(row, schedule.cron ?? '', schedule.timezone);
 }
 
 async function getOrgRunningScans(orgId: string): Promise<number> {
@@ -562,7 +577,9 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
     deviceId: scan.deviceId,
     type: CommandTypes.SENSITIVE_DATA_SCAN,
     payload: commandPayload,
-    ...(scan.requestedBy ? { userId: scan.requestedBy } : {}),
+    // #5137: a scheduled scan names the policy's authority, checked above; it
+    // is not a request that person made.
+    ...(scan.requestedBy ? { userId: scan.requestedBy, requesterSession: !isScheduledScan } : {}),
     expectedOrgId: scan.orgId,
     preferHeartbeat: false,
     deferDelivery: true,
@@ -901,6 +918,7 @@ async function processSchedulePolicies(now: Date): Promise<{
   let scansQueued = 0;
 
   for (const policy of policies) {
+    if (!policyScheduleIsEvaluable(policy.id, policy.schedule)) continue;
     if (!shouldSchedulePolicy(policy.schedule, now)) continue;
 
     const queued = await schedulePolicyScans(policy, now);

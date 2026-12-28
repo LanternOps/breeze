@@ -16,6 +16,7 @@ import {
 } from './pamRuleTierDrift';
 import { requestPamCleanup } from './pamActuationLifecycle';
 import type { RuleCriteriaShape, ruleBaseSchema, updateRuleSchema } from './pamPolicySchemas';
+import { ScheduleTimeZoneError, refusesScheduleTimeZone } from './scheduleTimeZone';
 
 /** Elevation statuses that still hold (or are acquiring) privilege on a device. */
 export const PAM_ACTIVE_ELEVATION_STATUSES = ['approved', 'auto_approved', 'actuating'] as const;
@@ -72,6 +73,24 @@ export function tierDriftResponse(
     code: PAM_RULE_TIER_UNREACHABLE_CODE,
     validTiers: drift.validTiers,
   };
+}
+
+const TIME_WINDOW_KEYS = ['start', 'end', 'days', 'timezone'] as const;
+
+/**
+ * The refusal of a rule save whose time window has an unknown time zone, or
+ * null. A window sent back as the rule has it (`existing`) is not refused,
+ * unless the save turns the rule on.
+ */
+export function pamRuleTimeZoneRefusal(
+  payload: { timeWindow?: unknown; enabled?: boolean },
+  existing?: { timeWindow?: unknown; enabled?: boolean },
+): ScheduleTimeZoneError | null {
+  const turnsOn = payload.enabled === true && existing?.enabled === false;
+  const next = payload.timeWindow === undefined && turnsOn ? existing?.timeWindow : payload.timeWindow;
+  return refusesScheduleTimeZone(TIME_WINDOW_KEYS, next, existing?.timeWindow, turnsOn)
+    ? new ScheduleTimeZoneError(['timeWindow', 'timezone'])
+    : null;
 }
 
 /** Row values for a validated rule create (the REST POST and the AI tool insert exactly this). */

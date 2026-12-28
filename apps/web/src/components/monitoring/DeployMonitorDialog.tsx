@@ -6,13 +6,31 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
+import { useListLoad, type ListLoadResult } from './useListLoad';
+import ListLoadNotice from './ListLoadNotice';
+import { StateRegion } from '../shared/states/StateRegion';
 
-type ConfigPolicy = { id: string; name: string };
+type ConfigPolicy = { id: string; name: string; orgId?: string | null };
 type Site = { id: string; name: string };
 type Group = { id: string; name: string; ownerScope?: 'organization' | 'partner' };
 type MonitorOption = { id: string; name: string; orgId: string | null };
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+
+/** Every active policy: the route answers 25 by default and at most 100. */
+async function loadActivePolicies(): Promise<ListLoadResult<ConfigPolicy>> {
+  let truncated = false;
+  const data = await fetchAllPages<ConfigPolicy>(async (page, limit) => {
+    const response = await fetchWithAuth(`/configuration-policies?status=active&limit=${limit}&page=${page}`);
+    if (!response.ok) throw new ListFetchError(response.status, `Policies read failed (status ${response.status})`);
+    return response.json();
+  }, { strictShape: true, onTruncated: () => { truncated = true; } });
+  if (data === null) throw new Error('Policies response was empty');
+  return { data, truncated };
+}
+
+const loadSites = async (): Promise<ListLoadResult<Site>> => ({ data: await fetchAllSites<Site>('/orgs/sites'), truncated: false });
 
 type TargetLevel = 'organization' | 'site' | 'device_group';
 
@@ -22,6 +40,8 @@ export interface DeployMonitorDialogProps {
    * group ("Monitor this group"): it then asks which monitor first.
    */
   monitorId?: string;
+  /** Its name, for a page that does not show it already. */
+  monitorName?: string;
   /**
    * The monitor's own `orgId`, or `null`/`undefined` for a partner-wide
    * monitor. Used as the `createPolicyFor.targetId` when deploying at
@@ -49,7 +69,7 @@ export interface DeployMonitorDialogProps {
   onDeployed: () => void;
 }
 
-export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroupId, preselectedGroupOwner, open, onClose, onDeployed }: DeployMonitorDialogProps) {
+export default function DeployMonitorDialog({ monitorId, monitorName, orgId, preselectedGroupId, preselectedGroupOwner, open, onClose, onDeployed }: DeployMonitorDialogProps) {
   const { t } = useTranslation('monitoring');
   // Without a monitor (opened from a group) the user picks one; its org then
   // stands where the `orgId` prop would.
@@ -62,31 +82,31 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   // Org-owned monitor: deploy to its own org. Partner-wide monitor (orgId
   // null): fall back to whichever org is currently selected in the app chrome.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  const policyOwner = (policy: ConfigPolicy) => policy.orgId
+    ? organizations.find((org) => org.id === policy.orgId)?.name ?? t('deploy.unknownOrganization')
+    : t('common:layout.org.allOrganizations');
   // The server's canManagePartnerWidePolicies, as /users/me reports it. Unknown
   // (not read yet) offers the monitor and leaves the refusal to the server.
   const canDeployPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const organizationTargetId = monitorOrgId ?? currentOrgId ?? null;
   const [mode, setMode] = useState<'existing' | 'new'>(preselectedGroupId ? 'new' : 'existing');
-  const [policies, setPolicies] = useState<ConfigPolicy[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
+  const policies = useListLoad(loadActivePolicies, open);
+  const siteList = useListLoad(loadSites, open);
+  const sites = siteList.data;
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupsError, setGroupsError] = useState<string>();
   const [selectedPolicyId, setSelectedPolicyId] = useState('');
   const [level, setLevel] = useState<TargetLevel>(preselectedGroupId ? 'device_group' : 'organization');
   const [targetId, setTargetId] = useState(preselectedGroupId ?? '');
   const [policyName, setPolicyName] = useState('');
+  // A name that somebody typed is not replaced by a suggestion.
+  const [nameTyped, setNameTyped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
     if (!open) return;
-    void fetchWithAuth('/configuration-policies?status=active')
-      .then((res) => (res.ok ? res.json() : { data: [] }))
-      .then((data) => setPolicies(Array.isArray(data?.data) ? data.data : []))
-      .catch(() => setPolicies([]));
-    void fetchAllSites<Site>('/orgs/sites')
-      .then((list) => setSites(list))
-      .catch(() => setSites([]));
     setGroupsError(undefined);
     // A preselected group may be partner-wide, so list every owner for it.
     void fetchWithAuth(monitorOrgId && !preselectedGroupId ? '/groups' : '/groups?ownerScope=all')
@@ -114,6 +134,13 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
       .catch(() => setMonitorsError(t('deploy.errors.loadMonitors')));
   }, [open, monitorId, t]);
 
+  // The dialog stays mounted while it is closed: a typed name belongs to the opening it was typed in.
+  useEffect(() => {
+    if (open) return;
+    setPolicyName('');
+    setNameTyped(false);
+  }, [open]);
+
   // Each open from a group starts on that group.
   useEffect(() => {
     if (!open || !preselectedGroupId) return;
@@ -124,15 +151,15 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   }, [open, preselectedGroupId]);
 
   useEffect(() => {
-    if (mode !== 'new') return;
+    if (!open || mode !== 'new' || nameTyped) return;
     const targetName =
       level === 'organization'
         ? undefined
         : level === 'site'
           ? sites.find((s) => s.id === targetId)?.name
           : groups.find((g) => g.id === targetId)?.name;
-    if (targetName) setPolicyName(`Monitors — ${targetName}`);
-  }, [mode, level, targetId, sites, groups]);
+    if (targetName) setPolicyName(t('deploy.defaultName', { target: targetName }));
+  }, [open, mode, level, targetId, sites, groups, nameTyped, t]);
 
   const handleSubmit = async () => {
     setSubmitting(true);
@@ -155,6 +182,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
             body: JSON.stringify(body),
           }),
         errorFallback: t('deploy.errors.attach'),
+        friendly: (code) => (code === 'MONITOR_NOT_ATTACHABLE' ? t('deploy.errors.notAttachable') : undefined),
         successMessage: t('deploy.attached'),
         onUnauthorized: UNAUTHORIZED,
       });
@@ -196,6 +224,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
         <h2 id="deploy-monitor-dialog-title" className="text-sm font-semibold">
           {t('deploy.title')}
         </h2>
+        {monitorName && <p className="text-sm">{monitorName}</p>}
         {!monitorId && (
           <div className="space-y-2">
             <label htmlFor="deploy-monitor-monitor-select" className="text-sm font-medium">{t('deploy.monitor')}</label>
@@ -238,7 +267,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
             />
             {t('deploy.existingPolicy')}
           </label>
-          {mode === 'existing' && (
+          {mode === 'existing' && <>
             <select
               data-testid="deploy-monitor-existing-select"
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -246,13 +275,14 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
               onChange={(e) => setSelectedPolicyId(e.target.value)}
             >
               <option value="">{t('deploy.selectPolicy')}</option>
-              {policies.map((policy) => (
+              {policies.data.map((policy) => (
                 <option key={policy.id} value={policy.id}>
-                  {policy.name}
+                  {policy.name} ({policyOwner(policy)})
                 </option>
               ))}
             </select>
-          )}
+            <ListLoadNotice list={policies} failedText={t('deploy.errors.loadPolicies')} testId="deploy-monitor-policies" />
+          </>}
         </div>
 
         <div className="space-y-2">
@@ -288,6 +318,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
                 </p>
               )}
               {level === 'site' && (
+                <StateRegion label={t('deploy.levels.site')} className="space-y-2">
                 <select
                   data-testid="deploy-monitor-target-select"
                   className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -301,6 +332,8 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
                     </option>
                   ))}
                 </select>
+                <ListLoadNotice list={siteList} failedText={t('deploy.errors.loadSites')} testId="deploy-monitor-sites" />
+                </StateRegion>
               )}
               {level === 'device_group' && (
                 <select
@@ -335,8 +368,12 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
                 data-testid="deploy-monitor-policy-name"
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 placeholder={t('deploy.policyName')}
+                aria-label={t('deploy.policyName')}
                 value={policyName}
-                onChange={(e) => setPolicyName(e.target.value)}
+                onChange={(e) => {
+                  setPolicyName(e.target.value);
+                  setNameTyped(true);
+                }}
               />
             </div>
           )}
@@ -353,7 +390,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
             data-testid="deploy-monitor-submit"
             disabled={submitting || !canSubmit}
             onClick={() => void handleSubmit()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {t('deploy.attach')}
           </button>

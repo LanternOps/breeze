@@ -1,48 +1,31 @@
 import AlertResolutionInfo from './AlertResolutionInfo';
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import {
-  X,
-  ExternalLink,
-  Bell,
-  CheckCircle,
-  XCircle,
-  Clock,
-  User,
-  Mail,
-  MessageSquare,
-  Loader2,
-  Ticket
-} from 'lucide-react';
+import { CheckCircle, ExternalLink, Loader2, Ticket } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePermissions } from '../../lib/permissions';
 import {
   severityConfig,
   statusConfig,
-  formatRelativeTime,
   formatDateTime,
-  type AlertSeverity,
+  isOpenTicketStatus,
 } from './alertConfig';
 import type { Alert } from './AlertList';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
 import { isDeviceAlert } from './AlertSubjectChip';
+import { entityHref } from '../shared/EntityLink';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { Drawer } from '../shared/Drawer';
+import AlertNotificationHistory, { type NotificationHistory } from './AlertNotificationHistory';
+import AlertPlace from './AlertPlace';
+import AlertSuppressedUntil from './AlertSuppressedUntil';
+import ResolveButton from './ResolveButton';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
 import { anomalyDeepLinkHash, formatAnomalyConfidence, formatAnomalyType, formatAnomalyValue } from './alertMlContext';
-
-export type NotificationHistory = {
-  id: string;
-  channelType: 'email' | 'slack' | 'teams' | 'pagerduty' | 'webhook' | 'sms';
-  // null once the channel is deleted: delivery history outlives its channel.
-  channelName: string | null;
-  sentAt: string;
-  status: 'sent' | 'failed' | 'pending';
-  recipient?: string;
-  /** Delivery failure reason from the dispatcher, shown on failed rows. */
-  errorMessage?: string | null;
-};
 
 /** A ticket linked to the alert (GET /alerts/:id/tickets). */
 export type LinkedAlertTicket = {
@@ -52,12 +35,14 @@ export type LinkedAlertTicket = {
   status: string;
 };
 
-// Statuses that no longer count as "open" for the duplicate-ticket guard.
-const NON_OPEN_TICKET_STATUSES = ['resolved', 'closed'];
-
 type AlertDetailsProps = {
   alert: Alert;
   notificationHistory?: NotificationHistory[];
+  /** How the read of `notificationHistory` stands; an empty history is drawn only once it was read. */
+  notificationHistoryState?: 'loading' | 'ready' | 'failed';
+  onRetryNotificationHistory?: () => void;
+  /** With all organizations selected the drawer names the organization beside the site. */
+  showOrg?: boolean;
   /** Org Service Management mode; the ticket action is offered only in 'native'. */
   serviceManagementMode?: string | null;
   linkedTickets?: LinkedAlertTicket[];
@@ -67,24 +52,19 @@ type AlertDetailsProps = {
   isOpen: boolean;
   onClose: () => void;
   onAcknowledge?: (alert: Alert) => void;
-  onResolve?: (alert: Alert, note: string) => void;
+  onResolve?: (alert: Alert) => void;
   onSuppress?: (alert: Alert) => void;
+  onUnsuppress?: (alert: Alert) => void;
   onDismiss?: (alert: Alert) => void;
   submitting?: boolean;
-};
-
-const channelIcons: Record<string, typeof Mail> = {
-  email: Mail,
-  slack: MessageSquare,
-  teams: MessageSquare,
-  pagerduty: Bell,
-  webhook: ExternalLink,
-  sms: MessageSquare
 };
 
 export default function AlertDetails({
   alert,
   notificationHistory = [],
+  notificationHistoryState = 'ready',
+  onRetryNotificationHistory,
+  showOrg = false,
   serviceManagementMode,
   linkedTickets = [],
   linkedTicketsFailed = false,
@@ -94,6 +74,7 @@ export default function AlertDetails({
   onAcknowledge,
   onResolve,
   onSuppress,
+  onUnsuppress,
   onDismiss,
   submitting = false
 }: AlertDetailsProps) {
@@ -106,117 +87,86 @@ export default function AlertDetails({
   // (409) and 'external' must not strand a Breeze-side ticket outside the
   // partner's system of record.
   const canCreateTicket = serviceManagementMode === 'native' && can('tickets', 'write');
-  const openLinkedTicket = linkedTickets.find((tk) => !NON_OPEN_TICKET_STATUSES.includes(tk.status));
+  const openLinkedTicket = linkedTickets.find((tk) => isOpenTicketStatus(tk.status));
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
-  const [resolutionNote, setResolutionNote] = useState('');
-  const [showResolveForm, setShowResolveForm] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  // Trap Escape key
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  // Focus the panel when opened
-  useEffect(() => {
-    if (isOpen && panelRef.current) {
-      panelRef.current.focus();
-    }
-  }, [isOpen]);
-
-  if (!isOpen) return null;
 
   const SeverityIcon = severityConfig[alert.severity].icon;
 
-  const handleResolve = () => {
-    onResolve?.(alert, resolutionNote);
-    setResolutionNote('');
-    setShowResolveForm(false);
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={t('alertDetails.alertDetailsLabel', { title: alert.title })}>
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-background/60" onClick={onClose} />
-
-      {/* Slide-over panel */}
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l bg-card shadow-xl slide-in-right"
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between border-b px-6 py-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <div
+    <>
+      <Drawer
+        open={isOpen}
+        onClose={onClose}
+        width="max-w-2xl"
+        dataTestId="alert-drawer"
+        // The questions of its actions open over it.
+        yieldEscapeToModalsAbove
+        title={(
+          <span className="flex min-w-0 items-center gap-3">
+            <span
               className={cn(
-                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border',
                 severityConfig[alert.severity].bg,
                 severityConfig[alert.severity].border,
-                'border'
               )}
             >
-              <SeverityIcon className={cn('h-4 w-4', severityConfig[alert.severity].color)} />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-lg font-semibold leading-tight truncate">{alert.title}</h2>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
-                    severityConfig[alert.severity].bg,
-                    severityConfig[alert.severity].border,
-                    severityConfig[alert.severity].color
-                  )}
-                >
-                  {t(/* i18n-dynamic */ `alertDetails.severity.${alert.severity}`)}
-                </span>
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
-                    statusConfig[alert.status].color
-                  )}
-                >
-                  {t(/* i18n-dynamic */ `alertDetails.status.${alert.status}`)}
-                </span>
-                {alert.aiVerdict && (
-                  <AlertVerdictBadge
-                    verdict={alert.aiVerdict}
-                    onFeedback={value => submitVerdictFeedback(alert.aiVerdict!.id, value)}
-                  />
-                )}
-              </div>
-              {alert.aiVerdict && (
-                <p className="mt-1.5 text-sm text-muted-foreground">{alert.aiVerdict.rationale}</p>
-              )}
-              {alert.aiVerdict?.suggestedIntentId && (
-                <a
-                  href="/approvals"
-                  className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-                >
-                  {t('alertVerdict.suggestionPending')}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-muted"
-            aria-label={t('alertDetails.closePanel')}
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
+              <SeverityIcon className={cn('h-4 w-4', severityConfig[alert.severity].color)} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{alert.title}</span>
+          </span>
+        )}
+      >
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
+                  severityConfig[alert.severity].bg,
+                  severityConfig[alert.severity].border,
+                  severityConfig[alert.severity].color
+                )}
+              >
+                {t(/* i18n-dynamic */ `alertDetails.severity.${alert.severity}`)}
+              </span>
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
+                  statusConfig[alert.status].color
+                )}
+              >
+                {t(/* i18n-dynamic */ `alertDetails.status.${alert.status}`)}
+              </span>
+              {alert.aiVerdict && (
+                <AlertVerdictBadge
+                  verdict={alert.aiVerdict}
+                  onFeedback={value => submitVerdictFeedback(alert.aiVerdict!.id, value)}
+                />
+              )}
+            </div>
+            <AlertPlace orgId={alert.orgId} orgName={showOrg ? alert.orgName : null} siteId={alert.siteId} siteName={alert.siteName} />
+            <a
+              href={entityHref('alert', alert.id)}
+              className="mt-1.5 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            >
+              {t('alertDetails.openAlertPage')}
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1.5" />
+            {alert.aiVerdict && (
+              <p className="mt-1.5 text-sm text-muted-foreground">{alert.aiVerdict.rationale}</p>
+            )}
+            {alert.aiVerdict?.suggestedIntentId && (
+              <a
+                href="/approvals"
+                className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+              >
+                {t('alertVerdict.suggestionPending')}
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
           {/* Alert Message */}
           <div className="rounded-md border bg-muted/20 p-4">
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">{alert.message}</p>
@@ -327,84 +277,18 @@ export default function AlertDetails({
           )}
 
           {/* Notification History */}
-          {notificationHistory.length > 0 && (
-            <div className="rounded-md border p-4">
-              <h3 className="text-sm font-semibold mb-3">{t('alertDetails.notificationsSent')}</h3>
-              <div className="space-y-2">
-                {notificationHistory.map(notification => {
-                  const ChannelIcon = channelIcons[notification.channelType] || Bell;
-                  return (
-                    <div
-                      key={notification.id}
-                      className="flex items-center justify-between rounded-md bg-muted/20 px-3 py-2"
-                    >
-                      <div className="flex items-center gap-3">
-                        <ChannelIcon className="h-4 w-4 text-muted-foreground" />
-                        <div>
-                          <p className="text-sm font-medium">{notification.channelName ?? '—'}</p>
-                          {notification.recipient && (
-                            <p className="text-xs text-muted-foreground">{notification.recipient}</p>
-                          )}
-                          {notification.status === 'failed' && notification.errorMessage && (
-                            <p className="text-xs text-destructive">{notification.errorMessage}</p>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
-                            notification.status === 'sent'
-                              ? 'bg-success/15 text-success border-success/30'
-                              : notification.status === 'failed'
-                                ? 'bg-destructive/15 text-destructive border-destructive/30'
-                                : 'bg-warning/15 text-warning border-warning/30'
-                          )}
-                        >
-                          {t(/* i18n-dynamic */ `alertDetails.notificationStatus.${notification.status}`)}
-                        </span>
-                        <span className="text-xs text-muted-foreground flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {formatRelativeTime(notification.sentAt)}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+          {notificationHistoryState === 'loading' && (
+            <LoadingState layout="rows" columns={2} rows={2} label={t('alertDetails.loadingHistory')} testId="alert-history-loading" />
           )}
-
-          {/* Resolution Note Form */}
-          {showResolveForm && (
-            <div className="rounded-md border border-success/40 bg-success/5 p-4">
-              <h3 className="text-sm font-semibold mb-3">{t('alertDetails.resolutionNote')}</h3>
-              <textarea
-                value={resolutionNote}
-                onChange={e => setResolutionNote(e.target.value)}
-                placeholder={t('alertDetails.describeHowTheIssueWasResolved')}
-                rows={3}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring resize-none"
-              />
-              <div className="mt-3 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowResolveForm(false)}
-                  className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
-                >
-                  {t('alertDetails.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResolve}
-                  disabled={submitting}
-                  className="h-9 rounded-md bg-success px-4 text-sm font-medium text-success-foreground hover:bg-success/90 disabled:opacity-50"
-                >
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : t('alertDetails.resolveAlert')}
-                </button>
-              </div>
-            </div>
+          {notificationHistoryState === 'failed' && (
+            <ErrorState
+              size="sm"
+              title={t('alertDetails.historyFailed')}
+              onRetry={onRetryNotificationHistory}
+              testId="alert-history-failed"
+            />
           )}
+          <AlertNotificationHistory notifications={notificationHistory} className="rounded-md border p-4" />
         </div>
 
         {/* Footer Actions — pinned to bottom */}
@@ -418,13 +302,13 @@ export default function AlertDetails({
           </button>
           {canCreateTicket && openLinkedTicket && (
             <a
-              href={`/tickets#${openLinkedTicket.internalNumber ?? openLinkedTicket.id}`}
+              href={entityHref('ticket', openLinkedTicket.id)}
               title={openLinkedTicket.subject}
               className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium leading-9 hover:bg-muted"
               data-testid="alert-view-ticket"
             >
               <Ticket className="mr-1.5 inline-block h-4 w-4" />
-              {t('alertDetails.viewTicket', { ticket: openLinkedTicket.internalNumber ?? '' })}
+              {t('alertDetails.viewTicket', { ticket: openLinkedTicket.internalNumber ?? openLinkedTicket.subject })}
             </a>
           )}
           {canCreateTicket && !openLinkedTicket && (
@@ -450,12 +334,23 @@ export default function AlertDetails({
               {t('alertDetails.suppress')}
             </button>
           )}
+          {canWrite && alert.status === 'suppressed' && (
+            <button
+              type="button"
+              onClick={() => onUnsuppress?.(alert)}
+              disabled={submitting}
+              title={t('alertActions.endSuppressionHint')}
+              className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            >
+              {t('alertActions.endSuppression')}
+            </button>
+          )}
           {canWrite && alert.status !== 'dismissed' && (
             <button
               type="button"
               onClick={() => onDismiss?.(alert)}
               disabled={submitting}
-              title={t('alertDetails.dismissPermanentlyHidesThisAlertForGood')}
+              title={t('alertDetails.dismissHint')}
               className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
               {t('alertDetails.dismiss')}
@@ -482,26 +377,23 @@ export default function AlertDetails({
               )}
             </button>
           )}
-          {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && !showResolveForm && (
-            <button
-              type="button"
-              onClick={() => setShowResolveForm(true)}
+          {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && (
+            <ResolveButton
+              alertTitle={alert.title}
+              look="bar"
               disabled={submitting}
-              title={t('alertDetails.closeThisAlertMarksTheIssueAs')}
-              className="h-9 whitespace-nowrap rounded-md bg-success px-4 text-sm font-medium text-success-foreground hover:bg-success/90 disabled:opacity-50"
-            >
-              <CheckCircle className="mr-1.5 inline-block h-4 w-4" />
-              {t('alertDetails.resolve')}
-            </button>
+              onResolve={() => onResolve?.(alert)}
+            />
           )}
         </div>
-      </div>
-      {ticketDialogOpen && (
+      </Drawer>
+      {isOpen && ticketDialogOpen && (
         <CreateTicketFromAlertDialog
           alertId={alert.id}
           alertTitle={alert.title}
           alertSeverity={alert.severity}
-          openTicketNumber={null}
+          hasOpenTicket={openLinkedTicket !== undefined}
+          openTicketNumber={openLinkedTicket?.internalNumber ?? null}
           duplicateCheckFailed={linkedTicketsFailed}
           onClose={() => setTicketDialogOpen(false)}
           onCreated={() => {
@@ -510,6 +402,6 @@ export default function AlertDetails({
           }}
         />
       )}
-    </div>
+    </>
   );
 }

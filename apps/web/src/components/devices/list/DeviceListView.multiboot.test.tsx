@@ -17,7 +17,7 @@ import { formatDeviceOsVersion } from '../osDisplay';
 import { ActionMenu } from '../../shared/ActionMenu';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
 import { useCollapseLinkedProfilesItem } from './collapseLinkedProfilesItem';
-import { serveDeviceList, summary, uuid } from './deviceListTestKit';
+import { json, serveDeviceList, summary, uuid } from './deviceListTestKit';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../stores/auth')>()),
@@ -82,8 +82,17 @@ const drawn = () =>
     return cell.textContent!.match(/(?:hv|vm|pc|mb)-\d+/)![0];
   });
 
-async function show(rows: DeviceSummary[], total = rows.length) {
-  serveDeviceList(fetchMock, () => ({ rows, total }));
+/** `GET /devices/link-groups/:groupId` for these groups (#14316): their members' statuses, by device number. */
+const linkGroups = (groups: Record<string, Array<[number, string]>>) => (url: string) => {
+  const id = /^\/devices\/link-groups\/([^/?]+)$/.exec(url)?.[1];
+  const members = id ? groups[decodeURIComponent(id)] : undefined;
+  return members
+    ? json({ id, kind: 'multiboot', members: members.map(([n, status]) => ({ deviceId: uuid(n), hostname: `mb-${n}`, displayName: null, status, role: null })) })
+    : undefined;
+};
+
+async function show(rows: DeviceSummary[], total = rows.length, other?: Parameters<typeof serveDeviceList>[2]) {
+  serveDeviceList(fetchMock, () => ({ rows, total }), other);
   renderView();
   await screen.findByTestId(`${LIST}-table`);
   await within(table()).findAllByRole('row');
@@ -246,14 +255,16 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
   });
 
   it('draws an all-offline group together at its first profile, with the group edge and its mark', async () => {
-    await show([plain(1), profile(2, 'offline'), plain(4), profile(6, 'offline'), plain(5)]);
+    await show([plain(1), profile(2, 'offline'), plain(4), profile(6, 'offline'), plain(5)], 5, linkGroups({ [MB]: [[2, 'offline'], [6, 'offline']] }));
     expect(drawn()).toEqual(['pc-1', 'mb-2', 'mb-6', 'pc-4', 'pc-5']);
+    // The edge and the mark wait for the link group's read (#14316); the order does not.
+    await within(rowOf(2)).findByTestId(`${LIST}-multiboot-offline-${uuid(2)}`);
     for (const n of [2, 6]) {
       expect(rowOf(n).className).toContain(EDGE);
       const mark = within(rowOf(n)).getByTestId(`${LIST}-multiboot-offline-${uuid(n)}`);
       expect(mark).toHaveAttribute(
         'title',
-        'Linked multi-boot profile — all boot profiles of this machine are offline.',
+        'Linked multi-boot profile — all boot profiles you can see for this machine are offline.',
       );
     }
     for (const n of [1, 4, 5]) expect(rowOf(n).className).not.toContain(EDGE);
@@ -291,8 +302,9 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
       profile(7, 'online'),
       summary(8, { hostname: 'mb-8', linkGroupId: MB2, status: 'offline' }),
       summary(9, { hostname: 'mb-9', linkGroupId: MB2, status: 'offline' }),
-    ]);
+    ], 7, linkGroups({ [MB2]: [[8, 'offline'], [9, 'offline']] }));
     expect(drawn()).toEqual(['hv-3', 'vm-2', 'pc-4', 'mb-7', 'mb-8', 'mb-9']);
+    await within(rowOf(8)).findByTestId(`${LIST}-multiboot-offline-${uuid(8)}`);
     expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveAttribute('aria-expanded', 'true');
     expect(within(lineOf(7)).getByTestId(`${LIST}-multiboot-folded-${uuid(6)}`)).toBeInTheDocument();
     for (const n of [3, 2, 7, 8, 9]) expect(rowOf(n).className).toContain(EDGE);

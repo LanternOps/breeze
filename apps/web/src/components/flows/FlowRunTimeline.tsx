@@ -3,13 +3,16 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowDocument, FlowRunStepDetailDto, FlowRunStepSummaryDto } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, StateRegion } from '../shared/states';
 import { getFlowRunStep } from './api';
 import { formatDurationMs, statusChipClass } from './flowRunFormat';
 
 type BodyState =
   | { kind: 'loading' }
   | { kind: 'ready'; step: FlowRunStepDetailDto }
-  | { kind: 'error' };
+  | { kind: 'error' }
+  | { kind: 'denied' };
 
 function json(value: unknown): string {
   try {
@@ -112,31 +115,35 @@ export function FlowRunTimeline({
     ...[...byStep.keys()].filter((id) => !known.has(id)).map((id) => ({ id, tool: byStep.get(id)![0].tool })),
   ];
 
-  const load = (row: FlowRunStepSummaryDto) => {
+  const load = (row: FlowRunStepSummaryDto): Promise<void> | undefined => {
     const rowId = row.id;
     const key = `${row.status}|${row.finishedAt ?? ''}|${row.durationMs ?? ''}`;
     if (requested.current.get(rowId) === key) return;
     requested.current.set(rowId, key);
-    // Keep showing the previous body while a changed row reloads (no flicker).
-    setBodies((b) => (b[rowId]?.kind === 'ready' ? b : { ...b, [rowId]: { kind: 'loading' } }));
-    getFlowRunStep(runId, rowId)
+    // Keep showing what is there (the previous body, or the failure with its Retry) while the row is read again.
+    setBodies((b) => (b[rowId] ? b : { ...b, [rowId]: { kind: 'loading' } }));
+    return getFlowRunStep(runId, rowId)
       .then((step) => {
         if (requested.current.get(rowId) === key) setBodies((b) => ({ ...b, [rowId]: { kind: 'ready', step } }));
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (requested.current.get(rowId) !== key) return;
+        const failure = loadErrorFromThrown(err);
+        if (!failure) return; // the session ended: the auth redirect handles it
         requested.current.delete(rowId); // a failed load is never cached: the next expand / poll retries
-        setBodies((b) => ({ ...b, [rowId]: { kind: 'error' } }));
+        setBodies((b) => ({ ...b, [rowId]: { kind: failure.kind === 'forbidden' ? 'denied' : 'error' } }));
       });
   };
 
   useEffect(() => {
     for (const row of steps) {
-      if (open[row.id] && !row.bodiesPruned) load(row);
+      if (open[row.id] && !row.bodiesPruned) void load(row);
     }
   }, [steps, open]);
 
   const toggle = (row: FlowRunStepSummaryDto) => {
+    // Closed and opened again, a step that failed is read afresh.
+    if (open[row.id] && bodies[row.id]?.kind !== 'ready') setBodies(({ [row.id]: _failed, ...rest }) => rest);
     setOpen((o) => ({ ...o, [row.id]: !o[row.id] }));
   };
 
@@ -149,7 +156,17 @@ export function FlowRunTimeline({
       return <p className="text-xs text-muted-foreground" data-testid={`flow-run-step-loading-${row.id}`}>{t('runDetail.step.loading')}</p>;
     }
     if (state.kind === 'error') {
-      return <p className="text-xs text-destructive" data-testid={`flow-run-step-error-${row.id}`}>{t('runDetail.step.loadFailed')}</p>;
+      return (
+        <ReadFailed
+          message={t('runDetail.step.loadFailed')}
+          onRetry={() => load(row)}
+          testId={`flow-run-step-error-${row.id}`}
+          retryTestId={`flow-run-step-retry-${row.id}`}
+        />
+      );
+    }
+    if (state.kind === 'denied') {
+      return <p role="alert" className="text-xs text-muted-foreground" data-testid={`flow-run-step-denied-${row.id}`}>{t('runDetail.step.redacted')}</p>;
     }
     const { step } = state;
     const out = step.output as { status?: unknown } | null;
@@ -223,7 +240,7 @@ export function FlowRunTimeline({
             {t(/* i18n-dynamic */ `runDetail.error.${row.errorCode}`, { defaultValue: row.errorCode })}
           </p>
         )}
-        {expanded && <div className="mt-2">{renderBody(row)}</div>}
+        {expanded && <StateRegion label={row.stepId} className="mt-2">{renderBody(row)}</StateRegion>}
       </li>
     );
   };

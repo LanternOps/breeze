@@ -83,6 +83,17 @@ describe('validateConfig', () => {
       warnSpy.mockRestore();
     });
 
+    it('still boots when the list names a feature that became generally available (remote_multi_monitor, #15033)', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'remote_multi_monitor,asset_circuits' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy);
+        expect(w).toContainEqual(expect.stringContaining('ignored unknown or non-hidden keys: remote_multi_monitor'));
+        expect(w).toContainEqual(expect.stringContaining('Unsupported preview features enabled: asset_circuits;'));
+      });
+      warnSpy.mockRestore();
+    });
+
     it('warns about unknown and non-hidden tokens without refusing boot', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'nope,dr_plans' }, () => {
@@ -234,6 +245,33 @@ describe('validateConfig', () => {
     it.each(['ASSIST_IDENTITY_PARTNER_IDS', 'ASSIST_REQUESTS_PARTNER_IDS'])('rejects a non-UUID entry in %s', (key) => {
       withEnv({ ...validEnv, [key]: 'not-a-uuid' }, () => {
         expect(() => validateConfig()).toThrow(new RegExp(key));
+      });
+    });
+  });
+
+  describe('command reconcile rollout (#14621)', () => {
+    it('boots with COMMAND_RECONCILE unset or blank', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: '', COMMAND_RECONCILE_ORG_IDS: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('accepts canary with an organization list', () => {
+      withEnv({
+        ...validEnv,
+        COMMAND_RECONCILE: 'canary',
+        COMMAND_RECONCILE_ORG_IDS: '11111111-1111-4111-8111-111111111111',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('a COMMAND_RECONCILE typo refuses the boot', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: 'maybe' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE/);
+      });
+    });
+    it('rejects a non-UUID entry in COMMAND_RECONCILE_ORG_IDS', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE_ORG_IDS: 'not-a-uuid' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE_ORG_IDS/);
       });
     });
   });
@@ -3574,6 +3612,16 @@ describe('validateConfig', () => {
   });
 
   // Vendor canary (#11065 observe-first): who may run best-guess vendor code.
+  describe('BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (#11990)', () => {
+    const key = 'BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS';
+    it.each(['', '11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'])('accepts %s', (value) => {
+      withEnv({ ...validEnv, [key]: value }, () => { expect(() => validateConfig()).not.toThrow(); });
+    });
+    it('rejects a non-UUID entry', () => {
+      withEnv({ ...validEnv, [key]: 'all' }, () => { expect(() => validateConfig()).toThrow(new RegExp(key)); });
+    });
+  });
+
   describe('BREEZE_VENDOR_CANARY_PARTNER_IDS', () => {
     const a = 'aaaaaaaa-0000-4000-8000-000000000001';
     const b = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -4024,7 +4072,8 @@ describe('BREEZE_INSTANCE_SLOT and BREEZE_REMOTE_TICKET_V3 (#13656 W3a1)', () =>
 });
 
 describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
-  const slot1 = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true' };
+  // #13656 W5b: an API process with slots also needs a proxy list (a loopback one passes whatever the host's networks are).
+  const slot1 = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', TRUSTED_PROXY_CIDRS: '127.0.0.1/32' };
 
   it.each<[string, Record<string, string>, RegExp]>([
     ['an invalid name', { ...slot1, BREEZE_API_SLOTS: 'api-1,API-2' }, /must list different slot names/],
@@ -4033,6 +4082,10 @@ describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
     ['a list without this process', { ...slot1, BREEZE_API_SLOTS: 'api-2,api-3' }, /own BREEZE_INSTANCE_SLOT/],
     ['no slot of its own', { BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1' }, /own BREEZE_INSTANCE_SLOT/],
     ['V3 tickets off', { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_API_SLOTS: 'api-1,api-2' }, /needs BREEZE_REMOTE_TICKET_V3=true/],
+    // #14260: separators the proxy renderer does not split on (it refuses these lists).
+    ['a vertical tab between names', { ...slot1, BREEZE_API_SLOTS: 'api-1\u000bapi-2' }, /must list different slot names/],
+    ['a no-break space between names', { ...slot1, BREEZE_API_SLOTS: 'api-1\u00a0api-2' }, /must list different slot names/],
+    ['only a no-break space', { ...slot1, BREEZE_API_SLOTS: '\u00a0' }, /must list different slot names/],
   ])('refuses boot with %s', (_name, env, message) => {
     withEnv({ ...validEnv, ...env }, () => {
       expect(() => validateConfig()).toThrow(message);
@@ -4050,14 +4103,73 @@ describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
   });
 });
 
-describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
+describe('BREEZE_API_DRAIN_TOKEN (#14262)', () => {
+  // Proxy headers off: the trusted-proxy list rule for slots is tested on its own below.
+  const slots = {
+    BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2',
+    TRUST_PROXY_HEADERS: 'false',
+  };
+
+  it.each<[string, string]>([
+    ['too short to be a secret', 'short-drain-token'],
+    ['31 characters', 'a'.repeat(31)],
+    ['whitespace inside', `${'a'.repeat(20)} ${'b'.repeat(20)}`],
+  ])('refuses boot with a token %s', (_name, token) => {
+    withEnv({ ...validEnv, ...slots, BREEZE_API_DRAIN_TOKEN: token }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_API_DRAIN_TOKEN must be at least 32 characters/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { ...slots }, { ...slots, BREEZE_API_DRAIN_TOKEN: '' }, { ...slots, BREEZE_API_DRAIN_TOKEN: 'x'.repeat(32) },
+    // One process: the token is never read, and a set one changes nothing (main).
+    { BREEZE_API_DRAIN_TOKEN: 'x'.repeat(48) }, { BREEZE_API_DRAIN_TOKEN: 'short' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('trusted-proxy list with BREEZE_API_SLOTS (#13656 W5b)', () => {
   const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2' };
+
+  it('refuses boot for an API process with slots and no proxy list', () => {
+    withEnv({ ...validEnv, ...slots, TRUSTED_PROXY_CIDRS: '' }, () => {
+      expect(() => validateConfig()).toThrow(/\[proxy-trust\] TRUSTED_PROXY_CIDRS is missing/);
+    });
+  });
+
+  it('accepts it with a list, or with proxy headers off', () => {
+    withEnv({ ...validEnv, ...slots, TRUSTED_PROXY_CIDRS: '127.0.0.1/32' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+    withEnv({ ...validEnv, ...slots, TRUST_PROXY_HEADERS: 'false' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  it('a worker with slots, and a process without them, are not refused for a missing list', () => {
+    withEnv({ ...validEnv, BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2', APP_ENCRYPTION_KEY_ID: 'k1' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+    withEnv({ ...validEnv }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
+  const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2', TRUSTED_PROXY_CIDRS: '127.0.0.1/32' };
 
   it.each<[string, Record<string, string>]>([
     ['a slot that is not listed', { ...slots, BREEZE_AI_SLOT: 'api-3' }],
     ['an invalid name', { ...slots, BREEZE_AI_SLOT: 'API-2' }],
     ['two names', { ...slots, BREEZE_AI_SLOT: 'api-1,api-2' }],
     ['a worker with a slot that is not listed', { BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2', BREEZE_AI_SLOT: 'api-3' }],
+    // #14260: padding the proxy renderer does not trim (it refuses these values).
+    ['a slot padded by a no-break space', { ...slots, BREEZE_AI_SLOT: '\u00a0api-2' }],
+    ['a slot padded by a vertical tab', { ...slots, BREEZE_AI_SLOT: 'api-2\u000b' }],
   ])('refuses boot with %s', (_name, env) => {
     withEnv({ ...validEnv, ...env }, () => {
       expect(() => validateConfig()).toThrow(/BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS/);

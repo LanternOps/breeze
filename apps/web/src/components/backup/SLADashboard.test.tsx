@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SLADashboard from './SLADashboard';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -22,6 +22,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 describe('SLADashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'organizations', action: '*' }] } as never });
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/sla/dashboard') {
@@ -47,6 +48,27 @@ describe('SLADashboard', () => {
 
     await screen.findByText('No SLA configurations defined.');
     expect(screen.getByText('No breach events recorded.')).toBeTruthy();
+  });
+
+  it.each([
+    ['the role may not write organizations', [{ resource: 'organizations', action: 'read' }], {}],
+    ['the server refuses a user limited to sites', [{ resource: 'organizations', action: '*' }], { canWrite: false }],
+  ])('offers no change of SLA rules when %s', async (_name, permissions, extra) => {
+    useAuthStore.setState({ user: { id: 'u', permissions } as never });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/sla/configs'
+      ? { data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 45, rtoTargetMinutes: 99, isActive: true, targetDevices: ['a'], targetGroups: [] }], ...extra }
+      : { data: String(input).endsWith('dashboard') ? {} : [] }));
+    render(<SLADashboard />);
+    await screen.findByText('Gold');
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.getByTestId('sla-config-active')).toHaveTextContent('Active');
+  });
+
+  it('says once that access is missing, without Retry, when the reads are refused', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<SLADashboard />);
+    expect(await screen.findAllByText(/have permission/i)).toHaveLength(1);
+    expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
   it('renders alpha banner', async () => {
@@ -161,6 +183,50 @@ describe('SLADashboard', () => {
   });
 });
 
+describe('SLADashboard failed reads (F2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const serve = (failing: string[], reject = false) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (failing.some((part) => url.endsWith(part))) {
+        if (reject) throw new Error('Failed to fetch');
+        return makeJsonResponse({ error: 'boom' }, false, 500);
+      }
+      if (url.endsWith('dashboard')) return makeJsonResponse({ data: { activeConfigs: 1, compliancePercent: 99, activeBreaches: 0 } });
+      if (url.endsWith('configs')) return makeJsonResponse({ data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true, targetDevices: ['a'] }] });
+      return makeJsonResponse({ data: [] });
+    });
+
+  it.each([false, true])('shows no zeros, no green check and no empty lists when every read failed (rejects: %s)', async (reject) => {
+    serve(['dashboard', 'configs', 'events'], reject);
+    render(<SLADashboard />);
+    expect(await screen.findByTestId('sla-figures-error')).toBeTruthy();
+    expect(screen.getByTestId('sla-configs-error')).toBeTruthy();
+    expect(screen.getByTestId('sla-events-error')).toBeTruthy();
+    for (const id of ['sla-compliance-value', 'sla-active-breaches-value', 'sla-avg-rpo-value', 'sla-avg-rto-value']) {
+      expect(screen.getByTestId(id).textContent).toBe('--');
+    }
+    expect(screen.queryByText('No breach events recorded.')).toBeNull();
+    expect(screen.queryByText('No SLA configurations defined.')).toBeNull();
+    expect(screen.queryByTestId('sla-not-measured-prompt')).toBeNull();
+  });
+
+  it('fails only the part that could not be read, and Retry reads it again', async () => {
+    serve(['events']);
+    render(<SLADashboard />);
+    const error = await screen.findByTestId('sla-events-error');
+    expect(screen.getByText('Gold')).toBeTruthy();
+    expect(screen.getByTestId('sla-compliance-value').textContent).toMatch(/99/);
+    serve([]);
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No breach events recorded.')).toBeTruthy();
+    expect(screen.queryByTestId('sla-events-error')).toBeNull();
+  });
+});
+
 describe('SLADashboard breach event device cell', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -182,6 +248,13 @@ describe('SLADashboard breach event device cell', () => {
     serve({ deviceId: 'abcdef1234567890', deviceName });
     render(<SLADashboard />);
     expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it('shows the hostname under the device name (#14760)', async () => {
+    serve({ deviceId: 'device-1', deviceName: 'Lab Device', deviceHostname: 'lab-01' });
+    render(<SLADashboard />);
+    await screen.findByRole('link', { name: 'Lab Device' });
+    expect(screen.getByText('lab-01')).toHaveAttribute('title', 'lab-01');
   });
 
   it.each([

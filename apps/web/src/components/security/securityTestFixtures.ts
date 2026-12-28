@@ -16,6 +16,7 @@ export function securityStatusFixture(
     lastScanAt: null,
     lastScanType: null,
     status: 'protected',
+    antivirusStatus: 'protected',
     riskLevel: 'low',
     gatekeeperEnabled: null,
     firewallEnabled: true,
@@ -35,7 +36,7 @@ export function securityStatusFixture(
 export function notReportedFixture(recoveryKeyEscrowed = false): DeviceListSecurityStatusProjection {
   return {
     reported: false, provider: null, providerVersion: null, definitionsVersion: null, definitionsUpdatedAt: null,
-    realTimeProtection: null, threatsDetected: null, lastScanAt: null, lastScanType: null, status: null, riskLevel: null,
+    realTimeProtection: null, threatsDetected: null, lastScanAt: null, lastScanType: null, status: null, antivirusStatus: null, riskLevel: null,
     gatekeeperEnabled: null, firewallEnabled: null, encryptionStatus: null, encryptionMethod: null, encryptionVolumes: null,
     recoveryKeyEscrowed, passwordPolicyCompliant: null, passwordPolicyChecks: null, localAccounts: null, adminAccounts: null,
   };

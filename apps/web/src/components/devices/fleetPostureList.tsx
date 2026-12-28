@@ -74,6 +74,32 @@ export function posturePreset(t: T, product: string, status: string) {
   };
 }
 
+/** The two sets of devices whose scan the report cannot rely on. */
+export type PostureScanSet = 'neverScanned' | 'stale';
+
+/** The preference key of the list behind the "Never scanned" and "Stale scans" counts. */
+export const FLEET_POSTURE_SCAN_LIST_ID = 'devices.fleet-posture-scans';
+
+/**
+ * The locked filter behind a scan count: the condition the summary counts with
+ * (`services/managementPostureReport.ts` in the API). The projection is asked
+ * without a product, because the scan's age is not about one.
+ */
+export function postureScanPreset(t: T, set: PostureScanSet, stalenessDays: number) {
+  const filter: FilterConditionGroup = {
+    operator: 'AND',
+    conditions: [
+      set === 'neverScanned'
+        ? { field: 'managementPosture.scannedAt', operator: 'isNull', value: '' }
+        : { field: 'managementPosture.scannedAt', operator: 'notWithinLast', value: { amount: stalenessDays, unit: 'days' } },
+    ],
+  };
+  const label = set === 'neverScanned'
+    ? t('devices:fleetPosture.neverScanned')
+    : t('devices:fleetPosture.presetStale', { count: stalenessDays });
+  return { filter, label, openInDevicesFilter: null };
+}
+
 /** The row's detection; null for a row without the projection (a network or manual row). */
 export function postureProjection(row: DeviceRow): DeviceListManagementPostureProjection | null {
   if (row.class !== 'agent') return null;
@@ -101,6 +127,15 @@ export function postureFilterFields(t: T): FilterFieldDefinition[] {
     },
   ];
 }
+
+export const FLEET_POSTURE_SCAN_DEFAULT_COLUMNS: readonly string[] = [
+  'hostname',
+  'organization',
+  'site',
+  'status',
+  'lastSeen',
+  'postureScannedAt',
+];
 
 export const FLEET_POSTURE_DEFAULT_COLUMNS: readonly string[] = [
   'hostname',

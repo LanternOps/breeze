@@ -197,7 +197,7 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
   const inputClass = 'mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50';
 
   return (
-    <Dialog open={open} onClose={close} title={title} maxWidth="lg" className="p-6" dismissOnBackdrop={!issued && !locked}>
+    <Dialog open={open} onClose={submitting && !stepUp.pending ? () => {} : close} title={title} maxWidth="lg" className="p-6" dismissOnBackdrop={!issued && !locked}>
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <KeyRound className="h-5 w-5 text-primary" aria-hidden="true" />

@@ -43,9 +43,13 @@ function cleanEnv(extra = {}) {
 }
 
 const DEFAULT_ARGS = ['--env-file', '.env.example', '-f', 'docker-compose.yml'];
+const SHIPPED_MULTI_API_ARGS = [
+  '--env-file', '.env.example',
+  '-f', 'docker-compose.yml', '-f', 'deploy/docker-compose.multi-api.yml',
+];
 const MULTI_API_ARGS = [
   '--env-file', 'docker/multi-api.test.env',
-  '-f', 'docker-compose.yml', '-f', 'docker/docker-compose.multi-api.test.yml',
+  '-f', 'docker-compose.yml', '-f', 'deploy/docker-compose.multi-api.yml', '-f', 'docker/docker-compose.multi-api.test.yml',
 ];
 
 function api(pool, replicas = 1, extra = {}) {
@@ -327,4 +331,28 @@ test('the multi-API test overlay passes with the budget enforced', { skip: docke
   assert.deepEqual(result.failures, []);
   assert.equal(result.overlapMode, 'max');
   assert.equal(result.required, 133);
+});
+
+// #14260 (W5a): the shipped override, as its header tells an operator to check it.
+test('the shipped multi-API override passes with the budget enforced, up to four API processes', { skip: dockerSkip }, async () => {
+  for (const [profiles, apis, required] of [[[], 2, 133], [['api-3'], 3, 157], [['api-3', 'api-4'], 4, 180]]) {
+    const args = [...SHIPPED_MULTI_API_ARGS, ...profiles.flatMap((p) => ['--profile', p])];
+    const config = renderComposeConfig(args, { cwd: ROOT, env: cleanEnv() });
+    const { processes, maxConnections } = processesFromComposeConfig(config);
+    assert.equal(maxConnections, 200);
+    assert.equal(processes.filter((p) => p.role === 'api' && p.pool === 15).length, apis);
+    assert.deepEqual(processes.filter((p) => p.role !== 'api').map((p) => [p.service, p.role, p.pool]), [['worker', 'worker', 30]]);
+    const out = [];
+    const io = { stdout: (t) => out.push(t), stderr: (t) => out.push(t), render: (a) => renderComposeConfig(a, { cwd: ROOT, env: cleanEnv() }) };
+    assert.equal(await main([...args, '--enforce'], io), 0, out.join('\n'));
+    assert.match(out.join('\n'), new RegExp(`required ${required}`));
+  }
+});
+
+test('the shipped multi-API override fails the enforced budget when the database keeps 100 connections', { skip: dockerSkip }, async () => {
+  const out = [];
+  const env = cleanEnv({ POSTGRES_MAX_CONNECTIONS: '100' });
+  const io = { stdout: (t) => out.push(t), stderr: (t) => out.push(t), render: (a) => renderComposeConfig(a, { cwd: ROOT, env }) };
+  assert.equal(await main([...SHIPPED_MULTI_API_ARGS, '--enforce'], io), 1);
+  assert.match(out.join('\n'), /FAIL: connection budget exceeded/);
 });

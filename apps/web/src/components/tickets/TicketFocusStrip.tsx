@@ -13,6 +13,9 @@ interface StripProps {
   onNext: () => void;
   canPrevious: boolean;
   canNext: boolean;
+  /** Why a step stops at the end of the page while the list goes on. */
+  previousStop?: string;
+  nextStop?: string;
 }
 
 const NAV_BUTTON =
@@ -20,7 +23,7 @@ const NAV_BUTTON =
 
 /** "← All open · 3 of 9" with previous/next: the way back to the board and
  *  along it without leaving the ticket's place. */
-export function TicketFocusStrip({ tabLabel, position, onBack, onPrevious, onNext, canPrevious, canNext }: StripProps) {
+export function TicketFocusStrip({ tabLabel, position, onBack, onPrevious, onNext, canPrevious, canNext, previousStop, nextStop }: StripProps) {
   const { t } = useTranslation('tickets');
   return (
     <nav className="flex shrink-0 items-center gap-2 border-b px-4 pb-2" aria-label={t('ticketFocus.navLabel')} data-testid="ticket-focus-strip">
@@ -42,10 +45,10 @@ export function TicketFocusStrip({ tabLabel, position, onBack, onPrevious, onNex
         </span>
       )}
       <div className="ml-auto flex items-center gap-1">
-        <button type="button" onClick={onPrevious} disabled={!canPrevious} className={NAV_BUTTON} aria-label={t('ticketFocus.previous')} title={t('ticketFocus.previous')} aria-keyshortcuts="k" data-testid="ticket-focus-prev">
+        <button type="button" onClick={onPrevious} disabled={!canPrevious} className={NAV_BUTTON} aria-label={t('ticketFocus.previous')} title={(!canPrevious && previousStop) || t('ticketFocus.previous')} aria-keyshortcuts="k" data-testid="ticket-focus-prev">
           <ChevronUp className="h-4 w-4" aria-hidden="true" />
         </button>
-        <button type="button" onClick={onNext} disabled={!canNext} className={NAV_BUTTON} aria-label={t('ticketFocus.next')} title={t('ticketFocus.next')} aria-keyshortcuts="j" data-testid="ticket-focus-next">
+        <button type="button" onClick={onNext} disabled={!canNext} className={NAV_BUTTON} aria-label={t('ticketFocus.next')} title={(!canNext && nextStop) || t('ticketFocus.next')} aria-keyshortcuts="j" data-testid="ticket-focus-next">
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>

@@ -1,10 +1,12 @@
 import type { InheritableNotificationSettings } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import NotificationSettingsUnusedNote from './NotificationSettingsUnusedNote';
 import SavedSecretInput from './SavedSecretInput';
 import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import OrgChoiceSelect from './partnerSettings/OrgChoiceSelect';
 
 type Props = {
   data: InheritableNotificationSettings;
@@ -18,6 +20,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
 
   return (
     <div className="space-y-6">
+      <NotificationSettingsUnusedNote testId="partner-notifications-unused" level="partner" />
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="space-y-2">
           <label htmlFor="partner-notifications-from-address" className="text-sm font-medium">{t('partnerNotifications.fromAddress')}</label>
@@ -46,15 +49,15 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
 
       {/* Custom SMTP */}
       <div className="space-y-4 border-t pt-6">
-        <label className="flex items-center gap-3">
-          <input
-            type="checkbox"
-            checked={data.useCustomSmtp ?? false}
-            onChange={e => set({ useCustomSmtp: e.target.checked })}
-            className="h-4 w-4 rounded border"
+        <div className="space-y-2">
+          <label htmlFor="partner-notifications-use-custom-smtp" className="block text-sm font-medium">{t('partnerNotifications.useCustomSmtp')}</label>
+          <OrgChoiceSelect
+            id="partner-notifications-use-custom-smtp"
+            value={data.useCustomSmtp}
+            onChange={useCustomSmtp => set({ useCustomSmtp })}
+            className="sm:max-w-xs"
           />
-          <span className="text-sm font-medium">{t('partnerNotifications.useCustomSmtp')}</span>
-        </label>
+        </div>
 
         {data.useCustomSmtp && (
           <div className="grid gap-4 sm:grid-cols-2">

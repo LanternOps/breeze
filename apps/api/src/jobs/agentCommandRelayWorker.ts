@@ -8,6 +8,7 @@ import { readAgentPresence } from '../services/agentPresence';
 import { captureException } from '../services/sentry';
 import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
 import { localAgentSockets } from '../services/localAgentSockets';
+import { NOT_RECORDED } from '../services/commandDeliveryOrder';
 import { earlierFollowUps } from '../services/commandResultFollowUp';
 import {
   agentCommandRelayQueueName,
@@ -57,7 +58,7 @@ import {
   writeCommandToLocalSocket,
   type AgentWsDisconnectResult,
 } from '../routes/agentWs';
-import { observeAgentRelayQueueAge } from '../services/agentRelayMetrics';
+import { observeAgentCommandRelayConsumer, observeAgentRelayQueueAge } from '../services/agentRelayMetrics';
 
 const READINESS_NAME = 'agentCommandRelay';
 
@@ -116,6 +117,10 @@ export async function processAgentCommandRelayJob(job: Job<RelayQueueJobData>): 
  * the claim: the frame may have been partly written, so the command must not
  * be sent again (a stalled re-run of this job finds the claim and answers
  * `indeterminate`).
+ *
+ * A job with a permit (`permitRunId`, #15336) is written only after this process
+ * took it, in the same script as the claim: a producer that heard nothing in
+ * time withdraws it, and its caller then hands the command on.
  */
 async function processRelaySendJob(d: RelayJobData): Promise<void> {
   const ack = (outcome: RelaySendAck) => writeRelayAckPayload(d.relayId, outcome);
@@ -185,7 +190,10 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
 
   let claim: Awaited<ReturnType<typeof claimRelaySend>>;
   try {
-    claim = await claimRelaySend(d.agentId, d.commandId);
+    claim = await claimRelaySend(
+      d.agentId, d.commandId,
+      d.permitRunId === undefined ? undefined : { relayId: d.relayId, serverRunId: d.permitRunId },
+    );
   } catch (err) {
     return ack({
       status: 'infrastructure_error',
@@ -194,6 +202,15 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
   }
   if (claim === 'already-sent') return ack({ status: 'sent', via: 'relay' });
   if (claim === 'in-flight') return ack({ status: 'indeterminate' });
+  if (claim === 'no-permit') {
+    // As a rule the producer gave the relay up, and nobody reads this answer.
+    // Not `expired`: when Redis has lost the permit, an earlier run of this job
+    // may have written the command.
+    console.warn('[AgentCommandRelayWorker] a relay\'s permit could not be taken (withdrawn, already taken, expired, or Redis restarted); nothing was sent now', {
+      relayId: d.relayId, agentId: d.agentId, commandId: d.commandId,
+    });
+    return ack({ status: 'indeterminate' });
+  }
 
   let command;
   try {
@@ -235,16 +252,26 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
     await releaseRelaySendClaim(d.agentId, d.commandId);
     return ack({ status: 'owner_mismatch' });
   }
-  const written = writeCommandToLocalSocket(d.agentId, command);
+  // A command that needs a delivery record (#14621) waits for it here, and the
+  // write is then made only on this same connection, before the deadline.
+  const written = await writeCommandToLocalSocket(d.agentId, command, {
+    recordUnder: d.recordUnderMs === undefined ? undefined : new Date(d.recordUnderMs),
+    stillWanted: () => Date.now() < d.expiresAt,
+  });
   switch (written) {
     case 'written':
-      await markRelaySendComplete(d.agentId, d.commandId);
-      return ack({ status: 'sent', via: 'relay' });
+      try {
+        await markRelaySendComplete(d.agentId, d.commandId);
+      } catch (err) {
+        // The write happened, and the `claimed` state still blocks another one.
+        reportAfterWrite(d, 'marking the send claim sent', err);
+      }
+      return ackAfterWrite(d, { status: 'sent', via: 'relay' });
     case 'write_failed':
       // The frame may have been partly written: the claim is kept, so neither
       // a stalled re-run of this job nor a relay of the same command can
       // write it again while it holds.
-      return ack({ status: 'send_failed' });
+      return ackAfterWrite(d, { status: 'send_failed' });
     case 'not_connected':
     case 'superseded':
     case 'refused':
@@ -252,10 +279,39 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
       // command (the heartbeat) can take it.
       await releaseRelaySendClaim(d.agentId, d.commandId);
       return ack({ status: 'offline' });
+    case 'not_recorded':
+      // As a local send answers it (`dispatchUnguarded`, #14948). The socket is
+      // there, so not `offline`, which a caller may try again under the same claim.
+      await releaseRelaySendClaim(d.agentId, d.commandId);
+      return ack(NOT_RECORDED);
+    case 'withdrawn':
+      await releaseRelaySendClaim(d.agentId, d.commandId);
+      return ack({ status: 'expired' });
     default:
       written satisfies never;
       return ack({ status: 'send_failed' });
   }
+}
+
+/**
+ * Nothing may throw once the frame has, or may have, gone out (#14816): a send
+ * behind a follow-up answers a throw with "nothing was sent", the caller gives
+ * its claim back, and the heartbeat delivers the command again. No answer at all
+ * is `indeterminate` to the producer, which keeps the claim.
+ */
+async function ackAfterWrite(d: RelayJobData, outcome: RelaySendAck): Promise<void> {
+  try {
+    await writeRelayAckPayload(d.relayId, outcome);
+  } catch (err) {
+    reportAfterWrite(d, 'its answer', err);
+  }
+}
+
+function reportAfterWrite(d: RelayJobData, what: string, err: unknown): void {
+  console.error(`[AgentCommandRelayWorker] ${what} failed after the command was written`, {
+    relayId: d.relayId, commandId: d.commandId, error: err instanceof Error ? err.message : String(err),
+  });
+  captureException(err instanceof Error ? err : new Error(String(err)));
 }
 
 /**
@@ -651,13 +707,23 @@ export async function claimAgentCommandRelayShard(): Promise<void> {
 }
 
 /**
+ * Whether this process's relay consumer runs now: started, its shard not taken
+ * by another consumer, and not shutting down. Read by the proxy probe
+ * (routes/servingProbe.ts, #14533).
+ */
+export function agentCommandRelayConsuming(): boolean {
+  return shard !== null && shard.consumer !== null && !shard.lost && !shard.stopping;
+}
+observeAgentCommandRelayConsumer(agentCommandRelayConsuming);
+
+/**
  * Start this instance's relay consumer (#4134). Takes the shard owner key
  * (unless claimAgentCommandRelayShard already did) and refuses to start if
  * another consumer holds it, then consumes the shard and sweeps the queues of
  * instances that are gone. If Redis cannot answer, it consumes anyway and the
  * refresh loop takes the key later.
  */
-export async function initializeAgentCommandRelayWorker(): Promise<void> {
+export async function initializeAgentCommandRelayWorker(options: { recovery?: boolean } = {}): Promise<void> {
   const queueName = agentCommandRelayQueueName(INSTANCE_ID);
   if (starting || shard?.consumer || shard?.lost) {
     throw new RelayShardConflictError(
@@ -672,7 +738,8 @@ export async function initializeAgentCommandRelayWorker(): Promise<void> {
   try {
     state = await claimShard();
     worker = createAgentCommandRelayWorker();
-    attachWorkerObservability(worker, READINESS_NAME);
+    // A restart by the recovery loop replaces the earlier (failed) readiness attachment.
+    attachWorkerObservability(worker, READINESS_NAME, { replaceReadinessAttachment: options.recovery === true });
     const owner = state;
     const consumer: RelayConsumer = {
       worker,
@@ -689,7 +756,8 @@ export async function initializeAgentCommandRelayWorker(): Promise<void> {
     // An owner key with no consumer would have producers enqueue on a queue
     // nobody reads. Without the key they answer `offline` at once.
     if (state && !state.consumer) await releaseClaim(state);
-    console.error('[AgentCommandRelayWorker] Failed to initialize:', error);
+    // The recovery loop logs once per transition, not once per attempt.
+    if (!options.recovery) console.error('[AgentCommandRelayWorker] Failed to initialize:', error);
     throw error;
   } finally {
     starting = false;
@@ -705,6 +773,7 @@ export async function initializeAgentCommandRelayWorker(): Promise<void> {
  * close is thrown after the drain has run.
  */
 export async function shutdownAgentCommandRelayWorker(): Promise<void> {
+  await stopAgentCommandRelayRecovery();
   if (pendingClaim) await pendingClaim.catch(() => null);
   const state = shard;
   if (!state) return;
@@ -741,4 +810,159 @@ export async function shutdownAgentCommandRelayWorker(): Promise<void> {
     console.error(`[AgentCommandRelayWorker] drain of ${state.queueName} on shutdown failed; a live instance's sweep removes it later:`, err);
   }
   if (closeError) throw closeError;
+}
+
+/** How often the recovery loop looks at a consumer that runs, or waits for Redis (#14533). */
+export const RELAY_RECOVERY_CHECK_MS = 5_000;
+/** First wait after a failed attempt; it doubles up to RELAY_RECOVERY_MAX_BACKOFF_MS. */
+export const RELAY_RECOVERY_INITIAL_BACKOFF_MS = 1_000;
+export const RELAY_RECOVERY_MAX_BACKOFF_MS = 30_000;
+
+interface RelayRecovery {
+  stopped: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  attempt: Promise<void> | null;
+  backoffMs: number;
+  /** The last state logged; null before the first look. */
+  wasRunning: boolean | null;
+  /** Failed attempts since the consumer last ran. */
+  failures: number;
+  redisAvailable: () => boolean | Promise<boolean>;
+  /** Shutdown has begun in this process (round 4): from then on nothing is claimed or started. */
+  shuttingDown: () => boolean;
+}
+
+let recovery: RelayRecovery | null = null;
+
+function logRecoveryTransition(state: RelayRecovery, consuming: boolean, cause?: unknown): void {
+  if (state.wasRunning === consuming) return;
+  const first = state.wasRunning === null;
+  state.wasRunning = consuming;
+  if (consuming) {
+    if (!first) console.log(`[AgentCommandRelayWorker] relay consumer is running again (after ${state.failures} failed attempt(s))`);
+    return;
+  }
+  const reason = cause instanceof Error ? `: ${cause.message}` : '';
+  console.warn(`[AgentCommandRelayWorker] relay consumer is not running; restarting it with backoff up to ${RELAY_RECOVERY_MAX_BACKOFF_MS}ms${reason}`);
+}
+
+/** Stopped, or shutdown has begun: recovery claims and starts nothing more. */
+function recoveryHalted(state: RelayRecovery): boolean {
+  return state.stopped || state.shuttingDown();
+}
+
+function scheduleRecovery(state: RelayRecovery, delayMs: number): void {
+  if (recoveryHalted(state)) return;
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    state.attempt = recoveryTick(state).finally(() => { state.attempt = null; });
+  }, delayMs);
+  state.timer.unref?.();
+}
+
+async function recoveryTick(state: RelayRecovery): Promise<void> {
+  if (recoveryHalted(state)) return;
+  if (agentCommandRelayConsuming()) {
+    logRecoveryTransition(state, true);
+    state.backoffMs = RELAY_RECOVERY_INITIAL_BACKOFF_MS;
+    state.failures = 0;
+    scheduleRecovery(state, RELAY_RECOVERY_CHECK_MS);
+    return;
+  }
+  // Not an attempt: Redis is down, so a claim could not be made. Look again soon.
+  const redisUp = await Promise.resolve().then(state.redisAvailable).catch(() => false);
+  if (recoveryHalted(state)) return;
+  if (!redisUp || starting || pendingClaim) {
+    logRecoveryTransition(state, false);
+    scheduleRecovery(state, RELAY_RECOVERY_CHECK_MS);
+    return;
+  }
+  try {
+    // A shard another consumer took: once its old consumer has closed and been
+    // reported (stopOnLostShard runs inside the refresh), forget the claim and
+    // claim again. The claim is SET NX, so a live owner keeps it.
+    const lostState = shard?.lost ? shard : null;
+    if (lostState) {
+      await lostState.refreshing?.catch(() => {});
+      if (recoveryHalted(state)) return;
+      if (shard === lostState) shard = null;
+    }
+    await initializeAgentCommandRelayWorker({ recovery: true });
+  } catch (err) {
+    if (recoveryHalted(state)) return;
+    logRecoveryTransition(state, false, err);
+    state.failures += 1;
+    const delay = state.backoffMs;
+    state.backoffMs = Math.min(state.backoffMs * 2, RELAY_RECOVERY_MAX_BACKOFF_MS);
+    scheduleRecovery(state, delay);
+    return;
+  }
+  logRecoveryTransition(state, true);
+  state.backoffMs = RELAY_RECOVERY_INITIAL_BACKOFF_MS;
+  state.failures = 0;
+  scheduleRecovery(state, RELAY_RECOVERY_CHECK_MS);
+}
+
+/**
+ * With slots configured (#14533 round 3), keep this process's relay consumer
+ * running: when it is not (its start failed, boot skipped it because Redis was
+ * down, or another consumer took its shard), start it again, waiting 1 s, then
+ * doubling up to 30 s between failed attempts, and only while Redis answers. A
+ * lost shard is claimed again under the usual rule: SET NX, so a live owner is
+ * never displaced. Logs once per transition; the state is the
+ * `breeze_agent_command_relay_consumer_running` gauge.
+ *
+ * Without slots, or on a worker-role process, it does nothing and answers
+ * false: the consumer's lifecycle is exactly what it was. Started by index.ts
+ * after initializeWorkers(). Stopped by index.ts the moment shutdown begins
+ * (stopAgentCommandRelayRecovery, round 4), and again, idempotently, by
+ * shutdownAgentCommandRelayWorker(); a tick also refuses once `shuttingDown()`
+ * answers true, so nothing is claimed or started in between.
+ */
+export function startAgentCommandRelayRecovery(options: {
+  slotsConfigured: boolean;
+  relayRole: boolean;
+  /** Redis answers now. A live check: a consumer started while Redis is down would only wait for it. */
+  redisAvailable: () => boolean | Promise<boolean>;
+  /** Shutdown has begun. Default: never (tests, and a caller with no shutdown flag). */
+  shuttingDown?: () => boolean;
+}): boolean {
+  if (!options.slotsConfigured || !options.relayRole || recovery) return false;
+  const state: RelayRecovery = {
+    stopped: false,
+    timer: null,
+    attempt: null,
+    backoffMs: RELAY_RECOVERY_INITIAL_BACKOFF_MS,
+    wasRunning: null,
+    failures: 0,
+    redisAvailable: options.redisAvailable,
+    shuttingDown: options.shuttingDown ?? (() => false),
+  };
+  recovery = state;
+  scheduleRecovery(state, 0);
+  return true;
+}
+
+/** Settles when the stopped loop's in-flight attempt (if any) has. */
+let recoveryStopping: Promise<void> | null = null;
+
+/**
+ * Stop the recovery loop (round 4): no attempt starts after this call returns,
+ * synchronously. index.ts calls it as shutdown begins, beside the other stop
+ * calls. The promise settles once an attempt already in flight has;
+ * shutdownAgentCommandRelayWorker() awaits it before it shuts the consumer down.
+ */
+export function stopAgentCommandRelayRecovery(): Promise<void> {
+  const state = recovery;
+  if (state) {
+    recovery = null;
+    state.stopped = true;
+    if (state.timer) clearTimeout(state.timer);
+    const attempt = state.attempt?.catch(() => {}) ?? Promise.resolve();
+    const stopping: Promise<void> = attempt.finally(() => {
+      if (recoveryStopping === stopping) recoveryStopping = null;
+    });
+    recoveryStopping = stopping;
+  }
+  return recoveryStopping ?? Promise.resolve();
 }

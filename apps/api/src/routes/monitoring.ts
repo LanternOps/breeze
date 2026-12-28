@@ -20,6 +20,7 @@ import { filterToActiveWatches, loadActiveWatchKeys, watchKey } from '../service
 import {
   resolveOrgIdForAuth as resolveOrgId,
   resolveOrgIdForAsset,
+  resolveSiteListFilter,
   resolveAssetForMutation as resolveAssetForMonitoringMutation,
   type AssetAuthContext as AuthContext,
 } from '../services/assetAccessScope';
@@ -71,7 +72,7 @@ async function validateSnmpTemplateAccess(templateId: string, orgId: string): Pr
   return Boolean(template);
 }
 
-async function resolveSiteAllowedAssetIds(orgId: string, perms: UserPermissions | undefined): Promise<string[] | null> {
+async function resolveSiteAllowedAssetIds(orgId: string, perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined): Promise<string[] | null> {
   if (!perms?.allowedSiteIds) return null;
   if (perms.allowedSiteIds.length === 0) return [];
   const rows = await db
@@ -86,6 +87,7 @@ async function resolveSiteAllowedAssetIds(orgId: string, perms: UserPermissions 
 
 const listAssetsSchema = z.object({
   orgId: z.string().guid().optional(),
+  siteId: z.string().guid().optional(),
   includeUnconfigured: optionalQueryBoolean
 });
 
@@ -97,15 +99,22 @@ monitoringRoutes.get(
   async (c) => {
     const auth = c.get('auth') as AuthContext;
     const query = c.req.valid('query');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+
+    const site = query.siteId ? await resolveSiteListFilter(auth, perms, query.siteId, query.orgId) : null;
+    if (site && 'error' in site) return c.json({ error: site.error }, site.status);
 
     // For partner scope: auto-select the org if there is exactly one accessible org.
     // For system scope: still requires an explicit orgId.
-    const orgResult = resolveOrgId(auth, query.orgId);
+    // With a siteId, the site names the organization.
+    const orgResult = resolveOrgId(auth, site?.orgId ?? query.orgId);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const orgId = orgResult.orgId;
     if (!orgId) return c.json({ error: 'Could not determine organization context' }, 400);
-    const perms = c.get('permissions') as UserPermissions | undefined;
-    const allowedAssetIds = await resolveSiteAllowedAssetIds(orgId, perms);
+    // The site filter is the caller's site ceiling narrowed to one site it
+    // admits, so the assets and the SNMP and check counts all follow it.
+    const siteCeiling = site ? { allowedSiteIds: [site.siteId] } : perms;
+    const allowedAssetIds = await resolveSiteAllowedAssetIds(orgId, siteCeiling);
     if (allowedAssetIds && allowedAssetIds.length === 0) {
       return c.json({ data: [] });
     }
@@ -186,8 +195,8 @@ monitoringRoutes.get(
       eq(discoveredAssets.orgId, orgId),
       query.includeUnconfigured ? sql`true` : inArray(discoveredAssets.id, Array.from(configuredAssetIds))
     ];
-    if (perms?.allowedSiteIds) {
-      assetConditions.push(inArray(discoveredAssets.siteId, perms.allowedSiteIds));
+    if (siteCeiling?.allowedSiteIds) {
+      assetConditions.push(inArray(discoveredAssets.siteId, siteCeiling.allowedSiteIds));
     }
 
     const assets = await db

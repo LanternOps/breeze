@@ -69,7 +69,12 @@ vi.mock('../../services/remoteAccessPolicy', () => ({
 // The real CommandTypes stay, so a test can pin the literal wire name.
 vi.mock('../../services/commandQueue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/commandQueue')>();
-  return { ...actual, executeCommand: executeCommandMock };
+  return {
+    ...actual,
+    executeCommand: executeCommandMock,
+    executeCommandWithCallerPrecheck: (deviceId: unknown, type: unknown, payload: unknown, _context: unknown, options: unknown) =>
+      executeCommandMock(deviceId, type, payload, options),
+  };
 });
 
 vi.mock('../../services/auditService', () => ({

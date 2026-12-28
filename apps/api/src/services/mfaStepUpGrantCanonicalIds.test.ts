@@ -138,6 +138,10 @@ const FIXTURES = {
     { deviceId: LOWER.device, baselineVersion: 'Version-AbC_0123456789012345678901234567890' },
     { deviceId: up(LOWER.device), baselineVersion: 'Version-AbC_0123456789012345678901234567890' },
   ],
+  userMoveOrgResourceDigest: [
+    { userId: LOWER.user, orgId: LOWER.org, roleId: LOWER.partner, siteIds: [LOWER.site, LOWER.device] },
+    { userId: up(LOWER.user), orgId: up(LOWER.org), roleId: up(LOWER.partner), siteIds: [up(LOWER.device), up(LOWER.site)] },
+  ],
 } as Record<string, Fixture>;
 
 type DigestFn = (arg: unknown) => string;

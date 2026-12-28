@@ -21,7 +21,10 @@ vi.mock('./updateRingsHelpers', () => ({
   resolveRingDeviceIds: vi.fn().mockResolvedValue([]),
   resolveRingDeviceCountsWithWarnings: vi.fn().mockResolvedValue(new Map()),
   resolveRingDeviceIdsWithWarnings: vi.fn().mockResolvedValue({ deviceIds: [], warnings: [] }),
+  resolveRingDevicesByPolicy: vi.fn().mockResolvedValue(new Map()),
 }));
+// What a ring approves by itself is judged on real Postgres (ringApprovedPatches.integration.test.ts).
+vi.mock('../services/ringApprovedPatches', () => ({ loadRingApprovedPatchIds: vi.fn(async () => new Set()) }));
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -40,6 +43,7 @@ vi.mock('../middleware/auth', async (importOriginal) => {
 });
 
 import { db } from '../db';
+import { patches } from '../db/schema';
 import { authMiddleware, buildOrgAccessClosures } from '../middleware/auth';
 import { resolveRingDeviceIdsWithWarnings } from './updateRingsHelpers';
 import { updateRingRoutes } from './updateRings';
@@ -149,5 +153,24 @@ describe('GET /update-rings/:id/patches caller org scope parameters', () => {
 
     expect(params).toContain(only);
     expect(params.some((p) => Array.isArray(p) && p.includes(only))).toBe(false);
+  });
+
+  // The web's search over a ring's patches looks in both (#14895).
+  it('returns the CVEs of the catalog, and the package ID as the ring or the caller\'s own devices report it', async () => {
+    setPartnerAuth(orgIds(2));
+    const firstCall = vi.mocked(db.select).mock.calls.length;
+
+    await ringPatchListQuery();
+
+    const projection = vi.mocked(db.select).mock.calls[firstCall + 1]![0] as Record<string, unknown>;
+    expect(projection.cveIds).toBe(patches.cveIds);
+    const packageId = new PgDialect().sqlToQuery(projection.packageId as SQL);
+    expect(packageId.sql).toContain('"reported_package_id"');
+    expect(packageId.sql).toContain('"patches"."package_id"');
+    // Never the label another tenant's device chose: scoped like the version.
+    const version = new PgDialect().sqlToQuery(projection.version as SQL);
+    expect(packageId.sql).toBe(version.sql.replaceAll('available_version', 'reported_package_id').replaceAll('"patches"."version"', '"patches"."package_id"'));
+    expect(packageId.params).toEqual(version.params);
+    expect(packageId.sql).toContain('"devices"."org_id" = ANY(');
   });
 });

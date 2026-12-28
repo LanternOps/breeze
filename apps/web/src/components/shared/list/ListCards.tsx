@@ -97,7 +97,7 @@ export function ListCards<Row>({
           const after = layout?.after ?? null;
           return (
             <Fragment key={id}>
-            <li data-testid={`${testId}-card-${id}`}>
+            <li data-testid={`${testId}-card-${id}`} data-focus-row={id}>
               <DataCard className={cn(ticked && 'ring-2 ring-primary/40', layout?.grouped && GROUP_EDGE_CARD)}>
                 <div className="flex items-start gap-3">
                   {selection && (

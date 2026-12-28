@@ -168,3 +168,15 @@ describe('StripePaymentsIntegration — account currency cache (#3777)', () => {
     expect(screen.getByTestId('stripe-connect-currency').textContent).toContain('EUR');
   });
 });
+
+it('Disconnect asks first and says what goes with it', async () => {
+  fetchWithAuth.mockImplementation(async () => json(connected));
+  const deletes = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  render(<StripePaymentsIntegration />);
+  fireEvent.click(await screen.findByTestId('stripe-disconnect-button'));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent(/stored key/i);
+  expect(deletes()).toHaveLength(0);
+  fireEvent.click(screen.getByTestId('stripe-disconnect-confirm'));
+  await waitFor(() => expect(deletes()).toHaveLength(1));
+});

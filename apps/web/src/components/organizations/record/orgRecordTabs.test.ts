@@ -34,8 +34,8 @@ describe('tabFromHash', () => {
 });
 
 describe('visibleTabs — permissions', () => {
-  it('gives a wildcard admin every tab in declaration order', () => {
-    expect(visibleTabs(ADMIN, 'native')).toEqual([...ORG_RECORD_TABS]);
+  it('gives a wildcard admin with full partner access every tab in declaration order', () => {
+    expect(visibleTabs(ADMIN, 'native', true)).toEqual([...ORG_RECORD_TABS]);
   });
 
   it('always keeps the org-read tabs, which need no extra grant', () => {
@@ -143,7 +143,7 @@ describe('Service tab (#5573 W01)', () => {
 describe('Documents tab (#5573 W03)', () => {
   it('declares Documents after Service and before Activity', () => {
     expect([...ORG_RECORD_TABS]).toEqual([
-      'overview', 'contacts', 'sites', 'devices', 'tickets', 'billing', 'service', 'documents', 'trust', 'activity',
+      'overview', 'contacts', 'sites', 'devices', 'tickets', 'billing', 'service', 'documents', 'trust', 'users', 'activity',
     ]);
   });
 
@@ -161,8 +161,27 @@ describe('Documents tab (#5573 W03)', () => {
   });
 });
 
+describe('Users tab (#12683)', () => {
+  const READER = grants(['users', 'read']);
+
+  it('needs both users:read and full partner access', () => {
+    expect(TAB_PERMISSION.users).toEqual([{ resource: 'users', action: 'read' }]);
+    expect(visibleTabs(READER, 'native', true)).toContain('users');
+    expect(visibleTabs(READER, 'native', false)).not.toContain('users');
+    expect(visibleTabs(grants(['organizations', 'read']), 'native', true)).not.toContain('users');
+  });
+
+  it('stays out while the partner access is not known, for an administrator too', () => {
+    expect(visibleTabs(ADMIN, 'native')).toEqual(ORG_RECORD_TABS.filter((tab) => tab !== 'users'));
+  });
+
+  it('does not depend on the service-management mode', () => {
+    for (const mode of ['native', 'off', 'external'] as const) expect(visibleTabs(READER, mode, true)).toContain('users');
+  });
+});
+
 describe('Trust Center tab (#8768)', () => {
-  it('sits between Documents and Activity and needs only organizations:read', () => {
+  it('sits between Documents and Users and needs only organizations:read', () => {
     expect(TAB_PERMISSION.trust).toEqual([]);
     expect(visibleTabs(grants(['organizations', 'read']), 'native')).toContain('trust');
   });

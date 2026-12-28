@@ -1,7 +1,8 @@
-// Adopts the hash keys the current Devices page writes (`filtersV2`,
+// Adopts the hash keys the old Devices page wrote (`filtersV2`,
 // `deviceClass`, bare `sort`) into the shared list's keys (`<prefix>.filters`,
 // `<prefix>.class`, `<prefix>.sort`). Malformed input never throws; fragments
-// this module does not own are kept in their original order.
+// this module does not own are kept in their original order. A `filtersV2` that
+// cannot be read becomes a `filters` that cannot be read: the list holds.
 import {
   filterConditionGroupSchema,
   isDeviceListSortKey,
@@ -84,6 +85,8 @@ function migrate(hash: string, p: string): Part[] | null {
   const c8Filters = hasValid(`${p}filters`, decodeFilter);
   const c8Class = hasValid(`${p}class`, parseClass);
   const c8Sort = hasValid(`${p}sort`, parseSort);
+  // Without a filter that can be read, a damaged one is handed on for the list to hold on.
+  const damaged = !c8Filters && !hasValid('filtersV2', decodeFilter) && !parts.some((x) => x.key === `${p}filters` && x.value);
   let doneFilters = c8Filters;
   let doneClass = c8Class;
   let doneSort = p === '' ? false : c8Sort;
@@ -94,6 +97,10 @@ function migrate(hash: string, p: string): Part[] | null {
       if (!doneFilters && decodeFilter(part.value)) {
         doneFilters = true;
         emit(`${p}filters`, part.value!);
+      } else if (!doneFilters && damaged && part.value) {
+        doneFilters = true;
+        // A value of commas alone reads as no value in the list's grammar: written encoded, it stays one.
+        emit(`${p}filters`, part.value.replace(/,/g, '') ? part.value : encodeURIComponent(part.value));
       }
     } else if (part.key === 'deviceClass') {
       if (!doneClass && parseClass(part.value)) {
@@ -153,40 +160,4 @@ export function adoptLegacyDeviceHash(opts?: Opts): LegacyDeviceHashState {
   const next = rewriteLegacyDeviceHash(hash, opts);
   if (next !== null) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
   return readDeviceListHashState(hash, opts);
-}
-
-/**
- * The hash with the old keys set from the new ones (C8: the new list writes
- * both), so a link copied from the new list still opens filtered in the old
- * one: `filtersV2` carries the `<prefix>.filters` value (the two encodings are
- * the same base64url JSON) and `deviceClass` the `<prefix>.class` value. An old
- * key whose new key is absent or unusable is removed. Bare `sort` is already
- * shared when there is no prefix and is left alone. Null when nothing changes.
- */
-export function mirrorLegacyDeviceHash(hash: string, opts?: Opts): string | null {
-  const p = prefixOf(opts);
-  const parts = parseParts(hash);
-  const firstValid = (key: string, parse: (v: string | undefined) => unknown): string | null => {
-    const found = parts.find((x) => x.key === key && parse(x.value) !== null);
-    return found?.value ?? null;
-  };
-  const wanted: Array<[string, string | null]> = [
-    ['filtersV2', firstValid(`${p}filters`, decodeFilter)],
-    ['deviceClass', firstValid(`${p}class`, parseClass)],
-  ];
-  let out = parts;
-  for (const [key, value] of wanted) {
-    const at = out.findIndex((x) => x.key === key);
-    const rest = out.filter((x, i) => x.key !== key || i === at);
-    if (value === null) {
-      out = rest.filter((x) => x.key !== key);
-    } else if (at < 0) {
-      out = [...rest, { raw: `${key}=${value}`, key, value }];
-    } else {
-      out = rest.map((x) => (x.key === key ? { raw: `${key}=${value}`, key, value } : x));
-    }
-  }
-  const same = out.length === parts.length && out.every((x, i) => x.raw === parts[i]!.raw);
-  if (same) return null;
-  return out.length > 0 ? `#${out.map((x) => x.raw).join('&')}` : '';
 }

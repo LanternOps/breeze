@@ -3,7 +3,7 @@ import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
 import { GroupExecutionNotice } from '../filters/GroupExecutionNotice';
 
 type AutomationSaveWarningsProps = {
-  /** The save answer's `warnings`, as the server words them. */
+  /** The save answer's warnings: about groups as the server words them, about the filter in the page's language. */
   warnings: string[];
   /** The device groups of the saved target. */
   groupIds: string[];
@@ -13,8 +13,8 @@ type AutomationSaveWarningsProps = {
 
 /**
  * Shown in place of the form after a save whose answer carries warnings: the
- * automation is saved, and a chosen group runs on no device. Each group is
- * worded from its verdict, as in the picker; a warning whose group has no
+ * automation is saved, and a chosen group, or the filter it already had, runs
+ * on no device. Each group is worded from its verdict, as in the picker; a warning whose group has no
  * verdict to show (still on its way, or the request failed) is shown as the
  * server wrote it. Server warnings name their group by id.
  */

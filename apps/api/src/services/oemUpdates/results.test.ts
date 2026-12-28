@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   command: null as Record<string, unknown> | null,
   device: null as Record<string, unknown> | null,
   status: null as Record<string, unknown> | null,
+  newerFlashRun: null as Record<string, unknown> | null,
   updates: [] as Array<Record<string, unknown>>,
   inserts: [] as Array<Record<string, unknown>>,
   failReads: false,
@@ -29,6 +30,7 @@ vi.mock('../../db', () => {
   return {
     db: {
       select: vi.fn((shape: Record<string, unknown>) => {
+        if ('newerFlashRunId' in shape) return chain(() => (state.newerFlashRun ? [state.newerFlashRun] : []));
         if ('type' in shape) return chain(() => (state.command ? [state.command] : []));
         if ('hardwareModel' in shape) return chain(() => (state.device ? [state.device] : []));
         return chain(() => (state.status ? [state.status] : []));
@@ -74,6 +76,7 @@ vi.mock('./alerts', () => ({
 }));
 
 vi.mock('../sentry', () => ({ captureException: vi.fn() }));
+vi.mock('../../jobs/oemUpdatesWorker', () => ({ requestOemRebootDecision: vi.fn(async () => undefined) }));
 
 import { captureException } from '../sentry';
 import {
@@ -84,6 +87,7 @@ import {
 import { applyOemUpdateRelease, applyOemUpdateResult, applyOemUpdateVerification } from './results';
 import { executeReboot, resolveRebootPlan } from '../patchRebootHandler';
 import { runAfterDbContextCommit } from '../../db';
+import { requestOemRebootDecision } from '../../jobs/oemUpdatesWorker';
 import { getLaneManifest } from './toolManifest';
 import { OEM_TOOL_CONFIG_ERROR_CODES } from '@breeze/shared';
 
@@ -130,6 +134,7 @@ beforeEach(() => {
   state.command = { id: COMMAND_ID, deviceId: DEVICE_ID, type: 'oem_update_run', payload: { categories: ['bios'] } };
   state.device = { orgId: ORG_ID, hardwareModel: 'Latitude 7420', hardwareBiosVersion: '1.20.0' };
   state.status = statusRow();
+  state.newerFlashRun = null;
   state.updates = [];
   state.inserts = [];
   state.failReads = false;
@@ -438,8 +443,9 @@ describe('applyOemUpdateVerification', () => {
     expect(state.updates).toHaveLength(1);
   });
 
-  it('a report for a run that is not the current one is ignored', async () => {
+  it('a report for a run that is not the current one, and staged nothing, is ignored', async () => {
     state.status = statusRow({ lastCommandId: '99999999-9999-4999-8999-999999999999' });
+    state.command = { ...state.command!, payload: { categories: ['driver'] } };
     await expect(verify()).resolves.toBe(false);
     expect(state.updates).toEqual([]);
     expect(emitProtectionStillSuspendedAlert).not.toHaveBeenCalled();
@@ -448,6 +454,126 @@ describe('applyOemUpdateVerification', () => {
   it('a report with no status row is ignored', async () => {
     state.status = null;
     await expect(verify()).resolves.toBe(false);
+  });
+
+  // #14541 item 5. In the lab a later run (an application run refused with exit 5)
+  // became current before the device restarted, and the BIOS run's report was
+  // dropped: no version-after, no BitLocker-after, the return deadline left set.
+  describe('a report for the run that staged the update, after a later run became current', () => {
+    const LATER_RUN = '99999999-9999-4999-8999-999999999999';
+    beforeEach(() => {
+      state.status = statusRow({
+        lastCommandId: LATER_RUN, biosVersionBefore: '1.17.0', returnDeadlineAt: new Date(), rebootPendingSince: new Date(),
+      });
+      state.command = {
+        id: COMMAND_ID, deviceId: DEVICE_ID, type: 'oem_update_run', payload: { categories: ['bios'] },
+        createdAt: new Date('2026-12-19T09:27:00Z'), result: null,
+      };
+    });
+
+    it('records version-after and BitLocker-after and clears the return deadline', async () => {
+      await expect(verify({ biosVersionAfter: '1.32.0' })).resolves.toBe(true);
+      expect(state.updates).toHaveLength(1);
+      expect(state.updates[0]).toMatchObject({
+        bitlockerAfter: 'on', biosVersionAfter: '1.32.0', returnDeadlineAt: null, notReturnedAlertedAt: null,
+      });
+      expect(state.updates[0]!.verifiedAt).toBeInstanceOf(Date);
+      expect(resolveReturnedDeviceAlerts).toHaveBeenCalledWith([DEVICE_ID]);
+    });
+
+    it("leaves the later run's reboot clock to that run", async () => {
+      await verify({ biosVersionAfter: '1.32.0' });
+      expect(state.updates[0]).not.toHaveProperty('rebootRequired');
+      expect(state.updates[0]).not.toHaveProperty('rebootPendingSince');
+      expect(state.updates[0]).not.toHaveProperty('lastOutcome');
+    });
+
+    it('is ignored when a newer BIOS or firmware run owns the monitor', async () => {
+      state.newerFlashRun = { newerFlashRunId: LATER_RUN };
+      await expect(verify()).resolves.toBe(false);
+      expect(state.updates).toEqual([]);
+    });
+
+    it('is ignored for a run that asked for no BIOS or firmware', async () => {
+      state.command = { ...state.command!, payload: { categories: ['driver'] } };
+      await expect(verify()).resolves.toBe(false);
+      expect(state.updates).toEqual([]);
+    });
+
+    it("is ignored for another device's command, or one that is not a vendor run", async () => {
+      state.command = { ...state.command!, deviceId: OTHER_DEVICE_ID };
+      await expect(verify()).resolves.toBe(false);
+      state.command = { ...state.command!, deviceId: DEVICE_ID, type: 'run_script' };
+      await expect(verify()).resolves.toBe(false);
+      expect(state.updates).toEqual([]);
+    });
+  });
+
+  // #14541 item 9. The lab BIOS run staged 1.32.0, restarted, came back on 1.17.0
+  // and read as a success.
+  describe('a BIOS version unchanged by the restart', () => {
+    const stored = (items: unknown[], over: Record<string, unknown> = {}) => ({
+      status: 'completed',
+      exitCode: 0,
+      stdout: JSON.stringify(goodResult({ outcome: 'success_reboot_required', rebootRequired: true, items, ...over })),
+    });
+    const biosItem = { title: 'Dell OptiPlex 7060 System BIOS', category: 'bios', version: '1.32.0', result: 'installed' };
+    const commandResult = () => {
+      const write = state.updates.find((u) => 'result' in u);
+      return write ? JSON.parse((write.result as { stdout: string }).stdout) : null;
+    };
+
+    beforeEach(() => {
+      state.device = { orgId: ORG_ID, hardwareModel: 'OptiPlex 7060', hardwareBiosVersion: '1.17.0' };
+      state.status = statusRow({ biosVersionBefore: '1.17.0', returnDeadlineAt: new Date() });
+      state.command = {
+        id: COMMAND_ID, deviceId: DEVICE_ID, type: 'oem_update_run', payload: { categories: ['bios'] },
+        createdAt: new Date('2026-12-19T09:27:00Z'), result: stored([biosItem]),
+      };
+    });
+
+    it('fails the run\'s BIOS item with a reason that names the display on an OptiPlex 7060', async () => {
+      await expect(verify({ biosVersionAfter: '1.17.0' })).resolves.toBe(true);
+      const rewritten = commandResult();
+      expect(rewritten).not.toBeNull();
+      expect(rewritten.items).toEqual([{ ...biosItem, result: 'failed' }]);
+      expect(rewritten.outcome).toBe('failed');
+      expect(rewritten.errorCode).toBe('bios_unchanged_needs_display');
+      const statusWrite = state.updates.find((u) => 'lastOutcome' in u);
+      expect(statusWrite).toMatchObject({
+        lastOutcome: 'failed', lastErrorCode: 'bios_unchanged_needs_display', installedCount: 0, failedCount: 1,
+      });
+    });
+
+    it('gives the plain reason on other models', async () => {
+      state.device = { orgId: ORG_ID, hardwareModel: 'Latitude 7420', hardwareBiosVersion: '1.17.0' };
+      await verify({ biosVersionAfter: '1.17.0' });
+      expect(commandResult().errorCode).toBe('bios_unchanged_after_restart');
+    });
+
+    it('rewrites only the run\'s history when a later run is current', async () => {
+      state.status = statusRow({ lastCommandId: '99999999-9999-4999-8999-999999999999', biosVersionBefore: '1.17.0' });
+      await verify({ biosVersionAfter: '1.17.0' });
+      expect(commandResult().outcome).toBe('failed');
+      expect(state.updates.some((u) => 'lastOutcome' in u)).toBe(false);
+    });
+
+    it('changes nothing when the version changed', async () => {
+      await verify({ biosVersionAfter: '1.32.0' });
+      expect(commandResult()).toBeNull();
+      expect(state.updates.some((u) => 'lastOutcome' in u)).toBe(false);
+    });
+
+    it('does not judge from the inventory when the agent read no version after the restart', async () => {
+      await verify({ biosVersionAfter: null });
+      expect(commandResult()).toBeNull();
+    });
+
+    it('changes nothing for a run that reported no installed BIOS item', async () => {
+      state.command = { ...state.command!, result: stored([{ ...biosItem, category: 'driver' }]) };
+      await verify({ biosVersionAfter: '1.17.0' });
+      expect(commandResult()).toBeNull();
+    });
   });
 });
 
@@ -613,6 +739,140 @@ describe('reboot when finished (#11065 W04)', () => {
     vi.mocked(executeReboot).mockRejectedValue(new Error('pool'));
     await expect(applied(needsReboot())).resolves.toBeUndefined();
     expect(captureException).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #14713: a result the agent could not deliver before the device restarted arrives when it
+// reconnects. The restart it asks for has happened, and used to be asked for again.
+describe('applyOemUpdateResult: the device restarted after the run started (#14713)', () => {
+  const STARTED = new Date('2027-01-20T01:20:00.000Z');
+  const RESTARTED = new Date('2027-01-20T01:50:00.000Z');
+  const MINUTE = 60_000;
+  const MONTH = 30 * 24 * 60 * 60;
+  const needsReboot = goodResult({ outcome: 'success_reboot_required', rebootRequired: true });
+  const run = (payload: Record<string, unknown>) => {
+    state.command = {
+      id: COMMAND_ID,
+      deviceId: DEVICE_ID,
+      type: 'oem_update_run',
+      submittedOrgId: ORG_ID,
+      createdAt: new Date(STARTED.getTime() - 2_000),
+      executedAt: STARTED,
+      payload: { categories: ['driver'], ...payload },
+    };
+  };
+  const scheduled = () => run({ trigger: 'scheduled', occurrenceKey: '2027-01', rebootControlled: true });
+  const whenFinished = () => run({ trigger: 'on_demand', rebootControlled: true });
+  /** The device row as a heartbeat at `at` leaves it, for a device that booted at `bootedAt`. */
+  const heartbeat = (at: Date, bootedAt: Date) => {
+    state.device = {
+      ...state.device!,
+      lastSeenAt: at,
+      uptimeSeconds: Math.floor((at.getTime() - bootedAt.getTime()) / 1000),
+      powerReportedAt: new Date(at.getTime() + 40).toISOString(),
+    };
+  };
+  /** Socket open at `at`; the last heartbeat is from before the restart, on a device up for a month. */
+  const reconnected = (at: Date) => {
+    state.device = {
+      ...state.device!,
+      lastSeenAt: at,
+      uptimeSeconds: MONTH,
+      powerReportedAt: new Date(STARTED.getTime() + 5 * MINUTE).toISOString(),
+    };
+  };
+  const applied = async (result: unknown) => {
+    await apply(result);
+    await Promise.all(state.afterCommit);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-20T01:53:00.000Z'));
+    vi.mocked(requestOemRebootDecision).mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['a scheduled run', scheduled],
+    ['a Run now, restart when finished', whenFinished],
+  ])('%s, after a heartbeat that shows the restart: none is owed and none is queued', async (_name, command) => {
+    command();
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), RESTARTED);
+    await applied(needsReboot);
+    expect(state.updates[0]).toMatchObject({ lastOutcome: 'success_reboot_required', rebootRequired: false, rebootPendingSince: null });
+    expect(executeReboot).not.toHaveBeenCalled();
+    expect(requestOemRebootDecision).not.toHaveBeenCalled();
+  });
+
+  it('that restart also settles one an earlier run was still owed', async () => {
+    scheduled();
+    state.status = statusRow({ rebootPendingSince: new Date('2027-01-18T01:20:00.000Z') });
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), RESTARTED);
+    await applied(needsReboot);
+    expect(state.updates[0]).toMatchObject({ rebootRequired: false, rebootPendingSince: null });
+  });
+
+  it('a scheduled result ahead of the first heartbeat starts the clock at the run, so the restart since then ends it', async () => {
+    scheduled();
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    await applied(needsReboot);
+    // Not `now`: that is after the restart, and the sweep would then queue another.
+    expect(state.updates[0]!.rebootPendingSince).toEqual(STARTED);
+    expect(state.updates[0]!.rebootRequired).toBe(true);
+  });
+
+  it('a Run now result ahead of the first heartbeat queues no restart yet: it is decided after one', async () => {
+    whenFinished();
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    await applied(needsReboot);
+    expect(executeReboot).not.toHaveBeenCalled();
+    expect(state.updates[0]!.rebootPendingSince).toEqual(STARTED);
+    expect(requestOemRebootDecision).toHaveBeenCalledWith({ commandId: COMMAND_ID, deviceId: DEVICE_ID, orgId: ORG_ID });
+  });
+
+  it('a Run now result ahead of the socket too: heartbeats have stopped, so the last one cannot say', async () => {
+    whenFinished();
+    heartbeat(new Date('2027-01-20T01:47:00.000Z'), new Date('2026-12-20T00:00:00.000Z'));
+    await applied(needsReboot);
+    expect(executeReboot).not.toHaveBeenCalled();
+    expect(state.updates[0]!.rebootPendingSince).toEqual(STARTED);
+    expect(requestOemRebootDecision).toHaveBeenCalledTimes(1);
+  });
+
+  it('the clock is never before the run was queued, whatever the two clocks say', async () => {
+    scheduled();
+    // The sweep reads whose restart it is from the newest run queued at or before the clock.
+    const createdAt = new Date(STARTED.getTime() + 700);
+    state.command = { ...state.command!, createdAt };
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    await applied(needsReboot);
+    expect((state.updates[0]!.rebootPendingSince as Date).getTime()).toBeGreaterThan(createdAt.getTime());
+  });
+
+  it('no restart since the run started: owed from now, and Run now queues it, as before', async () => {
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), new Date('2026-12-20T00:00:00.000Z'));
+    whenFinished();
+    await applied(needsReboot);
+    expect(state.updates[0]!.rebootPendingSince).toEqual(new Date('2027-01-20T01:53:00.000Z'));
+    expect(executeReboot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a device that started moments before the run is not one that restarted after it', async () => {
+    // The uptime is up to a heartbeat's travel time old when it is stored, so the start
+    // reads that much too late.
+    whenFinished();
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), new Date(STARTED.getTime() + 20_000));
+    await applied(needsReboot);
+    expect(executeReboot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a device whose heartbeats carry no stamp is read as before', async () => {
+    whenFinished();
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    state.device = { ...state.device!, powerReportedAt: null };
+    await applied(needsReboot);
+    expect(executeReboot).toHaveBeenCalledTimes(1);
   });
 });
 

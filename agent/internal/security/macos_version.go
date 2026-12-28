@@ -9,6 +9,10 @@ import (
 // macOSMajorVersion is a seam so firewall tests can run on non-macOS CI.
 var macOSMajorVersion = hostMacOSMajorVersion
 
+// MacOSMajorVersion is the running macOS major version; false when it cannot
+// be read, and on every other OS.
+func MacOSMajorVersion() (int, bool) { return macOSMajorVersion() }
+
 // parseMacOSMajor extracts the major number from "27.0.1" style versions.
 func parseMacOSMajor(version string) (int, bool) {
 	head, _, _ := strings.Cut(strings.TrimSpace(version), ".")

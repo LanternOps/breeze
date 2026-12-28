@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceCard from './DeviceCard';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../lib/permissions', () => ({
@@ -374,11 +374,32 @@ describe('DeviceCard list parity (#9037)', () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
   });
 
-  it('titles the card with the display name and keeps the hostname in the tooltip', () => {
+  it('titles the card with the display name and gives both names in the tooltip', () => {
     render(<DeviceCard device={{ ...baseDevice, displayName: 'Reception PC' }} />);
     const title = screen.getByTestId('device-card-title-device-1');
     expect(title).toHaveTextContent('Reception PC');
-    expect(title).toHaveAttribute('title', 'edge-01');
+    expect(title).toHaveAttribute('title', 'Reception PC (edge-01)');
+  });
+
+  it('the name opens the record of the device, without the click of the card', () => {
+    const onClick = vi.fn();
+    const { rerender } = render(<DeviceCard device={baseDevice} onClick={onClick} />);
+    const link = screen.getByRole('link', { name: 'edge-01' });
+    expect(link).toHaveAttribute('href', '/devices/device-1');
+    fireEvent.click(link);
+    expect(onClick).not.toHaveBeenCalled();
+    rerender(<DeviceCard device={{ ...baseDevice, deviceClass: 'network' }} />);
+    expect(screen.getByRole('link', { name: 'edge-01' })).toHaveAttribute('href', '/devices/network/device-1');
+    // A manual asset has no page.
+    rerender(<DeviceCard device={{ ...baseDevice, deviceClass: 'manual' }} />);
+    expect(screen.queryByRole('link', { name: 'edge-01' })).toBeNull();
+  });
+
+  it('names the customer only in a list of all organizations', () => {
+    const { rerender } = render(<DeviceCard device={baseDevice} showOrganization />);
+    expect(screen.getByRole('link', { name: 'Org One' })).toHaveAttribute('href', '/organizations/org-1');
+    rerender(<DeviceCard device={baseDevice} />);
+    expect(screen.queryByText('Org One')).toBeNull();
   });
 
   it('falls back to the hostname when there is no display name', () => {
@@ -419,10 +440,54 @@ describe('DeviceCard — "Edit details" in the actions menu', () => {
     await act(async () => {});
 
     fireEvent.click(screen.getByTestId('device-device-1-actions-menu'));
-    fireEvent.click(screen.getByRole('button', { name: /^edit details$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^edit details$/i }));
 
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(onAction).toHaveBeenCalledWith('edit-details', baseDevice);
     expect(onClick).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeviceCard trend with too few samples', () => {
+  it('draws no line for a single sample and says there is no trend data', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ metrics: [{ timestamp: '2026-02-09T10:00:00.000Z', cpu: 40, ram: 50 }] }));
+    const { container } = render(<DeviceCard device={baseDevice} />);
+    await screen.findByText('No trend data');
+    expect(screen.queryByTestId('cpu-sparkline-device-1')).toBeNull();
+    expect(container.innerHTML).not.toContain('NaN');
+  });
+});
+
+describe('DeviceCard in maintenance', () => {
+  it('shows and announces Maintenance while the lease runs, although the heartbeat says online', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const { rerender } = render(<DeviceCard device={{ ...baseDevice, maintenanceUntil: at(3_600_000) }} />);
+    expect(screen.getByText('Maintenance')).toBeInTheDocument();
+    // Still connected: its live reading stays.
+    expect(screen.getByTestId('device-card-cpu-device-1')).toHaveTextContent('58%');
+    rerender(<DeviceCard device={{ ...baseDevice, maintenanceUntil: at(-1000) }} />);
+    expect(screen.getByText('Online')).toBeInTheDocument();
+    await screen.findByText('No trend data');
+  });
+});
+
+describe('DeviceCard header', () => {
+  it('lets a long name shrink and truncate, with the full name in its title, and never the actions', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
+    const displayName = 'Reception desk workstation on the second floor, east wing';
+    render(<DeviceCard device={{ ...baseDevice, displayName }} />);
+    const title = screen.getByTestId('device-card-title-device-1');
+    expect(title).toHaveClass('truncate');
+    expect(title.title).toContain(displayName);
+    expect(title.title).toContain('edge-01');
+    for (let node = title.parentElement!; node.dataset.testid !== 'device-card-header'; node = node.parentElement!) {
+      expect(node).toHaveClass('min-w-0');
+    }
+    expect(screen.getByTestId('device-device-1-connect').parentElement).toHaveClass('shrink-0');
+    await screen.findByText('No trend data');
   });
 });

@@ -148,7 +148,7 @@ Branches: one per row, `feature/13852-shared-list-component/wave-<sub-issue#>`. 
 | #8959 Mass-uninstall discovered software | **W4b** | the preset's page-action slot for "Uninstall <application>"; the action itself ships in #8959's own plan with its bulk endpoint |
 | #13139 Pinned groups on the dashboard | **W1a + W1b** | the counter is `POST /devices/query { scope: { groupIds: [id] }, pageSize: 10 }` reading `total`, so it equals the list's rows for the same user; pins live in `users.preferences` under their own key, written with C3's atomic per-key statement (#13139's plan adds that route), and are resolved under the user's current access on every read |
 | #8957 Config policy assignment filters | **W1a** | the assignment "match preview" (count and a sample) is `POST /devices/query` with the assignment's filter; its resolver and `groupId` exclusion work are its own |
-| #7947 Multi-select everywhere | device lists: **W2c** (flagged) / **W3a4** (default) through **W6b**; other objects: a later feature on the same core | #7947 stays open until alerts, scripts and software rows have presets |
+| #7947 Multi-select everywhere | device lists: **W2c** (flagged) / **W3a4** (default) through **W6b**; other objects: a later feature on the same core | #7947 closes after the last wave of `docs/superpowers/plans/web-ui/2026-12-19-multi-select-non-device-lists.md` (W8b). Alerts move onto the shared list in the page review (ui-coherence D8), not here (owner ruling OD-10, 2026-12-19). |
 
 ## Sequencing and gates
 

@@ -1475,6 +1475,13 @@ func (b *Broker) preferredDesktopSessionLocked() *Session {
 // of session-internal state.
 // Uses the atomic snapshot to avoid lock contention on the heartbeat hot path.
 func (b *Broker) TCCStatus() *ipc.TCCStatus {
+	_, status := b.TCCStatusSession()
+	return status
+}
+
+// TCCStatusSession is TCCStatus together with the session that reported it
+// (nil, nil when none has).
+func (b *Broker) TCCStatusSession() (*Session, *ipc.TCCStatus) {
 	// Prefer the full atomic snapshot — it has all three fields populated
 	// (sessions, byIdentity, consoleUser), so passing it to snapshot-based
 	// helpers like preferredDesktopSessionFromSnap is safe even as those
@@ -1493,7 +1500,7 @@ func (b *Broker) TCCStatus() *ipc.TCCStatus {
 	if preferred := preferredDesktopSessionFromSnap(snap); preferred != nil {
 		if tcc := preferred.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return preferred, &cp
 		}
 	}
 
@@ -1503,17 +1510,17 @@ func (b *Broker) TCCStatus() *ipc.TCCStatus {
 		}
 		if tcc := s.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return s, &cp
 		}
 	}
 
 	for _, s := range snap.sessions {
 		if tcc := s.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return s, &cp
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // BroadcastNotification sends a desktop notification to one connected session per
@@ -3080,36 +3087,20 @@ func (b *Broker) TerminateHelperKey(key HelperKey) {
 	}
 }
 
-// CloseSessionsByDesktopContext closes all sessions with the given desktop
-// context (e.g., "user_session"). Used on macOS to tear down stale helpers
-// after a logout event. Returns the number of sessions closed.
-//
-// Note: this method iterates b.sessions under b.mu.Lock() and queues matching
-// sessions into a local slice before releasing the lock and calling Close on
-// each one. Because the atomic snapshot is NOT refreshed until removeSession
-// runs (via the RecvLoop exit path for each closed session), snapshot-path
-// readers may briefly see closed sessions during that window. This is an
-// acceptable trade-off: Close() is idempotent, and the calling code tolerates
-// a best-effort teardown on macOS logout.
-func (b *Broker) CloseSessionsByDesktopContext(ctx string) int {
-	b.mu.Lock()
-	var toClose []*Session
+// SessionsByDesktopContext returns the sessions with the given desktop context
+// (e.g., "user_session"). Used on macOS to tear down stale helpers after a
+// logout: the caller closes the sessions that existed at that moment, so a
+// helper that connects later is left alone.
+func (b *Broker) SessionsByDesktopContext(ctx string) []*Session {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var matches []*Session
 	for _, s := range b.sessions {
 		if s.DesktopContext == ctx {
-			toClose = append(toClose, s)
+			matches = append(matches, s)
 		}
 	}
-	b.mu.Unlock()
-
-	for _, s := range toClose {
-		if err := s.Close(); err != nil {
-			log.Debug("failed to close session by desktop context",
-				"sessionId", s.SessionID,
-				"desktopContext", ctx,
-				"error", err.Error())
-		}
-	}
-	return len(toClose)
+	return matches
 }
 
 // setupSocket is implemented in broker_windows.go and broker_unix.go.

@@ -56,9 +56,11 @@ import {
   cleanupPamRuleActuations,
   PAM_ACTIVE_ELEVATION_STATUSES,
   pamRuleInsertValues,
+  pamRuleTimeZoneRefusal,
   pamRuleUpdateSet,
   tierDriftResponse,
 } from '../services/pamPolicyAdmin';
+import { scheduleTimeZoneErrorBody } from '../services/scheduleTimeZone';
 import {
   createRuleSchema,
   createSignerGroupSchema,
@@ -312,6 +314,7 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
       .select({
         request: elevationRequests,
         deviceHostname: historyDeviceHostname,
+        deviceDisplayName: devices.displayName,
         siteName: sites.name,
         approvedByName: approvedByUser.name,
         deniedByName: deniedByUser.name,
@@ -370,6 +373,7 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
       return {
         ...r.request,
         deviceHostname: r.deviceHostname,
+        deviceDisplayName: r.deviceDisplayName,
         siteName: r.siteName,
         approvedByName: r.approvedByName,
         deniedByName: r.deniedByName,
@@ -420,6 +424,7 @@ pamRoutes.get('/active', requirePamRead, async (c) => {
     .select({
       request: elevationRequests,
       deviceHostname: historyDeviceHostname,
+      deviceDisplayName: devices.displayName,
       siteName: sites.name,
       approvedByName: approvedByUser.name,
       deniedByName: deniedByUser.name,
@@ -442,6 +447,7 @@ pamRoutes.get('/active', requirePamRead, async (c) => {
     active: rows.map((r) => ({
       ...r.request,
       deviceHostname: r.deviceHostname,
+      deviceDisplayName: r.deviceDisplayName,
       siteName: r.siteName,
       approvedByName: r.approvedByName,
       deniedByName: r.deniedByName,
@@ -1143,6 +1149,9 @@ pamRoutes.post('/rules', requirePamManagePolicy, requireMfa(), zValidator('json'
     return c.json({ error: 'Site access denied' }, 403);
   }
 
+  const timeZoneRefusal = pamRuleTimeZoneRefusal(payload);
+  if (timeZoneRefusal) return c.json(scheduleTimeZoneErrorBody('Invalid rule', timeZoneRefusal.path), 400);
+
   const tierDrift = tierDriftResponse(payload);
   if (tierDrift) {
     return c.json(tierDrift, 400);
@@ -1389,6 +1398,8 @@ pamRoutes.patch('/rules/:id', requirePamManagePolicy, requireMfa(), zValidator('
   if (shapeError) {
     return c.json({ error: shapeError }, 400);
   }
+  const timeZoneRefusal = pamRuleTimeZoneRefusal(payload, existing);
+  if (timeZoneRefusal) return c.json(scheduleTimeZoneErrorBody('Invalid rule', timeZoneRefusal.path), 400);
 
   // Validate the MERGED tier selector: a PATCH that only moves matchRiskTier
   // must be checked against the rule's STORED matchToolName (and vice versa).

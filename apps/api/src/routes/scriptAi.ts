@@ -5,6 +5,7 @@
  * Mounted at /api/v1/ai/script-builder
  */
 
+import { aiSessionRecordOwner } from '../services/aiRecordOwner';
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { streamSSE } from 'hono/streaming';
@@ -124,7 +125,8 @@ scriptAiRoutes.post(
         action: 'ai.script_builder.session.create',
         resourceType: 'ai_session',
         resourceId: session.id,
-        resourceName: body.title ?? 'Script Builder',
+        // Free text, and the author may work on another organization: the session keeps it.
+        resourceName: (aiSessionRecordOwner(auth).orgId && body.title) || 'Script Builder',
       });
       return c.json(session, 201);
     } catch (err) {

@@ -44,7 +44,7 @@ const PAGES: Page[] = [
   { name: 'Encryption', Component: EncryptionPage, list: 'encryption-list', status: { label: 'Encrypted', condition: { field: 'securityStatus.encryptionStatus', operator: 'equals', value: 'encrypted' } } },
   { name: 'Firewall', Component: FirewallPage, list: 'firewall-list', status: { label: 'Enabled', condition: { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true } } },
   { name: 'Password policy', Component: PasswordPolicyPage, list: 'password-policy-list', status: { label: 'Compliant', condition: { field: 'securityStatus.passwordPolicyCompliant', operator: 'equals', value: true } } },
-  { name: 'Antivirus', Component: AntivirusPage, list: 'antivirus-list', status: { label: 'Protected', condition: { field: 'securityStatus.status', operator: 'equals', value: 'protected' } } },
+  { name: 'Antivirus', Component: AntivirusPage, list: 'antivirus-list', status: { label: 'Protected', condition: { field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'protected' } } },
 ];
 
 const rows = () => [1, 2, 3].map((n) => summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture() } }));

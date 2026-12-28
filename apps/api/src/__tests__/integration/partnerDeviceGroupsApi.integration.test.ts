@@ -273,6 +273,22 @@ describe('partner-owned device group REST API (#10521 W3)', () => {
     expect(foreignList.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: group.id })]));
   });
 
+  runDb('the list counts a partner-wide group over every accessible org whatever ?orgId the header sends (#14316)', async () => {
+    const { env, group, otherOrg } = await populatedFixture();
+    const app = makeApp();
+    const countFor = async (token: string, orgId: string) => {
+      const list = await assertStatus(await request(app, token, `/groups?ownerScope=all&orgId=${orgId}`), 200);
+      return list.data.find((row: { id: string }) => row.id === group.id)?.deviceCount;
+    };
+    const all = await tokenFor(env.partner.id);
+    expect(await countFor(all, env.organization.id)).toBe(2);
+    expect(await countFor(all, otherOrg.id)).toBe(2);
+    const selected = await tokenFor(env.partner.id, { orgAccess: 'selected', orgIds: [env.organization.id] });
+    expect(await countFor(selected, env.organization.id)).toBe(1);
+    const orgReader = await tokenFor(env.partner.id, { orgId: env.organization.id, readOnly: true });
+    expect(await countFor(orgReader, env.organization.id)).toBe(1);
+  });
+
   runDb('P-sel reads definitions but counts, device rows and membership logs stay within selected orgs', async () => {
     const { env, group, ownDeviceId, otherDeviceId } = await populatedFixture();
     const app = makeApp();

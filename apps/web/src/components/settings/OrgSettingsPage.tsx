@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import {
@@ -59,6 +60,8 @@ import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
 import Pax8OrgTab from '../organizations/Pax8OrgTab';
 import ExtensionSlotHost from '../extensions/ExtensionSlotHost';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { usePageItemName } from '../layout/usePageItemName';
 
 type TabKey =
@@ -136,8 +139,11 @@ function getTabFromHash(): TabKey | null {
   return key in TAB_BY_KEY ? (key as TabKey) : null;
 }
 
+const NO_CARDS: ReadonlySet<string> = new Set();
+/** Tabs that hand off to another page, see the redirect effect. */
+const REDIRECT_TABS: ReadonlySet<TabKey> = new Set(['contacts', 'contracts', 'cloud-tenants']);
+
 type SaveState = {
-  hasUnsavedChanges: boolean;
   // null until a real save happens this session — never fabricate a timestamp.
   lastSavedAt: string | null;
 };
@@ -182,7 +188,7 @@ type OrgDetails = {
       replyTo?: string;
       useCustomSmtp?: boolean;
       smtpHost?: string;
-      smtpPort?: string;
+      smtpPort?: string | number;
       smtpUsername?: string;
       smtpEncryption?: string;
       slackWebhookUrl?: string;
@@ -252,6 +258,7 @@ export async function runOrgNameSave(
 }
 
 export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPageProps) {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Seeded SSR-safe with the default tab; the hash is applied client-side in
@@ -266,45 +273,15 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       ? 'unresolved'
       : jwt.claims.scope === 'partner' || jwt.claims.scope === 'system' ? 'allowed' : 'denied';
 
-  useEffect(() => {
-    const applyHash = () => {
-      const tab = getTabFromHash();
-      if (tab) setActiveTab(tab);
-    };
-    applyHash();
-    window.addEventListener('hashchange', applyHash);
-    return () => window.removeEventListener('hashchange', applyHash);
-  }, []);
-
+  // The cards of the open tab that hold unsaved edits, by name.
+  const [dirtyCards, setDirtyCards] = useState<ReadonlySet<string>>(NO_CARDS);
+  // Those of them that also say when they hold none any more, see handleDirty.
+  const reportedCards = useRef(new Set<string>());
+  const hasUnsavedChanges = dirtyCards.size > 0;
   const [saveState, setSaveState] = useState<SaveState>({
-    hasUnsavedChanges: false,
     lastSavedAt: null
   });
 
-  // Editors hold their own draft state and unmount on tab switch, so switching
-  // away from a dirty section genuinely discards the edits — never do that
-  // silently. (Dirty state always belongs to the ACTIVE tab: onDirty only
-  // fires from the mounted editor, and we clear it here on a confirmed switch.)
-  const switchTab = (tab: TabKey) => {
-    if (tab === activeTab) return;
-    if (saveState.hasUnsavedChanges) {
-      const proceed = window.confirm(
-        t('orgSettingsPage.confirmDiscard')
-      );
-      if (!proceed) return;
-      setSaveState(prev => ({ ...prev, hasUnsavedChanges: false }));
-    }
-    setActiveTab(tab);
-    if (window.location.hash !== `#${tab}`) window.location.hash = tab;
-  };
-
-  // Warn before a full navigation away discards unsaved edits.
-  useEffect(() => {
-    if (!saveState.hasUnsavedChanges) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [saveState.hasUnsavedChanges]);
   const [orgDetails, setOrgDetails] = useState<OrgDetails | null>(null);
   usePageItemName(orgDetails?.name);
   const [locked, setLocked] = useState<string[]>([]);
@@ -317,8 +294,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [partnerMaxEnrollmentTtl, setPartnerMaxEnrollmentTtl] = useState<number | undefined>(undefined);
   // Issue #2752: the merged `defaults` category. OrgDefaultsEditor seeds its
   // partner-locked fields from this so a disabled control shows the value that is
-  // actually in force (and re-posts it unchanged, which the API accepts).
+  // actually in force.
+  const [effectiveNotifications, setEffectiveNotifications] = useState<NonNullable<OrgDetails['settings']>['notifications']>(undefined);
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
+  const [effectiveSecurity, setEffectiveSecurity] = useState<Record<string, unknown> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
   // partner default, else product default), for OrgAiApprovalTimeoutCard's
   // "Inherit (…)" label. Null while unresolved (not yet fetched, or an older
@@ -347,6 +326,50 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // Within that read-only set, an org whose agent uninstall is still running
   // has not actually been archived yet — say so rather than claiming it has.
   const isArchiveDraining = isArchived && orgDetails?.status === 'offboarding';
+
+  // The name and type fields are kept by the page, so a tab switch leaves them
+  // alone; only leaving the page loses them.
+  const overviewDirty = !isArchived && orgDetails !== null
+    && (nameDraft.trim() !== (orgDetails.name ?? '').trim() || typeDraft !== (orgDetails.type ?? 'customer'));
+  // Above the redirect effect below: a confirmed switch to a redirecting tab
+  // must have disarmed the guard before that effect navigates.
+  useUnsavedGuard(hasUnsavedChanges || overviewDirty, t('partnerSettingsPage.unsavedConfirm'));
+
+  // Editors hold their own draft state and unmount on tab switch, so switching
+  // away from a dirty section genuinely discards the edits — never do that
+  // silently. (Dirty state always belongs to the ACTIVE tab: onDirty only
+  // fires from the mounted editor, and it is cleared here on a confirmed switch.)
+  const enterTab = (tab: TabKey): boolean => {
+    if (tab === activeTab) return true;
+    const leavesPage = REDIRECT_TABS.has(tab);
+    if (hasUnsavedChanges || (leavesPage && overviewDirty)) {
+      if (!window.confirm(t('orgSettingsPage.confirmDiscard'))) return false;
+      setDirtyCards(NO_CARDS);
+      if (leavesPage) {
+        setNameDraft(orgDetails?.name ?? '');
+        setTypeDraft(orgDetails?.type ?? 'customer');
+      }
+    }
+    setActiveTab(tab);
+    return true;
+  };
+  const latest = useRef({ activeTab, enterTab });
+  latest.current = { activeTab, enterTab };
+
+  const switchTab = (tab: TabKey) => {
+    if (enterTab(tab) && window.location.hash !== `#${tab}`) window.location.hash = tab;
+  };
+
+  useEffect(() => {
+    const applyHash = () => {
+      const tab = getTabFromHash();
+      if (!tab || latest.current.enterTab(tab)) return;
+      replaceUrl(`${window.location.pathname}${window.location.search}#${latest.current.activeTab}`);
+    };
+    applyHash();
+    window.addEventListener('hashchange', applyHash);
+    return () => window.removeEventListener('hashchange', applyHash);
+  }, []);
 
   const { currentOrgId, organizations } = useOrgStore();
   const effectiveOrgId = propOrgId || currentOrgId;
@@ -381,12 +404,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
   }, [activeTab, effectiveOrgId]);
 
-  // `silent`: refresh after a tab saved through its OWN route (mTLS, log
-  // forwarding) — the page's copy of `settings` must pick that write up, since
-  // every section save re-posts the whole blob and the org PATCH replaces it
-  // wholesale. Silent skips the loading screen, so the open tab stays mounted
-  // with its drafts, and leaves the name/type drafts alone.
-  const fetchOrgDetails = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+  // `silent`: refresh after any save, so the page shows what is stored. Silent
+  // skips the loading screen, so every card of the open tab stays mounted with
+  // its drafts, and leaves the name/type drafts alone.
+  const fetchOrgDetails = useCallback(async ({ silent = false, savedName }: { silent?: boolean; savedName?: string } = {}) => {
     if (!effectiveOrgId) {
       setLoading(false);
       return;
@@ -403,11 +424,14 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         }
         throw new Error(stableT('orgSettingsPage.errors.fetchDetails'));
       }
-      const data = await response.json();
+      const data = (await response.json()) as OrgDetails;
       setOrgDetails(data);
       if (!silent) {
         setNameDraft(data.name ?? '');
         setTypeDraft(data.type ?? 'customer');
+      } else if (savedName !== undefined) {
+        // Show the name as the server stored it, unless it was edited again.
+        setNameDraft(draft => (draft.trim() === savedName ? data.name ?? '' : draft));
       }
 
       // Fetch effective settings to determine partner-locked fields
@@ -417,6 +441,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         const lockedList: string[] = effData.locked || [];
         setLocked(lockedList);
         setEffectiveDefaults(effData.effective?.defaults);
+        setEffectiveNotifications(effData.effective?.notifications);
+        setEffectiveSecurity(effData.effective?.security);
         setAiApprovalTimeout(effData.aiApprovalTimeout ?? null);
         // Issue #2124: pins are inherit-with-override, NOT enforced-locked (see the
         // assertNotLocked exemption in the org PATCH), so since #9762 they are
@@ -467,36 +493,60 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     fetchOrgDetails();
   }, [fetchOrgDetails]);
 
-  const handleSaveSettings = useCallback(async (section: string, data: Record<string, unknown>) => {
+  // How often each card was edited, now and when its running save started: an
+  // edit made while a save runs is not part of it, so the card stays unsaved.
+  const editCounts = useRef(new Map<string, number>());
+  const savingCounts = useRef(new Map<string, number>());
+  const editCount = (card: string) => editCounts.current.get(card) ?? 0;
+  const markSaving = useCallback((card: string) => {
+    savingCounts.current.set(card, editCount(card));
+  }, []);
+  const markSaved = useCallback((card: string, savedEdits = savingCounts.current.get(card) ?? editCount(card)) => {
+    if (!reportedCards.current.has(card) && savedEdits === editCount(card)) {
+      setDirtyCards(prev => {
+        const next = new Set(prev);
+        next.delete(card);
+        return next;
+      });
+    }
+    setSaveState({ lastSavedAt: formatTime(new Date()) });
+  }, []);
+
+  // The shared save of every card that edits one section of the organization's
+  // settings: only the changed fields go out (`null` removes one), one save
+  // after the other, and the route merges them into what is stored.
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const handleSaveSettings = useCallback(async (section: string, changes: object, savedEdits = editCount(section)) => {
     if (!effectiveOrgId) return false;
     if (isArchived) {
       setError(t('orgSettingsPage.archived.saveBlocked'));
       return false;
     }
+    // The partner can lock a field after it was edited: nothing is left to send.
+    if (Object.keys(changes).length === 0) {
+      markSaved(section, savedEdits);
+      return true;
+    }
 
     try {
-      const currentSettings = orgDetails?.settings || {};
-      const updatedSettings = {
-        ...currentSettings,
-        [section]: data
-      };
+      const saving = saveQueue.current.then(() =>
+        runAction<{ settings?: OrgDetails['settings'] }>({
+          request: () =>
+            fetchWithAuth(`/orgs/organizations/${effectiveOrgId}/settings/${section}`, {
+              method: 'PATCH',
+              body: JSON.stringify(changes)
+            }),
+          successMessage: section === 'branding' ? undefined : t('orgSettingsPage.toasts.settingsSaved'),
+          errorFallback: t('orgSettingsPage.errors.saveSettings'),
+          onUnauthorized: () => void navigateTo('/login', { replace: true })
+        }));
+      saveQueue.current = saving.catch(() => undefined);
+      const stored = (await saving)?.settings;
 
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ settings: updatedSettings })
-          }),
-        successMessage: section === 'branding' ? undefined : t('orgSettingsPage.toasts.settingsSaved'),
-        errorFallback: t('orgSettingsPage.errors.saveSettings'),
-        onUnauthorized: () => void navigateTo('/login', { replace: true })
-      });
-
-      await fetchOrgDetails();
-      setSaveState({
-        hasUnsavedChanges: false,
-        lastSavedAt: formatTime(new Date())
-      });
+      // Show the stored settings even if the refresh below fails.
+      if (stored) setOrgDetails(prev => (prev?.id === effectiveOrgId ? { ...prev, settings: stored } : prev));
+      await fetchOrgDetails({ silent: true });
+      markSaved(section, savedEdits);
       return true;
     } catch (err) {
       // runAction already toasts non-401 ActionErrors; only surface unexpected errors.
@@ -505,7 +555,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       }
       return false;
     }
-  }, [effectiveOrgId, orgDetails, isArchived, fetchOrgDetails, t]);
+  }, [effectiveOrgId, isArchived, fetchOrgDetails, markSaved, t]);
 
   // #9673: the editor has already saved through portal-settings (an archived
   // org never gets that far: saveBlockedMessage). Clearing the retired blob is
@@ -513,11 +563,12 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const handleBrandingSaved = useCallback(async () => {
     const legacy = orgDetails?.settings?.branding;
     if (legacy && Object.keys(legacy).length > 0) {
-      return handleSaveSettings('branding', {});
+      const cleared = Object.fromEntries(Object.keys(legacy).map(field => [field, null]));
+      return handleSaveSettings('branding', cleared, savingCounts.current.get('branding'));
     }
-    setSaveState({ hasUnsavedChanges: false, lastSavedAt: formatTime(new Date()) });
+    markSaved('branding');
     return true;
-  }, [orgDetails, handleSaveSettings]);
+  }, [orgDetails, handleSaveSettings, markSaved]);
 
   const handleSaveName = useCallback(async () => {
     if (!effectiveOrgId) return;
@@ -541,7 +592,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         .getState()
         .fetchOrganizations()
         .catch((storeErr: unknown) => console.warn('[OrgSettingsPage] org store refresh failed after rename', storeErr));
-      await fetchOrgDetails();
+      await fetchOrgDetails({ silent: true, savedName: trimmed });
     } catch (err) {
       // runAction already toasts non-401 ActionErrors; only surface unexpected errors.
       if (!(err instanceof ActionError)) {
@@ -574,7 +625,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
 
-      await fetchOrgDetails();
+      await fetchOrgDetails({ silent: true });
     } catch (err) {
       if (!(err instanceof ActionError)) {
         setError(err instanceof Error ? err.message : t('orgSettingsPage.errors.saveType'));
@@ -591,27 +642,26 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // No fabricated timestamps: the pill only appears once there is something
   // true to say — unsaved edits exist, or a save actually happened.
   const statusLabel = useMemo(() => {
-    if (saveState.hasUnsavedChanges) return t('orgSettingsPage.saveStatus.unsaved');
+    if (hasUnsavedChanges) return t('orgSettingsPage.saveStatus.unsaved');
     if (saveState.lastSavedAt) return t('orgSettingsPage.saveStatus.savedAt', { time: saveState.lastSavedAt });
     return null;
-  }, [saveState.hasUnsavedChanges, saveState.lastSavedAt, t]);
+  }, [hasUnsavedChanges, saveState.lastSavedAt, t]);
 
-  const handleDirty = () => {
+  // `onDirty()` is an edit. `onDirty(true)` and `onDirty(false)` come from a card
+  // that compares its form with what is stored (useReportDirty): it alone knows
+  // when nothing is unsaved, also after a value was put back or a save.
+  const handleDirty = (card: string) => (dirty?: boolean) => {
+    if (dirty === false) {
+      reportedCards.current.delete(card);
+      setDirtyCards(prev => (prev.has(card) ? new Set([...prev].filter(name => name !== card)) : prev));
+      return;
+    }
     // Nothing can actually be saved on an archived org (see isArchived above),
     // so never let a child editor's edits show a false "unsaved changes" pill.
     if (isArchived) return;
-    setSaveState(prev => ({ ...prev, hasUnsavedChanges: true }));
-  };
-
-  const handleSave = (section?: string, data?: Record<string, unknown>) => {
-    if (section && data) {
-      handleSaveSettings(section, data);
-    } else {
-      setSaveState({
-        hasUnsavedChanges: false,
-        lastSavedAt: formatTime(new Date())
-      });
-    }
+    if (dirty === true) reportedCards.current.add(card);
+    else editCounts.current.set(card, editCount(card) + 1);
+    setDirtyCards(prev => (prev.has(card) ? prev : new Set(prev).add(card)));
   };
 
   // Loading state
@@ -665,7 +715,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             organizationName={displayOrg.name}
             orgId={effectiveOrgId}
             legacyLogoUrl={orgDetails?.settings?.branding?.logoUrl}
-            onDirty={handleDirty}
+            onDirty={handleDirty('branding')}
+            onSaving={() => markSaving('branding')}
             onSave={handleBrandingSaved}
             saveBlockedMessage={isArchived ? t('orgSettingsPage.archived.saveBlocked') : undefined}
             locked={locked}
@@ -684,15 +735,17 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           <>
             <OrgPortalSettingsEditor
               orgId={effectiveOrgId}
-              onDirty={handleDirty}
-              onSave={() => handleSave()}
+              onDirty={handleDirty('portal')}
+              onSaving={() => markSaving('portal')}
+              onSave={() => markSaved('portal')}
             />
             {/* Sign-in & registration (portal registration W3): the org override of the
                 portal access policy, above the portal users list (spec §4). */}
             <OrgSignInRegistrationCard
               orgId={effectiveOrgId}
-              onDirty={handleDirty}
-              onSave={() => handleSave()}
+              onDirty={handleDirty('sign-in')}
+              onSaving={() => markSaving('sign-in')}
+              onSave={() => markSaved('sign-in')}
             />
             <OrgPortalUsersEditor orgId={effectiveOrgId} />
           </>
@@ -701,9 +754,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return (
           <OrgNotificationSettings
             notifications={orgDetails?.settings?.notifications}
-            onDirty={handleDirty}
-            onSave={(data) => handleSave('notifications', data)}
+            onDirty={handleDirty('notifications')}
+            onSave={(changes) => handleSaveSettings('notifications', changes)}
             locked={locked}
+            effective={effectiveNotifications}
           />
         );
       case 'security':
@@ -713,10 +767,16 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               orgId={effectiveOrgId}
               security={orgDetails?.settings?.security}
               mtls={orgDetails?.settings?.mtls}
-              onDirty={handleDirty}
-              onSave={(data) => handleSave('security', data)}
-              onMtlsSaved={() => void fetchOrgDetails({ silent: true })}
+              onDirty={handleDirty('security')}
+              onSave={(changes) => handleSaveSettings('security', changes)}
+              onMtlsDirty={handleDirty('mtls')}
+              onMtlsSaving={() => markSaving('mtls')}
+              onMtlsSaved={() => {
+                markSaved('mtls');
+                void fetchOrgDetails({ silent: true });
+              }}
               locked={locked}
+              effective={effectiveSecurity}
             />
             {/* Execution plane W05 (#5716, spec §8, §11). Lives under Security
                 rather than a tab of its own: it is a consent decision about
@@ -728,48 +788,49 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               <OrgAiProcessingToggle
                 orgId={effectiveOrgId}
                 value={orgDetails?.aiExternalProcessing ?? false}
-                onSaved={() => void fetchOrgDetails()}
+                onSaved={() => void fetchOrgDetails({ silent: true })}
               />
             </div>
             {/* Caller verification (#6354): tighten-only override of the
                 partner baseline; self-saving, hidden unless the flag is on. */}
             <div className="mt-4">
-              <CallerVerificationPolicyForm owner={{ ownerScope: 'organization', orgId: effectiveOrgId }} />
+              <CallerVerificationPolicyForm
+                owner={{ ownerScope: 'organization', orgId: effectiveOrgId }}
+                onDirty={handleDirty('caller-verification')}
+              />
             </div>
           </>
         );
       case 'approval-security':
         return <OrgApprovalSecurityTab />;
       case 'ai':
-        // No onDirty: the tab owns its own draft AND its own save, so wiring
-        // the page's dirty channel would strand it as permanently unsaved
-        // (#3432).
+        // Most of these cards save themselves. Their onDirty also says when a
+        // card is clean again, so none can strand the page as unsaved (#3432).
         return (
           <>
             {/* AI model registry W04 (#7602): org override of the partner's per-feature model defaults (tighten-only). */}
-            <OrgModelDefaultsCard orgId={effectiveOrgId} />
-            <OrgAiBudgetSettings orgId={effectiveOrgId} />
+            <OrgModelDefaultsCard orgId={effectiveOrgId} onDirty={handleDirty('ai-models')} />
+            <OrgAiBudgetSettings orgId={effectiveOrgId} onDirty={handleDirty('ai-budget')} />
             {/* Approval mode: stored with the budget fields (PUT /ai/budget)
                 but not a budget, so it renders as its own card ahead of the
                 approval timeout. */}
-            <OrgAiBudgetSettings orgId={effectiveOrgId} section="approvals" />
+            <OrgAiBudgetSettings orgId={effectiveOrgId} section="approvals" onDirty={handleDirty('ai-approval-mode')} />
             {/* #6475 — a separate card, not folded into OrgAiBudgetSettings:
                 that one saves through PUT /ai/budget with different
-                semantics (touched-fields-only, its own lock model). This
-                goes through the page's wholesale settings PATCH instead, via
-                handleSave('aiApprovals', ...) below. */}
+                semantics (its own lock model). This goes through the page's
+                section save instead. */}
             <OrgAiApprovalTimeoutCard
               initialData={orgDetails?.settings?.aiApprovals}
               effective={aiApprovalTimeout}
-              onSave={(data: AiApprovalSettings) => handleSave('aiApprovals', data)}
+              onSave={(changes) => void handleSaveSettings('aiApprovals', changes)}
+              onDirty={handleDirty('aiApprovals')}
             />
-            {/* Self-saving like OrgAiProcessingToggle: outside the page's
-                dirty/save cycle. Home for the org-level ML override; the
+            {/* A choice saves at once, so there is no unsaved state. Home for the org-level ML override; the
                 partner default lives on Partner settings → AI Features. */}
             <OrgMlFeaturesCard
               orgId={effectiveOrgId}
               settings={(orgDetails?.settings ?? {}) as Record<string, unknown>}
-              onSaved={() => void fetchOrgDetails()}
+              onSave={(changes) => handleSaveSettings('ml', changes)}
             />
             <OrgAiDataPolicyCard orgId={effectiveOrgId} />
           </>
@@ -778,8 +839,12 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return (
           <OrgEventLogSettings
             orgId={effectiveOrgId}
-            onDirty={handleDirty}
-            onSaved={() => void fetchOrgDetails({ silent: true })}
+            onDirty={handleDirty('event-logs')}
+            onSaving={() => markSaving('event-logs')}
+            onSaved={() => {
+              markSaved('event-logs');
+              void fetchOrgDetails({ silent: true });
+            }}
             locked={locked}
           />
         );
@@ -787,8 +852,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return effectiveOrgId ? (
           <OrgAuditRetentionSettings
             orgId={effectiveOrgId}
-            onDirty={handleDirty}
-            onSave={() => handleSave()}
+            onDirty={handleDirty('audit-retention')}
+            onSaving={() => markSaving('audit-retention')}
+            onSave={() => markSaved('audit-retention')}
           />
         ) : null;
       case 'remote-access':
@@ -801,8 +867,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return effectiveOrgId ? (
           <OrgTicketSettingsEditor
             orgId={effectiveOrgId}
-            onDirty={handleDirty}
-            onSave={() => handleSave()}
+            onDirty={handleDirty('ticketing')}
+            onSaving={() => markSaving('ticketing')}
+            onSave={() => markSaved('ticketing')}
           />
         ) : null;
       case 'contacts':
@@ -816,7 +883,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       case 'billing':
         return effectiveOrgId ? (
           <div data-testid="org-tab-billing">
-            <OrgBillingSettings orgId={effectiveOrgId} />
+            <OrgBillingSettings orgId={effectiveOrgId} onDirty={handleDirty('billing')} />
           </div>
         ) : null;
       case 'pax8':
@@ -959,11 +1026,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               organizationName={displayOrg.name}
               organizationId={effectiveOrgId ?? undefined}
               defaults={orgDetails?.settings?.defaults}
-              onDirty={handleDirty}
-              // The editor now emits the shared `InheritableDefaultSettings`
-              // interface, which (unlike a type alias) has no implicit index
-              // signature — spread it into a plain record for the save helper.
-              onSave={(data) => handleSave('defaults', { ...data })}
+              onDirty={handleDirty('defaults')}
+              onSave={(changes) => handleSaveSettings('defaults', changes)}
               pinnableVersions={pinnableVersions}
               partnerPins={partnerPins}
               locked={locked}
@@ -1001,7 +1065,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
         {statusLabel && (
           <div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm">
-            {saveState.hasUnsavedChanges ? (
+            {hasUnsavedChanges ? (
               <AlertTriangle className="h-4 w-4 text-amber-500" />
             ) : (
               <CheckCircle2 className="h-4 w-4 text-emerald-500" />
@@ -1042,7 +1106,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
       )}
 
-      {saveState.hasUnsavedChanges ? (
+      {hasUnsavedChanges ? (
         <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <AlertTriangle className="mt-0.5 h-5 w-5" />
           <div>
@@ -1070,7 +1134,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               ...item,
               label: t(/* i18n-dynamic */ item.label),
               description: t(/* i18n-dynamic */ item.description),
-              dirty: saveState.hasUnsavedChanges && item.key === activeTab,
+              dirty: hasUnsavedChanges && item.key === activeTab,
             })),
           }))}
           activeKey={activeTab}

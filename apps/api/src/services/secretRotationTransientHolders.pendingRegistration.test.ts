@@ -80,6 +80,7 @@ const cleanVerify = {
   unopenable: [],
   plaintext: [],
   skippedMissingTables: [],
+  skippedMissingColumns: [],
   errors: [],
   ok: true,
 };

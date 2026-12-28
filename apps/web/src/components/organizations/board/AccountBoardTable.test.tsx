@@ -5,6 +5,13 @@ import type { BoardRow } from '@/lib/orgReadiness';
 import { AccountBoardTable, type AccountBoardTableProps } from './AccountBoardTable';
 import type { ManualOrderApi } from './useManualOrder';
 
+const denied = vi.hoisted(() => new Set<string>());
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !denied.has(`${r}:${a}`) }),
+}));
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', () => ({ navigateTo }));
+
 const NOW = new Date('2026-09-13T12:00:00.000Z');
 const A_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
 const B_ID = 'bbbbbbbb-2222-4222-8222-222222222222';
@@ -61,6 +68,39 @@ describe('AccountBoardTable', () => {
     expect(headers).toEqual(['Manual order', 'Organization', 'Setup', 'Account data', 'Open tickets', 'Row actions']);
     expect(desktop().getByTestId('org-board-sort-tickets').closest('th')).toHaveAttribute('aria-sort', 'descending');
     expect(desktop().getByTestId('org-board-sort-name').closest('th')).toHaveAttribute('aria-sort', 'none');
+  });
+
+  it('the numbers of devices, sites and open tickets open their tab of the organization, not the row', () => {
+    const { onOpenRecord } = renderTable();
+    for (const surface of [desktop().getByTestId(`org-board-row-${A_ID}`), cards().getByTestId(`org-board-card-${A_ID}`)]) {
+      expect(within(surface).getByRole('link', { name: '3 devices' })).toHaveAttribute('href', `/organizations/${A_ID}#devices`);
+      expect(within(surface).getByRole('link', { name: '2 sites' })).toHaveAttribute('href', `/organizations/${A_ID}#sites`);
+      expect(within(surface).getByRole('link', { name: '4 open' })).toHaveAttribute('href', `/organizations/${A_ID}#tickets`);
+    }
+    fireEvent.click(desktop().getAllByRole('link', { name: '3 devices' })[0]!);
+    expect(navigateTo).toHaveBeenCalledWith(`/organizations/${A_ID}#devices`);
+    expect(onOpenRecord).not.toHaveBeenCalled();
+  });
+
+  it('keeps the numbers of a row out of the tab order until the row is the active one', () => {
+    renderTable();
+    const links = (id: string) => within(desktop().getByTestId(`org-board-row-${id}`)).getAllByRole('link', { name: /devices|sites|open/ });
+    expect(links(A_ID).map((el) => el.getAttribute('tabindex'))).toEqual(['0', '0', '0']);
+    expect(links(B_ID).map((el) => el.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+  });
+
+  it('a number is plain text for a person whose record has no such tab', () => {
+    denied.add('devices:read').add('tickets:read');
+    try {
+      renderTable();
+      const a = within(desktop().getByTestId(`org-board-row-${A_ID}`));
+      expect(a.getByText('3 devices')).toBeInTheDocument();
+      expect(a.getByText('4 open')).toBeInTheDocument();
+      expect(a.queryByRole('link', { name: /devices|open/ })).toBeNull();
+      expect(a.getByRole('link', { name: '2 sites' })).toBeInTheDocument();
+    } finally {
+      denied.clear();
+    }
   });
 
   it('hides a column that is not in `columns` (lens or capability trimmed)', () => {
@@ -229,4 +269,14 @@ describe('AccountBoardTable', () => {
     // upper bound and could exceed the page's available width.
     expect(table.className).not.toMatch(/\bmin-w-\[1040px\]/);
   });
+});
+
+it('a long name leaves room for the open tickets and the menu at 1024 px', () => {
+  renderTable();
+  const name = desktop().getByTestId(`org-board-name-${A_ID}`);
+  // jsdom has no layout: the name's width is limited, and grows again where the window has room.
+  expect(name).toHaveClass('truncate', 'max-w-36', 'xl:max-w-xs');
+  expect(name).toHaveAttribute('title', 'Alpha Ltd');
+  expect(cards().getByTestId(`org-board-card-name-${A_ID}`)).toHaveClass('max-w-xs');
+  expect(cards().getByTestId(`org-board-card-name-${A_ID}`)).not.toHaveClass('max-w-36');
 });

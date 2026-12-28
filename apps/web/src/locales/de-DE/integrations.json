@@ -64,7 +64,8 @@
       "syncNow": "Jetzt synchronisieren",
       "syncFailed": "Die Mandantensynchronisierung konnte nicht angefordert werden.",
       "syncSucceeded": "Mandantensynchronisierung angefordert.",
-      "connectTenant": "Mandanten verbinden"
+      "connectTenant": "Mandanten verbinden",
+      "retestNeedsAttention": "Die erneute Prüfung ist abgeschlossen, aber die Verbindung erfordert weiterhin Aufmerksamkeit."
     },
     "sync": {
       "lastSynced": "Zuletzt synchronisiert {{relative}}",
@@ -284,8 +285,8 @@
   },
   "connectionHealthPanel": {
     "title": "Verbindungsstatus",
-    "allHealthy": "Alle Verbindungen sind in Ordnung",
-    "allHealthyDetail": "Verbundene Integrationen werden automatisch geprüft. Probleme erscheinen hier und neben der Integration in der Liste.",
+    "allHealthy": "Keine Probleme bei den Verbindungen, die Sie sehen können",
+    "allHealthyDetail": "Das umfasst verbundene Integrationen, die Breeze automatisch prüft und auf die Sie Zugriff haben. Probleme erscheinen hier und neben der Integration in der Liste.",
     "loadError": "Der Verbindungsstatus konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
     "since": "seit {{time}}",
@@ -394,7 +395,17 @@
     "hideKey": "Schlüssel verstecken",
     "showKey": "Schlüssel anzeigen",
     "updateConnection": "Verbindung aktualisieren",
-    "saveAndVerify": "Speichern und überprüfen"
+    "saveAndVerify": "Speichern und überprüfen",
+    "chooseOrganization": "Ein Google Workspace gehört zu einer Organisation. Wählen Sie die Organisation, um deren Workspace anzuzeigen oder zu verbinden.",
+    "needsAttention": "Eingriff erforderlich",
+    "checkFailedAt": "Die letzte Prüfung dieser Verbindung ist fehlgeschlagen ({{time}}). Breeze kann den Workspace erst wieder nutzen, wenn das behoben ist.",
+    "checkFailed": "Die letzte Prüfung dieser Verbindung ist fehlgeschlagen. Breeze kann den Workspace erst wieder nutzen, wenn das behoben ist.",
+    "loadFailed": "Die Google Workspace-Verbindung konnte nicht geladen werden",
+    "disconnectConfirm": {
+      "title": "Google Workspace trennen?",
+      "message": "Breeze löscht den gespeicherten Dienstkonto-Schlüssel für {{domain}}, und die Google Workspace-Werkzeuge funktionieren für diese Organisation nicht mehr. Für eine neue Verbindung benötigen Sie die Schlüsseldatei. In Google ändert sich nichts."
+    },
+    "pasteTheKeyAgain": "(erneut einfügen: Der gespeicherte Schlüssel gehört zur vorherigen Domäne oder zum vorherigen Admin)"
   },
   "huntressIntegration": {
     "disconnect": "Trennen",
@@ -621,7 +632,14 @@
     "unmappedWorkloads": "Nicht zugeordnete Arbeitslasten",
     "unmappedWorkloadsSummary": "{{customers}} nicht zugeordnete Kunden, {{devices}} Arbeitslasten",
     "workloadMappingHelp": "Ordnen Sie jeden Kunden des Anbieters einer Breeze-Organisation zu. Arbeitslasten nicht zugeordneter Kunden werden gezählt, aber nicht gespeichert.",
-    "deleteWorkloadsConfirm": "„{{name}}“ löschen? Die synchronisierten Arbeitslasten und der Verlauf werden aus Breeze entfernt. Das Backup-Produkt selbst bleibt unverändert."
+    "deleteWorkloadsConfirm": "„{{name}}“ löschen? Die synchronisierten Arbeitslasten und der Verlauf werden aus Breeze entfernt. Das Backup-Produkt selbst bleibt unverändert.",
+    "errorLoadCustomers": "Die Kunden dieser Verbindung konnten nicht geladen werden",
+    "remapConfirm": {
+      "title": "Organisation von {{customer}} ändern?",
+      "message": "{{customer}} wechselt von {{from}} zu {{to}}. Breeze löscht jetzt die gespeicherten Geräte ({{devices}}) und deren Backup-Verlauf. Die nächste Synchronisierung bringt die Geräte unter der neuen Organisation zurück, den früheren Verlauf jedoch nicht. Die Backups beim Anbieter bleiben unberührt.",
+      "confirm": "Ändern und löschen",
+      "unmapMessage": "{{customer}} gehört dann nicht mehr zu {{from}}. Breeze löscht jetzt die gespeicherten Geräte ({{devices}}) und deren Backup-Verlauf. Die Geräte bleiben weg, bis Sie für {{customer}} wieder eine Organisation auswählen; der frühere Verlauf kommt nicht zurück. Die Backups beim Anbieter bleiben unberührt."
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Die Verträge für diese Organisation konnten nicht geladen werden. Schließen und erneut versuchen.",
@@ -642,7 +660,8 @@
     "billingQuantityRequired": "Geben Sie eine Breeze-Abrechnungsmenge ein.",
     "billingQuantityInvalid": "Geben Sie null oder eine positive Zahl mit höchstens zwei Dezimalstellen ein.",
     "trackQuantityForDrift": "Von Pax8 gemeldete Menge auf Abweichungen prüfen (Breeze-Abrechnung nie überschreiben)",
-    "linkSubscription": "Abonnement verknüpfen"
+    "linkSubscription": "Abonnement verknüpfen",
+    "lineCreatedNotLinked": "Die Vertragsposition wurde angelegt, das Abonnement ist aber noch nicht verknüpft. Ein erneuter Versuch verknüpft nur und legt keine zweite Position an."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Verbindung überprüft und gespeichert.",
@@ -719,7 +738,9 @@
     "tenantIdGuidHint": "Verwenden Sie die Verzeichnis-ID (Mandanten-ID, eine GUID) aus der Übersicht der Entra-App-Registrierung, nicht die Domain contoso.onmicrosoft.com.",
     "savingRequiresMfa": " Zum Speichern ist eine MFA-Bestätigung erforderlich.",
     "clientSecretPlaceholder": "Client-Geheimnis der App",
-    "clientSecretStoredPlaceholder": "•••••••••• (gespeichert, verschlüsselt)"
+    "clientSecretStoredPlaceholder": "•••••••••• (gespeichert, verschlüsselt)",
+    "loadFailed": "Die Microsoft 365-Verbindung konnte nicht geladen werden",
+    "enterTheSecretAgain": "(erneut eingeben: Das gespeicherte Geheimnis gehört zum vorherigen Mandanten oder zur vorherigen App)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Tickets, Unternehmen und Konfigurationen",
@@ -874,7 +895,9 @@
     "observingQuantity": "Menge wird beobachtet",
     "observationPaused": "Beobachtung pausiert",
     "pauseObservations": "Beobachtungen pausieren",
-    "resumeObservations": "Beobachtungen fortsetzen"
+    "resumeObservations": "Beobachtungen fortsetzen",
+    "searchSubscriptions": "Nach Produkt, Hersteller oder Firma suchen",
+    "subscriptionsLoadFailed": "Die Abonnements konnten nicht geladen werden"
   },
   "accountingProviders": {
     "connected": "Verbunden",
@@ -974,7 +997,11 @@
     "reconciliationError": "Die Abstimmung von Zahlungsstornierungen läuft nicht: {{reason}} Ersetzen Sie den Stripe-Schlüssel durch einen Schlüssel, der Ereignisse lesen kann.",
     "revocationCredentialUnavailable": "{{count}} Online-Zahlungslink(s) konnten nicht storniert werden, weil der Stripe-Schlüssel, der sie erstellt hat, nicht mehr verfügbar ist. Diese Links sind bei Stripe möglicherweise noch zahlbar — stornieren Sie sie in Ihrem Stripe-Dashboard und stellen Sie die Rechnungen neu aus.",
     "revocationChargedRepair": "{{count}} Online-Zahlungslink(s) wurden bezahlt, nachdem Breeze Stripe zur Stornierung aufgefordert hatte. Das Geld ist real — gleichen Sie diese Zahlungen ab (und erstatten Sie sie, falls die Rechnung bereits anderweitig beglichen wurde).",
-    "revocationBlocked": "{{count}} Online-Zahlungslink(s) konnten nicht storniert werden — Stripe hat die Anfrage mit dem hinterlegten Schlüssel abgelehnt. Speichern Sie einen funktionierenden Stripe-Schlüssel, um es erneut zu versuchen, oder stornieren Sie die Links in Ihrem Stripe-Dashboard."
+    "revocationBlocked": "{{count}} Online-Zahlungslink(s) konnten nicht storniert werden — Stripe hat die Anfrage mit dem hinterlegten Schlüssel abgelehnt. Speichern Sie einen funktionierenden Stripe-Schlüssel, um es erneut zu versuchen, oder stornieren Sie die Links in Ihrem Stripe-Dashboard.",
+    "disconnectConfirm": {
+      "title": "Stripe trennen?",
+      "message": "Kunden können Rechnungen nicht mehr online bezahlen, offene Zahlungslinks werden ungültig, und der gespeicherte Schlüssel wird entfernt. Bereits erhaltene Zahlungen bleiben bestehen. Für eine neue Verbindung geben Sie einen Schlüssel aus Stripe ein."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Standort-Zuordnungen konnten nicht gespeichert werden.",
@@ -1112,6 +1139,9 @@
     "failedToTestKey": "Der API-Schlüssel konnte nicht getestet werden.",
     "failedToUpdateKey": "Der API-Schlüssel konnte nicht aktualisiert werden.",
     "hostsIncompleteBanner": "Mindestens ein API-Schlüssel konnte nicht gelesen werden, daher fehlen in dieser Liste möglicherweise Standorte. Beim Speichern wird nie eine Zuordnung für einen nicht angezeigten Standort entfernt.",
+    "hostsKeysRejected": "UniFi hat diese API-Schlüssel abgelehnt: {{keys}}. Ersetzen Sie den Schlüssel in der Karte „API-Schlüssel“ auf dieser Seite und aktualisieren Sie dann.",
+    "hostsKeysRejectedAction": "Zu den API-Schlüsseln",
+    "hostsLoadFailed": "Die UniFi-Hosts konnten nicht geladen werden. Versuchen Sie es mit „Aktualisieren“ erneut.",
     "keyAdd": "Schlüssel hinzufügen",
     "keyAdded": "API-Schlüssel hinzugefügt",
     "keyApiKeyPlaceholder": "UniFi-Site-Manager-API-Schlüssel",
@@ -1158,7 +1188,12 @@
     "runKeyResults": "Ergebnisse pro Schlüssel anzeigen",
     "runKeySeen": "Hosts {{hosts}}, Standorte {{sites}}",
     "saveNeedsReload": "Diese Zuordnungen wurden in einem anderen Tab oder einer anderen Sitzung geändert. Laden Sie die Seite neu und speichern Sie erneut.",
-    "viaKey": "über {{label}}"
+    "viaKey": "über {{label}}",
+    "mappingsLoadFailed": "Die gespeicherten Standortzuordnungen konnten nicht geladen werden",
+    "disconnectConfirm": {
+      "title": "UniFi trennen?",
+      "message": "Die Synchronisierung endet, und Folgendes wird für alle Organisationen gelöscht: die gespeicherten API-Schlüssel, alle Standortzuordnungen, die Collectors mit ihren Controller-Schlüsseln, die synchronisierten UniFi-Geräte mit ihrer Telemetrie und der Synchronisierungsverlauf. Das kann nicht rückgängig gemacht werden."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "Webhook konnte nicht gespeichert werden",
@@ -1306,7 +1341,9 @@
     "disconnectConfirm": {
       "title": "Verbindung zu {{provider}} trennen?",
       "message": "Breeze synchronisiert nicht mehr mit {{provider}} und entfernt die Verbindung in {{provider}}. Sie können jederzeit erneut verbinden.",
-      "confirm": "Trennen"
+      "confirm": "Trennen",
+      "messageLocal": "Breeze beendet die Synchronisierung mit {{provider}}. Sie können die Verbindung jederzeit wiederherstellen.",
+      "deletes": "In Breeze gelöscht werden: die gespeicherte Anmeldung, die Synchronisierungseinstellungen und alle Zuordnungen von Kunden, Artikeln, Rechnungen und Zahlungen. Datensätze in {{provider}} bleiben erhalten."
     },
     "reconnectKeepsOrganisation": "Beim erneuten Verbinden bleibt Ihre aktuelle {{provider}}-Organisation erhalten. Jede andere Organisation, die Sie auf dem {{provider}}-Bildschirm ankreuzen, wird freigegeben.",
     "pendingTenant": "Organisation auswählen",
@@ -1423,12 +1460,11 @@
     "errorSync": "Die Synchronisierung konnte nicht eingereiht werden.",
     "errorDelete": "Die Verbindung konnte nicht gelöscht werden.",
     "errorMap": "Die Mandantenzuordnung konnte nicht aktualisiert werden.",
+    "errorMappedElsewhere": "Dieser Mandant ist bereits über die Verbindung \"{{connection}}\" zugeordnet. Heben Sie die Zuordnung zuerst dort auf.",
     "errorLink": "Der Endpoint konnte nicht verknüpft werden.",
     "errorLoadTenants": "Die Anbieter-Mandanten konnten nicht geladen werden. Versuchen Sie es erneut.",
     "errorLoadEndpoints": "Die Endpoints konnten nicht geladen werden. Versuchen Sie es erneut.",
-    "errorLoadDevices": "Geräte konnten nicht geladen werden",
     "tenantRemapConfirm": "Wenn Sie die Zuordnung von {{tenant}} von {{from}} zu {{to}} ändern, werden die synchronisierten Endpoints dieses Mandanten aus {{from}} entfernt und seine Erkennungen getrennt. Sie werden unter der neuen Zuordnung erneut synchronisiert. Fortfahren?",
-    "devicesTruncated": "Die ersten 200 Geräte werden angezeigt.",
     "createdToast": "Verbindung hinzugefügt",
     "savedToast": "Verbindung gespeichert",
     "deletedToast": "Verbindung gelöscht",
@@ -1513,7 +1549,6 @@
     "stateAsOf": "Stand: {{time}}",
     "health": "Zustand",
     "device": "Gerät",
-    "selectDevice": "Gerät auswählen",
     "link": "Verknüpfen",
     "healthValue": {
       "healthy": "Fehlerfrei",
@@ -1548,7 +1583,9 @@
     "pushTestError": "Das Testereignis konnte nicht gesendet werden.",
     "pushTestNote": "Das Testereignis kann einige Minuten brauchen, bis es eintrifft.",
     "pushLast": "Letztes Push-Ereignis: {{relative}}",
-    "pushNone": "Noch keine Push-Ereignisse empfangen"
+    "pushNone": "Noch keine Push-Ereignisse empfangen",
+    "linkDevice": "Mit einem Gerät verknüpfen",
+    "linkEndpointTitle": "{{name}} mit einem Gerät verknüpfen"
   },
   "externalMatch": {
     "suggested": "Vorschlag: {{target}}",

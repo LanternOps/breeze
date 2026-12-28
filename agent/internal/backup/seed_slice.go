@@ -21,7 +21,11 @@ type SeedConfig struct {
 	Block    *SeedBlock
 }
 
+// SeedAutoSliceEnabled gates dispatch and the helper capability together.
+const SeedAutoSliceEnabled = false
+
 type SeedBlock struct {
+	AutoSlice          bool       `json:"autoSlice,omitempty"`
 	ProtocolVersion    int        `json:"protocolVersion"`
 	SeriesID           *string    `json:"seriesId"`
 	BaseEpoch          int        `json:"baseEpoch"`
@@ -37,6 +41,15 @@ type SeedBlock struct {
 	ReserveSeconds     int        `json:"reserveSeconds"`
 	LowWaterFraction   float64    `json:"lowWaterFraction"`
 }
+
+// Why a run with a seed block ended as an ordinary backup. An unsupported
+// destination cannot take slices at all, and holds the series. An ordinary run
+// is an auto-slice job that could not be sliced this time (disk space, work
+// folder, base): the server accepts it like any other backup.
+const (
+	SeedDeclineUnsupportedDestination = "unsupported_destination"
+	SeedDeclineOrdinaryRun            = "ordinary_run"
+)
 
 type SeedDecline struct {
 	SeedDeclinedReason string  `json:"seedDeclinedReason"`
@@ -152,6 +165,8 @@ type seedBudgetController interface {
 	DisableSeedBudget()
 }
 
+type autoSliceBudget interface{ EnableAutoSliceBudget(float64) error }
+
 // Start accounting before streaming preflight downloads the base or
 // journal binding attempts to resume a reservation.
 func (m *BackupManager) beginSeedRun(cfg *SeedConfig, stream *streamRun) (*seedState, error) {
@@ -175,7 +190,11 @@ func (m *BackupManager) beginSeedRun(cfg *SeedConfig, stream *streamRun) (*seedS
 		return nil, nil
 	}
 	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
-		if err := budget.EnableSeedBudget(cfg.Block.LowWaterFraction); err != nil {
+		enable := budget.EnableSeedBudget
+		if b, ok := budget.(autoSliceBudget); cfg.Block.AutoSlice && ok {
+			enable = b.EnableAutoSliceBudget
+		}
+		if err := enable(cfg.Block.LowWaterFraction); err != nil {
 			return nil, err
 		}
 	}
@@ -199,9 +218,19 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *
 	block := m.config.Seed.Block
 	// Share the probe across configs using the same storage identity,
 	// while keeping their inventory ownership independent.
-	reason, err := prepareSeedDigests(ctx, m.config.Provider, state.probe, time.Now())
-	if err != nil {
-		return nil, err
+	var reason string
+	if block.AutoSlice {
+		// A probe writes objects and enabling digest receipts changes the
+		// journal. Leave both to the first continuation if a series opens.
+		if dest, ok := unwrapProvider(m.config.Provider).(digestDestination); !ok || !dest.DigestCapable() {
+			reason = "unsupported_destination"
+		}
+	} else {
+		var err error
+		reason, err = prepareSeedDigests(ctx, m.config.Provider, state.probe, time.Now())
+		if err != nil {
+			return nil, err
+		}
 	}
 	if reason != "" {
 		if err := m.declineSeed(state); err != nil {
@@ -213,10 +242,15 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *
 	return block, updateSeedInventory(state.config, block, nil, nil)
 }
 
-func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn, stream *streamRun) error {
+func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn, stream *streamRun, live sourceLivenessFn) error {
 	coverage, err := m.seedBaseCoverage(ctx, b, stream)
 	if err != nil {
 		return err
+	}
+	if progress != nil && stream != nil && stream.base != nil {
+		if err := reportSeedBase(ctx, stream.base, stream.seed, progress); err != nil {
+			return err
+		}
 	}
 	// Coverage marks done records before visiting the pending ones.
 	// Slice selection and upload do not consume pending records yet.
@@ -240,7 +274,7 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 			}
 		}
 	}
-	return m.collectInventory(&inventoryRequest{checkpoint: checkpoint,
+	return m.collectInventory(&inventoryRequest{checkpoint: checkpoint, sourceLiveness: live,
 		coverage: coverage, ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
 		progress: func(p seedinventory.Progress) {
 			if checkpoint != nil {

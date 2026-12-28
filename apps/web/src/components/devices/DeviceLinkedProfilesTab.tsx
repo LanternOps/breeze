@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link2, Link2Off, Plus } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import LinkGroupAddMemberDialog from "./LinkGroupAddMemberDialog";
@@ -33,6 +33,7 @@ export default function DeviceLinkedProfilesTab({
 }: {
   deviceId: string;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const preview = useDeviceListPreview();
   const [data, setData] = useState<LinkGroupResponse | null>(null);
@@ -46,6 +47,7 @@ export default function DeviceLinkedProfilesTab({
   // Dissolving the group is destructive and irreversible from this panel, so it
   // gets the same confirm step as every other destructive device flow (#2429).
   const [confirmDissolve, setConfirmDissolve] = useState(false);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
   // #13493: picker for adding a guest VM / boot profile to this group.
   const [addOpen, setAddOpen] = useState(false);
 
@@ -82,6 +84,7 @@ export default function DeviceLinkedProfilesTab({
 
   const group = data?.group ?? null;
   const isVmHost = group?.kind === 'vm_host';
+  const isHost = isVmHost && data?.members.find((m) => m.deviceId === deviceId)?.role === 'host';
   // vm_host (#2308): host first, then guests, preserving API order within each.
   const members = useMemo(() => orderedMembers(data?.members ?? [], group?.kind), [data, group?.kind]);
   // The shared list's rows: the same members, in the same order.
@@ -132,14 +135,15 @@ export default function DeviceLinkedProfilesTab({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ removeDeviceIds: [deviceId] }),
           }),
-        errorFallback: "Could not unlink this device",
-        successMessage: "Device unlinked",
+        errorFallback: t("recordWords.linked.unlinkFailed"),
+        successMessage: t("recordWords.linked.unlinked"),
       });
       await load();
     } catch (err) {
-      handleActionError(err, "Could not unlink this device");
+      handleActionError(err, t("recordWords.linked.unlinkFailed"));
     } finally {
       setBusy(false);
+      setConfirmUnlink(false);
     }
   };
 
@@ -152,12 +156,12 @@ export default function DeviceLinkedProfilesTab({
           fetchWithAuth(`/devices/link-groups/${group.id}`, {
             method: "DELETE",
           }),
-        errorFallback: "Could not remove the link",
-        successMessage: "Link removed",
+        errorFallback: t("recordWords.linked.removeFailed"),
+        successMessage: t("recordWords.linked.removed"),
       });
       await load();
     } catch (err) {
-      handleActionError(err, "Could not remove the link");
+      handleActionError(err, t("recordWords.linked.removeFailed"));
     } finally {
       setBusy(false);
       // Close on FAILURE as well as success. runAction surfaces the failure as a
@@ -229,9 +233,7 @@ export default function DeviceLinkedProfilesTab({
           {t("deviceLinkedProfilesTab.toGroupThemWhenOnlyOne")}{" "}
         </p>
         <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          For a virtualization host and its guest VMs, choose
-          <span className="font-medium"> Link as VM host + guests</span> instead — the guests nest under
-          the host server&apos;s row in the device list while remaining fully managed endpoints.
+          {t("recordWords.linked.vmHostHint", { action: t("deviceListV2.actions.linkVmHost") })}
         </p>
       </div>
     );
@@ -250,7 +252,7 @@ export default function DeviceLinkedProfilesTab({
           </h3>
           <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
             {isVmHost
-              ? `${members.filter((m) => m.role === "guest").length} guests`
+              ? t("deviceLinkedProfilesTab.guests", { count: members.filter((m) => m.role === "guest").length })
               : `${members.length} ${t("deviceLinkedProfilesTab.profiles")}`}
           </span>
         </div>
@@ -275,13 +277,8 @@ export default function DeviceLinkedProfilesTab({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void unlinkThisDevice()}
+            onClick={() => setConfirmUnlink(true)}
             data-testid="linked-profiles-unlink-self"
-            title={
-              isVmHost && members.find((m) => m.deviceId === deviceId)?.role === 'host'
-                ? 'This device is the host — unlinking it removes the whole group (guests are unlinked too).'
-                : undefined
-            }
             className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
           >
             <Link2Off className="h-3.5 w-3.5" />
@@ -308,6 +305,29 @@ export default function DeviceLinkedProfilesTab({
           busy={busy}
           onConfirm={(ids) => void addMembers(ids)}
           onClose={() => setAddOpen(false)}
+        />
+      )}
+
+      {confirmUnlink && (
+        <ConfirmDialog
+          open
+          onClose={() => {
+            if (!busy) setConfirmUnlink(false);
+          }}
+          onConfirm={() => void unlinkThisDevice()}
+          title={t("deviceLinkedProfilesTab.confirmUnlink.title")}
+          // The server keeps no group without its host, or with one device left.
+          message={
+            isHost
+              ? t("deviceLinkedProfilesTab.confirmUnlink.host", { count: members.length - 1 })
+              : members.length <= 2
+                ? t("deviceLinkedProfilesTab.confirmUnlink.last")
+                : t("deviceLinkedProfilesTab.confirmUnlink.message", { count: members.length - 1 })
+          }
+          confirmLabel={t("deviceLinkedProfilesTab.confirmUnlink.confirm")}
+          variant={isHost || members.length <= 2 ? "destructive" : "warning"}
+          confirmTestId="linked-profiles-unlink-confirm"
+          isLoading={busy}
         />
       )}
 

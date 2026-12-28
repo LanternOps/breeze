@@ -56,7 +56,7 @@ func TestNewWithVersion_AppliesECHSwitchesToSharedDialer(t *testing.T) {
 				t.Fatalf("precondition: shared dialer enabled = %v, want %v", !start, start)
 			}
 
-			_ = NewWithVersion(&config.Config{
+			_ = newFullHeartbeat(t, &config.Config{
 				AgentID:          "agent-1",
 				ServerURL:        "http://127.0.0.1:1",
 				AuthToken:        "t",

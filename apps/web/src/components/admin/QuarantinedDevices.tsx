@@ -101,7 +101,7 @@ export default function QuarantinedDevices() {
  * Approve and Deny on each row. Rows are not selectable (#13852): Approve and
  * Deny are per row only, and no Devices-list bulk action is valid for a
  * quarantined device (its commands are not delivered until it is approved,
- * Enable maintenance refuses it, Disable maintenance, Restore and Permanent
+ * Start maintenance refuses it, End maintenance, Restore and Permanent
  * delete have nothing to act on, and Remove would be Deny by another name).
  * "Export all matching" stays.
  */

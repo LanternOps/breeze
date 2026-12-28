@@ -50,7 +50,7 @@ describe('DeviceEffectiveConfigTab — Vendor updates card (#11281)', () => {
     const card = name.closest('div.rounded-lg') as HTMLElement;
     expect(card).not.toBeNull();
     expect(card.textContent).not.toMatch(/version/i);
-    expect(card.textContent).toMatch(/second tue, 02:00, 4 h window/i);
+    expect(card.textContent).toMatch(/second tuesday, 02:00, 4 h window/i);
     expect(card.textContent).toMatch(/Dell/);
     expect(card.textContent).not.toMatch(/Lenovo/);
   });

@@ -114,6 +114,37 @@ describe('drPlanWrites — group dependencies are checked under the plan lock', 
   });
 });
 
+describe('drPlanWrites — the devices of a group', () => {
+  const DEVICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const submitted = [DEVICE.toUpperCase(), OTHER, DEVICE];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queueReads(LOCKED, NO_EXECUTION);
+  });
+
+  it('are added once each, in lower case', async () => {
+    const insert = chain([{ id: GROUP_ID }]);
+    vi.mocked(db.insert).mockReturnValue(insert);
+    vi.mocked(db.update).mockImplementation((() => chain([{ id: PLAN_ID }])) as any);
+    await addDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, values: { name: 'g', devices: submitted } });
+    expect(insert.values).toHaveBeenCalledWith(expect.objectContaining({ devices: [DEVICE, OTHER] }));
+  });
+
+  it('are replaced once each, in lower case, and stay as they are when the change names none', async () => {
+    const update = chain([{ id: GROUP_ID }]);
+    vi.mocked(db.update).mockReturnValue(update);
+    await updateDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID, changes: { devices: submitted } });
+    expect(update.set).toHaveBeenNthCalledWith(1, { devices: [DEVICE, OTHER] });
+
+    update.set.mockClear();
+    queueReads(LOCKED, NO_EXECUTION);
+    await updateDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID, changes: { name: 'g2' } });
+    expect(update.set).toHaveBeenNthCalledWith(1, { name: 'g2' });
+  });
+});
+
 // Two DR step types belong to features the feature maturity registry hides by default
 // (vm_restore_from_backup → backup_vm_restore_new, vm_instant_boot → backup_instant_boot).
 // A write that would leave a group on one of them while it is not previewed is refused with

@@ -147,6 +147,12 @@ vi.mock('./accounting/accountingConnectionService', async (importOriginal) => ({
   resolveActiveConnectionFor: vi.fn().mockResolvedValue({ id: 'c1', provider: 'quickbooks' }),
 }));
 
+// #15344: what an issue or void owes the accounting system. The writes run on
+// real Postgres in accountingInvoiceOutbox.integration.test.ts.
+vi.mock('./accounting/accountingInvoiceOutbox', () => ({
+  oweInvoicePush: vi.fn(async () => {}), oweInvoiceVoid: vi.fn(async () => {}),
+}));
+
 // The Phase D2 payment push/delete REQUEST helpers recordPayment/voidPayment
 // call inside their own transaction. Mocked so these tests assert the
 // DELEGATION (transaction handle, arguments, ordering against the enqueue),
@@ -176,6 +182,7 @@ import {
 import { requestPaymentPush, requestPaymentDelete, fanOutOwedPayments } from './accounting/accountingPaymentPush';
 import { requestInvoiceSessionRevocation } from './stripeSessionRevocation';
 import { resolveActiveConnectionFor } from './accounting/accountingConnectionService';
+import { oweInvoicePush, oweInvoiceVoid } from './accounting/accountingInvoiceOutbox';
 const resolveActiveConnectionForMock = vi.mocked(resolveActiveConnectionFor);
 
 const requestPaymentPushMock = vi.mocked(requestPaymentPush);
@@ -1145,6 +1152,44 @@ describe('issueInvoice document_locale stamp', () => {
     });
   });
 
+  // The issue day is the partner's own calendar day at the moment of issue; due
+  // date, number and counter year all follow from that one day.
+  describe("issue day in the partner's time zone", () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** The year bound into the partner_invoice_sequences upsert. */
+    function counterYear(): unknown {
+      const query = new PgDialect().sqlToQuery((db as unknown as { execute: Mock }).execute.mock.calls[0]![0] as SQL);
+      expect(query.sql).toContain('partner_invoice_sequences');
+      return query.params[1];
+    }
+
+    it.each([
+      // zone, moment, terms, issue day, due day, year
+      ['America/Los_Angeles', '2026-12-16T03:00:00Z', 30, '2026-12-15', '2027-01-14', 2026],
+      ['Australia/Sydney', '2026-12-14T21:00:00Z', 30, '2026-12-15', '2027-01-14', 2026],
+      ['America/New_York', '2027-01-01T03:00:00Z', 30, '2026-12-31', '2027-01-30', 2026],
+      ['Pacific/Auckland', '2026-12-31T20:00:00Z', 30, '2027-01-01', '2027-01-31', 2027],
+      ['America/New_York', '2027-01-01T05:00:00Z', 0, '2027-01-01', '2027-01-01', 2027],
+      ['Pacific/Auckland', '2026-12-31T10:00:00Z', 0, '2026-12-31', '2026-12-31', 2026],
+      // Terms that cross a change of summer time, in both directions.
+      ['America/Los_Angeles', '2026-03-02T06:00:00Z', 30, '2026-03-01', '2026-03-31', 2026],
+      ['America/Los_Angeles', '2026-10-11T06:30:00Z', 30, '2026-10-10', '2026-11-09', 2026],
+      ['America/Los_Angeles', '2026-03-08T07:30:00Z', 0, '2026-03-07', '2026-03-07', 2026],
+      ['Europe/Berlin', '2026-10-24T22:30:00Z', 30, '2026-10-25', '2026-11-24', 2026],
+      ['Mars/Olympus', '2027-01-01T03:00:00Z', 30, '2027-01-01', '2027-01-31', 2027],
+      [null, '2027-01-01T03:00:00Z', 30, '2027-01-01', '2027-01-31', 2027],
+    ])('%s at %s, terms %i', async (timezone, at, terms, issueDay, dueDay, year) => {
+      vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at));
+      queueIssuePath(draft(), { id: 'p1', timezone, invoiceNumberPrefix: 'INV', invoiceTermsDays: terms, settings: {} });
+      await svc.issueInvoice('inv1', actor);
+      expect(issueSet()).toMatchObject({
+        issueDate: issueDay, dueDate: dueDay, invoiceNumber: `INV-${year}-0001`, updatedAt: new Date(at),
+      });
+      expect(counterYear()).toBe(year);
+    });
+  });
+
   it('stamps documentLocale from the partner language when the draft has none', async () => {
     queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: { language: 'fr-CA' } });
     await svc.issueInvoice('inv1', actor);
@@ -1171,6 +1216,20 @@ describe('issueInvoice document_locale stamp', () => {
     queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: {} });
     await svc.issueInvoice('inv1', actor);
     expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith('inv1', 'p1', 'c1');
+  });
+
+  it('owes the accounting push before the job is queued, and a write that fails fails the issue (#15344)', async () => {
+    queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: {} });
+    vi.mocked(oweInvoicePush).mockClear();
+    await svc.issueInvoice('inv1', actor);
+    expect(oweInvoicePush).toHaveBeenCalledWith(expect.anything(), 'inv1', 'p1');
+    expect(vi.mocked(oweInvoicePush).mock.invocationCallOrder[0]!).toBeLessThan(enqueueAccountingInvoicePushMock.mock.invocationCallOrder.at(-1)!);
+
+    enqueueAccountingInvoicePushMock.mockClear();
+    vi.mocked(oweInvoicePush).mockRejectedValueOnce(new Error('mapping insert failed'));
+    queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: {} });
+    await expect(svc.issueInvoice('inv1', actor)).rejects.toThrow('mapping insert failed');
+    expect(enqueueAccountingInvoicePushMock).not.toHaveBeenCalled();
   });
 
   it('does not enqueue an auto-push when the partner has no invoice-push-capable connection (Xero W01 producer gate)', async () => {
@@ -2089,6 +2148,17 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
     expect(deleteMock).toHaveBeenCalledTimes(1);
   });
 
+  it('(h2) a rate-less entry answers its day and technician when they are known, and nothing else', () => {
+    expect(svc.summarizeMissingRate([
+      { ...gap('te-known'), day: '2026-06-03', technicianId: 'u-tech' },
+      gap('te-unknown')
+    ])).toEqual([
+      { timeEntryId: 'te-known', ticketId: 'tk1', description: 'Work', hours: '1.50', day: '2026-06-03', technicianId: 'u-tech' },
+      { timeEntryId: 'te-unknown', ticketId: 'tk1', description: 'Work', hours: '1.50' }
+    ]);
+    expect(svc.summarizeMissingRate([gap('te-unknown')])[0]).not.toHaveProperty('day');
+  });
+
   it('(i) org: rate-less time alongside an included row → response.missingRate lists it and it is never materialized', async () => {
     queueResult([{ timezone: 'UTC' }]);        // partner timezone (#8603)
     queueResult([{ currencyCode: 'USD' }]);
@@ -2260,8 +2330,27 @@ describe('getInvoice — accountingSync (QuickBooks Phase C, Task 5)', () => {
       lastError: null,
       remoteDocNumber: '1042',
       remoteDeleted: false,
+      question: null,
     });
   });
+
+  // #15344: a question can name the invoice of another customer. Only people who
+  // see the whole partner get its money; the others see that there is one.
+  it.each([[true, '9.00', '2026-11-02'], [false, null, null], [undefined, null, null]] as const)(
+    'a question shows the invoice of another customer in full only with access to the whole partner (%s)', async (partnerWide, total, date) => {
+      queueResult([{ id: 'i1', status: 'sent', orgId: 'org1', partnerId: 'p1', currencyCode: 'USD' }]);
+      queueResult([]);
+      queueResult([]);
+      queueResult([]);
+      const ours = { remoteId: '310', number: '1043', total: '107.01', currency: 'USD', date: '2026-12-27', role: 'candidate', canLink: true };
+      const theirs = { remoteId: '7', number: 'INV-1', total: '9.00', currency: 'USD', date: '2026-11-02', role: 'other_customer', canLink: false };
+      queueResult([{
+        provider: 'quickbooks', syncStatus: 'error', lastSyncedAt: null, lastError: 'text', remoteDocNumber: null, remoteEntityId: null,
+        pushQuestion: { id: 'q', askedAt: '2026-12-27T10:00:00Z', kind: 'taken', number: 'INV-1', canCreate: true, found: [theirs, ours] },
+      }]);
+      const out = await svc.getInvoice('i1', { ...partnerActor, ...(partnerWide === undefined ? {} : { partnerWide }) });
+      expect(out.accountingSync?.question?.found).toEqual([{ ...theirs, total, date }, ours]);
+    });
 
   // #4544: markInvoiceDeletedRemotely (accountingPaymentPull.ts) writes this
   // exact lastError; getInvoiceAccountingSync must surface it as a typed
@@ -2584,6 +2673,25 @@ describe('runOverdueSweep tenant scope', () => {
     expect(params).not.toContain('archived');
     expect(params).not.toContain('purging');
     expect(params).not.toContain('merging');
+  });
+
+  it('holds back invoices due yesterday (UTC) for partners whose own day has not turned yet', async () => {
+    queueResult([
+      { id: 'p-la', timezone: 'America/Los_Angeles', settings: {} },
+      { id: 'p-utc', timezone: 'UTC', settings: {} },
+      { id: 'p-syd', timezone: 'Australia/Sydney', settings: {} },
+      { id: 'p-bad', timezone: 'Mars/Olympus', settings: {} },
+    ]);
+    queueResult([]);
+
+    await svc.runOverdueSweep(new Date('2026-08-26T06:08:00Z'));
+
+    const { sql, params } = dialect.sqlToQuery((db as unknown as { where: Mock }).where.mock.calls[0]![0] as SQL);
+    expect(sql).toMatch(/"due_date" < \$\d+ or "invoices"."partner_id" not in \(\$\d+\)/);
+    expect(params).toEqual(expect.arrayContaining(['2026-08-26', '2026-08-25', 'p-la']));
+    expect(params).not.toContain('p-utc');
+    expect(params).not.toContain('p-syd');
+    expect(params).not.toContain('p-bad');
   });
 
   it('still carries the pre-existing due/balance predicates alongside it', async () => {
@@ -3129,6 +3237,24 @@ describe('recomputeInvoiceStatus paid_at lifecycle (#4542)', () => {
     expect(lastPatch()).toMatchObject({ status: 'paid', amountPaid: '100.00', balance: '0.00', paidAt: expect.any(Date) });
   });
 
+  it.each([
+    ['America/Los_Angeles', '2026-12-15', '2026-12-16T03:00:00Z', 'partially_paid'], // still the due day there
+    ['America/Los_Angeles', '2026-12-15', '2026-12-16T09:00:00Z', 'overdue'],
+    ['America/Los_Angeles', '2026-12-14', '2026-12-16T03:00:00Z', 'overdue'],
+    ['UTC', '2026-12-15', '2026-12-16T03:00:00Z', 'overdue'],
+    ['Mars/Olympus', '2026-12-15', '2026-12-16T03:00:00Z', 'overdue'],
+  ])('a part payment is judged past due on the partner day: %s, due %s, at %s', async (timezone, dueDate, at, status) => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at));
+    try {
+      queueResult([issued({ dueDate })]);
+      queueResult([{ amount: '40.00' }]);
+      if (dueDate === '2026-12-15') queueResult([{ timezone, settings: {} }]); // the only day the zone can change the answer
+      queueResult([]);
+      await svc.recomputeInvoiceStatus('i1');
+    } finally { vi.useRealTimers(); }
+    expect(lastPatch()).toMatchObject({ status });
+  });
+
   it('CLEARS paid_at when a reversal drops the invoice out of paid', async () => {
     // The bug: paid_at survived the reversal, so a partially_paid invoice still
     // reported a payment date and every "paid in period" report double-counted it.
@@ -3257,6 +3383,14 @@ describe('voidInvoice refuses an invoice with applied payments (#5180)', () => {
     await svc.voidInvoice('i1', 'duplicate', {}, actor);
     expect(resolveActiveConnectionForMock).toHaveBeenCalledWith('p1', 'invoicePush');
     expect(enqueueAccountingInvoiceVoidMock).toHaveBeenCalledWith('i1', 'p1', 'c1');
+  });
+
+  it('owes the accounting void before the job is queued (#15344)', async () => {
+    queueUnpaidVoid();
+    vi.mocked(oweInvoiceVoid).mockClear();
+    await svc.voidInvoice('i1', 'duplicate', {}, actor);
+    expect(oweInvoiceVoid).toHaveBeenCalledWith(expect.anything(), 'i1', 'p1');
+    expect(vi.mocked(oweInvoiceVoid).mock.invocationCallOrder[0]!).toBeLessThan(enqueueAccountingInvoiceVoidMock.mock.invocationCallOrder.at(-1)!);
   });
 
   it('does not enqueue an accounting void when the partner has no invoice-push-capable connection', async () => {

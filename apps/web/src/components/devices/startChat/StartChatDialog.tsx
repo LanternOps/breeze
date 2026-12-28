@@ -16,7 +16,10 @@ import { useTicketSessionStore } from '@/stores/ticketSessionStore';
 
 export type StartChatDevice = {
   id: string;
+  /** What the dialog calls the device: its display name, else its hostname. */
   name: string;
+  /** The ticket reply dock names the device by hostname wherever the chat came from (#14316). */
+  hostname: string;
   status: string;
   orgId: string;
   orgName: string;
@@ -153,7 +156,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
     try {
       useTicketSessionStore.getState().carry({
         ticketId, orgId: device.orgId, number, subject: subject.trim() || firstLine(message),
-        deviceId: device.id, deviceHostname: device.name, osAccount: chosen.displayName,
+        deviceId: device.id, deviceHostname: device.hostname, osAccount: chosen.displayName,
       }, { open: true, joinLive: true });
     } catch {
       console.warn('Could not open the ticket reply dock');

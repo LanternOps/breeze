@@ -16,15 +16,14 @@ import {
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
+import { WINGET_PACKAGE_ID_RE } from '../../lib/packageIdValidation';
 import { showToast } from '../shared/Toast';
 import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX_MS, type UninstallOutcome } from './softwareUninstallOutcome';
 
 // Uninstalls can run for many minutes (server timeout is 30), so poll gently.
 const UNINSTALL_POLL_MS = 5_000;
-
-// Mirrors the API's softwareActions packageId regex. Used to decide whether a
-// correlated update's packageId can be sent to the winget-only `--id` path.
-const WINGET_PACKAGE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+// Prefix of the winget ids the agent reports for third-party updates.
+const WINGET_ID_PREFIX = 'winget:';
 
 function isApplePublisher(publisher: string): boolean {
   const p = publisher.toLowerCase();
@@ -282,13 +281,17 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         : t('deviceSoftwareInventory.actions.uninstall');
       // Updates send the winget packageId (when known) so the agent upgrades by
       // --id, and never pin a version — we always want the latest available.
-      // Only a winget-shaped id is forwarded: the third_party patch bucket also
+      // The agent reports winget ids as "winget:<id>" (#14583); the prefix is
+      // stripped first. Only a winget-shaped id is forwarded: the third_party patch bucket also
       // carries Homebrew ids like "homebrew:cask:foo" whose colons the API
       // rejects — those fall back to a name-based upgrade (which brew uses anyway).
       const body: Record<string, string> = { name };
       if (action === 'update') {
-        if (opts?.packageId && WINGET_PACKAGE_ID.test(opts.packageId)) {
-          body.packageId = opts.packageId;
+        const packageId = opts?.packageId?.startsWith(WINGET_ID_PREFIX)
+          ? opts.packageId.slice(WINGET_ID_PREFIX.length)
+          : opts?.packageId;
+        if (packageId && WINGET_PACKAGE_ID_RE.test(packageId)) {
+          body.packageId = packageId;
         }
       } else if (version) {
         body.version = version;

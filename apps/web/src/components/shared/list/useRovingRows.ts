@@ -54,18 +54,21 @@ function focusablesOf(row: Element): HTMLElement[] {
   return Array.from(row.querySelectorAll<HTMLElement>(FOCUSABLE));
 }
 
-/** The link of the row's name cell: what clicking the row's name opens. */
-function nameLink(row: Element): HTMLAnchorElement | null {
-  return row.querySelector<HTMLAnchorElement>('[data-name-cell] a[href]');
-}
+/** A control in the name cell's lead (`[data-row-lead]`: a group toggle, a link beside it) is not the name. */
+const notLead = (el: HTMLElement) => !el.closest('[data-row-lead]');
 
 /**
- * The row's name link, or its first control when it has none. A control in the
- * name cell's lead (`[data-row-lead]`, a group toggle) is not the name.
+ * The link of the row's name cell: what clicking the row's name opens. A row
+ * whose name opens a dialog instead of a page marks its button `data-row-open`.
  */
+function nameLink(row: Element): HTMLElement | null {
+  const links = row.querySelectorAll<HTMLElement>('[data-name-cell] a[href], [data-name-cell] button[data-row-open]');
+  return Array.from(links).find(notLead) ?? null;
+}
+
+/** The row's name link, or its first control when it has none. */
 function nameTarget(row: Element): HTMLElement | null {
   const nameCell = row.querySelector('[data-name-cell]');
-  const notLead = (el: HTMLElement) => !el.closest('[data-row-lead]');
   const inName = nameCell ? focusablesOf(nameCell).find(notLead) : undefined;
   if (inName) return inName;
   return focusablesOf(row).find((el) => !el.hasAttribute('disabled') && notLead(el)) ?? null;
@@ -79,7 +82,7 @@ function nameTarget(row: Element): HTMLElement | null {
  *
  * With `openOnEnter`, Enter from the row (its checkbox, or anything focusable
  * that has no Enter of its own) opens it: it clicks the name cell's link, so it
- * goes where clicking the name goes. Space still ticks the checkbox, and Enter
+ * goes where clicking the name goes (or presses its `data-row-open` button). Space still ticks the checkbox, and Enter
  * on a link, button or menu inside the row is left to it. A row whose name has
  * no link opens nothing.
  */

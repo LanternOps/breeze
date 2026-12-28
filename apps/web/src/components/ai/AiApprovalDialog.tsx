@@ -21,20 +21,21 @@ import { navigateTo } from "@/lib/navigation";
 import { useRunContextLabel } from "../common/RunContext";
 import ScriptProposalApprovalCard from "./ScriptProposalApprovalCard";
 import ApprovalContentPreview from "./ApprovalContentPreview";
-import type { AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
+import ApprovalParameters from "./ApprovalParameters";
+import ApprovalAskReason from "./ApprovalAskReason";
+import ApprovalDeviceList from "../approvals/ApprovalDeviceList";
+import type { AiApprovalAskReason, AiApprovalDeviceList, AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
 import { useStableT } from '@/lib/i18n/useStableT';
 import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 import { ApprovalReauthEntry } from "../approvals/ApprovalReauthField";
 import { useApprovalReauth } from "../approvals/useApprovalReauth";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 
 // Fallback only: the product default (also `AI_APPROVAL_TIMEOUT_DEFAULT_MINUTES`
 // in @breeze/shared) for an approval card whose server didn't send
 // `approvalWindowMs` yet (#6475 — older API build). Plan approvals use their
 // own separate 10-min timeout.
 const AUTO_DENY_MS = 5 * 60 * 1000;
-
-/** Keys that are internal identifiers — not useful to show the user */
-const HIDDEN_INPUT_KEYS = new Set(["deviceId", "orgId", "siteId", "sessionId"]);
 
 interface ActiveSessionInfo {
   username: string;
@@ -62,6 +63,12 @@ interface AiApprovalDialogProps {
    * subject, who a public reply emails, and the reply itself.
    */
   ticketContext?: AiApprovalTicketContext;
+  /**
+   * #14795: the devices an assistant software removal is pinned to, named by
+   * the server under the viewer's access (the rest counted), so the card lists
+   * them instead of leaving only raw ids in the collapsed parameters.
+   */
+  deviceList?: AiApprovalDeviceList;
   onApprove: () => void;
   onReject: () => void;
   /**
@@ -127,6 +134,8 @@ interface AiApprovalDialogProps {
   scriptRunContext?: AiScriptRunContext | null;
   /** W06: the call conflicts with a remembered standing instruction; shown as a red banner above the description. */
   standingInstructionConflict?: AiStandingInstructionConflict;
+  /** #11990: why a person is asked, decided by the server; shown as one line under the description. */
+  askReason?: AiApprovalAskReason;
   /** Called after a successful inline decide so the parent clears pendingApproval. */
   onIntentDecided?: () => void;
   /**
@@ -192,14 +201,6 @@ export function RunContextRow({ ctx }: { ctx: AiScriptRunContext }) {
       </span>
     </div>
   );
-}
-
-function filterInput(input: Record<string, unknown>): Record<string, unknown> {
-  const filtered: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(input)) {
-    if (!HIDDEN_INPUT_KEYS.has(k)) filtered[k] = v;
-  }
-  return filtered;
 }
 
 function formatIdle(minutes: number, justNow: string): string {
@@ -302,6 +303,7 @@ export default function AiApprovalDialog({
   input,
   deviceContext,
   ticketContext,
+  deviceList,
   onApprove,
   onReject,
   intentBacked,
@@ -312,6 +314,7 @@ export default function AiApprovalDialog({
   approvalExpiresAt,
   scriptRunContext,
   standingInstructionConflict,
+  askReason,
   onIntentDecided,
   resolution,
   policyRefusal,
@@ -582,8 +585,6 @@ export default function AiApprovalDialog({
   const countdown = `${minutes}:${seconds.toString().padStart(2, "0")}`;
   const progressPct = (remainingMs / windowMs) * 100;
 
-  const visibleInput = filterInput(input);
-  const hasVisibleInput = Object.keys(visibleInput).length > 0;
   // W03 (#5612): a proposal-backed run_script carries only a proposal id and
   // a device list in `input` — spec §2.1 names that raw JSON dump as the
   // defect being fixed, since the approver never sees the code or the
@@ -672,6 +673,7 @@ export default function AiApprovalDialog({
       <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
         {description}
       </p>
+      <ApprovalAskReason reason={askReason} testId={`${testIdPrefix}-ask-reason`} />
 
       {intentBacked && !canSelfDecide && !resolution && (
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -713,6 +715,7 @@ export default function AiApprovalDialog({
           <p>{t("aiApprovalDialog.policyRefused")}</p>
           <a
             href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            onClick={(event) => claimSamePageHashClick(event)}
             data-testid={`${testIdPrefix}-open-approvals`}
             className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
           >
@@ -730,6 +733,10 @@ export default function AiApprovalDialog({
           collapsed parameters below. */}
       <ApprovalContentPreview toolName={toolName} input={input} ticketContext={ticketContext} />
 
+      {deviceList && (
+        <ApprovalDeviceList list={deviceList} testId={`${testIdPrefix}-device-list`} className="mt-2 text-xs" />
+      )}
+
       {proposalId ? (
         <ScriptProposalApprovalCard
           proposalId={proposalId}
@@ -743,16 +750,7 @@ export default function AiApprovalDialog({
           onChanged={onIntentDecided}
         />
       ) : (
-        hasVisibleInput && (
-          <details className="mt-2 group">
-            <summary className="cursor-pointer text-xs text-gray-500 hover:text-gray-400 select-none">
-              {t("aiApprovalDialog.showParameters")}
-            </summary>
-            <pre className="mt-1 max-h-24 overflow-auto rounded bg-gray-100 px-3 py-2 text-xs text-gray-500 dark:bg-gray-900 dark:text-gray-400">
-              {JSON.stringify(visibleInput, null, 2)}
-            </pre>
-          </details>
-        )
+        <ApprovalParameters input={input} className="mt-2" />
       )}
 
       {/* Legacy (non-intent) Tier-2 path — unchanged, but suppressed for a

@@ -36,7 +36,9 @@ vi.mock('../db/schema', () => ({
   softwarePolicies: {
     id: 'softwarePolicies.id', orgId: 'softwarePolicies.orgId', name: 'softwarePolicies.name',
     mode: 'softwarePolicies.mode', isActive: 'softwarePolicies.isActive', rules: 'softwarePolicies.rules',
+    partnerId: 'softwarePolicies.partnerId', createdAt: 'softwarePolicies.createdAt', managedByLinkId: 'softwarePolicies.managedByLinkId',
   },
+  organizations: { id: 'organizations.id', partnerId: 'organizations.partnerId' },
   configurationPolicies: {
     id: 'configurationPolicies.id', orgId: 'configurationPolicies.orgId',
     name: 'configurationPolicies.name', status: 'configurationPolicies.status',
@@ -115,7 +117,13 @@ describe('software inventory approve/deny/clear site-ceiling gate', () => {
   it('unrestricted caller (allowedSiteIds undefined) is unaffected: POST /approve proceeds', async () => {
     authRef.current = orgAuth(undefined);
     (db.select as any).mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve([]), { for: () => Promise.resolve([]) }) }) }),
+      from: () => ({
+        where: () => Object.assign(Promise.resolve([]), {
+          limit: () => Object.assign(Promise.resolve([]), { for: () => Promise.resolve([]) }),
+          // The default-list write locks both default rows in one ordered read.
+          orderBy: () => ({ for: () => Promise.resolve([]) }),
+        }),
+      }),
     });
     (db.insert as any).mockReturnValue({
       values: () => ({ returning: () => Promise.resolve([{ id: 'policy-1', name: 'Default Allowlist' }]) }),

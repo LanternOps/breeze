@@ -235,25 +235,6 @@ describe('executeRunScriptAction — offline policy', () => {
     expect(message).not.toContain('retry');
     expect(message).toBe('Queued — delivery to the agent is unconfirmed; the step completes when the agent reports, or times out');
   });
-
-  it("skip reproduces today's failure message byte-for-byte", async () => {
-    dispatchMock.mockResolvedValue({
-      ok: false,
-      code: 'device_offline',
-      error: 'Device is offline, cannot execute command',
-    });
-
-    const result = await executeRunScriptAction(
-      { type: 'run_script', scriptId: 'script-1', whenOffline: 'skip' },
-      0,
-      buildContext(),
-    );
-
-    expect(result.outcome).toEqual({
-      status: 'failed',
-      message: 'Device is offline, cannot execute command',
-    });
-  });
 });
 
 describe('executeCommandAction — offline policy', () => {
@@ -280,6 +261,93 @@ describe('executeCommandAction — offline policy', () => {
     );
 
     expect(policyOf()).toEqual({ kind: 'reject' });
+  });
+});
+
+/**
+ * #15407 — "When offline: Skip" is the operator's own choice, so the refusal it
+ * asks for is a skip (run stays green, nobody is paged), like a maintenance
+ * window. Any other refusal stays a failure. Whether the later actions run is
+ * decided from `offlineSkip` and "On failure" (automationRuntime.replayIdempotency
+ * tests); a maintenance window skip never sets it.
+ */
+describe('an offline device under whenOffline (#15407)', () => {
+  const OFFLINE = {
+    ok: false,
+    code: 'device_offline',
+    error: 'Device is offline, cannot execute command',
+  };
+  type WhenOffline = { whenOffline?: 'queue' | 'skip' };
+  const ACTIONS = [
+    {
+      type: 'run_script',
+      run: (option: WhenOffline) => executeRunScriptAction(
+        { type: 'run_script', scriptId: 'script-1', ...option }, 2, buildContext(),
+      ),
+      details: { scriptId: 'script-1' },
+    },
+    {
+      type: 'execute_command',
+      run: (option: WhenOffline) => executeCommandAction(
+        { type: 'execute_command', command: 'whoami', ...option }, 2, buildContext(),
+      ),
+      details: { shell: 'powershell' },
+    },
+  ];
+
+  it.each(ACTIONS)('$type with Skip records the device as skipped, with the reason', async ({ type, run, details }) => {
+    dispatchMock.mockResolvedValue(OFFLINE);
+
+    const result = await run({ whenOffline: 'skip' });
+
+    expect(result.outcome).toEqual({ status: 'skipped', message: OFFLINE.error });
+    expect(result.log).toMatchObject({
+      level: 'warning',
+      message: `Skipped ${type} action: ${OFFLINE.error}`,
+      actionType: type,
+      actionIndex: 2,
+      deviceId: DEVICE.id,
+      details: { reason: 'device_offline', ...details },
+    });
+
+    expect(result.offlineSkip).toBe(true);
+
+    // The reason reaches the stored action result, not only the run log.
+    await persistActionExecutionOutcome(RUN_ID, DEVICE.id, 2, result);
+    expect(recordDispatchMock).toHaveBeenCalledWith(expect.objectContaining({
+      actionIndex: 2, status: 'skipped', message: OFFLINE.error,
+    }));
+  });
+
+  it.each(ACTIONS)('$type with Skip in a maintenance window is not an offline skip', async ({ run }) => {
+    dispatchMock.mockResolvedValue({ ok: false, code: 'maintenance_suppressed', error: 'In maintenance' });
+
+    const result = await run({ whenOffline: 'skip' });
+
+    expect(result.outcome).toEqual({ status: 'skipped', message: 'In maintenance' });
+    expect(result.offlineSkip).toBeUndefined();
+  });
+
+  it.each(ACTIONS.flatMap((action) => [
+    { ...action, label: 'Queue', option: { whenOffline: 'queue' } as WhenOffline },
+    { ...action, label: 'no option', option: {} as WhenOffline },
+  ]))('$type with $label keeps an offline refusal a failure', async ({ run, option }) => {
+    dispatchMock.mockResolvedValue(OFFLINE);
+
+    const result = await run(option);
+
+    expect(result.outcome).toEqual({ status: 'failed', message: OFFLINE.error });
+    expect(result.log.level).toBe('error');
+  });
+
+  it.each(ACTIONS.flatMap((action) => [
+    'insert_failed', 'maintenance_check_failed', 'device_decommissioned', 'device_pending_assignment',
+  ].map((code) => ({ ...action, code }))))('$type with Skip keeps a $code refusal a failure', async ({ run, code }) => {
+    dispatchMock.mockResolvedValue({ ok: false, code, error: 'Could not record the command' });
+
+    const result = await run({ whenOffline: 'skip' });
+
+    expect(result.outcome).toEqual({ status: 'failed', message: 'Could not record the command' });
   });
 });
 

@@ -68,7 +68,10 @@ describe('DashboardPage permission gates (#10295)', () => {
 
   it('leaves the other slots ungated', () => {
     render(<DashboardPage />);
-    const gated = state.calls.filter((c) => c.options !== undefined).map((c) => c.path);
+    // The device group counts slot is switched off only while no group is shown (#13139), not by a permission.
+    const gated = state.calls
+      .filter((c) => c.options !== undefined && c.path !== '/devices/query/counts')
+      .map((c) => c.path);
     expect(gated.every((p) => p.startsWith('/audit-logs/logs'))).toBe(true);
   });
 });

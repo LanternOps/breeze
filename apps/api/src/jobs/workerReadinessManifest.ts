@@ -100,6 +100,13 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // which differs from its registry key.
   consumers('helperScreenshotRetentionWorker', ['helperScreenshotRetention']),
   consumers('endpointMessageRetention'),
+  consumers('brokenInstallSweep'),
+  // #14135: a plain Redis-required consumer. PATCH_ADVISORY_AGGREGATION_ENABLED=false removes its
+  // schedule, but the Worker is still created, so it is not flag-gated.
+  consumers('patchAdvisoryAggregator'),
+  // #14137: a plain Redis-required consumer. Its schedule exists only while the feed is enabled and
+  // configured, but the Worker is created either way (a forced sync uses the same queue).
+  consumers('patchAdvisoryFeedSync'),
   consumers('ipHistoryRetention'),
   consumers('deviceVolumeUsageRetention'),
   // A plain Redis-required consumer, no flag gate (disk space over time W03a).
@@ -336,6 +343,8 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // Wisp W06a (#9912): 15-minute nudge digest + morning brief — same shape
   // (one Worker constructed and attached unconditionally; flag read per run).
   consumers('wispNudgeDigest'),
+  // #11990: AI action review trial — same shape (partner list read per run).
+  consumers('aiActionReviewShadow'),
   // #5290 (W03) — daily monitor breach-episode retention prune, same shape as
   // mlOutputRetention/metricAnomalyIncidentRetention/agentLogRetention: one
   // Worker, no flag gate, constructs and attaches unconditionally under its

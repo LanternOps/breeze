@@ -16,7 +16,7 @@ Agents are off by default and must be enabled by your operator before they appea
 
 ## What an agent does
 
-Manage agents under **Settings → AI Agents**.
+Manage agents under **AI → Agents**.
 
 An agent has a **kind**: `triage`, `patch`, `helpdesk`, or (from v0.113.0) `designer`. The kind decides what the agent is for and what triggers it. Triage agents accept alerts and opted-in anomaly incidents. Helpdesk agents accept newly created tickets. A [Fleet designer](#fleet-designer) reads the fleet and writes a monitoring design for you to approve.
 
@@ -83,11 +83,11 @@ AI artifacts (files an AI run or chat produced, such as exports and analysis out
 - An artifact captured in an AI chat with no run is available to the person who started that chat, as long as the chat's device, if it has one, is in one of their sites.
 - An artifact with neither a run nor a chat is not available.
 
-Users with no site restriction keep access to every artifact in the organization. An artifact already attached to a ticket is part of that ticket and is visible to anyone who can see the ticket.
+Users with no site restriction keep access to every artifact that a run produced in the organization. An artifact captured in an AI chat with no run is available only to the person who started that chat, like the chat itself. An artifact already attached to a ticket is part of that ticket and is visible to anyone who can see the ticket.
 
 ## Approving what an agent proposes
 
-When an agent wants to take an action, it does not perform it by default. It records the proposal and the run moves to `awaiting_approval`. You are notified in the app, and the proposal appears in the **Approvals** inbox, where you approve or reject it.
+When an agent wants to take an action, it does not perform it by default. It records the proposal and the run moves to `awaiting_approval`. You are notified in the app, and the proposal appears in the **Action approvals** inbox, where you approve or reject it.
 
 An agent in **Act mode** is the one exception: for a small set of pre-approved operations, it executes directly instead of recording a proposal. See [Act mode](#act-mode). Everything else, in every mode, always proposes and waits. Rejecting a proposal ends it; the agent does not retry the same action behind you.
 
@@ -111,7 +111,7 @@ An agent in Act mode can also author a new script when nothing in your library f
 
 ### Turning Act mode on
 
-In **Settings → AI Agents**, set the agent's mode to **Act**. The API refuses the change unless the agent already has both a recipient that resolves to a real person (Act mode still needs someone to notify) and at least one act-eligible operation in its **Tool allowlist** (for scripts, at least one authorized script). The form shows an explicit warning — unattended execution, no rollback, single-device scope, the action cap — and, the first time you switch an agent into Act mode, requires you to check an acknowledgement before it lets you save.
+In **AI → Agents**, set the agent's mode to **Act**. The API refuses the change unless the agent already has both a recipient that resolves to a real person (Act mode still needs someone to notify) and at least one act-eligible operation in its **Tool allowlist** (for scripts, at least one authorized script). The form shows an explicit warning — unattended execution, no rollback, single-device scope, the action cap — and, the first time you switch an agent into Act mode, requires you to check an acknowledgement before it lets you save.
 
 ### Turning it off
 
@@ -121,7 +121,7 @@ Set the agent's mode back to **Off** or **Shadow**, or disable the agent — eit
 
 Graduation is how an agent earns narrower supervision by evidence rather than by an operator's optimism. Breeze records the outcome of every operation an agent completes, and once a single operation has a long enough clean record you can ask a second person to pre-authorize it — so future runs take that one action without waiting in the Approvals inbox.
 
-Open **Settings → AI Agents**, edit an existing agent, and scroll to **Graduation**. The panel only appears on an agent that already exists; there is nothing to show while you are creating one.
+Open **AI → Agents**, edit an existing agent, and scroll to **Graduation**. The panel only appears on an agent that already exists; there is nothing to show while you are creating one.
 
 ### What gets recorded
 
@@ -268,7 +268,7 @@ Thumbs-up and thumbs-down buttons on a verdict record whether it was useful. One
 
 ## Scheduled sweeps
 
-A sweep is a scheduled pass over your fleet looking for conditions nobody has alerted on yet. Configure them under **Settings → AI Agents → Scheduled sweeps**.
+A sweep is a scheduled pass over your fleet looking for conditions nobody has alerted on yet. Configure them under **AI → Agents → Scheduled sweeps**.
 
 Choose which checks a sweep runs:
 
@@ -331,7 +331,7 @@ A helpdesk agent can also diagnose the device a ticket is about. It reads that o
 
 ### Customer replies
 
-The helpdesk agent has a **Customer replies** setting under **Settings → AI Agents →** the helpdesk agent **→ What it does**:
+The helpdesk agent has a **Customer replies** setting under **AI → Agents →** the helpdesk agent **→ What it does**:
 
 - **Draft for a technician to send** (default). The reply stays a draft on the ticket, as described above.
 - **Send as the AI assistant after a technician approves** (review mode). When the triage run drafts a reply, the ticket shows a **Send as AI assistant** card.
@@ -385,7 +385,7 @@ The detector collapses raw anomalies into a canonical incident. A background pub
   Set `triggers.anomalyEnabled` on the **organization-level** triage agent. Breeze never reads this value from the partner baseline. Setting it on the partner baseline does nothing and produces no error or warning, while an organization with no override row always resolves to off. This prevents a partner from opting every downstream organization into an unproven detector with one setting.
 </Aside>
 
-Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally.
+Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally. The maintenance-window rule reads [standalone maintenance windows](/features/maintenance-windows/#what-standalone-windows-do), not configuration policy windows.
 
 You can narrow admission with `triggers.anomalyTypes`, `triggers.metricNames`, `triggers.minAnomalyScore`, and the usual site and device-tag filters. An absent filter is unrestricted. These filters cannot opt the lane in; `triggers.anomalyEnabled` is still required.
 
@@ -393,7 +393,7 @@ If the underlying anomaly has already been promoted to an alert, the anomaly run
 
 ### Opt in through the API
 
-The **Settings → AI Agents** form exposes alert severities and the maintenance-window toggle, but it does not show an anomaly control. First list agents and identify the organization-scoped triage agent for the customer:
+The **AI → Agents** form exposes alert severities and the maintenance-window toggle, but it does not show an anomaly control. First list agents and identify the organization-scoped triage agent for the customer:
 
 ```bash
 GET /api/v1/ai/agents
@@ -447,7 +447,7 @@ An agent's daily budget is one total per organization, counted from midnight UTC
 
 Once one of these has spent its share, only that type is refused, with `agent_profile_daily_budget_exceeded`. Scheduled sweeps and reports, anomaly runs, analysis runs, manual runs and the other two capped types keep running. If two types reach their share, at least 20% of the day is still left for everything else, the third capped type included. The shares do not reserve budget for any run type: all runs are still refused at 100% of the total. A run's cost is counted when it finishes, so runs already in progress can take a type slightly past its share.
 
-The share follows the agent's effective daily budget. Raising the budget raises each share with it. There is no separate setting for the share. **Settings → AI Agents** shows each agent's spend so far today in each organization, split by these run types.
+The share follows the agent's effective daily budget. Raising the budget raises each share with it. There is no separate setting for the share. **AI → Agents** shows each agent's spend so far today in each organization, split by these run types.
 
 ## Durable delivery for agent triggers
 
@@ -479,10 +479,10 @@ These fleet-level tools are how Breeze AI reads and changes estate-wide configur
 |---|---|
 | `manage_configuration_policy` | Create, update, activate/deactivate, and delete configuration policies |
 | `configuration_policy_compliance` | Check org-wide compliance summary or per-device compliance status for a policy |
-| `manage_deployments` | Create, start, pause, resume, and cancel deployments. Refused for site-restricted users and for runs bound to a device, because a deployment targets the whole organization |
+| `manage_deployments` | List, create, pause, and cancel generic deployment records. Starting and resuming are [not available](/features/deployments/#generic-deployments-api); software uses software deployments. Changes are refused for site-restricted users and for runs bound to a device, because a deployment targets the whole organization |
 | `manage_patches` | Scan, approve, decline, defer, bulk approve, and rollback patches |
 | `manage_groups` | Create static/dynamic groups and manage membership. The approval shows the whole rule; see [AI tools: Device groups](/features/ai-tools/#device-groups) for rule size limits |
-| `manage_maintenance_windows` | Schedule maintenance windows with timezone support |
+| `manage_maintenance_windows` | Read maintenance windows: policy windows, and standalone ones, which suppress nothing. New windows are made in a configuration policy |
 | `manage_automations` | Create and update automation rules and event triggers |
 | `manage_alert_rules` | Configure alerting templates per device or site |
 | `generate_report` | Generate inventory, compliance, performance, and executive summary reports, plus (v0.124.0+) the business reports — ticket SLA attainment, technician time and billability, AR aging, and AI usage by client — which are for MSP staff only and refused for site-restricted callers |

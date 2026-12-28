@@ -1,10 +1,11 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useOrgStore } from '../../../stores/orgStore';
 import { ListSkeleton, ListStates, useDelayedFlag, type ListViewState } from './ListStates';
 
 function setup(state: ListViewState, extra: Partial<React.ComponentProps<typeof ListStates>> = {}) {
   const props = { onRetry: vi.fn(), onClearFilters: vi.fn(), ...extra };
-  render(<ListStates state={state} columnCount={4} testId="s" {...props} />);
+  render(<ListStates object="scripts" state={state} columnCount={4} testId="s" {...props} />);
   return props;
 }
 
@@ -22,25 +23,26 @@ describe('ListSkeleton', () => {
 });
 
 describe('ListStates', () => {
-  it('loading renders the skeleton', () => {
+  it('loading renders the skeleton once 300 ms have passed', async () => {
     setup({ kind: 'loading' });
-    expect(screen.getByTestId('s-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('s-loading')).toBeNull();
+    expect(await screen.findByTestId('s-loading')).toBeInTheDocument();
     expect(screen.getAllByTestId('s-loading-cell')).toHaveLength(20);
   });
 
   it('empty and noMatch differ; Clear filters calls the handler', () => {
-    const { rerender } = render(<ListStates state={{ kind: 'empty' }} columnCount={2} testId="s" />);
+    const { rerender } = render(<ListStates object="scripts" state={{ kind: 'empty' }} columnCount={2} testId="s" />);
     expect(screen.getByTestId('s-empty')).toHaveTextContent('Nothing here yet');
     expect(screen.queryByTestId('s-clear-filters')).toBeNull();
     const onClearFilters = vi.fn();
-    rerender(<ListStates state={{ kind: 'noMatch' }} columnCount={2} testId="s" onClearFilters={onClearFilters} />);
-    expect(screen.getByTestId('s-no-match')).toHaveTextContent('No results match');
+    rerender(<ListStates object="scripts" state={{ kind: 'noMatch' }} columnCount={2} testId="s" onClearFilters={onClearFilters} />);
+    expect(screen.getByTestId('s-no-match')).toHaveTextContent('No scripts match');
     fireEvent.click(screen.getByTestId('s-clear-filters'));
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
   it('noMatch omits the button without a handler', () => {
-    render(<ListStates state={{ kind: 'noMatch' }} columnCount={2} testId="s" />);
+    render(<ListStates object="scripts" state={{ kind: 'noMatch' }} columnCount={2} testId="s" />);
     expect(screen.queryByTestId('s-clear-filters')).toBeNull();
   });
 
@@ -68,9 +70,23 @@ describe('ListStates', () => {
     expect(screen.getByTestId('s-forbidden')).toHaveTextContent('nope');
   });
 
-  it('orgRequired prompts for an organization', () => {
-    setup({ kind: 'orgRequired' });
-    expect(screen.getByTestId('s-org-required')).toHaveTextContent('Choose an organization');
+  it('shows no Retry for a 400', () => {
+    setup({ kind: 'error', message: 'Unknown filter field', retryable: false });
+    expect(screen.getByTestId('s-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('s-retry')).toBeNull();
+  });
+
+  it('uses the shared organization-required state', () => {
+    const before = useOrgStore.getState();
+    useOrgStore.setState({ organizations: [{ id: 'org-a', name: 'Org A' }] } as never);
+    try {
+      setup({ kind: 'orgRequired' });
+      const el = screen.getByTestId('s-org-required');
+      expect(el).toHaveTextContent('Select an organization');
+      expect(within(el).getByRole('button', { name: 'Org A' })).toBeInTheDocument();
+    } finally {
+      useOrgStore.setState(before, true);
+    }
   });
 
   it('overrides replace the defaults', () => {
@@ -91,7 +107,7 @@ describe('ListStates', () => {
     const expected = ['E', 'N', 'R', 'F', 'O'];
     states.forEach((state, i) => {
       const { container, unmount } = render(
-        <ListStates state={state} columnCount={2} testId="s" overrides={overrides} />,
+        <ListStates object="scripts" state={state} columnCount={2} testId="s" overrides={overrides} />,
       );
       expect(container).toHaveTextContent(expected[i]);
       expect(container.querySelector('[data-testid^="s-"]')).toBeNull();

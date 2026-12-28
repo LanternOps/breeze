@@ -5,19 +5,23 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from '@/components/settings/organizationTypes';
 import OrganizationForm from '@/components/settings/OrganizationForm';
-import MergeOrgModal from '@/components/settings/MergeOrgModal';
+import MergeOrgModal, { type UnknownMerge } from '@/components/settings/MergeOrgModal';
+import { MergeNotice, type NoticedMerge } from './MergeNotice';
 import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
 import BulkOrgImport from '@/components/organizations/BulkOrgImport';
 import { Dialog } from '@/components/shared/Dialog';
 import type { ActionMenuItem } from '@/components/shared/ActionMenu';
 import { showToast } from '@/components/shared/Toast';
-import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
+import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
+import { AccessDenied, ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useHashState } from '@/lib/useHashState';
 import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
 import { formatNumber } from '@/lib/i18n/format';
@@ -33,6 +37,7 @@ import {
   isBoardSort,
   lensForFilter,
   matchesFilter,
+  omittedUnchecked,
   parseBoardHash,
   searchMatches,
   serializeBoardHash,
@@ -121,6 +126,7 @@ const CHIP_BUTTON = (pressed: boolean) =>
   }`;
 
 export default function OrganizationsBoardPage() {
+  usePageHistory();
   const { t } = useTranslation('organizations');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { t: tSettings } = useTranslation('settings');
@@ -128,17 +134,25 @@ export default function OrganizationsBoardPage() {
   // scope). `useJwtClaims()` so this stays reactive to the token landing after
   // cold load (#4013's lesson).
   const jwt = useJwtClaims();
-  const canMergeOrgs = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   const { can } = usePermissions();
+  // Add, archive, restore and merge all ask for organizations:write.
+  const mayWriteOrgs = can('organizations', 'write');
+  const canMergeOrgs = mayWriteOrgs && jwt.status === 'resolved' && jwt.claims.scope === 'partner';
+  // The import creates organizations and their sites, for the whole partner.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const canImportOrgs = mayWriteOrgs && can('sites', 'write') && canManagePartnerWide;
   const workspaceOrgId = useOrgStore((s) => s.currentOrgId);
   const storeMode = useOrgStore((s) => s.serviceManagementMode);
 
   const [organizations, setOrganizations] = useState<BoardOrganization[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** A merge that goes on after its dialog closed without knowing the result. */
+  const [mergeNotice, setMergeNotice] = useState<NoticedMerge | null>(null);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<BoardSort>('manual');
@@ -174,15 +188,20 @@ export default function OrganizationsBoardPage() {
   const mode = readiness.mode ?? storeMode;
   const archived = useArchivedOrganizations({ enabled: filter === 'archived', search: searchQuery });
 
-  /** `silent` keeps the rows on screen: a reorder reconciliation must not blank the list under its own error toast. */
+  /**
+   * `silent` keeps the rows on screen: a reorder reconciliation must not blank the list under its own error toast.
+   * Resolves to the list, or to null when it could not be read.
+   */
   const fetchOrganizations = useCallback(
-    async (options?: { silent?: boolean }) => {
+    async (options?: { silent?: boolean }): Promise<BoardOrganization[] | null> => {
       const silent = options?.silent === true;
       try {
         if (!silent) setLoading(true);
         setError(undefined);
         const list = await fetchAllOrganizations<BoardOrganization>(async (page, limit) => {
           const response = await fetchWithAuth(`/orgs/organizations?page=${page}&limit=${limit}`);
+          setDenied(response.status === 403);
+          if (response.status === 403) return null;
           if (!response.ok) {
             if (response.status === 401) {
               // Idempotent: either no-ops into the redirect fetchWithAuth already
@@ -194,17 +213,18 @@ export default function OrganizationsBoardPage() {
           }
           return response.json();
         }, { order: 'server' });
-        if (list === null) return;
-        setOrganizations(list);
+        if (list !== null) setOrganizations(list);
+        return list;
       } catch (err) {
         setError(err instanceof Error ? err.message : stableT('orgBoard.errors.generic'));
+        return null;
       } finally {
         if (!silent) setLoading(false);
       }
     },
     [stableT],
   );
-  const refetchSilently = useCallback(() => fetchOrganizations({ silent: true }), [fetchOrganizations]);
+  const refetchSilently = useCallback(async () => { await fetchOrganizations({ silent: true }); }, [fetchOrganizations]);
   const manualOrder = useManualOrder({ organizations, setOrganizations, refetch: refetchSilently });
 
   // Refresh both this list and the global org store (side nav / switcher).
@@ -255,7 +275,16 @@ export default function OrganizationsBoardPage() {
   const manualOrderActive = !isSystem && sort === 'manual' && filter === 'all' && searchQuery.trim().length === 0;
   const columns = useMemo(() => visibleColumns(lens, capabilities), [lens, capabilities]);
   const filters = useMemo(() => visibleFilters(capabilities), [capabilities]);
-  const readinessKnown = readiness.status === 'ready' || readiness.status === 'partial';
+  const uncheckedCount = useMemo(() => rows.filter((row) => row.state === 'failed').length, [rows]);
+  // Not a single answer is no number at all, and never a zero.
+  const readinessKnown = (readiness.status === 'ready' || readiness.status === 'partial') && uncheckedCount < rows.length;
+  /** The figures of the check leave some organizations out. */
+  const figuresPartial = readinessKnown && uncheckedCount > 0;
+  /** Organizations that may belong in the current view, by whether their check failed or still runs. */
+  const omitted = useMemo(() => {
+    const left = rows.filter((row) => omittedUnchecked(filter, searchQuery, row));
+    return { failed: left.filter((row) => row.state === 'failed').length, pending: left.filter((row) => row.state === 'pending').length };
+  }, [rows, filter, searchQuery]);
 
   /** The one row whose controls are in the Tab order, re-resolved against the current filtered list. */
   const activeOrgId = useMemo(() => {
@@ -317,10 +346,17 @@ export default function OrganizationsBoardPage() {
       openTickets: readinessKnown ? count('openTickets') : null,
       slaBreached: rows.reduce((sum, r) => sum + (r.readiness?.tickets?.slaBreached ?? 0), 0),
       openTicketTotal: rows.reduce((sum, r) => sum + (r.readiness?.tickets?.open ?? 0), 0),
+      active: boardOrganizations.filter((o) => o.status === 'active').length,
       deviceTotal: boardOrganizations.reduce((sum, o) => sum + (o.deviceCount ?? 0), 0),
       archived: archived.loaded ? archived.archivedOrgs.length : null,
     };
   }, [rows, boardOrganizations, readinessKnown, archived.loaded, archived.archivedOrgs.length]);
+
+  /** A figure of the check: "12+" while some organizations are left out of it. */
+  const checkedFigure = useCallback(
+    (value: number) => (figuresPartial ? `${formatNumber(value)}+` : formatNumber(value)),
+    [figuresPartial, t],
+  );
 
   const filterCount = (key: BoardFilter): number | null => {
     switch (key) {
@@ -355,16 +391,17 @@ export default function OrganizationsBoardPage() {
             return {
               key,
               count: counts.openTickets,
-              sub: readinessKnown ? t('orgBoard.band.openTicketsSub', { count: counts.slaBreached }) : null,
+              atLeast: figuresPartial,
+              sub: readinessKnown ? t('orgBoard.band.openTicketsSub', { open: checkedFigure(counts.openTicketTotal), breached: checkedFigure(counts.slaBreached) }) : null,
               subTone: counts.slaBreached > 0 ? 'destructive' : 'muted',
               pressed,
               onPress,
             };
           }
-          if (key === 'unlinked') return { key, count: counts.unlinked, pressed, onPress };
-          return { key, count: key === 'setupIncomplete' ? counts.setupIncomplete : counts.accountMissing, pressed, onPress };
+          if (key === 'unlinked') return { key, count: counts.unlinked, atLeast: figuresPartial, pressed, onPress };
+          return { key, count: key === 'setupIncomplete' ? counts.setupIncomplete : counts.accountMissing, atLeast: figuresPartial, pressed, onPress };
         }),
-    [filters, filter, rows.length, counts, readinessKnown, changeFilter, t],
+    [filters, filter, rows.length, counts, readinessKnown, figuresPartial, checkedFigure, changeFilter, t],
   );
 
   // ---- Keyboard: Arrow/Home/End move the roving stop, never a selection ----
@@ -387,9 +424,12 @@ export default function OrganizationsBoardPage() {
   }, []);
 
   // ---- Row actions ----
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keepFocus = useFocusAfterAction(rootRef);
   const openRecord = (org: Organization) => void navigateTo(`/organizations/${org.id}`);
   const handleWorkHere = (org: Organization) => void applyOrgSwitch(org.id, t('orgRecord.actions.workHereToast', { orgName: org.name }));
   const handleArchive = (org: Organization) => {
+    keepFocus(); // the archived row goes, and its menu button with it
     setTargetOrg(org);
     setModalMode('archive');
   };
@@ -411,8 +451,49 @@ export default function OrganizationsBoardPage() {
     setTargetOrg(null);
     handleCloseModal();
   };
-  /** NOT a refetch: the loser ends up a terminal `status='merging'` shell that a refetch would still return. */
-  const handleMergeComplete = (loserId: string) => setOrganizations((prev) => prev.filter((o) => o.id !== loserId));
+  /** The job id is the same for every merge of one organization, so the notice of an earlier one must not outlive a new start. */
+  const clearMergeNotice = (loserId: string) => setMergeNotice((prev) => (prev?.loser.id === loserId ? null : prev));
+  /**
+   * The switcher reads its list again after a merge. The selection moves BEFORE
+   * that: the store selects the first organization of its list when the one it
+   * had selected is gone, and that is another customer.
+   */
+  const refreshSwitcherAfterMerge = (loserId: string, survivor: { id: string; name: string } | undefined) => {
+    const store = useOrgStore.getState();
+    if (store.currentOrgId === loserId) {
+      if (survivor) {
+        store.selectOrganization(survivor.id);
+        showToast({ type: 'success', message: t('common:layout.org.toast.switched', { name: survivor.name }) });
+      } else store.selectAllOrgs();
+    }
+    return store.fetchOrganizations().catch((err: unknown) => console.warn('[OrganizationsBoardPage] org store refresh failed after merge', err));
+  };
+  /** Whether the merged organization is gone is not known here: the list says it. One whose merge failed comes back. */
+  const refetchAfterMergeCheck = async (merge: UnknownMerge) => {
+    const list = await fetchOrganizations({ silent: true });
+    if (!list) return;
+    const note = (next: (prev: NoticedMerge) => NoticedMerge) => setMergeNotice((prev) => (prev?.jobId === merge.jobId ? next(prev) : prev));
+    if (list.some((org) => org.id === merge.loser.id && org.status !== 'merging')) {
+      note((prev) => (prev.inList === 'left' ? { ...prev, inList: 'back' } : prev));
+      await useOrgStore.getState().fetchOrganizations();
+      return;
+    }
+    const wasSelected = useOrgStore.getState().currentOrgId === merge.loser.id;
+    const movedTo = wasSelected ? merge.survivor?.name ?? t('common:layout.org.allOrganizations') : undefined;
+    note((prev) => ({ ...prev, inList: 'left', selectionMovedTo: movedTo ?? prev.selectionMovedTo }));
+    await refreshSwitcherAfterMerge(merge.loser.id, merge.survivor);
+  };
+  const handleMergeUnknown = (merge: UnknownMerge) => {
+    setMergeNotice(merge);
+    // The notice points to the list, so the list has to be the present one.
+    if (merge.runNotFound) void refetchAfterMergeCheck(merge);
+  };
+  /** The rows are not read again: only the merged organization leaves them. */
+  const handleMergeComplete = (loserId: string, survivorId: string) => {
+    clearMergeNotice(loserId);
+    void refreshSwitcherAfterMerge(loserId, organizations.find((o) => o.id === survivorId));
+    setOrganizations((prev) => prev.filter((o) => o.id !== loserId));
+  };
   const handleMergeDoneClose = () => {
     setTargetOrg(null);
     handleCloseModal();
@@ -486,15 +567,18 @@ export default function OrganizationsBoardPage() {
       const org = row.org;
       const recordHref = `/organizations/${org.id}`;
       if (org.archived === true) {
-        return [
+        const archivedItems: ActionMenuItem[] = [
           { id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' },
-          {
+        ];
+        if (mayWriteOrgs) {
+          archivedItems.push({
             id: 'restore',
             label: restoringOrgId === org.id ? t('orgBoard.actions.restoring') : t('orgBoard.actions.restore'),
             onSelect: () => void handleRestore(org),
             testId: 'org-board-menu-restore',
-          },
-        ];
+          });
+        }
+        return archivedItems;
       }
       const items: ActionMenuItem[] = [{ id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' }];
       const primary = row.readiness?.account.primaryContact ?? null;
@@ -515,18 +599,20 @@ export default function OrganizationsBoardPage() {
       }
       items.push({ id: 'work', label: t('orgBoard.actions.workHere'), separatorBefore: true, onSelect: () => handleWorkHere(org), testId: 'org-board-menu-work-here' });
       items.push({ id: 'settings', label: t('orgBoard.actions.settings'), onSelect: () => void navigateTo(`/settings/organizations/${org.id}`), testId: 'org-board-menu-settings' });
-      items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
+      if (mayWriteOrgs) items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
       if (canMergeOrgs) {
         items.push({ id: 'merge', label: t('orgBoard.actions.merge'), tone: 'destructive', onSelect: () => handleMerge(org), testId: 'org-board-menu-merge' });
       }
       return items;
     },
-    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/canMergeOrgs are the inputs that change
-    [t, restoringOrgId, mode, can, canMergeOrgs],
+    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/mayWriteOrgs/canMergeOrgs are the inputs that change
+    [t, restoringOrgId, mode, can, mayWriteOrgs, canMergeOrgs],
   );
 
   // ---- Render ----
   const initialLoading = loading && organizations.length === 0;
+
+  if (denied) return <AccessDenied testId="org-board-denied" />;
 
   if (error && organizations.length === 0) {
     return (
@@ -543,11 +629,11 @@ export default function OrganizationsBoardPage() {
     <p data-testid="org-board-footer" className="text-xs text-muted-foreground">
       {capabilities?.tickets && readinessKnown
         ? t('orgBoard.footer.summaryWithTickets', {
-            accounts: formatNumber(boardOrganizations.length),
+            accounts: formatNumber(counts.active),
             devices: formatNumber(counts.deviceTotal),
-            tickets: formatNumber(counts.openTicketTotal),
+            tickets: checkedFigure(counts.openTicketTotal),
           })
-        : t('orgBoard.footer.summary', { accounts: formatNumber(boardOrganizations.length), devices: formatNumber(counts.deviceTotal) })}
+        : t('orgBoard.footer.summary', { accounts: formatNumber(counts.active), devices: formatNumber(counts.deviceTotal) })}
       {manualOrderActive && <> · {t('orgBoard.footer.manualHint')}</>}
     </p>
   );
@@ -620,46 +706,63 @@ export default function OrganizationsBoardPage() {
           <div className="max-w-lg">
             <h2 className="mb-2 text-lg font-semibold">{t('orgBoard.empty.title')}</h2>
             <p className="mb-6 text-sm text-muted-foreground">{t('orgBoard.empty.description')}</p>
-            <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+            {mayWriteOrgs && <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
               {t('orgBoard.actions.addOrganization')}
+            </button>}
+          </div>
+        </div>
+      );
+    }
+    if (filteredRows.length === 0 && omitted.pending > 0) {
+      return <LoadingState layout="rows" columns={columns.length + 1} label={t('orgBoard.band.pending')} testId="org-board-checking" />;
+    }
+    const uncheckedNotice = omitted.failed > 0 && (
+      <ErrorState
+        testId="org-board-unchecked"
+        title={readiness.denied ? t('orgBoard.band.denied') : t('orgBoard.unchecked.title', { count: omitted.failed })}
+        hint={t('orgBoard.unchecked.hint')}
+        onRetry={readiness.denied ? undefined : readiness.retry}
+      />
+    );
+    if (filteredRows.length === 0) {
+      return (
+        <div className="space-y-3">
+          {uncheckedNotice}
+          <div data-testid="org-board-no-matches" className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+            <p>{uncheckedNotice ? t('orgBoard.empty.noCheckedMatches') : t('orgBoard.empty.noMatches')}</p>
+            <button type="button" data-testid="org-board-clear-filters" onClick={clearFilters} className="mt-3 font-medium text-primary hover:underline">
+              {t('orgBoard.actions.clearFilters')}
             </button>
           </div>
         </div>
       );
     }
-    if (filteredRows.length === 0) {
-      return (
-        <div data-testid="org-board-no-matches" className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-          <p>{t('orgBoard.empty.noMatches')}</p>
-          <button type="button" data-testid="org-board-clear-filters" onClick={clearFilters} className="mt-3 font-medium text-primary hover:underline">
-            {t('orgBoard.actions.clearFilters')}
-          </button>
-        </div>
-      );
-    }
     return (
-      <AccountBoardTable
-        rows={filteredRows}
-        columns={columns}
-        sort={sort}
-        onSortChange={changeSort}
-        activeRowId={activeOrgId}
-        onRowKeyDown={handleRowKeyDown}
-        registerRowRef={registerRowRef}
-        onOpenRecord={openRecord}
-        highlightedOrgId={highlightedOrgId}
-        workspaceOrgId={workspaceOrgId}
-        manualOrder={manualOrderActive ? manualOrder : null}
-        menuItemsFor={menuItemsFor}
-        archivedView={false}
-        now={new Date()}
-        connectors={readiness.connectors}
-      />
+      <div className="space-y-3">
+        {uncheckedNotice}
+        <AccountBoardTable
+          rows={filteredRows}
+          columns={columns}
+          sort={sort}
+          onSortChange={changeSort}
+          activeRowId={activeOrgId}
+          onRowKeyDown={handleRowKeyDown}
+          registerRowRef={registerRowRef}
+          onOpenRecord={openRecord}
+          highlightedOrgId={highlightedOrgId}
+          workspaceOrgId={workspaceOrgId}
+          manualOrder={manualOrderActive ? manualOrder : null}
+          menuItemsFor={menuItemsFor}
+          archivedView={false}
+          now={new Date()}
+          connectors={readiness.connectors}
+        />
+      </div>
     );
   };
 
   return (
-    <div className="space-y-6" data-testid="org-board">
+    <div ref={rootRef} className="space-y-6" data-testid="org-board">
       {/* Header — same anatomy as the Devices page. */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -669,20 +772,29 @@ export default function OrganizationsBoardPage() {
           <p className="text-muted-foreground">{t('orgBoard.description')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
+          {canImportOrgs && <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
             {tSettings('bulkOrgImport.title')}
-          </button>
-          <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+          </button>}
+          {mayWriteOrgs && <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
             {t('orgBoard.actions.addOrganization')}
-          </button>
+          </button>}
         </div>
       </div>
 
-      {showBulkImport && (
-        <BulkOrgImport onImported={() => void fetchOrganizations()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
+      {showBulkImport && canImportOrgs && (
+        <BulkOrgImport onImported={() => void refreshOrgs()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
       )}
 
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+
+      {mergeNotice && (
+        <MergeNotice
+          key={mergeNotice.jobId}
+          merge={mergeNotice}
+          onChecked={() => void refetchAfterMergeCheck(mergeNotice)}
+          onDismiss={() => setMergeNotice(null)}
+        />
+      )}
 
       {isSystem && partnerIds.length > 1 && (
         <div className="space-y-1">
@@ -702,10 +814,10 @@ export default function OrganizationsBoardPage() {
         </div>
       )}
 
-      <RollupBand cells={bandCells} status={readiness.status} onRetry={readiness.retry} connectors={readiness.connectors} />
+      <RollupBand cells={bandCells} status={readiness.status} onRetry={readiness.retry} denied={readiness.denied} connectors={readiness.connectors} />
 
-      {/* Toolbar: search · filter chips · lens · sort */}
-      <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+      {/* Toolbar: search · filter chips · lens · sort. The chips take their own line until everything fits in one. */}
+      <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs lg:flex-row lg:flex-wrap lg:items-center lg:justify-between 2xl:flex-nowrap">
         <input
           type="search"
           data-testid="org-board-search"
@@ -715,7 +827,7 @@ export default function OrganizationsBoardPage() {
           onChange={(e) => setSearchQuery(e.target.value)}
           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring lg:w-72"
         />
-        <div role="group" aria-label={t('orgBoard.filters.label')} className="flex min-w-0 flex-wrap gap-1">
+        <div role="group" aria-label={t('orgBoard.filters.label')} className="flex w-full min-w-0 flex-wrap gap-1 lg:order-last 2xl:order-none 2xl:w-auto">
           {filters.map((key) => {
             const count = filterCount(key);
             return (
@@ -723,7 +835,7 @@ export default function OrganizationsBoardPage() {
                 {t(/* i18n-dynamic */ `orgBoard.filters.${key}`)}
                 {count !== null && (
                   <span data-testid={`org-board-filter-${key}-count`} className="tabular-nums opacity-70">
-                    {formatNumber(count)}
+                    {key === 'trial' || key === 'archived' ? formatNumber(count) : checkedFigure(count)}
                   </span>
                 )}
               </button>
@@ -769,7 +881,7 @@ export default function OrganizationsBoardPage() {
         {manualOrder.announcement}
       </div>
 
-      {renderTableRegion()}
+      <StateRegion label={t('orgBoard.title')}>{renderTableRegion()}</StateRegion>
       {!initialLoading && organizations.length > 0 && filter !== 'archived' && footer}
 
       {modalMode === 'add' && (
@@ -787,7 +899,7 @@ export default function OrganizationsBoardPage() {
         <ArchiveOrgModal org={targetOrg} onClose={handleCloseModal} onArchived={handleArchiveComplete} onDoneClose={handleArchiveDoneClose} />
       )}
       {modalMode === 'merge' && targetOrg && (
-        <MergeOrgModal loserOrg={targetOrg} orgs={organizations} onClose={handleCloseModal} onMerged={handleMergeComplete} onDoneClose={handleMergeDoneClose} />
+        <MergeOrgModal loserOrg={targetOrg} orgs={organizations} onClose={handleCloseModal} onMerged={handleMergeComplete} onDoneClose={handleMergeDoneClose} onMergeStarted={clearMergeNotice} onProgressUnknown={handleMergeUnknown} />
       )}
     </div>
   );

@@ -5,7 +5,9 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { KEPT_REASONS, PARTNER_WIDE, readImport, type CreatedContact, type ImportSource, type RemoveCreatedContactsResult } from './ticketImportApi';
-import { Notice, Panel, buttonDanger, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { ImportReadFailed, Notice, Panel, buttonDanger, buttonSecondary, formatCount, importFriendly } from './importUi';
 
 /**
  * The contacts this source created (#8313 W6; spec 2026-10-19 §5.13): listed
@@ -32,24 +34,30 @@ export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onO
   const [contacts, setContacts] = useState<CreatedContact[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What could not be read, and from where: Retry reads that page again.
+  const [failure, setFailure] = useState<{ after: string | null; error: LoadError } | null>(null);
+  const loadSeq = useRef(0);
   const [confirm, setConfirm] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [result, setResult] = useState<RemoveCreatedContactsResult | null>(null);
 
   const load = useCallback(async (after: string | null) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
-    setFailed(false);
     const params = new URLSearchParams({ limit: String(PAGE) });
     if (after) params.set('after', after);
     try {
       const page = await readImport<CreatedContact[]>(`/ticket-imports/sources/${source.id}/created-contacts?${params}`);
+      if (seq !== loadSeq.current) return;
       setContacts((prev) => (after ? [...prev, ...page.data] : page.data));
       setNext(page.next);
-    } catch {
-      setFailed(true);
+      setFailure(null);
+    } catch (err) {
+      if (seq !== loadSeq.current) return;
+      const error = loadErrorFromThrown(err);
+      setFailure(error && { after, error });
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [source.id]);
 
@@ -125,8 +133,9 @@ export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onO
           </Notice>
         </div>
       )}
-      {failed && <Notice tone="error" testId="ticket-import-contacts-failed">{t('contacts.loadFailed')}</Notice>}
-      {!failed && !loading && contacts.length === 0 && (
+      <StateRegion label={t('contacts.title')} className="space-y-2">
+      {failure && <ImportReadFailed error={failure.error} message={t('contacts.loadFailed')} onRetry={() => load(failure.after)} testId="ticket-import-contacts-failed" />}
+      {!failure && !loading && contacts.length === 0 && (
         <p className="text-sm text-muted-foreground" data-testid="ticket-import-contacts-empty">{t('contacts.empty')}</p>
       )}
       {contacts.length > 0 && (
@@ -157,6 +166,7 @@ export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onO
           </table>
         </div>
       )}
+      </StateRegion>
       {next && (
         <button type="button" className={`${buttonSecondary} mt-2`} onClick={() => void load(next)} disabled={loading}
           data-testid="ticket-import-contacts-more">{t('contacts.more')}</button>

@@ -15,8 +15,8 @@
  *     the partner, and a partner group belongs to no organization. A group its
  *     rules reference must have the same owner, so a partner group that
  *     references any group is refused. Whole-group member check, one new scan
- *     per call. Each accepted group comes back with the devices the reader
- *     returns for it (stored `device_group_memberships` rows for an ordinary
+ *     per call unless the caller shares its own. Each accepted group comes
+ *     back with the devices the reader returns for it (stored `device_group_memberships` rows for an ordinary
  *     group). Each refusal is audited against no organization and attributed
  *     to the partner, under the action an organization group's refusal uses,
  *     so a customer organization's audit log never carries a partner group's
@@ -45,6 +45,7 @@ import {
   auditRefusedExecutionGroups,
   createExecutionTargetScan,
   isMissingRequestedGroup,
+  type ExecutionTargetScan,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 import { readExecutionGroupMembers } from './executionGroupMembers';
@@ -70,9 +71,11 @@ export async function readOwnPartnerGroupIds(partnerId: string, ids: readonly st
  * The partner's organizations a partner group's members may be read in: every
  * organization of the partner except Quick Support organizations and the
  * holding organization (the predicate of `automationOwnerOrgIds` in
- * `automationRuntime.ts`). Callers narrow it further to what they may access.
+ * `automationRuntime.ts`). Callers narrow it further to what they may access;
+ * `onlyOrgId` keeps that one organization, when it is one of them (a
+ * partner-wide flow's run organization, #14682).
  */
-export async function readPartnerOwnerOrgIds(partnerId: string): Promise<string[]> {
+export async function readPartnerOwnerOrgIds(partnerId: string, opts: { onlyOrgId?: string } = {}): Promise<string[]> {
   const rows = await db
     .select({ id: organizations.id })
     .from(organizations)
@@ -80,6 +83,7 @@ export async function readPartnerOwnerOrgIds(partnerId: string): Promise<string[
       eq(organizations.partnerId, partnerId),
       ne(organizations.type, 'quick_support'),
       notHoldingOrgCondition(),
+      opts.onlyOrgId === undefined ? undefined : eq(organizations.id, opts.onlyOrgId),
     ));
   return rows.map((row) => row.id);
 }
@@ -101,16 +105,17 @@ export interface PartnerGroupJudgement {
 
 /**
  * Judges ids that passed `readOwnPartnerGroupIds` for `partnerId` and reads
- * the accepted groups' devices, with one new scan. `onlyDeviceId` reads that
- * device's rows only; the groups are still judged whole.
+ * the accepted groups' devices, with one new scan, or with the caller's
+ * `scan` of the same request. `onlyDeviceId` reads that device's rows only;
+ * the groups are still judged whole.
  */
 export async function judgePartnerGroupTargets(
   partnerId: string,
   groupIds: string[],
-  options: { onlyDeviceId?: string } = {},
+  options: { onlyDeviceId?: string; scan?: ExecutionTargetScan } = {},
 ): Promise<PartnerGroupJudgement> {
   const read = await readExecutionGroupMembers(groupIds, {
-    scan: createExecutionTargetScan(),
+    scan: options.scan ?? createExecutionTargetScan(),
     ...(options.onlyDeviceId === undefined ? {} : { deviceIds: [options.onlyDeviceId] }),
   });
   const missing = read.refusedGroups.filter(isMissingRequestedGroup);

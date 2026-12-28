@@ -19,6 +19,7 @@ type sliceSummary struct {
 	Ordinal    int     `json:"seedOrdinal"`
 	BaseEpoch  int     `json:"seedBaseEpoch"`
 	StopReason string  `json:"seedStopReason,omitempty"`
+	Fit        bool    `json:"seedFit,omitempty"`
 	*inventorySummary
 	*checkpointSummary
 }
@@ -33,19 +34,21 @@ type inventorySummary struct {
 }
 
 type checkpointSummary struct {
-	CutoffAt             *time.Time `json:"seedCutoffAt,omitempty"`
-	BytesRemaining       *int64     `json:"seedBytesRemaining,omitempty"`
-	CoverageKind         string     `json:"seedCoverageKind"`
-	CaptureStartedAt     time.Time  `json:"seedCaptureStartedAt"`
-	CaptureEndedAt       time.Time  `json:"seedCaptureEndedAt"`
-	FilesCovered         int64      `json:"seedFilesCovered"`
-	BytesCovered         int64      `json:"seedBytesCovered"`
-	FilesCarried         int64      `json:"seedFilesCarried"`
-	FilesReplaced        int64      `json:"seedFilesReplaced"`
-	FilesDroppedByFilter int64      `json:"seedFilesDroppedByFilter"`
-	FilesDroppedDeleted  int64      `json:"seedFilesDroppedDeleted"`
-	InventoryComplete    bool       `json:"seedInventoryComplete"`
-	LiveRoots            int64      `json:"seedLiveRoots"`
+	CutoffAt               *time.Time `json:"seedCutoffAt,omitempty"`
+	BytesRemaining         *int64     `json:"seedBytesRemaining,omitempty"`
+	CoverageKind           string     `json:"seedCoverageKind"`
+	CaptureStartedAt       time.Time  `json:"seedCaptureStartedAt"`
+	CaptureEndedAt         time.Time  `json:"seedCaptureEndedAt"`
+	FilesCoveredOnly       *int64     `json:"seedFilesCoveredOnly,omitempty"`
+	FilesCovered           int64      `json:"seedFilesCovered"`
+	BytesCovered           int64      `json:"seedBytesCovered"`
+	BytesCoveredCumulative bool       `json:"seedBytesCoveredCumulative"`
+	FilesCarried           int64      `json:"seedFilesCarried"`
+	FilesReplaced          int64      `json:"seedFilesReplaced"`
+	FilesDroppedByFilter   int64      `json:"seedFilesDroppedByFilter"`
+	FilesDroppedDeleted    int64      `json:"seedFilesDroppedDeleted"`
+	InventoryComplete      bool       `json:"seedInventoryComplete"`
+	LiveRoots              int64      `json:"seedLiveRoots"`
 }
 
 func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
@@ -55,13 +58,19 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 	r := job.SeedResult
 	// Success without coverage is rejected as seed_result_missing. Preserve
 	// the ordinary skipped status and give the retry a visible cause.
-	if err == nil && job.Status == "skipped" && job.Snapshot == nil && r.Block.SliceKind == "reconcile" {
+	if err == nil && (!r.Block.AutoSlice || job.SeedDecline == nil) && job.Status == "skipped" && job.Snapshot == nil && r.Block.SliceKind == "reconcile" {
 		err = errors.New("empty selection after reconcile filters; no snapshot published")
 	}
 	s := sliceSummary{
 		BackupJob: withoutSecurityDescriptorTable(job),
 		SeriesID:  r.Block.SeriesID, Ordinal: r.Block.Ordinal,
 		BaseEpoch: r.Block.BaseEpoch, StopReason: r.StopReason,
+	}
+	// A fitting run carries only its dispatch echoes alongside the ordinary
+	// result. In particular, do not send the transient inventory counters.
+	if r.Fit && err == nil && job.Snapshot != nil && job.Snapshot.CoverageKind == "" && r.Coverage == nil {
+		s.Fit, s.StopReason = true, ""
+		return marshalResult(s, nil)
 	}
 	if r.Coverage != nil || r.FilesInventoried != 0 || r.BytesInventoried != 0 || r.UnknownSubtrees != 0 || r.OutstandingFiles != 0 {
 		s.inventorySummary = &inventorySummary{
@@ -101,7 +110,7 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		s.checkpointSummary = &checkpointSummary{
 			CoverageKind:     kind,
 			CaptureStartedAt: r.Coverage.CaptureStartedAt, CaptureEndedAt: r.Coverage.CaptureEndedAt,
-			FilesCovered: r.FilesCovered, BytesCovered: r.BytesCovered,
+			FilesCovered: r.FilesCovered, FilesCoveredOnly: r.FilesCoveredOnly, BytesCovered: r.BytesCovered, BytesCoveredCumulative: true,
 			FilesCarried: r.Outcomes.Carried, FilesReplaced: r.Outcomes.Replaced,
 			FilesDroppedByFilter: r.Outcomes.DroppedByFilter, FilesDroppedDeleted: r.Outcomes.DroppedDeleted,
 			InventoryComplete: r.Coverage.InventoryComplete, LiveRoots: r.LiveRoots,

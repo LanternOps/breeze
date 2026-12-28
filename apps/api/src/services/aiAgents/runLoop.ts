@@ -102,7 +102,7 @@ import {
   type GrantCeiling,
 } from '../wisp/grantAuthority';
 
-import { classifyWispUnattendedRead } from '../wisp/unattendedReads';
+import { ceilingCoversUnattendedRead, classifyWispUnattendedRead } from '../wisp/unattendedReads';
 import {
   STANDING_CHECK_UNAVAILABLE_MESSAGE,
   evaluateStandingInstructions,
@@ -1600,7 +1600,7 @@ export function createAgentRunPreToolUse(args: {
       // turned off inside the memo window applies to this very call. The memo
       // only spares that read when the switch is already off.
       const unattendedRead = isTroubleshootProfile(run) && grantCeiling?.unattendedReads === true
-        ? classifyWispUnattendedRead(toolName, input)
+        ? classifyWispUnattendedRead(toolName, input, { eventLogs: grantCeiling.unattendedEventLogs === true })
         : null;
       if (unattendedRead) {
         const fresh = await resolvePinnedCeiling({ fresh: true });
@@ -1613,7 +1613,7 @@ export function createAgentRunPreToolUse(args: {
           outcome.deniedActions.push({ tool: toolName, reason: denial });
           return { allowed: false, error: denial };
         }
-        if (fresh.ceiling.unattendedReads) {
+        if (ceilingCoversUnattendedRead(fresh.ceiling, unattendedRead)) {
           // Unlike an ordinary allowed call, this one needs its ledger row: with
           // no card, the row is the only record that it ran. Under the forced
           // shadow mode, any such row in this profile is one of these reads.

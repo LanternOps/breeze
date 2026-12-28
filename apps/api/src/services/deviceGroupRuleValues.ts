@@ -151,6 +151,7 @@ const FIELD_KINDS: Readonly<Record<string, RuleFieldKind>> = {
   'patches.pending': 'polarity',
   'alerts.critical': 'polarity',
   'system.rebootRequired': 'polarity',
+  hasBrokenInstall: 'polarity',
   logShippingFailing: 'polarity',
   orgId: 'id',
   siteId: 'id',

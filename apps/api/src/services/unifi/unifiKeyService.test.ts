@@ -78,7 +78,7 @@ function scriptedDb(opts: { integration?: Record<string, unknown> | null; keys?:
   return { db: db as unknown as DbExecutor, selects, updates };
 }
 
-const CLOUD = { id: 'int-1', partnerId: 'p-1', baseUrl: 'https://api.ui.com', connectionType: 'cloud', apiKeyEncrypted: null as string | null };
+const CLOUD = { id: 'int-1', partnerId: 'p-1', baseUrl: 'https://api.ui.com', connectionType: 'cloud' };
 
 function keyRow(over: Record<string, unknown>) {
   return {
@@ -173,11 +173,8 @@ describe('unifiKeyService', () => {
     expect(warn).toHaveBeenCalledWith('[unifi] a stored API key did not decrypt', { keyId: 'key-bad' });
   });
 
-  it('getSyncKeys no longer adopts the legacy column (W3: the key row is the only source)', async () => {
-    const { db, updates, selects } = scriptedDb({
-      integration: { ...CLOUD, apiKeyEncrypted: seal('legacy-different') },
-      keys: [keyRow({ apiKeyEncrypted: seal('row-key') })],
-    });
+  it('getSyncKeys takes the key from the key row and never asks the connection row for one', async () => {
+    const { db, updates, selects } = scriptedDb({ integration: CLOUD, keys: [keyRow({ apiKeyEncrypted: seal('row-key') })] });
     const result = await getSyncKeys(db, 'int-1', 'p-1');
     expect(result!.keys).toEqual([{ id: 'key-1', label: 'Global', apiKey: 'row-key', keyLast4: null, lastSeenHostIds: null }]);
     expect(updates).toHaveLength(0);
@@ -278,9 +275,8 @@ describe('recordKeyResults (#11808 W2)', () => {
 //   unifiIntegrations + .for('update')        → 'lock'        → opts.integration
 //   unifiIntegrationKeys {id,label,isEnabled} → 'keys'        → opts.keys
 //   unifiIntegrationKeys {id} (label probe)   → 'label-check' → opts.labelTaken ? [{id}] : []
-//   unifiIntegrationKeys {apiKeyEncrypted}    → 'first-key'   → the first of opts.keys
 // ---------------------------------------------------------------------------
-type CrudKey = { id: string; label: string; isEnabled: boolean; apiKeyEncrypted?: string };
+type CrudKey = { id: string; label: string; isEnabled: boolean };
 function crudDb(opts: {
   integration?: { id: string; connectionType: string } | null;
   keys?: CrudKey[];
@@ -307,10 +303,6 @@ function crudDb(opts: {
         return opts.integration ? [opts.integration] : [];
       }
       if (table === unifiIntegrationKeys) {
-        if (names.length === 1 && names[0] === 'apiKeyEncrypted') {
-          ops.push('first-key');
-          return keys.length ? [{ apiKeyEncrypted: keys[0]!.apiKeyEncrypted ?? 'enc:first' }] : [];
-        }
         if (names.length === 1 && names[0] === 'id') {
           ops.push('label-check');
           return opts.labelTaken ? [{ id: 'other' }] : [];
@@ -357,7 +349,7 @@ function crudDb(opts: {
         where() { return chain; },
         returning() { return chain; },
         then(resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) {
-          ops.push(table === unifiIntegrations ? 'mirror-legacy' : 'update-key');
+          ops.push(table === unifiIntegrations ? 'update-integration' : 'update-key');
           updates.push(record);
           return Promise.resolve([summary({ id: 'key-1', ...record.set })]).then(resolve, reject);
         },
@@ -497,7 +489,7 @@ describe('key CRUD (#11808 W3)', () => {
     const ok = crudDb({ integration: CLOUD_INT, keys: nKeys(2) });
     await updateKey(ok.db, { integrationId: 'int-1', partnerId: 'p-1', keyId: 'key-1', label: '  Fabric A ' });
     expect(ok.updates.find((u) => u.table === unifiIntegrationKeys)!.set).toMatchObject({ label: 'Fabric A' });
-    expect(ok.ops).not.toContain('mirror-legacy');
+    expect(ok.ops).not.toContain('update-integration');
     const taken = crudDb({ integration: CLOUD_INT, keys: nKeys(2), labelTaken: true });
     await expect(updateKey(taken.db, { integrationId: 'int-1', partnerId: 'p-1', keyId: 'key-1', label: 'Key 2' }))
       .rejects.toMatchObject({ code: 'UNIFI_KEY_LABEL_TAKEN' });
@@ -511,15 +503,9 @@ describe('key CRUD (#11808 W3)', () => {
     // Fences off a sync already in flight with the old secret.
     expect(set.lastSyncAt).toBeInstanceOf(Date);
     expect(decryptSecret(set.apiKeyEncrypted as string, { aad: LEGACY_AAD })).toBe('replacement-9876');
-    // The legacy column follows the first key (rollback to W1/W2 code, plan D12).
-    expect(ops.indexOf('mirror-legacy')).toBeGreaterThan(ops.indexOf('update-key'));
-  });
-
-  it('replacing the sole key mirrors the first key ciphertext into the legacy column', async () => {
-    const { db, updates } = crudDb({ integration: CLOUD_INT, keys: [{ id: 'key-1', label: 'Global', isEnabled: true, apiKeyEncrypted: 'enc:first-row' }] });
-    await updateKey(db, { integrationId: 'int-1', partnerId: 'p-1', keyId: 'key-1', apiKey: 'fresh-key-1111', seenHostIds: [] });
-    const mirror = updates.find((u) => u.table === unifiIntegrations);
-    expect(mirror!.set).toEqual({ apiKeyEncrypted: 'enc:first-row' });
+    // The key row is the only place a key is stored: the connection row is only locked.
+    expect(ops).toContain('update-key');
+    expect(ops).not.toContain('update-integration');
   });
 
   it('deleteKey refuses the last key', async () => {
@@ -541,11 +527,11 @@ describe('key CRUD (#11808 W3)', () => {
     expect(ops).not.toContain('delete');
   });
 
-  it('deleteKey removes a key and re-points the legacy column at the first remaining key', async () => {
+  it('deleteKey removes the key row and leaves the connection row alone', async () => {
     const { db, ops, deletes } = crudDb({ integration: CLOUD_INT, keys: nKeys(2) });
     await expect(deleteKey(db, { integrationId: 'int-1', partnerId: 'p-1', keyId: 'key-1' })).resolves.toBe(true);
     expect(deletes).toEqual([unifiIntegrationKeys]);
     expect(ops.slice(0, 2)).toEqual(['begin', 'lock']);
-    expect(ops.indexOf('mirror-legacy')).toBeGreaterThan(ops.indexOf('delete'));
+    expect(ops).not.toContain('update-integration');
   });
 });

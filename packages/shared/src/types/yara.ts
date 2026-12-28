@@ -162,6 +162,18 @@ export interface YaraTestResult {
 }
 
 /**
+ * `lastActionFailure` of `GET /security/threats/:id/details`: the last
+ * quarantine, remove or restore that the device reported as failed, or the
+ * last restore that was not sent because the agent is older than it needs,
+ * until one works. `error` is the reason, empty when the device gave none.
+ */
+export interface ThreatActionFailure {
+  action: 'quarantine' | 'remove' | 'restore';
+  error: string;
+  at: string;
+}
+
+/**
  * `rule` of `GET /security/threats/:id/details` (#6267 W04-5): a typed
  * projection of the agent-reported `security_threats.details`. Junk fields
  * are dropped, never passed through. `matchedStrings[].data` is already
@@ -180,6 +192,8 @@ export interface YaraThreatRuleView {
   /** The scan-time quarantine path. */
   quarantinedTo: string | null;
   quarantineFailed: boolean;
+  /** Why the file stayed at its place, in the agent's words; null from an agent before v0.134.0. */
+  quarantineError?: string | null;
   /**
    * #6263 W05: the rule-set version the scan was dispatched with, when the
    * threat came from one of its dispatched sets; null for legacy hits and for

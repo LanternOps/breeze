@@ -157,6 +157,9 @@ export const JOB_SCHEDULES = {
   'patch-report-retention': '33 10 * * *',
   'vulnerability-kev-epss-sync': '3 11 * * *',
   'vulnerability-sofa-sync': '3 12 * * *',
+  // Second contract billing run: contracts the 05:08 run held back because the
+  // partner's billing day had not begun. After 12:00 UTC it has begun in every zone.
+  'contract-billing-held-back': '13 12 * * *',
   // Portal registration W8 (#11385, plan D10) — daily Google Workspace
   // directory pass: fans out one google-org job per org with an active Google
   // connection and an enabled Google identity. Hour 12 held :03 and :08 in
@@ -245,6 +248,9 @@ export const JOB_SCHEDULES = {
   // Sub-hourly, so outside the coarse collision grid; :13/:28/:43/:58 avoid
   // the unmanaged 0 (mod 5) ticks.
   'wisp-nudge-digest': '13,28,43,58 * * * *',
+  // #11990: every 15 minutes, off the unmanaged 0 (mod 5) ticks. Returns at once
+  // while its partner list is empty.
+  'ai-action-review-shadow': '9,24,39,54 * * * *',
   // Disk Cleanup v2 W03 (spec §5.2) — daily sweep of device_filesystem_cleanup_runs:
   // abandoned previews at 7 days, the pinned candidate blob at 90 days, and
   // file runs stuck in `running` at 24 hours. Hour 22 held only the sub-daily
@@ -319,6 +325,10 @@ export const JOB_SCHEDULES = {
   // least one hour, so this takes :21, free in every hour and outside the
   // ≡0 (mod 5) minutes the fine-grained ticks land on.
   'parked-device-expiry': '21 * * * *',
+  // Patch advisory feed (#14137, spec §10.3): hourly GET of a signed manifest, scheduled only
+  // when a feed URL and key are configured. The ≡2 (mod 5) lane is full; :46 is free in every
+  // hour and outside the ≡0 (mod 5) ticks.
+  'patch-advisory-feed-sync': '46 * * * *',
   // Autopay collection: :26 is free in every hour; the mod-5 sub-daily lane is full.
   'autopay-collection-run': '26 * * * *',
   // Connection health W3 (#8847) — hourly daily-digest pass; each partner is due
@@ -393,6 +403,14 @@ export type JobScheduleKey = keyof typeof JOB_SCHEDULES;
  */
 export function jobSchedule(key: JobScheduleKey): string {
   return JOB_SCHEDULES[key];
+}
+
+/** When a once-a-day slot falls on the UTC day of `at`. */
+export function dailySlotOn(key: JobScheduleKey, at: Date): Date {
+  const [minute, hour] = jobSchedule(key).split(' ').map(Number);
+  const slot = new Date(at);
+  slot.setUTCHours(hour!, minute!, 0, 0);
+  return slot;
 }
 
 // ---------------------------------------------------------------------------

@@ -137,10 +137,10 @@ describe('FindingDrawer members on the shared device list', () => {
     render(<FindingDrawer findingId={FINDING_A} onClose={vi.fn()} />);
     const t = await table();
     const one = within(within(t).getByText('host-1').closest('tr')!);
-    expect(one.getByTestId(`finding-member-${uuid(1)}-source`)).toHaveTextContent('device_reliability');
+    expect(one.getByTestId(`finding-member-${uuid(1)}-source`)).toHaveTextContent('Device reliability');
     expect(one.getByTestId(`finding-member-${uuid(1)}-seen`)).toHaveTextContent(formatRelativeTime(new Date(SEEN)));
     const two = within(within(t).getByText('host-2').closest('tr')!);
-    expect(two.getByTestId(`finding-member-${uuid(2)}-source`)).toHaveTextContent('log_correlation');
+    expect(two.getByTestId(`finding-member-${uuid(2)}-source`)).toHaveTextContent('Log correlation');
     expect(within(t).getByText('host-1').closest('a')).toHaveAttribute('href', `/devices/${uuid(1)}`);
 
     for (const [name, key] of [

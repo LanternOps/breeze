@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type MouseEv
 import { acquireScrollLock } from './scrollLock';
 import { tabbableNodes } from './tabbable';
 import { modalAbove, trapTab, useOverlayFocusRecovery } from './overlayFocus';
+import { useToastDrawerOffset } from './toastDrawerOffset';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -64,6 +65,9 @@ export function Drawer({
   const triggerRef = useRef<Element | null>(null);
   const titleId = useId();
   const closeReasonId = useId();
+
+  // Moves the global toast stack to the top right while open (#14316).
+  useToastDrawerOffset(open);
 
   // ---- a11y: focus, scroll-lock, escape, focus-trap -----------------------
   useEffect(() => {

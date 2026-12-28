@@ -30,7 +30,7 @@ import { noteAssistStaffActivity } from './assistRequests/activity';
 import { touchTicketForPublicReply } from './ticketReplyActivity';
 import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
-import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
+import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, TICKET_STATUS_TRANSITIONS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
 import { scrubAlertText } from '../utils/endpointDisplay';
 import { LIVE_TICKET_WRITE, isImportWrite, type ImportTicketWriteMode, type TicketWriteMode } from './ticketWriteMode';
@@ -52,15 +52,8 @@ export type { OpenWindow, TicketWriteMode } from './ticketWriteMode';
 export type TicketStatus = (typeof ticketStatusEnum.enumValues)[number];
 export type TicketSource = (typeof ticketSourceEnum.enumValues)[number];
 
-// Lifecycle per spec §2 (docs/superpowers/specs/ticketing/2026-06-09-native-ticketing-design.md). Closed/resolved reopen only to 'open'; any active status can short-circuit to resolved/closed.
-export const TICKET_STATUS_TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
-  new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
-  open: ['pending', 'on_hold', 'resolved', 'closed'],
-  pending: ['open', 'on_hold', 'resolved', 'closed'],
-  on_hold: ['open', 'pending', 'resolved', 'closed'],
-  resolved: ['open', 'closed'],
-  closed: ['open']
-};
+// Moved to @breeze/shared so the web status select offers the same targets; re-exported for existing importers.
+export { TICKET_STATUS_TRANSITIONS };
 
 export type TicketServiceErrorStatus = 400 | 403 | 404 | 409 | 422 | 500;
 
@@ -1704,6 +1697,12 @@ async function writeRoutingNote(ticketId: string, outcome: RoutingOutcome): Prom
 
 export interface ChangeStatusOptions {
   resolutionNote?: string;
+  /**
+   * Keeps the stored note out of the customer portal. For a caller whose
+   * author was not told that the requester sees the note, and whose note does
+   * not reach the requester by e-mail either.
+   */
+  resolutionNoteStaffOnly?: boolean;
   pendingReason?: string;
   /**
    * P2-4 (#4191), Task A10 — an active `resolution_note`-kind `ticket_drafts`
@@ -1818,6 +1817,19 @@ function aiDraftOutboxClaim(
 }
 
 /**
+ * tickets.resolution_note_portal_visible for a write that stores `note`: the
+ * portal shows the requester a non-empty note only. An imported note was
+ * written in another desk, not for this portal's requester.
+ */
+function resolutionNoteVisibleInPortal(
+  note: string | undefined,
+  opts: ChangeStatusOptions,
+  importing: boolean,
+): boolean {
+  return !importing && !opts.resolutionNoteStaffOnly && (note?.trim().length ?? 0) > 0;
+}
+
+/**
  * Import mode (#8313 §4.2): the same transition table, but `resolved` may
  * omit the note; resolved/closed times come from the source; no SLA pause
  * bookkeeping (an imported ticket has no targets); the feed row is stamped at
@@ -1908,6 +1920,7 @@ export async function changeTicketStatus(
       : undefined;
     if (sameStatusDraft) {
       patch.resolutionNote = appliedResolutionNote;
+      patch.resolutionNotePortalVisible = resolutionNoteVisibleInPortal(appliedResolutionNote, opts, importMode !== null);
     }
     // #8972 W0: after the draft (a pre-ticket child), before the ticket write.
     await lockTicketOrThrow(ticketId);
@@ -2014,6 +2027,7 @@ export async function changeTicketStatus(
   if (toStatus === 'resolved') {
     patch.resolvedAt = current.resolvedAt ?? now;
     patch.resolutionNote = resolutionNote;
+    patch.resolutionNotePortalVisible = resolutionNoteVisibleInPortal(resolutionNote, opts, importMode !== null);
     patch.pendingReason = null;
   } else if (toStatus === 'closed') {
     patch.closedAt = now;
@@ -2022,8 +2036,11 @@ export async function changeTicketStatus(
     patch.pendingReason = null;
   } else if (toStatus === 'open' && (fromStatus === 'resolved' || fromStatus === 'closed')) {
     // Reopen: clear resolution/close stamps (and recompute the resolution
-    // deadline below, #8973)
+    // deadline below, #8973). The note itself stays for staff, but it describes
+    // a resolution that no longer holds: only the next resolve may show one,
+    // so a direct close after this does not bring the old note back.
     patch.resolvedAt = null;
+    patch.resolutionNotePortalVisible = false;
     patch.closedAt = null;
     patch.closedBy = null;
     patch.pendingReason = null;

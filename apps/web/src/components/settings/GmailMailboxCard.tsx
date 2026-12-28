@@ -9,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
 import '@/lib/i18n';
+import { useUnsavedForm } from './unsavedForms';
 
 // Gmail management surface (#6593). The API is provider-agnostic — `GET
 // /tickets/mailbox/connections` returns gmail rows and `DELETE
@@ -140,6 +141,8 @@ function GmailHandlingRow({
   const [label, setLabel] = useState(handling.label ?? '');
   const [archive, setArchive] = useState(handling.archive);
 
+  useUnsavedForm(open && (label.trim() !== (handling.label ?? '') || archive !== handling.archive));
+
   const startEdit = () => {
     setLabel(handling.label ?? '');
     setArchive(handling.archive);
@@ -240,6 +243,7 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   const [address, setAddress] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
+  useUnsavedForm(address.trim() !== '' || displayName.trim() !== '');
 
   const onUnauthorized = useCallback(() => {
     navigateTo(loginPathWithNext());

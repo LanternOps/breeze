@@ -13,12 +13,14 @@ import type { TicketDetail } from './ticketConfig';
 // column. Below 1024px the two become Conversation | Details tabs.
 
 type Perm = { resource: string; action: string };
+/** What a technician may do; a case with fewer or more sets its own. */
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
+  useAuthStore: Object.assign((selector: (s: { user: { id: string; name: string; permissions: Perm[] } | null }) => unknown) =>
+    selector({ user: { id: 'user-1', name: 'Test Agent', permissions: authState.permissions } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketPartsCard', () => ({ default: () => <div data-testid="ticket-parts-card-stub" /> }));
 vi.mock('./TicketChecklistCard', () => ({ default: () => <div data-testid="ticket-checklist-card-stub" /> }));
@@ -102,7 +104,7 @@ function setViewport(wide: boolean) {
 const originalMatchMedia = window.matchMedia;
 beforeEach(() => {
   vi.clearAllMocks();
-  authState.permissions = [];
+  authState.permissions = [...TECHNICIAN];
   endpoint.value = { state: { kind: 'loading' }, session: null, alerts: null };
   // Unsent drafts are module state; start each test without the last one's.
   runLogoutHooks();
@@ -193,6 +195,12 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
 
     fireEvent.click(screen.getByTestId('ticket-workbench-tab-conversation'));
     expect(screen.getByTestId('ticket-composer-input')).toHaveValue('Half-written reply');
+  });
+
+  it('the header is no card: the pane has the frame', async () => {
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-focus-header')).not.toHaveClass('border');
   });
 
   it('keeps the worst live SLA in the header beside Status, at narrow width too', async () => {
@@ -318,11 +326,11 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     }
   });
 
-  it('phone width: the header is compact (smaller subject, tighter padding) (#14081)', async () => {
+  it('phone width: the header is compact (at most two lines of subject, tighter padding) (#14081)', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
-    expect((await screen.findByTestId('ticket-focus-header')).className).toContain('max-sm:py-2');
-    expect(screen.getByTestId('ticket-workbench-subject').className).toContain('max-sm:text-base');
+    expect((await screen.findByTestId('ticket-focus-header')).closest('.border-b')!.className).toContain('max-sm:py-2');
+    expect(screen.getByTestId('ticket-workbench-subject').className).toContain('line-clamp-2');
   });
 
   it('reveals the conversation from Details only for a matching message anchor', async () => {
@@ -451,8 +459,8 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
   });
 
   it('header carries Status, Priority and Assignee inline; Type, Category and billing live in Details', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'invoices', action: 'write' }];
     mockApi(makeTicket());
-    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     render(<TicketWorkbench ticketId="tk-1" categories={[{ id: 'cat-1', name: 'Hardware' }]} />);
     const header = await screen.findByTestId('ticket-focus-header');
     expect(within(header).getByTestId('ticket-workbench-status')).toBeInTheDocument();
@@ -460,8 +468,8 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     expect(within(header).queryByTestId('ticket-workbench-type')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-category')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-create-invoice')).toBeNull();
-    expect(within(header).getByTestId('ticket-workbench-meta')).toHaveTextContent('Acme Corp');
-    expect(within(header).getByTestId('ticket-workbench-meta')).toHaveTextContent('Pat Smith');
+    expect(within(header).getByTestId('ticket-workbench-scope')).toHaveTextContent('Acme Corp');
+    expect(within(header).getByTestId('ticket-workbench-identity')).toHaveTextContent('Requester: Pat Smith');
 
     const props = screen.getByTestId('ticket-details-properties');
     expect(within(props).getByTestId('ticket-workbench-type')).toBeInTheDocument();
@@ -476,7 +484,7 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
 
   it('More holds Move to another org, Merge into and Delete (with its confirm)', async () => {
     mockApi(makeTicket());
-    authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
+    authState.permissions = [...TECHNICIAN, { resource: 'tickets', action: 'manage' }];
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-focus-header');
     expect(screen.queryByTestId('ticket-delete-button')).toBeNull();

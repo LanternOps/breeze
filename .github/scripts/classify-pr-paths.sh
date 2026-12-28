@@ -280,8 +280,22 @@ while IFS= read -r path; do
     apps/api/src/services/filterEngine.ts) web=true ;;
     # filters/filterFields.apiParity.test.ts reads the API field catalog to keep the web copy in step.
     apps/api/src/services/filterFieldCatalog.ts) web=true ;;
+    # auditFormat.test.ts reads the server's activity labels, so a new one gets its name in the web app.
+    apps/api/src/services/deviceEventFeed.ts) web=true ;;
     # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
     apps/api/src/routes/security/schemas.ts) web=true ;;
+    # organizations/record/orgMemberRefusals.test.ts reads the refusal texts these files answer with.
+    apps/api/src/routes/orgUsers.ts|\
+    apps/api/src/routes/users.ts|\
+    apps/api/src/routes/userMembers/invite.ts|\
+    apps/api/src/routes/userMembers/manage.ts|\
+    apps/api/src/routes/userMembers/shared.ts|\
+    apps/api/src/services/membershipOutsideScope.ts|\
+    apps/api/src/services/organizationMembershipDelegation.ts|\
+    apps/api/src/services/roleAssignment.ts|\
+    apps/api/src/services/userDirectory.ts|\
+    apps/api/src/middleware/fullPartnerMembership.ts|\
+    apps/api/src/middleware/auth.ts) web=true ;;
   esac
   case "${path}" in
     .github/workflows/ci.yml|.github/scripts/classify-pr-paths.sh|.github/scripts/qemu-gate-paths.txt) agent=true ;;
@@ -323,10 +337,16 @@ while IFS= read -r path; do
   esac
   # Topology production-browser gate (#6117): the topology UI, the web
   # build/CSP config that governs the layout module worker, the shared topology
-  # contracts, the Chromium specs/fixtures and this workflow. Reached only on a
+  # contracts, the Discovery page and the site-key gate the Discovery entry point
+  # mounts behind (#14634), the Chromium specs/fixtures and this workflow. Reached only on a
   # non-docs path (the docs branch above `continue`s), so it implies code=true.
   case "${path}" in
     apps/web/src/components/topology/*|\
+    apps/web/src/components/discovery/DiscoveryPage.tsx|\
+    apps/web/src/components/discovery/discoveryHash.ts|\
+    apps/web/src/hooks/useSiteFromHash.ts|\
+    apps/web/src/components/shared/SiteScopeChip.tsx|\
+    apps/web/src/pages/discovery/*|\
     apps/web/src/middleware.*|\
     apps/web/astro.config.*|\
     apps/web/vite.config.*|\

@@ -504,20 +504,22 @@ describe('ported: sortable columns (the header asks the server to sort)', () => 
 });
 
 describe('ported: version, tag, uptime and reliability cells', () => {
-  it('renders watchdog version as an opt-in column and shows N/A for missing reports', async () => {
+  it('renders watchdog version as an opt-in column and shows Not reported for missing reports', async () => {
     seedColumns('watchdogVersion');
     serve([summary(1, { watchdogVersion: '0.70.1' }), summary(2, { watchdogVersion: null })]);
     renderView();
-    expect(await (await tbl()).findByText('0.70.1')).toBeInTheDocument();
-    expect(inTable().getByText('N/A')).toBeInTheDocument();
+    const reported = (await (await tbl()).findByText('0.70.1')).closest('td')!;
+    const nextRow = reported.closest('tr')!.nextElementSibling as HTMLTableRowElement;
+    expect(nextRow.cells[reported.cellIndex]).toHaveTextContent('Not reported');
+    expect(inTable().queryByText('N/A')).toBeNull();
   });
 
-  it('renders helper version as an opt-in column with N/A for a missing report (#6751)', async () => {
+  it('renders helper version as an opt-in column with Not reported for a missing report (#6751)', async () => {
     seedColumns('helperVersion');
     serve([summary(1, { helperVersion: '0.9.0' }), summary(2, { helperVersion: null })]);
     renderView();
     expect(await (await tbl()).findByTestId(`device-${uuid(1)}-helper-version`)).toHaveTextContent('0.9.0');
-    expect(inTable().getByTestId(`device-${uuid(2)}-helper-version`)).toHaveTextContent('N/A');
+    expect(inTable().getByTestId(`device-${uuid(2)}-helper-version`)).toHaveTextContent('Not reported');
   });
 
   it('keeps the watchdog, Assist version, tags, uptime and pending-reboot columns sortable by key', async () => {
@@ -734,8 +736,33 @@ describe('ported: row-menu action gating (#2426)', () => {
   });
 });
 
+// #14905: the menu of one device names Reboot as the device page does; the bulk bar is about several.
+describe('Reboot in the row menu of a device that waits', () => {
+  it.each([
+    ['online', {}, 'Reboot'],
+    ['offline', { status: 'offline' }, 'Reboot when online'],
+    ['quarantined', { status: 'quarantined' }, 'Reboot when online'],
+    ['connected, in maintenance', { status: 'maintenance', lastSeenAt: new Date().toISOString() }, 'Reboot'],
+    ['silent, in maintenance', { status: 'maintenance', lastSeenAt: '2026-01-01T00:00:00.000Z' }, 'Reboot when online'],
+  ] as Array<[string, Partial<DeviceSummary>, string]>)('for a device that is %s', async (_state, change, label) => {
+    serve([summary(1, change)]);
+    renderView({ handlers: { reboot: vi.fn() } });
+    await (await tbl()).findByText('host-1');
+    openRowMenu(1);
+    expect(rowItem('reboot', 1)).toHaveTextContent(new RegExp(`^${label}$`));
+  });
+
+  it('the bulk bar keeps Reboot, also with one waiting device ticked', async () => {
+    serve([summary(1, { status: 'offline' })]);
+    renderView({ handlers: { reboot: vi.fn() } });
+    await (await tbl()).findByText('host-1');
+    tickRow(1);
+    expect(bulkControl('reboot')).toHaveTextContent(/^Reboot$/);
+  });
+});
+
 describe('ported: row-menu maintenance mode (#4936)', () => {
-  it('offers Enter Maintenance on an online device and dispatches for that one device', async () => {
+  it('offers Start maintenance on an online device and dispatches for that one device', async () => {
     const on = vi.fn();
     const off = vi.fn();
     serve([summary(1)]);
@@ -745,14 +772,14 @@ describe('ported: row-menu maintenance mode (#4936)', () => {
     expect(screen.queryByTestId(`${LIST}-action-maintenance-off-${rid(1)}`)).toBeNull();
     const item = rowItem('maintenance-on', 1);
     expect(isDisabled(item)).toBe(false);
-    expect(item).toHaveTextContent('Enable maintenance');
+    expect(item).toHaveTextContent('Start maintenance');
     fireEvent.click(item);
     await waitFor(() => expect(on).toHaveBeenCalledTimes(1));
     expect(on.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1)]);
     expect(off).not.toHaveBeenCalled();
   });
 
-  it('flips to Exit Maintenance for a device already in maintenance', async () => {
+  it('flips to End maintenance for a device already in maintenance', async () => {
     const on = vi.fn();
     const off = vi.fn();
     serve([summary(1, { status: 'maintenance' })]);
@@ -761,7 +788,7 @@ describe('ported: row-menu maintenance mode (#4936)', () => {
     openRowMenu(1);
     expect(screen.queryByTestId(`${LIST}-action-maintenance-on-${rid(1)}`)).toBeNull();
     const item = rowItem('maintenance-off', 1);
-    expect(item).toHaveTextContent('Disable maintenance');
+    expect(item).toHaveTextContent('End maintenance');
     fireEvent.click(item);
     await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
     expect(on).not.toHaveBeenCalled();
@@ -891,7 +918,7 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
     expect(emitted).toContain('run-script');
   });
 
-  it('keeps wake on the ungated side: it is enabled for an offline device', async () => {
+  it('gates wake on removed only: it is enabled for an offline device', async () => {
     const wake = vi.fn();
     serve([summary(1, { status: 'offline' }), summary(2, { status: 'offline' })]);
     renderView({ handlers: { wake } });
@@ -901,8 +928,7 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
     expect(isDisabled(control)).toBe(false);
     fireEvent.click(control);
     await waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
-    expect(INTENTIONALLY_UNGATED_BULK_ACTIONS.has('wake')).toBe(true);
-    expect(DECOMMISSION_BLOCKED_BULK_ACTIONS.has('wake')).toBe(false);
+    expect(DECOMMISSION_BLOCKED_BULK_ACTIONS.has('wake')).toBe(true);
   });
 
   it('never classifies an action as both gated and exempt, and the three policy sets are pairwise disjoint', () => {
@@ -1127,5 +1153,33 @@ describe('ported: the hidden-decommissioned switch reaches the server', () => {
     await ready();
     expect(shown[0]!.includeDecommissioned).toBe(true);
     expect(await (await tbl()).findByText('host-2')).toBeInTheDocument();
+  });
+});
+
+describe('removed devices beside active ones', () => {
+  it('Restore and Delete permanently hand the page only the ticked removed rows', async () => {
+    const restore = vi.fn();
+    const purge = vi.fn();
+    serve([summary(1), summary(2, { status: 'decommissioned' }), summary(3, { status: 'decommissioned' })]);
+    renderView({ handlers: { restore, 'permanent-delete': purge }, includeDecommissioned: true });
+    await (await tbl()).findByText('host-3');
+    tickPage();
+    fireEvent.click(bulkControl('restore')!);
+    await waitFor(() => expect(restore).toHaveBeenCalledTimes(1));
+    expect(restore.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+    fireEvent.click(bulkControl('permanent-delete')!);
+    await waitFor(() => expect(purge).toHaveBeenCalledTimes(1));
+    expect(purge.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+  });
+
+  it('hiding them again reads the list again and unticks the rows', async () => {
+    const queries = serve([summary(1), summary(2, { status: 'decommissioned' })]);
+    const view = renderView({ handlers: { restore: vi.fn() }, includeDecommissioned: true });
+    await (await tbl()).findByText('host-2');
+    tickPage();
+    expect(bulkControl('restore')).not.toBeNull();
+    view.rerender(<DeviceListView context={{ scope: 'all' }} handlers={{ restore: vi.fn() }} messagingEnabled={false} includeDecommissioned={false} />);
+    await waitFor(() => expect(queries.at(-1)!.includeDecommissioned).toBeUndefined());
+    expect(bulkControl('restore')).toBeNull();
   });
 });

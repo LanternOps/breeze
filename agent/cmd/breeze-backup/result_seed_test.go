@@ -24,7 +24,7 @@ const checkpointFields = `"seedSeriesId":null,"seedOrdinal":1,"seedBaseEpoch":0,
 
 const checkpointCounters = `"seedCoverageKind":"seed_checkpoint",
 "seedCaptureStartedAt":"2026-12-16T01:02:03Z","seedCaptureEndedAt":"2026-12-16T01:02:04Z",
-"seedFilesCovered":5,"seedBytesCovered":50,"seedFilesInventoried":9,"seedBytesInventoried":90,
+"seedFilesCovered":5,"seedFilesCoveredOnly":4,"seedBytesCovered":50,"seedBytesCoveredCumulative":true,"seedFilesInventoried":9,"seedBytesInventoried":90,
 "seedFilesCarried":1,"seedFilesReplaced":2,"seedFilesDroppedByFilter":3,"seedFilesDroppedDeleted":0,
 "seedInventoryComplete":false,"seedUnknownSubtrees":2,"seedOutstandingFiles":3,"seedLiveRoots":1,"seedStopReason":"calls",
 "status":"partial","filesBackedUp":5,"bytesBackedUp":50`
@@ -94,7 +94,7 @@ func TestSeedResultCheckpoint(t *testing.T) {
 	start := time.Date(2026, 12, 16, 1, 2, 3, 0, time.UTC)
 	seed := &backup.SeedResult{Block: &backup.SeedBlock{Ordinal: 1}, StopReason: "calls",
 		Coverage:     &backup.SeedCoverage{CaptureStartedAt: start, CaptureEndedAt: start.Add(time.Second)},
-		FilesCovered: 5, BytesCovered: 50, FilesInventoried: 9, BytesInventoried: 90,
+		FilesCovered: 5, FilesCoveredOnly: new(int64(4)), BytesCovered: 50, FilesInventoried: 9, BytesInventoried: 90,
 		UnknownSubtrees: 2, OutstandingFiles: 3, LiveRoots: 1,
 	}
 	seed.Outcomes.Carried, seed.Outcomes.Replaced, seed.Outcomes.DroppedByFilter = 1, 2, 3
@@ -203,6 +203,7 @@ func TestSeedResultReconcile(t *testing.T) {
 		for key, want := range map[string]string{
 			"status": `"` + status + `"`, "seedCoverageKind": `"` + job.Snapshot.CoverageKind + `"`,
 			"seedCutoffAt": `"2026-12-16T01:02:03Z"`, "seedBytesRemaining": remaining,
+			"seedBytesCovered": "0", "seedBytesCoveredCumulative": "true",
 		} {
 			if string(fields[key]) != want {
 				t.Errorf("%s = %s, want %s", key, fields[key], want)

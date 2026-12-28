@@ -113,7 +113,7 @@
       "noReasonGiven": "Nenhum motivo informado",
       "review": "Revisar",
       "pagination": {
-        "showing": "Mostrando {{from}}–{{to}}",
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
         "previous": "Anterior",
         "next": "Próximo"
       }
@@ -198,6 +198,12 @@
       "loading": "Carregando dispositivos em quarentena...",
       "refresh": "Atualizar",
       "retry": "Tentar novamente",
+      "success": {
+        "approve": "{{hostname}} aprovado.",
+        "approveNoName": "Dispositivo aprovado.",
+        "deny": "{{hostname}} negado.",
+        "denyNoName": "Dispositivo negado."
+      },
       "errors": {
         "fetch": "Falha ao buscar dispositivos em quarentena",
         "generic": "Ocorreu um erro",
@@ -247,7 +253,6 @@
       "confirmDelete": "Excluir \"{{name}}\" do catálogo?",
       "errors": {
         "load": "Falha ao carregar catálogo",
-        "generic": "Ocorreu um erro",
         "queueTestStatus": "Falha ao enfileirar teste ({{status}})",
         "queueTest": "Falha ao enfileirar teste",
         "deleteEntry": "Falha ao excluir entrada",
@@ -411,12 +416,12 @@
       },
       "errors": {
         "load": "Falha ao carregar o catálogo",
-        "generic": "Ocorreu um erro",
         "createEntry": "Falha ao criar o provedor",
         "createRevision": "Falha ao criar a revisão",
         "activate": "Falha ao ativar a revisão",
         "setStatus": "Falha ao atualizar o status",
-        "verify": "A solicitação de verificação falhou"
+        "verify": "A solicitação de verificação falhou",
+        "loadModels": "Não foi possível carregar os modelos que podem ser mapeados"
       },
       "notice": {
         "entryCreated": "Provedor \"{{name}}\" criado.",
@@ -500,7 +505,8 @@
         "submit": "Criar revisão",
         "cancel": "Cancelar",
         "errors": {
-          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão."
+          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão.",
+          "priceMissing": "Informe cada preço como um número inteiro de centavos. Digite 0 somente se o modelo não custar nada."
         }
       },
       "verifyForm": {
@@ -888,10 +894,111 @@
         "empty": "Nenhuma variante de prompt registrada.",
         "error": "Não foi possível carregar o relatório de variantes de prompt."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Não foi possível carregar mais parceiros"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} foi suspenso",
+      "unsuspended": "A suspensão de {{domain}} foi removida",
+      "forceReleased": "{{domain}} foi liberado à força",
+      "suspendConfirm": {
+        "title": "Suspender {{domain}}?",
+        "message": "Os e-mails que {{partner}} envia de {{domain}} ficam retidos a partir de agora e não são enviados. Poderão ser enviados novamente depois que você remover a suspensão do domínio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "Forçar a liberação de {{domain}}?",
+        "message": "O Breeze abre mão de {{domain}} e a linha de {{partner}} é removida. Isso não pode ser desfeito.",
+        "confirm": "Forçar liberação"
+      }
     }
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correção de uma entrada anterior",
+      "script.execute_group_target": "Execução de script em grupos de dispositivos solicitada",
+      "automation.run.cancel": "Execução de automação cancelada",
+      "alert.suppress": "Alerta suprimido",
+      "deployment.create": "Implantação criada",
+      "deployment.start": "Implantação iniciada",
+      "deployment.cancel": "Implantação cancelada",
+      "software.deployment.create": "Implantação de software criada",
+      "software.deployment.cancel": "Implantação de software cancelada",
+      "software.uninstall.queue": "Desinstalação de software na fila",
+      "patch.approve": "Patch aprovado",
+      "patch.decline": "Patch recusado",
+      "patch.defer": "Patch adiado",
+      "patch.bulk_approve": "Vários patches aprovados",
+      "discovery.scan.queue": "Verificação de descoberta na fila",
+      "admin.device.approve": "Dispositivo aprovado",
+      "admin.device.deny": "Dispositivo recusado",
+      "monitor.check.queue": "Verificação de monitor na fila",
+      "agent.heartbeat.state_change": "Estado do dispositivo alterado",
+      "agent.mtls.renewed": "Certificado do agente renovado",
+      "agent.mtls.quarantined": "Dispositivo em quarentena: certificado",
+      "agent.recovery_keys.submit": "Chaves de recuperação armazenadas",
+      "agent.command.install_patches": "Comando na fila: Instalar patches",
+      "agent.command.rollback_patches": "Comando na fila: Reverter patches",
+      "agent.command.script": "Comando na fila: Executar script",
+      "agent.command.script_cancel": "Comando na fila: Cancelar script",
+      "agent.command.software_uninstall": "Comando na fila: Desinstalar software",
+      "agent.command.software_update": "Comando na fila: Atualizar software",
+      "device.command.queue": "Comando colocado na fila",
+      "device.command.cancel": "Comando cancelado",
+      "device.agent_recovery.request": "Reinício do agente solicitado pelo watchdog",
+      "device.agent_token.rotate": "Token do agente renovado",
+      "device.move_org.source": "Dispositivo movido para outra organização",
+      "device.move_org.target": "Dispositivo recebido de outra organização",
+      "device.move_org.failed": "Falha ao mover para outra organização",
+      "device.site_move": "Dispositivo movido para outro local",
+      "device.site_assignment_confirmed": "Atribuição de local confirmada",
+      "device.site_assignment_unconfirmed": "Confirmação da atribuição de local removida",
+      "device.decommission": "Dispositivo removido",
+      "device.permanent_delete": "Dispositivo excluído permanentemente",
+      "device.restore": "Dispositivo restaurado",
+      "device.reinstall_suspected": "Possível reinstalação detectada",
+      "device.reinstall.requested": "Solicitada a revinculação de uma máquina reinstalada",
+      "device.reinstall.staged": "Revinculação preparada pela nova instalação",
+      "device.reinstall.cancelled": "Revinculação cancelada",
+      "device.reinstall.expired": "Solicitação de revinculação expirada",
+      "device.reinstall.reattached": "Máquina reinstalada revinculada",
+      "device.tpm_baseline.mismatch_accepted": "Nova chave TPM aceita como referência",
+      "device.tpm_baseline.mismatch_dismissed": "Alteração de chave TPM retida descartada",
+      "device.patch.install.queue": "Instalação de patches na fila",
+      "device.patch.rollback.queue": "Reversão de patches na fila",
+      "device.software.uninstall.queue": "Desinstalação de software na fila",
+      "device.software.update.queue": "Atualização de software na fila",
+      "device.filesystem.scan": "Verificação do sistema de arquivos iniciada",
+      "device.filesystem.cleanup.preview": "Pré-visualização da limpeza de disco",
+      "device.filesystem.cleanup.execute": "Limpeza de disco executada",
+      "device.maintenance.enable": "Modo de manutenção ativado",
+      "device.maintenance.extend": "Modo de manutenção estendido",
+      "device.maintenance.disable": "Modo de manutenção desativado",
+      "device.reliability.baseline_set": "Referência de confiabilidade definida",
+      "device.reliability.baseline_cleared": "Referência de confiabilidade removida",
+      "device.reboot.user_postponed": "Reinicialização adiada no dispositivo",
+      "device.reboot.user_restart_now": "Reinicialização imediata escolhida no dispositivo",
+      "device.reboot.expired": "Reinicialização agendada expirada, não realizada",
+      "device.reboot.expired_audit_log_disabled": "Reinicialização agendada expirada, não realizada: log de auditoria desativado",
+      "device.reboot.bitlocker_suspended": "BitLocker suspenso para uma reinicialização",
+      "device.reboot.bitlocker_not_needed": "Suspensão do BitLocker desnecessária para uma reinicialização",
+      "device.reboot.bitlocker_suspend_failed": "Reinicialização interrompida: não foi possível suspender o BitLocker",
+      "device.reboot.bitlocker_resumed": "Proteção do BitLocker reativada",
+      "device.reboot.bitlocker_released": "BitLocker mantido como estava",
+      "device.reboot.bitlocker_resume_failed": "Não foi possível reativar o BitLocker",
+      "device.reboot.bitlocker_other": "Relatório do BitLocker sobre a reinicialização",
+      "device.reboot.bitlocker_agent_too_old": "Reinicialização não enviada: o agente é antigo demais para suspender o BitLocker",
+      "device.reboot.bitlocker_policy_unavailable": "Não foi possível ler a política do BitLocker; reiniciado como de costume",
+      "script.execution.cancel": "Execução de script cancelada",
+      "script.execution.cancel.unconfirmed": "Não foi possível confirmar a parada do script",
+      "config_policy.assign": "Política de configuração atribuída",
+      "config_policy.unassign": "Atribuição da política de configuração removida",
+      "config_policy.assignment_update": "Atribuição da política de configuração alterada",
+      "backup.job.run": "Backup iniciado",
+      "backup.job.cancel": "Backup cancelado",
+      "maintenance_occurrence.start": "Janela de manutenção iniciada",
+      "maintenance_occurrence.end": "Janela de manutenção encerrada",
       "agent.sessions.submit": "Sessões reportadas",
       "agent.security_status.submit": "Status de segurança reportado",
       "agent.management_posture.submit": "Postura de gerenciamento reportada",
@@ -1016,6 +1123,7 @@
       "analytics_query": "Consulta de análise",
       "analytics_widget": "Widget de análise",
       "api_key": "Chave de API",
+      "api_process": "Processo da API",
       "approval_request": "Solicitação de aprovação",
       "asset_checkout": "Retirada de ativo",
       "audit_baseline": "Linha de base de auditoria",
@@ -1156,6 +1264,8 @@
       "patch": "Patch",
       "patch_job": "Trabalho de patch",
       "patch_compliance_report": "Relatório de conformidade de patches",
+      "patch_version_hold": "Versão de patch retida",
+      "patch_advisory": "Aviso de patch",
       "pax8_company_mapping": "Mapeamento de empresa do Pax8",
       "pax8_integration": "Integração com Pax8",
       "pax8_order": "Pedido do Pax8",
@@ -1209,8 +1319,10 @@
       "software_catalog": "Catálogo de software",
       "software_catalog_item": "Item do catálogo de software",
       "software_deployment": "Implantação de software",
+      "software_deployment_request": "Solicitação de implantação de software",
       "software_install_method": "Método de instalação de software",
       "software_policy": "Política de software",
+      "software_removal_run": "Remoção de software",
       "software_version": "Versão de software",
       "sso_provider": "Provedor de SSO",
       "sso_verified_domain": "Domínio verificado de SSO",
@@ -1324,7 +1436,8 @@
         "today": "Hoje",
         "last7Days": "Últimos 7 dias",
         "last30Days": "Últimos 30 dias",
-        "custom": "Personalizado"
+        "custom": "Personalizado",
+        "any": "Qualquer data"
       },
       "actions": {
         "login": "login",
@@ -1341,7 +1454,9 @@
         "identity": "identidade",
         "automation": "automação",
         "asset": "ativo"
-      }
+      },
+      "userNotPicked": "Selecione o usuário na lista. O filtro não é aplicado.",
+      "result": "Resultado"
     },
     "auditLogDetail": {
       "title": "Detalhe do log de auditoria",
@@ -1361,13 +1476,24 @@
         "details": "Detalhes:",
         "ip": "IP:",
         "userAgent": "Agente do usuário:",
-        "session": "Sessão:"
+        "session": "Sessão:",
+        "result": "Resultado:"
       }
+    },
+    "correction": {
+      "notSaved": "Solicitação não salva",
+      "unknown": "Resultado da solicitação desconhecido",
+      "notSavedSentence": "A solicitação que registrou isto não salvou suas alterações no banco de dados.",
+      "partNotSavedSentence": "A parte da solicitação que registrou isto não salvou suas alterações no banco de dados.",
+      "unknownSentence": "Não se sabe se a solicitação que registrou isto salvou suas alterações no banco de dados.",
+      "correctsAction": "Corrige a entrada: {{action}}",
+      "showCorrecting": "Mostrar a entrada de correção",
+      "showCorrected": "Mostrar a entrada corrigida",
+      "loadFailed": "Não foi possível carregar a outra entrada."
     },
     "auditLogViewer": {
       "title": "Trilha de auditoria",
       "description": "Acompanhe ações de usuários, operações sensíveis e alterações do sistema.",
-      "retry": "Tentar novamente",
       "filters": "Filtros",
       "clear": "Limpar",
       "exportLogs": "Exportar logs",
@@ -1375,8 +1501,7 @@
       "viewDetails": "Ver detalhes",
       "errors": {
         "export": "Falha ao exportar os logs de auditoria",
-        "fetch": "Falha ao buscar logs de auditoria",
-        "load": "Falha ao carregar logs de auditoria"
+        "fetch": "Falha ao buscar logs de auditoria"
       },
       "columns": {
         "timestamp": "Data/hora",
@@ -1384,7 +1509,8 @@
         "action": "Ação",
         "resource": "Recurso",
         "details": "Detalhes",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Resultado"
       },
       "expanded": {
         "fullDetails": "Detalhes completos",
@@ -1401,6 +1527,20 @@
         "previous": "Anterior",
         "page": "Página {{page}}",
         "next": "Próximo"
+      },
+      "results": {
+        "success": "Bem-sucedida",
+        "failure": "Falhou",
+        "denied": "Negada",
+        "dispatched": "Enviada"
+      },
+      "object": "logs de auditoria",
+      "exportCut": "{{total}} linhas correspondem. A exportação grava apenas as {{limit}} mais recentes e informa isso no arquivo. Filtre por um período menor para obter o restante.",
+      "exportLimit": "Uma exportação grava no máximo as {{limit}} linhas mais recentes. Se houver mais, o arquivo informa isso.",
+      "timeout": {
+        "addDates": "Com um intervalo de datas, a busca é mais rápida.",
+        "lastSevenDays": "Mostrar os últimos 7 dias",
+        "shortenDates": "Escolha um intervalo de datas menor para que a busca seja mais rápida."
       }
     },
     "userActivityReport": {
@@ -1532,11 +1672,75 @@
       "hp_warranty_collection": {
         "name": "Coleta de garantia da HP",
         "description": "Coleta os detalhes de garantia da HP do dispositivo."
-      },
-      "remote_multi_monitor": {
-        "name": "Seletor de tela (visualizador)",
-        "description": "Escolha qual tela exibir no visualizador de área de trabalho remota."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Avisos de patches",
+    "description": "Versões que falham em dispositivos de vários parceiros. Os candidatos aparecem aqui para revisão.",
+    "note": "Os candidatos são calculados para revisão e não são aplicados até serem ativados. Um aviso ativo aparece para todo parceiro que tem o pacote na sua frota até expirar ou ser retirado.",
+    "loading": "Carregando avisos de patches",
+    "loadFailed": "Não foi possível carregar os avisos de patches.",
+    "refreshFailed": "Não foi possível atualizar a lista. Mostrando o último resultado.",
+    "unauthorized": "Os avisos de patches estão disponíveis apenas para administradores da plataforma.",
+    "empty": "Ainda não há avisos.",
+    "columns": {
+      "package": "Pacote",
+      "version": "Versão",
+      "severity": "Gravidade",
+      "state": "Estado",
+      "partners": "Parceiros",
+      "devices": "Dispositivos",
+      "expires": "Expira",
+      "actions": "Ações"
+    },
+    "severity": {
+      "removes_app": "Remove o aplicativo",
+      "fails_to_install": "Falha ao instalar"
+    },
+    "state": {
+      "candidate": "Candidato",
+      "active": "Ativo",
+      "withdrawn": "Retirado",
+      "expired": "Expirado"
+    },
+    "activate": "Ativar",
+    "withdraw": "Retirar",
+    "activateRow": "Ativar {{packageId}} {{version}}",
+    "withdrawRow": "Retirar {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Ativar este aviso?",
+      "message": "{{packageId}} {{version}} aparecerá como aviso da Breeze para todo parceiro que tem este pacote na sua frota."
+    },
+    "withdrawDialog": {
+      "title": "Retirar este aviso",
+      "explain": "{{packageId}} {{version}} deixa de aparecer para os parceiros. Informe o motivo para o registro de auditoria.",
+      "reasonLabel": "Motivo",
+      "reasonPlaceholder": "Por que este aviso é retirado",
+      "reasonHint": "Pelo menos {{min}} caracteres.",
+      "submit": "Retirar aviso"
+    },
+    "toasts": {
+      "activated": "Aviso ativado para {{packageId}} {{version}}",
+      "withdrawn": "Aviso retirado para {{packageId}} {{version}}",
+      "published": "Aviso aprovado para publicação: {{packageId}} {{version}}",
+      "unpublished": "Aprovação de publicação revogada para {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Ativar ou retirar um aviso exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com o segundo fator.",
+      "activateFailed": "Não foi possível ativar o aviso",
+      "withdrawFailed": "Não foi possível retirar o aviso",
+      "publishFailed": "Não foi possível aprovar o aviso para publicação",
+      "unpublishFailed": "Não foi possível revogar a aprovação de publicação"
+    },
+    "publish": "Aprovar para publicação",
+    "unpublish": "Revogar aprovação",
+    "publishRow": "Aprovar {{packageId}} {{version}} para publicação",
+    "unpublishRow": "Revogar a aprovação de publicação de {{packageId}} {{version}}",
+    "publishedLabel": "Aprovado para publicação",
+    "publishConfirm": {
+      "title": "Aprovar este aviso para publicação?",
+      "message": "{{packageId}} {{version}} será incluído na próxima vez que o feed de avisos assinado for publicado. Toda instalação do Breeze que obtiver o feed manterá esta versão retida. A publicação ainda exige a execução do workflow do feed."
     }
   }
 }

@@ -43,7 +43,7 @@ function reasonFor<Row, Q>(action: ObjectAction<Row, Q>, row: Row): string | nul
 }
 
 const INLINE_BUTTON =
-  'inline-flex h-8 items-center rounded-md border bg-background px-2.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background';
+  'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border bg-background px-2.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background';
 const MENU_TRIGGER =
   'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground';
 
@@ -77,7 +77,7 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
     const reason = reasonFor(action, row);
     return {
       id: action.id,
-      label: action.label,
+      label: action.rowLabel?.(row) ?? action.label,
       description: reason ?? undefined,
       disabled: reason !== null,
       tone: action.confirm === 'destructive' ? 'destructive' : 'default',
@@ -101,7 +101,7 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
           onClick={() => run(primary)}
           data-testid={`${testId}-inline-${primary.id}-${rowId}`}
         >
-          {primary.label}
+          {primary.rowLabel?.(row) ?? primary.label}
         </button>
       )}
       <ActionMenu

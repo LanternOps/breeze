@@ -8,11 +8,12 @@
 
 import { db, withSystemDbAccessContext } from '../db';
 import { aiSessions, aiMessages } from '../db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { ScriptBuilderContext } from '@breeze/shared/types/ai';
 import { buildScriptBuilderSystemPrompt } from './scriptBuilderPrompt';
 import { getEffectiveAiBudget } from './effectiveSettings';
+import { FALLBACK_ORG_ANCHOR, SESSION_ORG_ANCHOR_KEY } from './aiSessionOrgAnchor';
 import type { SessionModelChoice } from './aiModels/sessionModel';
 
 /**
@@ -25,6 +26,7 @@ export async function createScriptBuilderSession(
 ): Promise<{ id: string; orgId: string }> {
   const orgId = auth.orgId ?? auth.accessibleOrgIds?.[0] ?? null;
   if (!orgId) throw new Error('Organization context required');
+  const orgIsFallback = !auth.orgId && auth.accessibleOrgIds?.length !== 1;
 
   const systemPrompt = buildScriptBuilderSystemPrompt(options.context);
 
@@ -46,7 +48,7 @@ export async function createScriptBuilderSession(
       options: choice.options,
       billingSource: choice.billingSource,
       title: options.title ?? 'Script Builder',
-      contextSnapshot: options.context ?? null,
+      contextSnapshot: orgIsFallback ? { ...options.context, [SESSION_ORG_ANCHOR_KEY]: FALLBACK_ORG_ANCHOR } : options.context ?? null,
       systemPrompt,
       type: 'script_builder',
       maxTurns: budget.maxTurnsPerSession,
@@ -117,7 +119,13 @@ export async function updateEditorContext(
 
   await db
     .update(aiSessions)
-    .set({ systemPrompt, contextSnapshot: context })
+    // How the org was chosen is fixed at creation: the new context must not erase it.
+    .set({
+      systemPrompt,
+      contextSnapshot: sql`CASE WHEN ${aiSessions.contextSnapshot}->>${SESSION_ORG_ANCHOR_KEY}::text = ${FALLBACK_ORG_ANCHOR}
+        THEN ${JSON.stringify({ ...context, [SESSION_ORG_ANCHOR_KEY]: FALLBACK_ORG_ANCHOR })}::jsonb
+        ELSE ${JSON.stringify(context)}::jsonb END`,
+    })
     .where(and(...conditions));
 
   return systemPrompt;

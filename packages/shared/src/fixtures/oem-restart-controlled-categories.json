@@ -1,0 +1,9 @@
+{
+  "_comment": "Generated from OEM_RESTART_CONTROLLED_CATEGORIES (packages/shared/src/utils/oemUpdates.ts). Kept current by src/utils/oemRestartControl.test.ts; read by agent/internal/oemupdates/restart_control_contract_test.go. Do not edit by hand.",
+  "lanes": {
+    "dell": ["bios", "firmware", "driver", "application"],
+    "surface": ["bios", "firmware"],
+    "hp": ["bios", "firmware"],
+    "lenovo": ["bios", "firmware"]
+  }
+}

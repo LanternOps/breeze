@@ -102,12 +102,13 @@ describe('partner webhook ownership', () => {
   });
 
   it('shows the delivery organization and labels null organizations as test sends', () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-event', name: 'Contoso' }] as never, organizationsLoaded: true });
     render(<WebhookDeliveryHistory showOrganization deliveries={[
       normalizeDelivery({ id: 'delivery-1', orgId: 'org-event', eventType: 'alert.triggered', status: 'delivered' }),
       normalizeDelivery({ id: 'delivery-2', orgId: null, eventType: 'alert.triggered', status: 'delivered' }),
     ]} />);
     expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
-    expect(screen.getByText('org-event')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Contoso' })).toBeInTheDocument();
     expect(screen.getByText('Test')).toBeInTheDocument();
   });
 });

@@ -54,8 +54,9 @@ import {
   type ClassUnionOrder,
 } from './classes';
 import { candidateKeysCtes, LIST_KEYS, listKeyId } from './candidates';
-import { invalidListQuery, listQueryTimeout } from './errors';
+import { invalidListQuery, listQueryTimeout, type DeviceListReadName } from './errors';
 import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
+import { listFilterFields } from './listFields';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
 import {
   compileDeviceListProjections,
@@ -71,6 +72,7 @@ import {
   toAgentSummary,
   toManualSummary,
   toNetworkSummary,
+  vmGuestTable,
   type DeviceListField,
 } from './rows';
 import { deviceListScopeConditions, type DeviceListAuth, type DeviceListPermissions } from './scope';
@@ -104,6 +106,12 @@ export interface CompiledDeviceListQuery {
   order: { kind: 'agent'; agent: DeviceListOrder } | { kind: 'union'; union: ClassUnionOrder };
   groupIds: string[];
   projections: CompiledDeviceListProjections;
+  /**
+   * The guest VMs (`vmGuestTable`) a VM host's `vmGuestTotal` counts: those the
+   * caller may read, whatever the request filters, searches or chooses.
+   * Absent, the total is not read ({@link withoutVmGuestTotal}).
+   */
+  vmGuestReadable?: SQL;
 }
 
 /** Everything checked and compiled before any statement: every 400 and 403 is raised here. */
@@ -127,7 +135,7 @@ export function compileDeviceListQuery(
   const agent = and(
     ...scope,
     groupScopeCondition(scopeGroupIds),
-    query.filter ? compileDeviceListFilter(query.filter, projections.filterFields, projections.filterReads) : undefined,
+    query.filter ? compileDeviceListFilter(query.filter, listFilterFields(projections.filterFields, permissions), projections.filterReads) : undefined,
     query.search ? deviceSearchCondition(query.search, 'list') : undefined,
   ) as SQL;
   return {
@@ -140,6 +148,9 @@ export function compileDeviceListQuery(
     order,
     groupIds: requestedGroupIds(query.scope.groupIds, query.filter),
     projections,
+    vmGuestReadable: and(...deviceListScopeConditions(
+      auth, permissions, { scope: {}, includeDecommissioned: query.includeDecommissioned }, vmGuestTable(),
+    )),
   };
 }
 
@@ -170,7 +181,7 @@ export async function prepareDeviceListQuery(
   if (argResolvers.length === 0) return compiled;
   const resolved = new Map<string, unknown>();
   for (const { name, resolve } of argResolvers) {
-    resolved.set(name, await boundedRead(deadline, clock, (tx) => runOnDbTransaction(tx, () => resolve(auth, permissions))));
+    resolved.set(name, await boundedRead(deadline, clock, (tx) => runOnDbTransaction(tx, () => resolve(auth, permissions, query.scope)), undefined, 'references'));
   }
   return compileDeviceListQuery(auth, permissions, query, resolved);
 }
@@ -215,22 +226,24 @@ export const LIST_READ_JIT_OFF = sql.raw(`SELECT set_config('jit', 'off', true)`
  * for its field) comes from the request's own values, so it is the 400 the
  * catalog check could not give up front. Every other error keeps its 500.
  * The catch sits outside the helper's savepoint, which has rolled back.
+ * `read` names the read on the timeout, for the route's log line.
  */
 export async function boundedRead<T>(
   deadline: number,
   clock: () => number,
   run: (tx: FilterQueryTx) => Promise<T>,
   statementMs: number = DEVICE_LIST_STATEMENT_TIMEOUT_MS,
+  read?: DeviceListReadName,
 ): Promise<T> {
   const remaining = Math.floor(deadline - clock());
-  if (remaining < 1) throw listQueryTimeout();
+  if (remaining < 1) throw listQueryTimeout(undefined, read);
   try {
     return await withFilterStatementTimeout(async (tx) => {
       await tx.execute(LIST_READ_JIT_OFF);
       return run(tx);
     }, { timeoutMs: Math.min(statementMs, remaining) });
   } catch (error) {
-    if (error instanceof FilterQueryTimeoutError) throw listQueryTimeout(error);
+    if (error instanceof FilterQueryTimeoutError) throw listQueryTimeout(error, read);
     if (pgErrorCode(error)?.startsWith('22')) {
       throw invalidListQuery('A filter value is not valid for its field', ['filter']);
     }
@@ -290,7 +303,7 @@ export async function assertCompiledGroupsReadable(
   await boundedRead(deadline, clock, async (tx) => {
     await assertReadableGroups(tx, auth, permissions, compiled.groupIds);
     for (const check of argChecks) await check(tx, auth);
-  });
+  }, undefined, 'references');
 }
 
 /**
@@ -314,8 +327,8 @@ export async function readDeviceListRows(
 ): Promise<DeviceSummary[]> {
   const fields = new Set<DeviceListField>(query.fields ?? []);
   if (compiled.order.kind === 'agent') {
-    const statement = agentPageStatement(compiled.where.agent, compiled.order.agent, fields, compiled.projections, window);
-    const rows = await boundedRead(deadline, clock, (tx) => tx.execute<Record<string, unknown>>(statement), statementMs);
+    const statement = agentPageStatement(compiled.where.agent, compiled.order.agent, fields, compiled.projections, window, compiled.vmGuestReadable);
+    const rows = await boundedRead(deadline, clock, (tx) => tx.execute<Record<string, unknown>>(statement), statementMs, 'page');
     return [...rows].map((row) => withProjections(toAgentSummary(row, fields), readProjections(row, compiled.projections.names)));
   }
 
@@ -325,12 +338,13 @@ export async function readDeviceListRows(
     order: compiled.order.union,
     fields,
     projections: compiled.projections,
+    vmGuestReadable: compiled.vmGuestReadable,
     ...window,
   });
-  const rows = [...await boundedRead(deadline, clock, (tx) => tx.execute<{ cls: DeviceRowClass; row: Record<string, unknown> }>(statement), statementMs)];
+  const rows = [...await boundedRead(deadline, clock, (tx) => tx.execute<{ cls: DeviceRowClass; row: Record<string, unknown> }>(statement), statementMs, 'page')];
   const networkIds = rows.filter((r) => r.cls === 'network').map((r) => String(r.row.id));
   const reachability = networkIds.length > 0
-    ? await boundedRead(deadline, clock, (tx) => loadReachability(networkIds, new Date(clock()), tx), statementMs)
+    ? await boundedRead(deadline, clock, (tx) => loadReachability(networkIds, new Date(clock()), tx), statementMs, 'reachability')
     : new Map();
   const names = compiled.projections.names;
   return rows.map(({ cls, row }) => {
@@ -357,6 +371,11 @@ export function withoutProjectionValues(compiled: CompiledDeviceListQuery): Comp
   return { ...compiled, projections: { ...compiled.projections, names: [], columns: [], joins: [] } };
 }
 
+/** The compiled query without the guest total of its VM hosts: the export has no such column, so it does not read it. */
+export function withoutVmGuestTotal(compiled: CompiledDeviceListQuery): CompiledDeviceListQuery {
+  return { ...compiled, vmGuestReadable: undefined };
+}
+
 /** Read 4: the count of every class (the class segment's counts) in one statement. */
 export async function readClassCounts(
   compiled: CompiledDeviceListQuery,
@@ -365,7 +384,7 @@ export async function readClassCounts(
 ): Promise<Record<DeviceRowClass, number>> {
   const statement = classCountsStatement(compiled.where);
   const [row] = await boundedRead(deadline, clock, (tx) =>
-    tx.execute<{ agent_count: unknown; network_count: unknown; manual_count: unknown }>(statement));
+    tx.execute<{ agent_count: unknown; network_count: unknown; manual_count: unknown }>(statement), undefined, 'counts');
   return {
     agent: Number(row?.agent_count ?? 0),
     network: Number(row?.network_count ?? 0),
@@ -387,6 +406,7 @@ function agentPageStatement(
   fields: ReadonlySet<DeviceListField>,
   projections: Pick<CompiledDeviceListProjections, 'columns' | 'joins'>,
   window: { limit: number; offset: number },
+  vmGuestReadable: SQL | undefined,
 ): SQL {
   const orderBy = sql.join(order.orderBy, sql`, `);
   const page = order.candidateKeys
@@ -412,7 +432,7 @@ function agentPageStatement(
     )`;
   return sql`
     WITH ${page}
-    SELECT ${agentRowColumns(fields)}${projectionColumns(projections)}
+    SELECT ${agentRowColumns(fields, vmGuestReadable)}${projectionColumns(projections)}
       FROM list_page
       JOIN ${devices} ON ${devices.id} = list_page.id
       ${agentRowJoins(fields)}

@@ -121,6 +121,14 @@ vi.mock('../services/automationTargetValidation', () => ({
   validateAutomationTargetConditions: validateAutomationTargetConditionsMock,
 }));
 
+// What a delete takes with it (run history, the flow a moved-back Job left on) has
+// its own suites (automationDeleteFlows.integration.test.ts and
+// services/automationDelete.test.ts); here it is the seam DELETE must call.
+const { deleteAutomationMock } = vi.hoisted(() => ({
+  deleteAutomationMock: vi.fn(async (_auth?: unknown, _automationId?: unknown): Promise<Record<string, unknown>> => ({ deleted: true, disabledFlows: [] })),
+}));
+vi.mock('../services/automationDelete', () => ({ deleteAutomation: deleteAutomationMock }));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => ({
@@ -310,7 +318,7 @@ import { enqueueAutomationRun } from '../jobs/automationWorker';
 import { getRedis } from '../services/redis';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
-import { checkAutomationTargetsWithinSiteScope, createAutomationRunRecord } from '../services/automationRuntime';
+import { checkAutomationTargetsWithinSiteScope, createAutomationRunRecord, normalizeNotificationTargets } from '../services/automationRuntime';
 
 // Saving a script or command action needs the saver's scripts:execute and
 // reads every script it names (assertAutomationScriptAuthority). Fixtures that
@@ -892,6 +900,105 @@ describe('automations routes', () => {
     expect(body.trigger.type).toBe('manual');
   });
 
+  describe('the time zone of a schedule is checked when it is saved', () => {
+    const ID = '11111111-1111-4111-8111-111111111111';
+    const UNKNOWN_ZONE = 'Not/A_Zone';
+    const schedule = (over: Record<string, unknown> = {}) => ({ type: 'schedule', cronExpression: '0 9 * * *', timezone: 'UTC', ...over });
+    const request = (method: string, path: string, body: unknown) => app.request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
+      body: JSON.stringify(body),
+    });
+    const expectZoneRefusal = async (res: Response, field: string) => {
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { issues: unknown }).issues).toEqual([
+        expect.objectContaining({ path: [field, 'timezone'], message: 'Invalid IANA timezone' }),
+      ]);
+    };
+
+    const mockCreate = () => {
+      const values = vi.fn((row: Record<string, unknown>) => ({ returning: vi.fn().mockResolvedValue([row]) }));
+      vi.mocked(db.insert).mockReset().mockReturnValue({ values } as any);
+      return values;
+    };
+    const create = (trigger: Record<string, unknown>) => request('POST', '/automations', {
+      name: 'Morning check', ...trigger, conditions: { type: 'all' }, actions: [{ type: 'create_alert', severity: 'low', title: 'x' }],
+    });
+
+    const mockUpdate = (trigger: unknown, enabled = true) => {
+      const stored = {
+        id: ID, name: 'Morning check', orgId: 'org-123', partnerId: null, enabled, trigger,
+        conditions: null, actions: [], onFailure: 'stop', notificationTargets: null,
+      };
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([stored]) }) }),
+      } as any);
+      const set = vi.fn((row: Record<string, unknown>) => ({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...stored, ...row }]) }),
+      }));
+      vi.mocked(db.update).mockReset().mockReturnValue({ set } as any);
+      return set;
+    };
+
+    beforeEach(() => { mockState.permissions = holdingScriptsExecute(); });
+
+    it('a new automation with an unknown time zone is refused on the field', async () => {
+      const values = mockCreate();
+      await expectZoneRefusal(await create({ trigger: schedule({ timezone: UNKNOWN_ZONE }) }), 'trigger');
+      await expectZoneRefusal(await create({ trigger: schedule({ timezone: '' }) }), 'trigger');
+      await expectZoneRefusal(await create({ triggerType: 'schedule', triggerConfig: { cron: '0 9 * * *', timezone: UNKNOWN_ZONE } }), 'triggerConfig');
+      expect(values).not.toHaveBeenCalled();
+    });
+
+    it.each(['America/Denver', 'US/Mountain', 'Etc/GMT+7', 'utc'])('a new automation in %s is saved', async (timezone) => {
+      const values = mockCreate();
+      expect((await create({ trigger: schedule({ timezone }) })).status).toBe(201);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ trigger: expect.objectContaining({ timezone }) }));
+    });
+
+    it('an update that sets an unknown time zone is refused on the field', async () => {
+      const set = mockUpdate(schedule());
+      await expectZoneRefusal(await request('PATCH', `/automations/${ID}`, { trigger: schedule({ timezone: UNKNOWN_ZONE }) }), 'trigger');
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it('an update that leaves the stored schedule as it is is saved, whatever its time zone', async () => {
+      const set = mockUpdate(schedule({ timezone: UNKNOWN_ZONE }));
+      expect((await request('PATCH', `/automations/${ID}`, { name: 'Renamed' })).status).toBe(200);
+      // The form sends the whole automation back.
+      expect((await request('PATCH', `/automations/${ID}`, { name: 'Renamed', trigger: schedule({ timezone: UNKNOWN_ZONE }) })).status).toBe(200);
+      expect(set).toHaveBeenCalledTimes(2);
+    });
+
+    it('an update that changes the schedule must name a known time zone', async () => {
+      const set = mockUpdate(schedule({ timezone: UNKNOWN_ZONE }));
+      await expectZoneRefusal(
+        await request('PATCH', `/automations/${ID}`, { trigger: schedule({ timezone: UNKNOWN_ZONE, cronExpression: '0 10 * * *' }) }),
+        'trigger',
+      );
+      expect((await request('PATCH', `/automations/${ID}`, { trigger: schedule({ timezone: 'Europe/Paris' }) })).status).toBe(200);
+      expect(set).toHaveBeenCalledTimes(1);
+    });
+
+    it('turning on an automation whose stored time zone is unknown is refused on the field', async () => {
+      const unknown = schedule({ timezone: UNKNOWN_ZONE });
+      const set = mockUpdate(unknown, false);
+      await expectZoneRefusal(await request('PATCH', `/automations/${ID}`, { enabled: true }), 'trigger');
+      await expectZoneRefusal(await request('PATCH', `/automations/${ID}`, { enabled: true, trigger: unknown }), 'trigger');
+      expect(set).not.toHaveBeenCalled();
+      expect((await request('PATCH', `/automations/${ID}`, { enabled: true, trigger: schedule() })).status).toBe(200);
+      expect((await request('PATCH', `/automations/${ID}`, { name: 'Renamed', enabled: false })).status).toBe(200);
+
+      // On already, or not a schedule in an unknown zone: not checked.
+      mockUpdate(unknown);
+      expect((await request('PATCH', `/automations/${ID}`, { enabled: true, name: 'Renamed' })).status).toBe(200);
+      for (const trigger of [schedule({ timezone: 'US/Mountain' }), { type: 'event', eventType: 'device.offline' }]) {
+        mockUpdate(trigger, false);
+        expect((await request('PATCH', `/automations/${ID}`, { enabled: true })).status).toBe(200);
+      }
+    });
+  });
+
   // #12310: W06 R1 refused new Jobs while Flows was on (410
   // `automations_moved_to_flows`). A flow can only be drafted in AI chat, so
   // that left a tenant without AI unable to create any automation. The refusal
@@ -1151,15 +1258,9 @@ describe('automations routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) }),
         } as any);
-      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db));
-      vi.mocked(db.delete).mockReturnValue({
-        where: vi.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), {
-          returning: vi.fn().mockResolvedValue([{ id }]),
-        })),
-      } as any);
       const res = await app.request(`/automations/${id}`, { method: 'DELETE' });
       expect(res.status).toBe(200);
-      expect(vi.mocked(db.delete)).toHaveBeenCalled();
+      expect(deleteAutomationMock).toHaveBeenCalledWith(expect.anything(), id);
     });
   });
 
@@ -1173,8 +1274,8 @@ describe('automations routes', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const ownScriptId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const foreignScriptId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    const runScript = { type: 'run_script', scriptId: ownScriptId, runAs: 'system' };
-    const foreignScript = { type: 'run_script', scriptId: foreignScriptId, runAs: 'system' };
+    const runScript = { type: 'run_script', scriptId: ownScriptId };
+    const foreignScript = { type: 'run_script', scriptId: foreignScriptId };
     const command = { type: 'execute_command', command: 'whoami' };
     const notify = { type: 'send_notification', notificationChannelId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' };
     const scriptRows = [
@@ -1392,8 +1493,11 @@ describe('automations routes', () => {
     const elevated = { type: 'run_script', scriptId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', runAs: 'elevated' };
     const ordinary = { ...elevated, runAs: 'system' };
 
-    // The editors here may run scripts; elevation is what is under test.
-    beforeEach(() => { mockState.permissions = holdingScriptsExecute(); });
+    // The editors here may run and edit scripts; elevation is what is under test.
+    beforeEach(() => {
+      const perms = holdingScriptsExecute();
+      mockState.permissions = { ...perms, permissions: [...perms.permissions, { resource: 'scripts', action: 'write' }] };
+    });
 
     function stored(actions: unknown[], orgId = 'org-123') {
       const row = { id, orgId, name: 'Existing', trigger: { type: 'manual' }, actions };
@@ -1617,6 +1721,36 @@ describe('automations routes', () => {
     expect(body.enabled).toBe(false);
   });
 
+  it.each([
+    ['null', null], ['an empty object', {}], ['an empty list', []], ['no channels', { channelIds: [] }],
+  ])('PUT with %s for notificationTargets stores no targets', async (_label, notificationTargets) => {
+    // What the real normalizer answers for an empty value; the integration case
+    // (automationFailureTargets) runs the real one.
+    vi.mocked(normalizeNotificationTargets).mockReturnValueOnce(undefined);
+    const id = '11111111-1111-4111-8111-111111111111';
+    const before = {
+      id, name: 'Automation One', orgId: 'org-123', partnerId: null, enabled: true, trigger: { type: 'manual' },
+      conditions: null, actions: [], onFailure: 'notify', notificationTargets: { channelIds: ['channel-1', 'channel-2'] },
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([before]) }) }),
+    } as any);
+    const set = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...before, notificationTargets: null }]) }),
+    });
+    vi.mocked(db.update).mockReturnValue({ set } as any);
+
+    const res = await app.request(`/automations/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
+      body: JSON.stringify({ onFailure: 'stop', notificationTargets }),
+    });
+
+    expect(res.status).toBe(200);
+    // An `undefined` here would leave the stored channels in place.
+    expect(set.mock.calls[0]![0].notificationTargets).toBeNull();
+  });
+
   it('editing the automation resets shadow counters', async () => {
     const before = {
       id: '11111111-1111-4111-8111-111111111111', name: 'Automation One', orgId: 'org-123', partnerId: null, enabled: true,
@@ -1809,17 +1943,8 @@ describe('automations routes', () => {
     expect(vi.mocked(db.update)).toHaveBeenCalled();
   });
 
-  /** DELETE runs in one transaction; the row delete returns the deleted id (#10685). */
-  function mockDeleteTransaction() {
-    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db));
-    vi.mocked(db.delete).mockReturnValue({
-      where: vi.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), {
-        returning: vi.fn().mockResolvedValue([{ id: '11111111-1111-4111-8111-111111111111' }]),
-      })),
-    } as any);
-  }
-
-  it('should delete an automation', async () => {
+  /** A Job the caller may delete: the row, then no running run. */
+  function mockDeletableAutomation(row: Record<string, unknown> = {}) {
     vi.mocked(db.select)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
@@ -1827,7 +1952,8 @@ describe('automations routes', () => {
             limit: vi.fn().mockResolvedValue([{
               id: '11111111-1111-4111-8111-111111111111',
               name: 'Automation One',
-              orgId: 'org-123'
+              orgId: 'org-123',
+              ...row,
             }])
           })
         })
@@ -1837,7 +1963,10 @@ describe('automations routes', () => {
           where: vi.fn().mockResolvedValue([{ count: 0 }])
         })
       } as any);
-    mockDeleteTransaction();
+  }
+
+  it('should delete an automation', async () => {
+    mockDeletableAutomation();
 
     const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
       method: 'DELETE',
@@ -1845,8 +1974,84 @@ describe('automations routes', () => {
     });
 
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.success).toBe(true);
+    expect(await res.json()).toEqual({ success: true, disabledFlows: [] });
+    expect(deleteAutomationMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), '11111111-1111-4111-8111-111111111111');
+    expect(vi.mocked(writeRouteAudit).mock.calls.at(-1)![1]).not.toHaveProperty('details');
+  });
+
+  it('answers not found and deletes nothing when the targets are outside the sites of the caller', async () => {
+    mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+    // The Job alone: no running run is looked for.
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([{ id: '11111111-1111-4111-8111-111111111111', name: 'Automation One', orgId: 'org-123' }]),
+      }) }),
+    } as any);
+    vi.mocked(checkAutomationTargetsWithinSiteScope).mockResolvedValueOnce({
+      ok: false, outOfScopeDeviceIds: ['device-hidden'], unbounded: false,
+    } as any);
+
+    const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer valid-token' }
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Automation not found' });
+    expect(deleteAutomationMock).not.toHaveBeenCalled();
+  });
+
+  it('deletes for a caller limited to sites when every target is in them', async () => {
+    mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+    mockDeletableAutomation();
+    vi.mocked(checkAutomationTargetsWithinSiteScope).mockResolvedValueOnce({ ok: true, restricted: true, targetDeviceIds: ['device-1'] } as any);
+
+    const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer valid-token' }
+    });
+
+    expect(res.status).toBe(200);
+    expect(checkAutomationTargetsWithinSiteScope).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: '11111111-1111-4111-8111-111111111111' }), { allowedSiteIds: ['site-allowed'] },
+    );
+    expect(deleteAutomationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the flows a delete turned off, in the answer and in the audit entry', async () => {
+    mockDeletableAutomation();
+    deleteAutomationMock.mockResolvedValueOnce({ deleted: true, disabledFlows: [{ id: 'flow-1', name: 'Automation One' }] });
+
+    const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer valid-token' }
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, disabledFlows: [{ id: 'flow-1', name: 'Automation One' }] });
+    expect(vi.mocked(writeRouteAudit)).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      action: 'automation.delete', details: { disabledFlowIds: ['flow-1'] },
+    }));
+  });
+
+  it('answers 409 and audits nothing when the Job was moved to Flows since it was read (#10685)', async () => {
+    mockDeletableAutomation();
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([{ id: '11111111-1111-4111-8111-111111111111', orgId: 'org-123', convertedToFlowId: 'flow-9' }]),
+      }) }),
+    } as any);
+    deleteAutomationMock.mockResolvedValueOnce({ deleted: false });
+    vi.mocked(writeRouteAudit).mockClear();
+
+    const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer valid-token' }
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'automation_converted', flowId: 'flow-9' });
+    expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 
   // The DELETE path issues two selects: the automation itself, then the
@@ -1887,7 +2092,7 @@ describe('automations routes', () => {
 
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'automation_managed_by_agent', agentId });
-    expect(vi.mocked(db.delete)).not.toHaveBeenCalled();
+    expect(deleteAutomationMock).not.toHaveBeenCalled();
   });
 
   it('rejects deletion of a managed automation when the agent cannot be read (fails closed)', async () => {
@@ -1900,7 +2105,7 @@ describe('automations routes', () => {
     });
 
     expect(res.status).toBe(409);
-    expect(vi.mocked(db.delete)).not.toHaveBeenCalled();
+    expect(deleteAutomationMock).not.toHaveBeenCalled();
   });
 
   it('allows deletion of a managed automation left behind by a disabled agent', async () => {
@@ -1909,7 +2114,6 @@ describe('automations routes', () => {
     // stayed refused the row would be unremovable by any product path and
     // every disable+recreate cycle would strand another one.
     mockManagedDeleteSelects('33333333-3333-4333-8333-333333333333', [{ disabledAt: new Date() }]);
-    mockDeleteTransaction();
 
     const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
       method: 'DELETE',
@@ -1918,7 +2122,7 @@ describe('automations routes', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ success: true });
-    expect(vi.mocked(db.delete)).toHaveBeenCalled();
+    expect(deleteAutomationMock).toHaveBeenCalled();
   });
 
   it('should trigger an automation using configured device targets', async () => {
@@ -2349,6 +2553,7 @@ describe('automations routes', () => {
       expect(await res.json()).toEqual({ error: 'automation_converted', flowId: FLOW });
       expect(vi.mocked(db.update)).not.toHaveBeenCalled();
       expect(vi.mocked(db.delete)).not.toHaveBeenCalled();
+      expect(deleteAutomationMock).not.toHaveBeenCalled();
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
       expect(createAutomationRunRecord).not.toHaveBeenCalled();
       expect(enqueueAutomationRun).not.toHaveBeenCalled();
@@ -3870,7 +4075,7 @@ describe('automations routes — partner-wide dual-ownership (#2133)', () => {
     });
 
     expect(res.status).toBe(403);
-    expect(vi.mocked(db.delete)).not.toHaveBeenCalled();
+    expect(deleteAutomationMock).not.toHaveBeenCalled();
   });
 
   it('a partner user WITHOUT full org access cannot manually trigger a partner-wide automation (403)', async () => {
@@ -4307,6 +4512,65 @@ describe('automations routes — target validation on write (#8598)', () => {
       expect(res.status).toBe(403);
       expect(checkAutomationTargetsWithinSiteScope).not.toHaveBeenCalled();
       expect(createAutomationRunRecord).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a target filter on fields the device reports about itself', () => {
+    const byHostname = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'srv' }] } };
+    const byOs = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } };
+    const stored = { ...orgAutomation, conditions: byHostname };
+    const url = `/automations/${AUTOMATION_ID}`;
+    const newJob = { name: 'By name', trigger: { type: 'manual' }, actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }] };
+
+    function mockUpdateOnce(row: Record<string, unknown>) {
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([row]) }) }),
+      } as any);
+    }
+    async function expectRefused(res: Response) {
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body).toMatchObject({ code: 'TARGET_FILTER_REFUSED', fields: ['hostname'] });
+      expect(body.error).toContain('(hostname)');
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+    }
+
+    it.each([true, false])('create is refused by the field name (enabled: %s)', async (enabled) => {
+      await expectRefused(await send('POST', '/automations', { ...newJob, enabled, conditions: byHostname }));
+    });
+
+    it.each(['PATCH', 'PUT'])('%s to such a filter is refused', async (method) => {
+      mockSelectAutomationOnce({ ...orgAutomation, conditions: byOs });
+      await expectRefused(await send(method, url, { conditions: byHostname }));
+    });
+
+    it.each([
+      ['alone', { enabled: true }],
+      ['with the stored filter sent back', { enabled: true, conditions: byHostname }],
+    ])('turning a Job on that has one is refused (%s)', async (_name, body) => {
+      mockSelectAutomationOnce({ ...stored, enabled: false });
+      await expectRefused(await send('PATCH', url, body));
+    });
+
+    it.each([
+      ['a rename', { name: 'Other name' }, true],
+      ['turning it off', { enabled: false }, true],
+      ['a rename while it is off', { name: 'Other name', enabled: false }, false],
+    ])('%s of a Job that has one is saved', async (_name, body, enabled) => {
+      mockSelectAutomationOnce({ ...stored, enabled });
+      mockUpdateOnce(stored);
+      const res = await send('PATCH', url, body);
+      expect(res.status).toBe(200);
+      expect(await res.json()).not.toHaveProperty('warnings');
+    });
+
+    it('the whole Job sent back with the same filter is saved, with a warning', async () => {
+      mockSelectAutomationOnce(stored);
+      mockUpdateOnce(stored);
+      const res = await send('PUT', url, { name: 'Other name', enabled: true, conditions: byHostname });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ warnings: [expect.stringContaining('(hostname)')], refusedFilterFields: ['hostname'] });
     });
   });
 

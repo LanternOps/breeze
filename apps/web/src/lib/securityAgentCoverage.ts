@@ -33,6 +33,7 @@ export interface CoverageRow {
   orgId: string;
   deviceId: string | null;
   deviceName: string | null;
+  deviceHostname?: string | null;
   vendor: string;
   state: CoverageState | string;
   reasonCode: string | null;

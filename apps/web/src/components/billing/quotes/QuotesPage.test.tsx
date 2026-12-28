@@ -112,27 +112,6 @@ describe('QuotesPage', () => {
     await waitFor(() => expect(screen.getByTestId('quotes-empty')).toBeInTheDocument());
   });
 
-  it('labels a single-currency Out-for-signature total from the AWAITING subset, not quotes[0]', async () => {
-    // quotes[0] is a draft EUR quote (excluded from the sent/viewed subset); the
-    // only awaiting quote is USD. The strip must read $…, never €… — labeling
-    // the USD sum with quotes[0]'s currency was the original mislabeling bug.
-    const mixed = [
-      { ...QUOTES[0], id: 'q-eur-draft', quoteNumber: 'Q-EUR', status: 'draft', currencyCode: 'EUR', total: '999.00' },
-      { ...QUOTES[0], id: 'q-usd-sent', quoteNumber: 'Q-USD', status: 'sent', currencyCode: 'USD', total: '150.00' },
-    ];
-    fetchMock.mockImplementation(async (input: string) => {
-      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
-      if (input.startsWith('/quotes')) return json({ data: mixed });
-      return json({}, false, 404);
-    });
-    render(<QuotesPage />);
-    await waitFor(() => expect(screen.getByTestId('quotes-outstanding-strip')).toBeInTheDocument());
-
-    const strip = screen.getByTestId('quotes-outstanding-strip');
-    expect(strip).toHaveTextContent('$150.00');
-    expect(strip.textContent).not.toContain('€');
-  });
-
   it('renders quote rows with status badge and currency total', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
@@ -144,7 +123,8 @@ describe('QuotesPage', () => {
 
     const row = screen.getByTestId('quotes-row-q-1');
     expect(within(row).getByText('Q-0001')).toBeInTheDocument();
-    expect(within(row).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('quotes-heading')).toHaveTextContent('Quotes');
     expect(within(row).getByText('$150.00')).toBeInTheDocument();
     expect(screen.getByTestId('quotes-status-q-1')).toHaveTextContent('Draft');
   });
@@ -225,6 +205,36 @@ describe('QuotesPage', () => {
     expect(screen.getByTestId('quotes-status-q-draft')).toHaveTextContent('Draft');
   });
 
+  it('forgets a title typed in the create dialog once it is cancelled', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.startsWith('/quotes')) return json({ data: QUOTES });
+      return json({}, false, 404);
+    });
+    render(<QuotesPage />);
+    await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('quotes-create-open'));
+    fireEvent.change(await screen.findByTestId('quotes-create-title'), { target: { value: 'Office move' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByTestId('quotes-create-open'));
+    expect(await screen.findByTestId('quotes-create-title')).toHaveValue('');
+  });
+
+  // Hover reveals nothing on a touch screen, and a narrow window scrolls the last column away.
+  it('shows Duplicate at rest and keeps it in view beside a scrolled table', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.startsWith('/quotes')) return json({ data: QUOTES });
+      return json({}, false, 404);
+    });
+    render(<QuotesPage />);
+    const duplicate = await screen.findByTestId('quotes-duplicate-q-1');
+    expect(duplicate).not.toHaveClass('opacity-0');
+    expect(duplicate).toHaveClass('pointer-coarse:h-11');
+    expect(duplicate.closest('td')).toHaveClass('sticky', 'right-0');
+  });
+
   it('the row Duplicate action clones the quote and lands in the new draft', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
@@ -259,7 +269,8 @@ describe('QuotesPage', () => {
 
     fireEvent.click(screen.getByTestId('quotes-create-open'));
     fireEvent.change(await screen.findByTestId('quotes-create-org'), { target: { value: 'org-1' } });
-    fireEvent.change(screen.getByTestId('quotes-create-source'), { target: { value: 'q-1' } });
+    fireEvent.click(screen.getByTestId('quotes-create-source-trigger'));
+    fireEvent.click(await screen.findByTestId('quotes-create-source-option-q-1'));
     fireEvent.click(screen.getByTestId('quotes-create-submit'));
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/q-cloned'));

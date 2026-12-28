@@ -41,6 +41,17 @@ describe('ValueInput', () => {
     expect(onChange).toHaveBeenCalledWith(['id-1', 'id-5']);
   });
 
+  it('an unnamed site value reads Unknown site, not Unknown group', () => {
+    const siteField: FilterFieldDefinition = {
+      key: 'siteId', label: 'Site', category: 'hierarchy', type: 'enum', operators: ['equals', 'notEquals', 'in', 'notIn'],
+      enumValues: ['s-1'], enumLabels: { 's-1': 'Head office' },
+    };
+    render(<ValueInput field={siteField} operator="equals" value="gone" onChange={vi.fn()} />);
+
+    expect(screen.getByRole('option', { name: 'Unknown site' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Unknown group' })).not.toBeInTheDocument();
+  });
+
   describe('a stored value that is not among the options (#13448)', () => {
     const groupField: FilterFieldDefinition = {
       key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'enum', operators: ['equals', 'in'],

@@ -16,7 +16,9 @@ const SITE_ID_2 = '12121212-1212-4121-8121-121212121212';
 vi.mock('../services/deviceGroupOwnership', async (original) => ({ ...await original<typeof import('../services/deviceGroupOwnership')>(), resolveOrgSessionPartnerId: vi.fn(), readPartnerGroupsForOrgSession: vi.fn(), findPartnerOwnedGroupIds: vi.fn().mockResolvedValue([]) }));
 vi.mock('../jobs/partnerGroupEvaluationJobs', () => ({ requestPartnerGroupEvaluationAfterCommit: vi.fn() }));
 vi.mock('../services/partnerGroupPreview', () => ({ previewPartnerGroup: vi.fn() }));
-vi.mock('../services/deviceGroupDelete', () => ({ deleteDeviceGroup: vi.fn(), DeviceGroupDeleteError: class extends Error {} }));
+vi.mock('../services/deviceGroupDelete', () => ({
+  deleteDeviceGroup: vi.fn(), DeviceGroupDeleteError: class extends Error {}, groupDeleteAuthorityRefusal: vi.fn(() => null),
+}));
 vi.mock('../services', () => ({}));
 
 vi.mock('../services/auditEvents', () => ({
@@ -152,6 +154,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  hasSatisfiedMfa: vi.fn(() => true),
   requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
   isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
@@ -341,7 +344,7 @@ describe('partner-owned groups W3', () => {
     setScope(scope); vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
     vi.mocked(deleteDeviceGroup).mockResolvedValue({group:makeGroup(),affectedDeviceIds:[DEVICE_ID]} as never);
     expect((await request('DELETE','/'+GROUP_ID)).status).toBe(200);
-    expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID,{partnerId:PARTNER_ID});
+    expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID,{partnerId:PARTNER_ID},{codeAuthority:expect.objectContaining({mfaSatisfied:true})});
     expect(schedulePeripheralPolicyDevice).toHaveBeenCalledWith(DEVICE_ID,'group_deleted');
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({orgId:null,action:'device_group.delete'}));
   });
@@ -389,7 +392,10 @@ describe('partner-owned groups W3', () => {
     expect(res.status).toBe(404);expect(await res.json()).toEqual({error:'Group not found'});
   });
 
-  it.each(['partner','organization'] as const)('orgId outside access retains %s partner definitions with zero members', async scope => {
+  // A partner-wide group counts its members in the caller's own organizations whatever
+  // `?orgId` says (#14316), so an out-of-access orgId neither drops the definition nor
+  // reaches the count.
+  it.each(['partner','organization'] as const)('orgId outside access retains %s partner definitions and counts only accessible organizations', async scope => {
     setScope(scope);
     if(scope === 'partner') vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
     else vi.mocked(db.select).mockReturnValueOnce(query([]) as never);
@@ -397,7 +403,7 @@ describe('partner-owned groups W3', () => {
     const res = await request('GET','?ownerScope=partner&orgId='+ORG_ID_2);
     expect(res.status).toBe(200);expect((await res.json()).data).toEqual([expect.objectContaining({id:GROUP_ID,deviceCount:0})]);
     const condition = new PgDialect().sqlToQuery(counts.where.mock.calls[0]?.[0]);
-    expect(condition.sql).toContain('false');
+    expect(condition.params).toContain(ORG_ID);expect(condition.params).not.toContain(ORG_ID_2);
   });
 
   it('default ownerScope selects only organizations; partner scope pins owner', async () => {

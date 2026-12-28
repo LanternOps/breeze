@@ -4,11 +4,13 @@
 // focused, commit + reformat on blur, sanitized keystrokes (no NaN commits),
 // and ch-based width so long values are never clipped.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteEditor from './QuoteEditor';
+import { filterMoneyChars, moneyError } from './QuoteLineRows';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { updateLine } from '../../../lib/api/quotes';
+import { LOCALE_STORAGE_KEY } from '../../../lib/appearance';
 
 // Writer permissions so the inline line editor renders (read-only hides it).
 vi.mock('../../../stores/auth', () => ({
@@ -185,6 +187,31 @@ describe('QuoteLineRows — money-formatted price/cost inputs', () => {
     expect(priceEl.value).toBe('.');
   });
 
+  it.each([['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a cost of 0 or more.']])('refuses the cost %s and keeps it in the field', async (value, message) => {
+    render(<QuoteEditor detail={detailWith([{ ...baseLine, unitCost: '100.00' }])} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('quote-editor-toggle-internal'));
+    fireEvent.click(screen.getByTestId('quote-line-internal-toggle-line-1'));
+    const cost = screen.getByTestId('quote-line-cost-line-1') as HTMLInputElement;
+    fireEvent.focus(cost);
+    fireEvent.change(cost, { target: { value } });
+    fireEvent.blur(cost);
+    expect(screen.getByTestId('quote-line-cost-error-line-1')).toHaveTextContent(message);
+    expect(cost.value).toBe(value);
+    expect(updateLineMock).not.toHaveBeenCalled();
+  });
+
+  it.each([['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a unit price of 0 or more.']])('refuses the price %s in the new-line row', async (value, message) => {
+    render(<QuoteEditor detail={detailWith([baseLine])} onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByTestId('quote-ghost-name-blk-1'), { target: { value: 'Backup agent' } });
+    const price = screen.getByTestId('quote-ghost-price-blk-1') as HTMLInputElement;
+    fireEvent.focus(price);
+    fireEvent.change(price, { target: { value } });
+    fireEvent.click(screen.getByTestId('quote-ghost-add-blk-1'));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    fireEvent.blur(price);
+    expect(price.value).toBe(value);
+  });
+
   it('grows the input width for a long (7-digit) price instead of clipping it', async () => {
     render(<QuoteEditor detail={detailWith([{ ...baseLine, unitPrice: '1234567.89', lineTotal: '1234567.89' }])} onChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('quote-editor')).toBeInTheDocument());
@@ -346,5 +373,47 @@ describe('QuoteLineRows — money-formatted price/cost inputs', () => {
     expect(ghostPrice.value).toBe('2500'); // raw while focused
     fireEvent.blur(ghostPrice);
     expect(ghostPrice.value).toBe('$2,500.00'); // formatted once unfocused
+  });
+});
+
+// A dropped decimal comma turned a typed 10,50 into a saved 1050.
+describe('the decimal sign of a typed or pasted amount', () => {
+  afterEach(() => localStorage.clear());
+
+  /** What the field holds after these keys, each one filtered as it is typed. */
+  const type = (keys: string) => [...keys].reduce((value, key) => filterMoneyChars(value + key), '');
+
+  it.each([
+    ['10,50', '10.50'],
+    ['1.234,56', '1234.56'],
+    ['10.50', '10.50'],
+    ['-4,5', '-4.5'],
+    ['10,5,', '10.5'],
+  ])('takes a typed %s in a language with a decimal comma', (keys, amount) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    expect(type(keys)).toBe(amount);
+  });
+
+  it.each([
+    ['1,234.56', '1234.56'],
+    ['1,234', '1234'],
+  ])('takes a typed %s in a language with a decimal point', (keys, amount) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+    expect(type(keys)).toBe(amount);
+  });
+
+  it.each(['en', 'de-DE'])('reads a pasted amount as it is written (%s)', (locale) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    expect(filterMoneyChars('$1,234.56')).toBe('1234.56');
+    expect(filterMoneyChars('1.234.567,89 €')).toBe('1234567.89');
+    expect(filterMoneyChars('1\u202f234,56 €')).toBe('1234.56');
+    expect(filterMoneyChars(' 10,50 €')).toBe('10.50');
+    expect(filterMoneyChars('1,23,456.00')).toBe('123456.00');
+  });
+
+  // 1.234 can be either number, so it is refused for its decimals and not saved as one of them.
+  it('leaves a group of thousands alone to the check', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    expect(moneyError(filterMoneyChars('1.234'), 'below', 'decimals')).toBe('decimals');
   });
 });

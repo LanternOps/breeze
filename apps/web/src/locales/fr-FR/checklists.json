@@ -35,6 +35,11 @@
     "confirm": "Résoudre quand même",
     "cancel": "Retour"
   },
+  "deleteConfirm": {
+    "title": "Supprimer l’étape ?",
+    "message": "« {{step}} » sera définitivement retiré de la liste de contrôle. Cette action est irréversible.",
+    "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si l’étape a été supprimée. La liste est relue."
+  },
   "errors": {
     "loadFailed": "Impossible de charger la liste de contrôle.",
     "saveFailed": "Impossible d'enregistrer l'étape de la liste de contrôle.",

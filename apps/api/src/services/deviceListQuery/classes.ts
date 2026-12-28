@@ -370,9 +370,9 @@ type RowProjections = Pick<CompiledDeviceListProjections, 'columns' | 'joins'>;
  * class). An agent row also reads each included projection's value; the other
  * classes have none of a projection's data.
  */
-function rowSubquery(cls: DeviceRowClass, fields: ReadonlySet<DeviceListField>, projections: RowProjections): SQL {
+function rowSubquery(cls: DeviceRowClass, fields: ReadonlySet<DeviceListField>, projections: RowProjections, vmGuestReadable?: SQL): SQL {
   if (cls === 'agent') {
-    return sql`SELECT ${agentRowColumns(fields)}${projectionColumns(projections)} FROM ${devices} ${agentRowJoins(fields)}
+    return sql`SELECT ${agentRowColumns(fields, vmGuestReadable)}${projectionColumns(projections)} FROM ${devices} ${agentRowJoins(fields)}
       ${sql.join(projections.joins, sql` `)} WHERE ${devices.id} = list_page.id`;
   }
   const table = cls === 'network' ? discoveredAssets : manualAssets;
@@ -387,6 +387,8 @@ export interface ClassUnionPage {
   fields: ReadonlySet<DeviceListField>;
   /** The included projections' columns and joins (none: no projection). */
   projections?: RowProjections;
+  /** Which guests a VM host's total counts (`agentRowColumns`). */
+  vmGuestReadable?: SQL;
   limit: number;
   offset: number;
 }
@@ -415,7 +417,7 @@ export function classUnionPageStatement(page: ClassUnionPage): SQL {
   const rows = page.classes.map((cls) => sql`
     SELECT list_page.rn AS rn, list_page.cls AS cls, to_jsonb(list_row) AS row
       FROM list_page
-      CROSS JOIN LATERAL (${rowSubquery(cls, page.fields, page.projections ?? { columns: [], joins: [] })}) list_row
+      CROSS JOIN LATERAL (${rowSubquery(cls, page.fields, page.projections ?? { columns: [], joins: [] }, page.vmGuestReadable)}) list_row
      WHERE list_page.cls = ${cls}`);
   return sql`
     WITH ${agentCandidateKeys ? sql`${candidateKeysCtes(page.where.agent, agentCandidateKeys)},

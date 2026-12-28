@@ -93,6 +93,37 @@ describe('QuarantinedDevices deny confirmation (#3531)', () => {
     await waitFor(() => expect(screen.queryByText('Deny Device')).toBeNull());
     await waitFor(() => expect(listFetches()).toBe(2));
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success', message: 'Denied ROGUE-LAPTOP.' }),
+    );
+  });
+
+  it('approve success: toasts the device name and refetches', async () => {
+    routeFetch({ status: 200, payload: { success: true } });
+    render(<QuarantinedDevices />);
+    await screen.findByText('ROGUE-LAPTOP');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'success', message: 'Approved ROGUE-LAPTOP.' }),
+      ),
+    );
+    await waitFor(() => expect(listFetches()).toBe(2));
+  });
+
+  it('success toasts read correctly for a device with no hostname', async () => {
+    fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) =>
+      !init?.method && String(input) === '/agents/quarantined'
+        ? jsonResponse({ devices: [{ ...DEVICE, hostname: '' }] })
+        : jsonResponse({ success: true }),
+    );
+    render(<QuarantinedDevices />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Device approved.' })),
+    );
   });
 
   it('approve failure: toasts and does not refetch', async () => {

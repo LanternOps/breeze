@@ -70,6 +70,19 @@ it('asks for a topology_arm step-up only when the server requires it, bound to t
   await waitFor(() => expect(screen.queryByTestId('topology-arm-stepup')).toBeNull());
 });
 
+it('Enter in the step-up code field submits, and a wrong code is said in words', async () => {
+  armResponses.push(() => json({ error: 'A fresh step-up verification is required', code: 'step_up_required' }, 403));
+  mockApi((url) => url === '/users/me' ? json({ mfaMethod: 'totp' }) : url === '/auth/passkeys' ? json({ passkeys: [] })
+    : url === '/auth/mfa/step-up' ? json({ error: 'Invalid credentials', code: 'mfa_proof_invalid' }, 400) : undefined);
+  render(<MonitoringPolicyPanel siteId={OPS.site} canConfigure />);
+  fireEvent.click(await screen.findByTestId('topology-monitor-preview'));
+  fireEvent.click(screen.getByTestId('topology-monitor-enable'));
+  const code = await screen.findByTestId('topology-arm-stepup-code');
+  fireEvent.change(code, { target: { value: '123456' } });
+  fireEvent.keyDown(code, { key: 'Enter' });
+  expect(await screen.findByText(/^This code is wrong\./)).toBeInTheDocument();
+});
+
 it('never announces a blocked arm as active', async () => {
   armResponses.push(() => { monitoring = monitoringFixture({ enabled: false, blockedReason: 'no_eligible_context' }); return json(armStateFixture({ enabled: false, blockedReason: 'no_eligible_context', nextScheduledAt: null })); });
   render(<MonitoringPolicyPanel siteId={OPS.site} canConfigure />);

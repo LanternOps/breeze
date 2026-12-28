@@ -29,9 +29,11 @@ import {
   type FlowIssue,
 } from '@breeze/shared';
 import { checkGuardrails } from '../aiGuardrails';
+import { reviewedGroupsExecute } from '../executionGroupMembers';
 import { FilterQueryTimeoutError } from '../filterEngine';
 import { fleetFilterRefusedFieldsPresent } from '../fleetFilter';
 import { isChannelMessageType } from '../notificationSenders/channelMessageTypes';
+import { refusedFilterFieldsReason, refusedTargetFilterFields, sameTargetFilter } from '../targetFilterRefusal';
 import { guardrailCheckForTenantTool } from '../toolSources/guardrails';
 import { compileTenantInputSchema, type ToolOwnerRef } from '../toolSources/resolver';
 import {
@@ -48,7 +50,10 @@ import {
   findOwnedDeviceGroupIds,
   findOwnedDeviceIds,
   findOwnedNotificationChannel,
+  findOwnedPartnerDeviceGroupIds,
   findOwnedScriptIds,
+  findPartnerOrgDeviceGroupIds,
+  ownedPartnerGroupExecutionKinds,
   withOwnedDeviceGroupReads,
   type ReferenceCallerReach,
   type ScriptReadExecutor,
@@ -69,6 +74,8 @@ export interface BuiltinValidationContext {
   fleetGroupChecks?: FleetGroupChecks;
   /** The saving or validating caller's reach, when narrower than the owner organization (flowValidator.ts). */
   callerReach?: ReferenceCallerReach;
+  /** The step targets the flow holds now, when an existing draft is saved or validated (flowValidator.ts `storedDefinition`). */
+  storedTargets?: readonly unknown[];
 }
 
 /** A flow tool (`flow__<slug>`, W5 Decision 7) — never a step, never an `ai` tool. */
@@ -256,6 +263,16 @@ const CONDITION_GROUP_PATH = /^\/conditions\/\d+\/value$/;
  */
 const isJudgedGroupPath = (path: string): boolean => path === FLEET_FILTER_GROUP_PATH || CONDITION_GROUP_PATH.test(path);
 
+const TARGET_GROUP_PATH = /^\/target\/groupIds\/\d+$/;
+
+/**
+ * #14682: where a partner-wide flow may name a device group of its own partner:
+ * a `target`'s groups and `fleetFilter.groupId`. A legacy `group` condition
+ * may not, as on a partner-wide automation. Run-time revalidation
+ * (flowValidator.ts) reads the same paths.
+ */
+export const isPartnerGroupPath = (path: string): boolean => path === FLEET_FILTER_GROUP_PATH || TARGET_GROUP_PATH.test(path);
+
 export interface FleetReference {
   kind: 'script' | 'group' | 'device';
   value: unknown;
@@ -325,6 +342,56 @@ export type FleetGroupCheck = FleetFilterGroupVerdict['verdict'] | 'reviewed';
 
 const fleetGroupKey = (orgId: string, groupId: string): string => `${orgId}:${groupId.toLowerCase()}`;
 
+const GROUP_NOT_OWNED_MESSAGE = 'This device group is not available to the flow\'s owner.';
+const GROUP_REFUSED_MESSAGE = 'This device group is defined by field(s) a device reports about itself, or by rules or members that cannot be checked; a script cannot be targeted by it.';
+const GROUP_IN_PARTNER_FLOW_MESSAGE = 'A partner-wide flow cannot name one organization\'s device group.';
+
+/**
+ * #14682: the literal groups of a partner-wide flow's step. A `target`'s
+ * groups and `fleetFilter.groupId` may name a group of the flow's own partner
+ * (in the caller's reach: a caller limited to sites or devices reaches none).
+ * An organization group of the partner is `group_in_partner_flow`; anything
+ * else (another partner's group, a missing id) is `reference_not_owned`, one
+ * message for both. A legacy `group` condition stays `group_in_partner_flow`.
+ * A `fleetFilter` group is judged as an execution target here; a `target`'s
+ * groups are judged when the step resolves, as for an organization flow.
+ */
+async function partnerFlowGroupIssues(
+  groups: FleetReference[],
+  ctx: BuiltinValidationContext,
+  at: (path: string) => { stepId: string; pointer: string },
+): Promise<FlowIssue[]> {
+  const out: FlowIssue[] = [];
+  const partnerId = ctx.owner.partnerId;
+  const selectorRefs = groups.filter((r) => isPartnerGroupPath(r.path));
+  for (const r of groups) {
+    if (!isPartnerGroupPath(r.path)) out.push(issue('group_in_partner_flow', GROUP_IN_PARTNER_FLOW_MESSAGE, at(r.path)));
+  }
+  if (selectorRefs.length === 0) return out;
+  const ids = selectorRefs.map((r) => r.value as string);
+  const own = ctx.callerReach
+    ? await findOwnedPartnerDeviceGroupIds(partnerId, ids, { reach: ctx.callerReach })
+    : await findOwnedPartnerDeviceGroupIds(partnerId, ids);
+  const notOwn = selectorRefs.filter((r) => !own.has(r.value as string));
+  const orgGroups = notOwn.length > 0 ? await findPartnerOrgDeviceGroupIds(partnerId, notOwn.map((r) => r.value as string)) : new Set<string>();
+  for (const r of notOwn) {
+    out.push(orgGroups.has(r.value as string)
+      ? issue('group_in_partner_flow', GROUP_IN_PARTNER_FLOW_MESSAGE, at(r.path))
+      : issue('reference_not_owned', GROUP_NOT_OWNED_MESSAGE, at(r.path)));
+  }
+  const judged = selectorRefs.filter((r) => r.path === FLEET_FILTER_GROUP_PATH && own.has(r.value as string));
+  if (judged.length > 0) {
+    const kinds = await ownedPartnerGroupExecutionKinds(judged.map((r) => r.value as string));
+    for (const r of judged) {
+      const kind = kinds.get((r.value as string).toLowerCase());
+      // A reviewed group runs on its admitted devices only while reviewed groups run; until then it is refused at run too.
+      const runs = kind === 'members' || (kind === 'admissions' && reviewedGroupsExecute());
+      if (!runs) out.push(issue('input_invalid', GROUP_REFUSED_MESSAGE, at(r.path)));
+    }
+  }
+  return out;
+}
+
 /**
  * Judges the groups the steps' `fleetFilter`s and legacy `group` conditions
  * name (literals; one per filter, and at most the schema's condition limit per
@@ -385,7 +452,7 @@ async function fleetIssues(step: FlowStep, base: string, ctx: BuiltinValidationC
   }
   if (groups.length > 0) {
     if (!ctx.owner.orgId) {
-      for (const r of groups) out.push(issue('group_in_partner_flow', 'A partner-wide flow cannot name one organization\'s device group.', at(r.path)));
+      out.push(...await partnerFlowGroupIssues(groups, ctx, at));
     } else {
       const ids = groups.map((r) => r.value as string);
       const ok = ctx.callerReach
@@ -404,6 +471,16 @@ async function fleetIssues(step: FlowStep, base: string, ctx: BuiltinValidationC
         for (const r of judgedGroups) out.push(...fleetFilterGroupIssues(checks.get(fleetGroupKey(orgId, r.value as string)), r.path, at(r.path)));
       }
     }
+  }
+  // A target filter the step would refuse when it resolves (targetFilterRefusal.ts). One the
+  // flow already holds stays savable, so the rest of the draft can be edited; enable refuses it.
+  const refusedFilterFields = refusedTargetFilterFields(step.input.target);
+  if (refusedFilterFields.length > 0) {
+    const kept = ctx.storedTargets?.some((stored) => sameTargetFilter(step.input.target, stored)) ?? false;
+    out.push({
+      ...issue('target_filter_refused', refusedFilterFieldsReason(refusedFilterFields), { ...at('/target'), severity: kept ? 'warning' : 'error' }),
+      fields: refusedFilterFields,
+    });
   }
   if (step.tool === 'run_script_on_targets') {
     // #12418 W02: a field a device reports about itself counts devices, never selects script targets.

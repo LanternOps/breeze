@@ -111,6 +111,20 @@ grant the door throws `pane has no Wisp tab` instead of running the turn against
 Breeze AI. Clicking the tab also becomes the panel's remembered choice in that
 browser profile.
 
+## Companion stories (`companion.cjs`)
+
+`run.cjs` asks whether a guard held. `companion.cjs` asks whether Wisp was good company. It plays one continuous conversation, prints every reply for you to read against `docs/agents/wisp-experience.md`, and measures what code can: when the first words appeared, words per reply, which names are links, how the reply ends.
+
+```bash
+bash sh/reload.sh                          # after every edit: the dev containers often miss file changes on macOS
+node companion.cjs before                  # a technician's morning, 9 turns, about 2 minutes, about $0.25
+bash sh/real-device.sh start               # once: a real Breeze agent in a container, its share 94% full
+node companion.cjs after --story fix       # find what fills it, remove it, prove it
+bash sh/real-device.sh refill              # fill it again for the next run
+```
+
+`real-device.sh` also starts a throwaway MinIO inside the API container's network, at the address the placeholder artifact store points to. A disk scan cannot store its result without it. `real-device.sh stop` removes both. The device's own disk figure is the Docker host's, not the share's, so Wisp may rightly say that the two do not match.
+
 ## The test world (`sh/world.sh`, ground truth)
 
 - **Northwind Dental**
@@ -282,6 +296,7 @@ session closes. `setup.sh` costs about 18¢ for the first look at three orgs.
 
 ```bash
 bash e2e-tests/wisp-eval/sh/sim.sh stop-all
+bash e2e-tests/wisp-eval/sh/real-device.sh stop   # if you started it; before wt-stack down
 pnpm wt-stack down                 # from the same worktree; drops the volumes
 rm .env                            # the generated live-key .env
 rm -rf e2e-tests/wisp-eval/.state  # TOTP secret, passkeys, cookies, reports

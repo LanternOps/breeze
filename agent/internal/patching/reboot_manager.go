@@ -721,6 +721,7 @@ func (r *RebootManager) Cancel() error {
 	// would make every cancellation there look like a failure.
 	if !aborting {
 		r.tellCancelled(surface, campaign)
+		endRestartHold()
 		return nil
 	}
 	err := abort()
@@ -733,7 +734,19 @@ func (r *RebootManager) Cancel() error {
 		return fmt.Errorf("reboot schedule cleared, but the OS countdown could not be aborted: %w", err)
 	}
 	r.tellCancelled(surface, campaign)
+	endRestartHold()
 	return nil
+}
+
+// endRestartHold ends a flash guard restart hold once the restart it waited for
+// is called off (#14541): staged firmware still applies at whatever restart
+// comes later, and the hold would otherwise keep agent upgrades and shutdowns
+// waiting until its TTL. A running flash is never a restart hold, so this
+// cannot release one.
+func endRestartHold() {
+	if _, err := flashguard.Default().CancelRestartHold(); err != nil {
+		log.Warn("could not end the firmware restart hold; it ends at its TTL", "error", err.Error())
+	}
 }
 
 // tellOSRestartFailed withdraws the after-the-fact entry of a restart the OS

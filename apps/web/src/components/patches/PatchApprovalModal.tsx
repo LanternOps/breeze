@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { Patch } from './PatchList';
 import { Dialog } from '../shared/Dialog';
+import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -24,7 +25,9 @@ type PatchApprovalModalProps = {
    * "Unapprove" row action to open straight into 'decline' (#5585). */
   initialAction?: PatchApprovalAction;
   onClose: () => void;
-  onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string) => void | Promise<void>;
+  /** The decision is saved: also when this review was closed, or another one opened, meanwhile.
+   *  The modal closes itself. `deferUntil` (ISO) comes with a deferral only. */
+  onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string, deferUntil?: string) => void | Promise<void>;
   loading?: boolean;
   /** Set when the viewer is a partner user the API refuses approvals for
    *  (org access is not "all", #14047; or a role without devices:execute,
@@ -36,19 +39,19 @@ const actionConfig: Record<PatchApprovalAction, { labelKey: string; descriptionK
   approve: {
     labelKey: 'patchApprovalModal.actions.approve.label',
     descriptionKey: 'patchApprovalModal.actions.approve.description',
-    color: 'border-success/30 bg-success/10 text-success',
+    color: 'border-success/30 bg-success/10 text-success-ink',
     icon: CheckCircle
   },
   decline: {
     labelKey: 'patchApprovalModal.actions.decline.label',
     descriptionKey: 'patchApprovalModal.actions.decline.description',
-    color: 'border-destructive/30 bg-destructive/10 text-destructive',
+    color: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
     icon: XCircle
   },
   defer: {
     labelKey: 'patchApprovalModal.actions.defer.label',
     descriptionKey: 'patchApprovalModal.actions.defer.description',
-    color: 'border-warning/30 bg-warning/10 text-warning',
+    color: 'border-warning/30 bg-warning/10 text-warning-ink',
     icon: Clock
   }
 };
@@ -57,7 +60,9 @@ function getDefaultDeferUntil(): string {
   const date = new Date();
   date.setDate(date.getDate() + 7);
   date.setHours(9, 0, 0, 0);
-  return date.toISOString().slice(0, 16);
+  // The field speaks the user's own time, not UTC.
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
 export default function PatchApprovalModal({
@@ -83,7 +88,13 @@ export default function PatchApprovalModal({
   // current/blanket scope (#5585). Reset alongside the rest of the form.
   const [allRings, setAllRings] = useState(false);
 
+  // Counts the openings, so that an answer finds out whether its review is still the open one.
+  const opening = useRef(0);
+
   useEffect(() => {
+    opening.current += 1;
+    // The question belongs to its review: it goes with it, and none begins with one.
+    setApproveConfirmOpen(false);
     if (open) {
       setAction(initialAction ?? 'approve');
       setNotes('');
@@ -165,6 +176,9 @@ export default function PatchApprovalModal({
 
   const doSubmit = async () => {
     if (isSubmitting) return;
+    const mine = opening.current;
+    const isStale = () => opening.current !== mine;
+    const errorFallback = t('patchApprovalModal.errors.updateFailed');
     setSubmitting(true);
     setSubmitError(undefined);
 
@@ -172,6 +186,7 @@ export default function PatchApprovalModal({
       // Map actions to API endpoints: approve, decline, or defer
       const endpoint = action === 'approve' ? 'approve' : action === 'decline' ? 'decline' : 'defer';
       const declineAllRings = action === 'decline' && allRings;
+      let deferUntilIso: string | undefined;
       const body: Record<string, unknown> = { note: notes };
       // allRings and ringId are mutually exclusive on the API — clearing every
       // ring approval supersedes whatever scope this modal opened in (#5585).
@@ -186,16 +201,24 @@ export default function PatchApprovalModal({
         if (!deferUntil.trim()) {
           throw new Error(t('patchApprovalModal.errors.chooseDeferUntil'));
         }
-        body.deferUntil = new Date(deferUntil).toISOString();
+        const until = new Date(deferUntil);
+        // A deferral that is over the moment it is made does nothing.
+        if (!(until.getTime() > Date.now())) throw new Error(t('patchApprovalModal.errors.deferUntilPast'));
+        deferUntilIso = until.toISOString();
+        body.deferUntil = deferUntilIso;
       }
 
       const successMessage =
         action === 'approve'
           ? t('patchApprovalModal.toast.approved')
           : action === 'decline'
-            ? declineAllRings
-              ? t('patchApprovalModal.toast.declinedAllRings')
-              : t('patchApprovalModal.toast.declined')
+            ? isUnapprove
+              ? declineAllRings
+                ? t('patchApprovalModal.toast.unapprovedAllRings')
+                : t('patchApprovalModal.toast.unapproved')
+              : declineAllRings
+                ? t('patchApprovalModal.toast.declinedAllRings')
+                : t('patchApprovalModal.toast.declined')
             : t('patchApprovalModal.toast.deferred');
 
       // Surface success/failure via runAction (toast + HTTP-200 {success:false}
@@ -207,29 +230,46 @@ export default function PatchApprovalModal({
             method: 'POST',
             body: JSON.stringify(body),
           }),
-        errorFallback: t('patchApprovalModal.errors.updateFailed'),
+        errorFallback,
         successMessage,
+        // Told below, with the name of the patch.
+        suppressErrorToast: isStale,
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
 
-      await onSubmit?.(patch.id, action, notes);
+      await (deferUntilIso ? onSubmit?.(patch.id, action, notes, deferUntilIso) : onSubmit?.(patch.id, action, notes));
+      if (!isStale()) onClose();
     } catch (err) {
       // 401 already redirected; ActionError was already toasted by runAction —
       // mirror it inline so it's visible in the modal. A pre-request throw (e.g.
       // the defer-date guard) lands here as a plain Error.
       if (err instanceof ActionError && err.status === 401) return;
-      setSubmitError(err instanceof Error ? err.message : t('patchApprovalModal.errors.updateFailed'));
+      const message = err instanceof Error ? err.message : errorFallback;
+      if (isStale()) {
+        const failed = t('patchApprovalModal.errors.updateFailedFor', { patch: patch.title });
+        showToast({ type: 'error', message: message === errorFallback ? failed : `${failed} ${message}` });
+        return;
+      }
+      setSubmitError(message);
     } finally {
-      setSubmitting(false);
+      // Not the form of a review opened since: that one may be sending by now.
+      if (!isStale()) setSubmitting(false);
     }
   };
 
+  // Row Unapprove on an approved patch reuses the decline flow (#5585); name it
+  // for what the user clicked while the decline tab is still selected.
+  // Opened from Unapprove, the dialog offers no other decision: the cards are
+  // hidden and the one outcome is stated instead.
+  const isUnapprove = initialAction === 'decline' && patch.approvalStatus === 'approved';
+  const dialogTitle = isUnapprove ? t('patchApprovalModal.unapproveTitle') : t('patchApprovalModal.title');
+
   return (
     <>
-    <Dialog open={open} onClose={onClose} title={t('patchApprovalModal.title')} className="p-6">
+    <Dialog open={open} onClose={isSubmitting ? () => {} : onClose} title={dialogTitle} className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">{t('patchApprovalModal.title')}</h2>
+            <h2 className="text-lg font-semibold">{dialogTitle}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{patch.title}</p>
           </div>
           <button
@@ -242,6 +282,14 @@ export default function PatchApprovalModal({
           </button>
         </div>
 
+        {isUnapprove ? (
+          <p
+            data-testid="patch-unapprove-summary"
+            className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
+          >
+            {t('patchApprovalModal.unapproveSummary')}
+          </p>
+        ) : (
         <div className="mt-5 space-y-3">
           {(['approve', 'decline', 'defer'] as PatchApprovalAction[]).map(option => {
             const config = actionConfig[option];
@@ -269,6 +317,7 @@ export default function PatchApprovalModal({
             );
           })}
         </div>
+        )}
 
         <div className="mt-6">
           <label htmlFor="patch-approval-notes" className="text-sm font-medium">{t('patchApprovalModal.notes.label')}</label>
@@ -328,7 +377,7 @@ export default function PatchApprovalModal({
         {approvalAccess !== 'allowed' && !submitError && (
           <div
             data-testid="patch-approval-scope-notice"
-            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
           >
             {approvalAccess === 'denied'
               ? deniedReason
@@ -337,7 +386,7 @@ export default function PatchApprovalModal({
         )}
 
         {submitError && (
-          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
             {submitError}
           </div>
         )}
@@ -367,14 +416,14 @@ export default function PatchApprovalModal({
           >
             <span className="inline-flex items-center gap-2">
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t(/* i18n-dynamic */ actionConfig[action].labelKey)}
+              {isUnapprove ? t('patchList.actions.unapprove') : t(/* i18n-dynamic */ actionConfig[action].labelKey)}
             </span>
           </button>
         </div>
     </Dialog>
 
     <ConfirmDialog
-      open={approveConfirmOpen}
+      open={open && approveConfirmOpen}
       onClose={() => setApproveConfirmOpen(false)}
       onConfirm={() => {
         setApproveConfirmOpen(false);
@@ -393,11 +442,12 @@ export default function PatchApprovalModal({
                 ? 'patchApprovalModal.confirm.messageRingOne'
                 : 'patchApprovalModal.confirm.messageRingMany',
               {
+                patch: patch.title,
                 count: ringDeviceCount ?? 1,
                 ring: ringName ?? t('patchApprovalModal.confirm.selectedRing'),
               }
             )
-          : t('patchApprovalModal.confirm.messagePartnerWide')
+          : t('patchApprovalModal.confirm.messagePartnerWide', { patch: patch.title })
       }
     />
     </>

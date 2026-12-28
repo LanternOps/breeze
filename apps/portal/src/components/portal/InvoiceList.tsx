@@ -2,7 +2,7 @@ import { withBase } from '@/lib/basePath';
 import { Receipt } from 'lucide-react';
 import { type InvoiceSummary } from '@/lib/api';
 import { money, shortDate } from '@/lib/format';
-import { STATUS_LABELS, statusTone } from '@/lib/invoiceStatus';
+import { STATUS_LABELS, amountOwed, hasNoBalance, statusTone } from '@/lib/invoiceStatus';
 import { depositBadgeState } from '@/lib/invoiceDeposit';
 import { cn } from '@/lib/utils';
 import { ROW, CELL, TH, PageHeader, StatusMark, EmptyState, ErrorNotice } from './ui';
@@ -20,11 +20,12 @@ export function InvoiceList({ invoices, error }: InvoiceListProps) {
 
   // The ledger totals itself, like a real register. Only when every invoice
   // shares one currency — a mixed-currency sum would be a made-up number.
-  const currencies = new Set(invoices.map((i) => i.currencyCode));
+  // Invoices on which nothing is owed (void, refunded) are not part of it.
+  const owing = invoices.filter((i) => amountOwed(i) > 0);
+  const counted = owing.length > 0 ? owing : invoices;
+  const currencies = new Set(counted.map((i) => i.currencyCode));
   const outstanding =
-    currencies.size === 1
-      ? invoices.reduce((sum, i) => sum + (Number(i.balance) || 0), 0)
-      : null;
+    currencies.size === 1 ? owing.reduce((sum, i) => sum + amountOwed(i), 0) : null;
 
   return (
     <div>
@@ -89,7 +90,15 @@ export function InvoiceList({ invoices, error }: InvoiceListProps) {
                   <td className={cn(CELL, 'order-3 basis-full sm:basis-auto sm:text-right sm:text-sm')}>
                     {/* A settled invoice must not headline "$0.00 balance due"
                         on the phone card — lead with what was paid instead. */}
-                    {Number(inv.balance) > 0 ? (
+                    {hasNoBalance(inv.status) ? (
+                      <>
+                        <span className="text-figures font-display text-xl font-semibold text-muted-foreground sm:hidden">
+                          {money(inv.total, inv.currencyCode)}
+                        </span>
+                        <span className="ml-1.5 text-xs text-muted-foreground sm:sr-only">nothing owed</span>
+                        <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">—</span>
+                      </>
+                    ) : Number(inv.balance) > 0 ? (
                       <>
                         <span className="text-figures font-display text-xl font-semibold sm:text-base">
                           {money(inv.balance, inv.currencyCode)}
@@ -147,7 +156,7 @@ export function InvoiceList({ invoices, error }: InvoiceListProps) {
                 {outstanding > 0 ? 'Total outstanding' : 'All settled'}
               </span>
               <span className="text-figures font-display text-lg font-semibold text-foreground">
-                {money(outstanding, invoices[0].currencyCode)}
+                {money(outstanding, counted[0].currencyCode)}
               </span>
             </div>
           )}

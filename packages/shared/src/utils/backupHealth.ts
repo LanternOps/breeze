@@ -3,6 +3,7 @@ import {
   type BackupHealth,
   type BackupRecency,
   type ExternalBackupStatus,
+  type LargeBackupState,
 } from '../types/backupHealth';
 
 // Applies to seed_checkpoint snapshots only. A retained predecessor or an
@@ -255,6 +256,17 @@ function recencyOf(lastSuccessAt: Date | string | null, now: Date): BackupRecenc
 }
 
 /**
+ * Is the newest complete backup of a selection that is being saved in parts
+ * past the 48 hours the overview calls "recent"? One that was never recorded
+ * counts as old. The 24-hour line is not used: a nightly run that ends later
+ * than the night before would turn a protected device critical until it does.
+ */
+export function isLargeBackupOutdated(backup: Pick<LargeBackupState, 'lastCompleteAt'>, now: Date): boolean {
+  const recency = recencyOf(backup.lastCompleteAt, now);
+  return recency === 'over_48h' || recency === 'never';
+}
+
+/**
  * THE backup verdict — one pure function, applied identically to first-party
  * and provider rows (spec "Normalized status and health").
  *
@@ -294,6 +306,13 @@ function recencyOf(lastSuccessAt: Date | string | null, now: Date): BackupRecenc
  * nothing in Breeze bounds. Without the flag such a row
  * keeps the recency verdict, so a never-succeeded one stays `critical`.
  *
+ * `largeBackups` are the device's later backups that are being saved in parts
+ * (#14633). `lastSuccessAt` is device-wide, so a system image that completes
+ * every night would hide that the files are old. When a selection's own newest
+ * complete backup is old, the row is at least `warning`, and `critical` once
+ * the series is stalled or overdue, as for a first backup. While that backup
+ * is recent the verdict does not change. `recency` and `covered` never do.
+ *
  * The 24h/48h thresholds are constants in phase 1; per-connection overrides are
  * an explicit phase-2 item.
  */
@@ -304,6 +323,7 @@ export function deriveBackupHealth(input: {
   /** The `in_progress` run has started and Breeze fails it if it stalls. See above. */
   runIsSupervised?: boolean;
   seed?: { stalled: boolean; overdue: boolean } | null;
+  largeBackups?: ReadonlyArray<Pick<LargeBackupState, 'stalled' | 'overdue' | 'lastCompleteAt'>> | null;
   now?: Date;
 }): { health: BackupHealth; recency: BackupRecency; covered: boolean } {
   const now = input.now ?? new Date();
@@ -337,6 +357,10 @@ export function deriveBackupHealth(input: {
     // rather than silently reading as healthy.
     health = 'unknown';
   }
+
+  const outdated = input.largeBackups?.filter((backup) => isLargeBackupOutdated(backup, now)) ?? [];
+  if (outdated.some((backup) => backup.stalled || backup.overdue)) health = 'critical';
+  else if (outdated.length > 0 && health !== 'critical') health = 'warning';
 
   return { health, recency, covered };
 }

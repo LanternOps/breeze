@@ -76,10 +76,30 @@ export const addEvidenceSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** Postgres holds neither NUL nor half of a surrogate pair in a text or jsonb value. Nobody can see them, so they go. */
+const personText = z.string().transform((text) => text.replaceAll('\u0000', '').replace(/\p{Surrogate}/gu, '').trim());
+
+/** How far the clock of a client may be ahead of the server's. */
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
 export const closeIncidentSchema = z.object({
-  summary: z.string().min(3).max(15_000),
-  lessonsLearned: z.string().max(15_000).optional(),
-  resolvedAt: z.string().datetime({ offset: true }).optional(),
+  summary: personText.pipe(z.string().min(3).max(15_000)),
+  lessonsLearned: personText.pipe(z.string().max(15_000)).optional(),
+  resolvedAt: z.string().datetime({ offset: true })
+    .refine((at) => new Date(at).getTime() <= Date.now() + CLOCK_SKEW_MS, 'An incident cannot be resolved in the future')
+    .optional(),
+});
+
+/** `closed` is a status the route knows, to answer it with the way to close. */
+export const changeIncidentStatusSchema = z.object({
+  status: z.enum(['analyzing', 'contained', 'recovering', 'closed']),
+});
+
+/** Notes of people on one incident. Entries that the system writes are not limited. */
+export const MAX_INCIDENT_NOTES = 500;
+
+export const addIncidentNoteSchema = z.object({
+  text: personText.pipe(z.string().min(1).max(4_000)),
 });
 
 export const ALLOWED_STATUS_TRANSITIONS: Record<IncidentStatus, IncidentStatus[]> = {

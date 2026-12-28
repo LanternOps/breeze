@@ -22,7 +22,9 @@
  *     With one API process its own map is the whole answer, as on main:
  *     `isOnline` makes no Redis call, and `dispatch` and `sendIfConnected` are
  *     the direct call itself: checked and written in the caller's tick, with
- *     no relay and no retry ({@link onlySocketOwner}).
+ *     no relay and no retry ({@link onlySocketOwner}). The one wait it can
+ *     have is for the command's delivery record (#14621), written first and
+ *     bounded, while COMMAND_RECONCILE is on for the device's organization.
  *   - `disconnect`, `disconnectGeneration` and (after its read)
  *     `disconnectWhere` are synchronous: this process's socket is closed
  *     inside the call, in the caller's tick, exactly as the direct call did.
@@ -39,7 +41,8 @@ import { and, inArray, isNotNull } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { devices } from '../db/schema';
 import { captureException } from './sentry';
-import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition } from './agentCommandRelay';
+import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition, type DispatchOptions } from './agentCommandRelay';
+import { NOT_RECORDED } from './commandDeliveryOrder';
 import { broadcastAgentDisconnect, type AgentEvictCloseCode, type EvictRequest } from './agentCommandRelayEvict';
 import { recordAgentRoutingFanout } from './agentRoutingMetrics';
 import { localAgentSockets, type LocalAgentSockets } from './localAgentSockets';
@@ -79,12 +82,15 @@ function onlySocketOwner(): LocalAgentSockets | null {
 export async function dispatch(
   agentId: string,
   command: AgentCommand,
-  opts?: Parameters<typeof dispatchCommandToAgent>[2],
+  opts?: DispatchOptions,
 ): Promise<DispatchOutcome> {
   const only = opts?.forceRelay ? null : onlySocketOwner();
   if (!only) return dispatchCommandToAgent(agentId, command, opts);
   try {
-    return only.sendCommandToAgent(agentId, command) ? { status: 'sent', via: 'local' } : { status: 'offline' };
+    const written = await only.writeCommandToLocalSocket(agentId, command, { recordUnder: opts?.recordUnder });
+    if (written === 'written') return { status: 'sent', via: 'local' };
+    if (written === 'not_recorded') return NOT_RECORDED;
+    return { status: 'offline' };
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)));
     return { status: 'infrastructure_error', message: `local send threw: ${err instanceof Error ? err.message : String(err)}` };
@@ -122,7 +128,8 @@ export function isConnectedHere(agentId: string): boolean {
 /**
  * Send a command to an agent that is connected (#13656 W2b). With one API
  * process this is the check and the write its callers made on main, with
- * nothing between them: no `await`, no Redis, and never `uncertain`.
+ * nothing between them but the command's delivery record when it needs one
+ * (#14621): no other `await` or Redis, and never `uncertain`.
  * Otherwise {@link isOnline}, then {@link dispatch}. `not_connected`: no API process holds the agent, so
  * nothing was sent, which is how a caller that checked `isAgentConnected`
  * before its send answered. Otherwise the send's disposition: `uncertain`
@@ -133,14 +140,15 @@ export function isConnectedHere(agentId: string): boolean {
 export async function sendIfConnected(
   agentId: string,
   command: AgentCommand,
+  opts?: Pick<DispatchOptions, 'recordUnder'>,
 ): Promise<'not_connected' | DispatchDisposition> {
   const only = onlySocketOwner();
   if (only) {
     if (!only.isAgentConnected(agentId)) return 'not_connected';
-    return only.sendCommandToAgent(agentId, command) ? 'delivered' : 'not_delivered';
+    return (await only.writeCommandToLocalSocket(agentId, command, opts)) === 'written' ? 'delivered' : 'not_delivered';
   }
   if (!(await isOnline(agentId))) return 'not_connected';
-  return dispatchDisposition(await dispatch(agentId, command));
+  return dispatchDisposition(await dispatch(agentId, command, opts));
 }
 
 /**

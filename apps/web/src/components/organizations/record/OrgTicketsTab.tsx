@@ -6,6 +6,7 @@ import { navigateTo } from '@/lib/navigation';
 import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
 import TicketQueueList from '../../tickets/TicketQueueList';
 import type { TicketSummary } from '../../tickets/ticketConfig';
+import { usePermissions } from '@/lib/permissions';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 
 export interface OrgTicketsTabProps {
@@ -103,6 +104,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
     };
   }, []);
 
+  const { can } = usePermissions();
   const newTicketHref = `/tickets/new#orgId=${encodeURIComponent(orgId)}`;
   const truncated = total !== null && total > tickets.length;
 
@@ -133,13 +135,13 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
             </button>
           ))}
         </div>
-        <a
+        {can('tickets', 'write') && <a
           href={newTicketHref}
           data-testid="org-tickets-new"
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           <Plus className="h-4 w-4" aria-hidden="true" /> {t('orgRecord.tickets.newTicket')}
-        </a>
+        </a>}
       </div>
 
       {error === 'forbidden' ? (

@@ -25,6 +25,8 @@ vi.mock('../shared/OrgRequiredState', () => ({
 vi.mock('../../stores/featuresStore', () => ({ usePreAssignmentGate: () => ({ enabled: true, loaded: true }) }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'client') }));
 vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => preview }));
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
   default: (props: {
     devices: Array<{ id: string }>;
@@ -129,7 +131,7 @@ describe('UnassignedDevicesPage on the shared list: rows and columns', () => {
       'Hostname', 'Operating system', 'Serial number', 'MAC address', 'Deploy key', 'Waiting since', 'Last seen', 'Row actions',
     ]);
     const first = tableRow('d1')!;
-    for (const text of ['LAPTOP-1', 'windows 11', 'SER-d1', '00:00:5e:00:53:01', 'Spring rollout', formatDateTime('2026-09-27T10:00:00.000Z'), formatDateTime('2026-09-28T09:30:00.000Z')]) {
+    for (const text of ['LAPTOP-1', 'Windows 11', 'SER-d1', '00:00:5e:00:53:01', 'Spring rollout', formatDateTime('2026-09-27T10:00:00.000Z'), formatDateTime('2026-09-28T09:30:00.000Z')]) {
       expect(first).toHaveTextContent(text);
     }
     expect(tableRow('d2')).toHaveTextContent('Never');
@@ -169,11 +171,82 @@ describe('UnassignedDevicesPage on the shared list: states', () => {
     expect(screen.getByTestId('parked-devices-empty')).toHaveTextContent('No devices are waiting for assignment.');
   });
 
+  it('an empty holding area says what to do next, and leads to the keys only a person who manages them', async () => {
+    fetchMock.mockImplementation(async () => json({ devices: [], access: { fullAdmin: true, technicianAccess: false } }));
+    const { unmount } = render(<UnassignedDevicesPage />);
+    const empty = await screen.findByTestId('parked-devices-empty');
+    expect(empty).toHaveTextContent('when it enrolls with a deploy key');
+    expect(within(empty).getByRole('link', { name: 'Open deploy keys' })).toHaveAttribute('href', '#deploy-keys');
+    unmount();
+    fetchMock.mockImplementation(async () => json({ devices: [], access: { fullAdmin: false, technicianAccess: true } }));
+    render(<UnassignedDevicesPage />);
+    const forTechnician = await screen.findByTestId('parked-devices-empty');
+    expect(forTechnician).toHaveTextContent('A full partner administrator manages the keys.');
+    expect(within(forTechnician).queryByRole('link')).toBeNull();
+  });
+
+  it('the deploy key of a device opens the keys of that name; it stays text for a technician', async () => {
+    fetchMock.mockImplementation(async () => json({ devices: [row('d1', 'LAPTOP-1')], access: { fullAdmin: true, technicianAccess: false } }));
+    const { unmount } = render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    expect(within(tableRow('d1')!).getByRole('link', { name: 'Spring rollout' })).toHaveAttribute('href', '#deploy-keys&key=Spring%20rollout');
+    // Claimed by the link: the router would change the address without telling the page.
+    expect(fireEvent.click(within(tableRow('d1')!).getByRole('link', { name: 'Spring rollout' }))).toBe(false);
+    expect(await screen.findByTestId('deploy-keys-panel-stub')).toBeInTheDocument();
+    unmount();
+    window.history.replaceState(null, '', '/devices/unassigned');
+    fetchMock.mockImplementation(async () => json({ devices: [row('d1', 'LAPTOP-1')], access: { fullAdmin: false, technicianAccess: true } }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    expect(within(tableRow('d1')!).queryByRole('link', { name: 'Spring rollout' })).toBeNull();
+  });
+
+  it('keeps the dialog that assigns several devices in the address, as the one for a single device', async () => {
+    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1'), row('d2', 'LAPTOP-2')]));
+    const { unmount } = render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    fireEvent.click(tick('d1'));
+    fireEvent.click(tick('d2'));
+    fireEvent.click(bulkAssign());
+    await screen.findByTestId('dialog-stub');
+    expect(window.location.hash).toContain('assign=d1,d2');
+    unmount();
+    render(<UnassignedDevicesPage />);
+    expect(await screen.findByTestId('dialog-devices')).toHaveTextContent('d1,d2');
+    fireEvent.click(screen.getByTestId('dialog-close'));
+    expect(window.location.hash).not.toContain('assign=');
+  });
+
+  it.each([
+    ['none of them waits', ['d9'], null, '2 of the chosen devices are no longer waiting for assignment.'],
+    ['one still waits: its own dialog opens', ['d1'], 'd1', '1 of the chosen devices is no longer waiting for assignment.'],
+  ])('a batch in the address whose devices were assigned meanwhile, %s', async (_name, there, opens, says) => {
+    toastMock.mockClear();
+    window.history.replaceState(null, '', '/devices/unassigned#assign=d1,d2');
+    fetchMock.mockImplementation(async () => list(there.map((id) => row(id, id))));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith({ type: 'warning', message: says }));
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).not.toContain('assign=');
+    if (opens) expect(await screen.findByTestId('dialog-devices')).toHaveTextContent(opens);
+    else expect(screen.queryByTestId('dialog-stub')).toBeNull();
+  });
+
+  it('a batch of which some still wait goes on with those, and says how many are gone', async () => {
+    toastMock.mockClear();
+    window.history.replaceState(null, '', '/devices/unassigned#assign=d1,d2,d3');
+    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1'), row('d2', 'LAPTOP-2')]));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1));
+    expect(window.location.hash).toMatch(/assign=d1,d2$/);
+    expect(screen.getByTestId('dialog-devices')).toHaveTextContent('d1,d2');
+  });
+
   it('shows the loading state until the devices arrive', async () => {
     let answer!: (r: Response) => void;
     fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
     render(<UnassignedDevicesPage />);
-    expect(screen.getByTestId('parked-devices-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('parked-devices-state-loading')).toBeInTheDocument();
     await act(async () => answer(list([row('d1', 'LAPTOP-1')])));
     expect(tableRow('d1')).not.toBeNull();
   });
@@ -356,7 +429,7 @@ describe('UnassignedDevicesPage on the shared list: partner and tabs', () => {
     partnerState.current = { status: 'ready', partnerId: PARTNER_B };
     rerender(<UnassignedDevicesPage />);
     expect(tableRow('a1')).toBeNull();
-    expect(screen.getByTestId('parked-devices-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('parked-devices-state-loading')).toBeInTheDocument();
     await act(async () => answers.get(pathFor(PARTNER_B))!(list([row('b1', 'B-HOST')])));
     await act(async () => lateA(list([row('a1', 'A-HOST')])));
     expect(rowOrder()).toEqual(['b1']);
@@ -396,6 +469,17 @@ describe('UnassignedDevicesPage on the shared list: partner and tabs', () => {
     await user.click(await screen.findByTestId('unassigned-tab-devices'));
     expect(window.location.hash).not.toContain('deploy-keys');
     expect(rowOrder()).toEqual(['d2', 'd1']);
+  });
+
+  it('pressing the Deploy keys tab again keeps the key in the address, as the list keeps its filter', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys&key=Front%20desk');
+    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1')]));
+    render(<UnassignedDevicesPage />);
+    await screen.findByTestId('deploy-keys-panel-stub');
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('unassigned-tab-more'));
+    await user.click(await screen.findByTestId('unassigned-tab-deploy-keys'));
+    expect(window.location.hash).toContain('#deploy-keys&key=Front%20desk');
   });
 
   it('a #deploy-keys link opens the key tab, also with list keys after it', async () => {

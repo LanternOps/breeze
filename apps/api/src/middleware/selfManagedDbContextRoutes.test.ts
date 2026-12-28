@@ -28,6 +28,7 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/ticket-imports/sources/abc-123/source-users/resolve'],
     ['POST', '/api/v1/devices/abc-123/filesystem/cleanup-execute/'],
     ['post', '/api/v1/devices/abc-123/filesystem/cleanup-execute'],
+    ['POST', '/api/v1/contracts/abc-123/generate'],
     ['POST', '/api/v1/invoices/abc-123/pay-link'],
     ['POST', '/api/v1/invoices/abc-123/pay-link/'], // optional trailing slash
     ['post', '/api/v1/invoices/abc-123/pay-link'], // method is case-insensitive
@@ -139,6 +140,9 @@ describe('isSelfManagedDbContextRoute', () => {
     // #9796 bulk site move — one short transaction per device via runBulkIsolated.
     ['POST', '/api/v1/devices/bulk/site'],
     ['POST', '/api/v1/devices/bulk/site/'],
+    // #12444 bulk flow conversion — one short transaction per Job.
+    ['POST', '/api/v1/flows/conversions/bulk'],
+    ['POST', '/api/v1/flows/conversions/bulk/'],
     ['POST', '/api/v1/sso/providers'],
     ['POST', '/api/v1/sso/providers/'],
     ['PATCH', '/api/v1/sso/providers/abc-123'],
@@ -278,6 +282,11 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/backup/jobs/run-all'],
     ['POST', '/api/v1/backup/jobs/run-all/'],
     ['post', '/api/v1/backup/jobs/run-all'], // method is case-insensitive
+    // #7947 W8a — bulk cancel: one short transaction per job (runBulkItems),
+    // each of which may send a stop command; the batch must not pin a pooled
+    // connection idle-in-transaction for up to 200 jobs.
+    ['POST', '/api/v1/backup/jobs/bulk'],
+    ['POST', '/api/v1/backup/jobs/bulk/'],
     // On-demand MSSQL / Hyper-V backups create a backup_jobs row and dispatch
     // a backup write whose write session is minted at delivery, on another
     // connection, only for a job that connection can see — so the row must
@@ -309,6 +318,8 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/devices/device-1/patches/install', 'the device install keeps the ambient tx'],
     ['GET', '/api/v1/backup/jobs/run-all/preview', 'read-only preview keeps the ambient tx'],
     ['POST', '/api/v1/backup/jobs/job-1/cancel', 'cancel enqueues nothing'],
+    ['GET', '/api/v1/backup/jobs/bulk', 'only the POST is the bulk cancel'],
+    ['POST', '/api/v1/backup/jobs/bulk/extra', 'deeper path is not the bulk route'],
     ['POST', '/api/v1/backup/jobs/run/device-1/extra', 'deeper path is not the run route'],
     ['POST', '/api/v1/backup/mssql/restore', 'restore sibling keeps the ambient tx'],
     ['POST', '/api/v1/backup/hyperv/restore', 'restore sibling keeps the ambient tx'],
@@ -774,6 +785,23 @@ it('#7347 self-manages the manual automation trigger and software deploy/retry P
   }
 });
 
+// #13183: the fleet request create writes each organization's deployment in
+// its own short transaction and pushes after each commits; preview and the
+// reads keep the request context.
+it('self-manages POST /software/deployment-requests and no sibling route', () => {
+  for (const path of ['/api/v1/software/deployment-requests', '/api/v1/software/deployment-requests/']) {
+    expect(isSelfManagedDbContextRoute('POST', path), path).toBe(true);
+  }
+  for (const [method, path] of <Array<[string, string]>>[
+    ['POST', '/api/v1/software/deployment-requests/preview'],
+    ['GET', '/api/v1/software/deployment-requests'],
+    ['GET', '/api/v1/software/deployment-requests/66666666-6666-4666-8666-666666666666'],
+    ['POST', '/api/v1/software/deployment-requests/66666666-6666-4666-8666-666666666666'],
+  ]) {
+    expect(isSelfManagedDbContextRoute(method, path), `${method} ${path}`).toBe(false);
+  }
+});
+
 // Parked-device assignment: every pre-assignment route runs one short system
 // context per device (and the list its own read), so none may hold the request
 // transaction's connection while it does.
@@ -1050,5 +1078,54 @@ describe('upload session routes (#14253)', () => {
     for (const [method, path] of mutating) expect(isSelfManagedDbContextRoute(method, path), path).toBe(true);
     expect(isSelfManagedDbContextRoute('POST', base)).toBe(false);
     expect(isSelfManagedDbContextRoute('GET', `${base}/u1`)).toBe(false);
+  });
+});
+
+describe('routes that wait for a device hold no request transaction', () => {
+  const D = '816d5ec0-1111-4222-8333-444455556666';
+  const V = '11111111-1111-4111-8111-111111111111';
+  const tools = `/api/v1/system-tools/devices/${D}`;
+
+  it.each([
+    ['POST', `/api/v1/backup/hyperv/discover/${D}`],
+    ['POST', `/api/v1/backup/hyperv/checkpoints/${D}/${V}`],
+    ['POST', `/api/v1/backup/hyperv/vm-state/${D}/${V}`],
+    ['POST', `/api/v1/backup/mssql/discover/${D}`],
+    ['POST', `/api/v1/backup/mssql/verify/${V}`],
+    ['GET', `${tools}/processes`],
+    // Hono answers HEAD with the GET handler, which waits all the same.
+    ['HEAD', `${tools}/processes`],
+    ['GET', `${tools}/processes/4`],
+    ['HEAD', `${tools}/processes/4`],
+    ['POST', `${tools}/processes/4/kill`],
+    ...['files', 'files/drives', 'files/download', 'files/trash'].flatMap((path) => [
+      ['GET', `${tools}/${path}`],
+      ['HEAD', `${tools}/${path}`],
+    ]),
+    ...['upload', 'copy', 'move', 'mkdir', 'delete', 'trash/restore', 'trash/purge']
+      .map((path) => ['POST', `${tools}/files/${path}`]),
+  ])('opts %s %s out, with and without a trailing slash', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method!, path!)).toBe(true);
+    expect(isSelfManagedDbContextRoute(method!, `${path}/`)).toBe(true);
+  });
+
+  it.each([
+    ['GET', `/api/v1/backup/hyperv/vms/${D}`],
+    ['GET', `/api/v1/backup/hyperv/discover/${D}`],
+    ['POST', `/api/v1/backup/hyperv/discover/${D}/extra`],
+    ['POST', `/api/v1/backup/hyperv/checkpoints/${D}`],
+    ['GET', `/api/v1/backup/mssql/instances/${D}`],
+    ['POST', '/api/v1/backup/mssql/verify'],
+    ['GET', `${tools}/services`],
+    ['POST', `${tools}/services/Spooler/restart`],
+    ['GET', `${tools}/tasks`],
+    ['GET', `${tools}/eventlogs`],
+    ['PUT', `${tools}/registry/value`],
+    ['POST', `${tools}/processes`],
+    ['POST', `${tools}/files`],
+    ['POST', `${tools}/files/upload/extra`],
+    ['GET', `${tools}/files/upload`],
+  ])('keeps the request transaction for %s %s', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method, path)).toBe(false);
   });
 });

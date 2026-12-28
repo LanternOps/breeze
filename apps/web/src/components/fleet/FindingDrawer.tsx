@@ -27,6 +27,15 @@ const MEMBERS_SECTION =
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
+/** An empty object or array carries nothing to show; skip the section rather
+ *  than print raw braces. */
+function hasEvidence(evidence: unknown): boolean {
+  if (evidence == null) return false;
+  if (Array.isArray(evidence)) return evidence.length > 0;
+  if (typeof evidence === 'object') return Object.keys(evidence).length > 0;
+  return true;
+}
+
 function formatEvidence(evidence: unknown): string {
   if (evidence == null) return '';
   try {
@@ -122,6 +131,8 @@ export default function FindingDrawer({
         const updated = notes === undefined
           ? await patchFinding(findingId, action)
           : await patchFinding(findingId, action, notes);
+        // The list hears of it also when this drawer was closed meanwhile.
+        onStatusChange?.(updated);
         if (!mounted.current) return;
         // Merge onto the loaded detail so members/runs survive the transition;
         // never onto another finding's, opened while the request ran.
@@ -130,7 +141,6 @@ export default function FindingDrawer({
         );
         setShowDismiss(false);
         setDismissNotes('');
-        onStatusChange?.(updated);
       } catch (err) {
         // runAction already toasted anything but a 401 / non-ActionError; this
         // keeps the failure from being swallowed and leaves the finding in its
@@ -259,17 +269,19 @@ export default function FindingDrawer({
                 </section>
               )}
 
-              <section>
-                <h3 className="mb-2 text-sm font-semibold">
-                  {t('longTail.fleet.FindingDrawer.evidenceHeading')}
-                </h3>
-                <pre
-                  data-testid="finding-evidence"
-                  className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 text-xs whitespace-pre-wrap break-words text-muted-foreground"
-                >
-                  {formatEvidence(finding.evidence)}
-                </pre>
-              </section>
+              {hasEvidence(finding.evidence) && (
+                <section>
+                  <h3 className="mb-2 text-sm font-semibold">
+                    {t('longTail.fleet.FindingDrawer.evidenceHeading')}
+                  </h3>
+                  <pre
+                    data-testid="finding-evidence"
+                    className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 text-xs whitespace-pre-wrap break-words text-muted-foreground"
+                  >
+                    {formatEvidence(finding.evidence)}
+                  </pre>
+                </section>
+              )}
 
               {/* The list's bulk bar sticks to the top of this scrolling body
                   (from sm up; below it the bar is pinned to the viewport

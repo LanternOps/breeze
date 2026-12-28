@@ -1,6 +1,8 @@
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import type { Organization } from '@/components/settings/organizationTypes';
 import type { ServiceManagementMode } from '@/stores/orgStore';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
+import { orgConfigPolicies } from '@/lib/orgLinks';
 
 /* ----------------------------------------------------------------------------
  * Wire contract of GET /orgs/account-readiness (W01). Mirrors the spec's
@@ -166,7 +168,8 @@ export function repairHref(target: RepairTarget, orgId: string): string {
     case 'settings':
       return `/settings/organizations/${orgId}`;
     case 'policies':
-      return '/configuration-policies';
+      return orgConfigPolicies(orgId) ?? '/configuration-policies';
+    // Backup reads the header's organization: the chip switches to this one first.
     case 'backup':
       return '/backup';
   }
@@ -374,6 +377,20 @@ export function matchesFilter(filter: BoardFilter, row: BoardRow): boolean {
   }
 }
 
+/** Filters whose answer comes from the readiness check, not from the list itself. */
+const CHECKED_FILTERS: ReadonlySet<BoardFilter> = new Set(['setupIncomplete', 'accountMissing', 'unlinked', 'openTickets']);
+
+/**
+ * Whether the filter or search left this row out although nobody knows if it
+ * belongs: its check is missing, and the answer would have come from it.
+ * Search looks at contacts, which are part of the check.
+ */
+export function omittedUnchecked(filter: BoardFilter, query: string, row: BoardRow): boolean {
+  if (row.state === 'ready' || filter === 'archived') return false;
+  if (CHECKED_FILTERS.has(filter)) return true;
+  return matchesFilter(filter, row) && !searchMatches(query, row.org, row.readiness);
+}
+
 export function compareRows(sort: BoardSort): ((a: BoardRow, b: BoardRow) => number) | null {
   if (sort === 'name') return (a, b) => a.org.name.localeCompare(b.org.name);
   if (sort === 'tickets') {
@@ -447,6 +464,30 @@ export const CONNECTOR_SETTINGS_HREF: Record<ConnectorSystem, string> = {
   huntress: '/integrations#huntress',
   sentinelone: '/integrations#sentinelone',
   edr: '/integrations#edr',
+};
+
+/** The page where an integration is set up, and what opens it. */
+export interface IntegrationPage {
+  href: string;
+  permission: { resource: PermissionResource; action: PermissionAction };
+  /** The page also asks for a member who manages every organization of the partner. */
+  partnerWide?: true;
+}
+
+/**
+ * Where a badge leads. Microsoft 365 and DNS filter have no entry: their pages
+ * show the header's organization and an address cannot name another one, so a
+ * new tab would open them for another customer. An `external` row is an
+ * identity of another system, which has no page.
+ */
+export const INTEGRATION_PAGES: Partial<Record<IntegrationSystem, IntegrationPage>> = {
+  quickbooks: { href: CONNECTOR_SETTINGS_HREF.quickbooks, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
+  xero: { href: CONNECTOR_SETTINGS_HREF.xero, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
+  psa: { href: CONNECTOR_SETTINGS_HREF.psa, permission: { resource: 'organizations', action: 'read' } },
+  pax8: { href: CONNECTOR_SETTINGS_HREF.pax8, permission: { resource: 'billing', action: 'manage' }, partnerWide: true },
+  huntress: { href: CONNECTOR_SETTINGS_HREF.huntress, permission: { resource: 'organizations', action: 'read' }, partnerWide: true },
+  sentinelone: { href: CONNECTOR_SETTINGS_HREF.sentinelone, permission: { resource: 'devices', action: 'read' }, partnerWide: true },
+  edr: { href: CONNECTOR_SETTINGS_HREF.edr, permission: { resource: 'organizations', action: 'read' } },
 };
 
 /** Connectors that imply a per-org mapping (a dashed "not linked" is meaningful). M365 / DNS / external have no partner connector. */

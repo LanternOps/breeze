@@ -6,7 +6,8 @@ import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
-import { json, serveDeviceList, summary } from './deviceListTestKit';
+import { navigateTo } from '@/lib/navigation';
+import { json, serveDeviceList, summary, uuid } from './deviceListTestKit';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../stores/auth')>()),
@@ -71,6 +72,31 @@ describe('DeviceListView: device classes', () => {
     expect(server.queries[0]!.class).toBe('agent');
   });
 
+  it('opens on the host\'s default class when the URL names none, and the segment shows it pressed (#14565)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    renderView({ defaultClass: 'all' });
+    await findRow('host-1');
+    expect(server.queries[0]!.class).toBe('all');
+    expect(await screen.findByTestId('device-class-segment-all')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a class in the URL wins over the host\'s default class (#14565)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=network');
+    renderView({ defaultClass: 'all' });
+    await findRow('host-1');
+    expect(server.queries[0]!.class).toBe('network');
+  });
+
+  it('picking Agent under a default of All is written to the URL and kept (#14565)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    renderView({ defaultClass: 'all' });
+    await findRow('host-1');
+    fireEvent.click(await screen.findByTestId('device-class-segment-agent'));
+    await waitFor(() => expect(server.queries.at(-1)!.class).toBe('agent'));
+    expect(window.location.hash).toContain('class=agent');
+  });
+
   it('the class segment shows the server class counts, with All as their sum', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 5, classCounts: COUNTS }));
     renderView();
@@ -117,6 +143,73 @@ describe('DeviceListView: device classes', () => {
     expect(screen.queryByTestId('device-class-segment')).toBeNull();
   });
 
+  describe('opening network and manual rows (#14531)', () => {
+    const MIXED = () => ({
+      rows: [
+        summary(1, { hostname: 'agent-box' }),
+        summary(2, { class: 'network', hostname: 'printer-2', agentId: null }),
+        summary(3, { class: 'manual', hostname: 'ups-3', agentId: null }),
+      ],
+      total: 3,
+      classCounts: COUNTS,
+    });
+    beforeEach(() => vi.mocked(navigateTo).mockReset());
+
+    it('a network row\'s name links to its network page, and a click opens it', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      renderView();
+      const name = await findRow('printer-2');
+      const link = name.closest('a');
+      expect(link).not.toBeNull();
+      expect(link).toHaveAttribute('href', `/devices/network/${uuid(2)}`);
+      fireEvent.click(link!);
+      expect(navigateTo).toHaveBeenCalledWith(`/devices/network/${uuid(2)}`);
+    });
+
+    it('Enter on a network row opens its network page', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      // A bulk handler gives the rows their checkboxes, where Enter opens the row.
+      renderView({ handlers: { reboot: vi.fn() } });
+      await findRow('printer-2');
+      const box = within(table()).getByTestId(`${LIST}-table-select-network:${uuid(2)}`);
+      box.focus();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(navigateTo).toHaveBeenCalledTimes(1);
+      expect(navigateTo).toHaveBeenCalledWith(`/devices/network/${uuid(2)}`);
+    });
+
+    it('a manual row\'s name opens it through onOpenManualRow, by click and by Enter', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      const onOpenManualRow = vi.fn();
+      renderView({ onOpenManualRow, handlers: { reboot: vi.fn() } });
+      const name = await findRow('ups-3');
+      const button = name.closest('button');
+      expect(button).not.toBeNull();
+      fireEvent.click(button!);
+      expect(onOpenManualRow).toHaveBeenCalledTimes(1);
+      expect(onOpenManualRow.mock.calls[0]![0]).toMatchObject({ id: uuid(3), class: 'manual' });
+
+      const box = within(table()).getByTestId(`${LIST}-table-select-manual:${uuid(3)}`);
+      box.focus();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(onOpenManualRow).toHaveBeenCalledTimes(2);
+      expect(box).not.toBeChecked();
+      expect(navigateTo).not.toHaveBeenCalled();
+    });
+
+    it('without onOpenManualRow a manual row\'s name stays plain text, and an agent row still links to its device', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      renderView();
+      const manual = await findRow('ups-3');
+      expect(manual.closest('a, button')).toBeNull();
+      expect(within(table()).getByText('agent-box').closest('a')).toHaveAttribute('href', `/devices/${uuid(1)}`);
+    });
+  });
+
   it('in "All", a column outside the common projection cannot be sorted and says why', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 8, classCounts: COUNTS }));
     window.history.replaceState(null, '', '/devices#class=all');
@@ -138,6 +231,54 @@ describe('DeviceListView: device classes', () => {
     await findRow('host-1');
     expect(server.queries[0]!.class).toBe('all');
     expect(server.queries[0]!.sort).toBeUndefined();
+  });
+
+  it('switching to a class that cannot take the sort drops it from the URL, with no extra request (#14316)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 8, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=agent&sort=os.asc');
+    renderView();
+    await findRow('host-1');
+    expect(server.queries[0]!.sort).toEqual({ key: 'os', dir: 'asc' });
+    const before = server.queries.length;
+    fireEvent.click(await screen.findByTestId('device-class-segment-all'));
+    await waitFor(() => expect(server.queries.at(-1)!.class).toBe('all'));
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    expect(window.location.hash).toContain('class=all');
+    // Let any request the clear might start go out before counting.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.length).toBe(before + 1);
+    expect(server.queries.at(-1)!.sort).toBeUndefined();
+  });
+
+  it('a saved sort the class cannot take stays saved, and is not written into the URL (#14316)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.devices',
+      JSON.stringify({ v: 1, pageSize: 50, columns: [{ id: 'hostname', visible: true }, { id: 'os', visible: true }], sort: { key: 'os', dir: 'asc' } }),
+    );
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 8, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=all');
+    renderView();
+    await findRow('host-1');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.every((q) => q.sort === undefined)).toBe(true);
+    expect(window.location.hash).not.toContain('sort=');
+    expect(JSON.parse(window.localStorage.getItem('breeze.list.u1.devices')!).sort).toEqual({ key: 'os', dir: 'asc' });
+    // Back on agents the saved sort applies again, and a copied link carries it.
+    fireEvent.click(await screen.findByTestId('device-class-segment-agent'));
+    await waitFor(() => expect(server.queries.at(-1)!.class).toBe('agent'));
+    await waitFor(() => expect(server.queries.at(-1)!.sort).toEqual({ key: 'os', dir: 'asc' }));
+    await waitFor(() => expect(window.location.hash).toContain('sort=os.asc'));
+  });
+
+  it('a link to another class keeps a sort that class takes, though agents do not (#14316)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=manual&sort=type.asc');
+    renderView();
+    await findRow('host-1');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.every((q) => q.class === 'manual')).toBe(true);
+    expect(server.queries.at(-1)!.sort).toEqual({ key: 'type', dir: 'asc' });
+    expect(window.location.hash).toContain('sort=type.asc');
   });
 
   it('on agents the same column sorts', async () => {

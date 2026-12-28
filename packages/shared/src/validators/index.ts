@@ -24,6 +24,7 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 export * from './automationActions';
 export * from './automationTriggers';
 export * from './listPreferences';
+export * from './dashboardGroups';
 
 export * from './reliability';
 export * from './businessEmail';
@@ -48,6 +49,7 @@ export * from './safeRelativePath';
 export * from './authenticator';
 export * from './mfaRecoveryCode';
 export * from './catalog';
+export * from './listQuery';
 export * from './invoices';
 export * from './contracts';
 export * from './relatedContracts';
@@ -1637,3 +1639,16 @@ export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
 export * from './deviceList';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcome';
+
+// Software removal from the Software inventory page.
+export * from './softwareRemoval';
+
+// Software policy rule schema (#7947, #8959)
+export * from './softwarePolicyRules';
+export * from './softwareInventoryBulk';
+
+// Command reconcile on agent reconnect (#14621)
+export * from './commandReconcile';

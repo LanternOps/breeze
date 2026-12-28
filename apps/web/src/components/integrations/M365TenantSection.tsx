@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Building2, Check, ChevronRight, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useOrgStore } from "../../stores/orgStore";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import M365Integration from "./M365Integration";
 import M365CustomerGraphReadCard, {
@@ -92,8 +92,8 @@ export default function M365TenantSection({
 }: M365TenantSectionProps) {
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
-  const claims = getJwtClaims();
-  const orgId = currentOrgId || (claims.scope === "organization" ? claims.orgId : null);
+  const jwt = useJwtClaims();
+  const orgId = currentOrgId || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   const orgName = useOrgStore((value) => {
     const organizations = (value as OrgNameSource).organizations;
     return orgId && Array.isArray(organizations)

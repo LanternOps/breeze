@@ -287,7 +287,9 @@ export function registerFlowTools(aiTools: Map<string, AiTool>): void {
       const { listFlowRuns } = await import('./flows/runService');
       const status = RUN_STATUSES.includes(input.status as string) ? (input.status as never) : undefined;
       const limit = typeof input.limit === 'number' ? Math.min(50, Math.max(1, Math.trunc(input.limit))) : undefined;
-      return listFlowRuns(auth, { flowId: str(input.flowId), orgId: str(input.orgId), status, limit });
+      // The cursors are the web page's: the tool has no input for them.
+      const { runs, total } = await listFlowRuns(auth, { flowId: str(input.flowId), orgId: str(input.orgId), status, limit });
+      return { runs, total };
     }),
   });
 

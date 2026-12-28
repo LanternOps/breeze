@@ -27,7 +27,7 @@ import (
 // satisfies, yet the live check denies (tccdiag.VerdictUnexplained). Before
 // this, recovery took a technician's `launchctl kickstart`.
 //
-// On that verdict, and only on it, the helper exits cleanly so its
+// On that verdict, and only on it, this gate makes the helper exit so its
 // LaunchAgent (KeepAlive=true, agent/service/launchd/
 // com.breeze.desktop-helper-user.plist) starts a fresh copy, which reads the
 // grant. The guards, each load-bearing:
@@ -37,6 +37,11 @@ import (
 //     unreadable (verdict unobservable): neither can tell a stale grant from
 //     a missing one. requirement_mismatch and legacy_row_no_csreq (#5953,
 //     #3380) are not stale caches; a restart cannot fix them.
+//     The helper does restart on an unobservable verdict in one other case,
+//     tcc_fresh.go (#15070). That one does not claim that a grant exists. A
+//     request or message is due, and it must rest on a current reading. So
+//     it happens only for such an action and within that action's limits, it
+//     keeps a record of its own, and the new process may still ask.
 //   - Confirmed on two consecutive checks with the same grant state, so a
 //     grant landing between the live check and the database read does not
 //     cost a restart the live process would not have needed.

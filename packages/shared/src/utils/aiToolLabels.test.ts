@@ -103,3 +103,17 @@ describe('aiToolLabel', () => {
     expect(aiToolLabel('manage_services', 'completed', { action: 'status' })).toBe('Checked services');
   });
 });
+
+describe("Wisp's own tools read as what it did", () => {
+  it.each([
+    ['schedule_check_in', 'Scheduling check in', 'Scheduled check in'],
+    ['launch_specialist', 'Launching specialist', 'Launched specialist'],
+    ['raise_concern', 'Raising concern', 'Raised concern'],
+    ['snooze_concern', 'Snoozing concern', 'Snoozed concern'],
+    ['remember', 'Noting that', 'Noted that'],
+    ['recall', 'Checking my notes', 'Checked my notes'],
+  ])('%s', (tool, running, completed) => {
+    expect(aiToolLabel(tool, 'running')).toBe(running);
+    expect(aiToolLabel(`mcp__breeze__${tool}`, 'completed')).toBe(completed);
+  });
+});

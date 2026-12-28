@@ -20,12 +20,16 @@ vi.mock('./updateRingsHelpers', () => ({
   resolveRingDeviceIds: vi.fn().mockResolvedValue([]),
   resolveRingDeviceCountsWithWarnings: vi.fn().mockResolvedValue(new Map()),
   resolveRingDeviceIdsWithWarnings: vi.fn().mockResolvedValue({ deviceIds: [], warnings: [] }),
+  resolveRingDevicesByPolicy: vi.fn().mockResolvedValue(new Map()),
 }));
+// What a ring approves by itself is judged on real Postgres (ringApprovedPatches.integration.test.ts).
+vi.mock('../services/ringApprovedPatches', () => ({ loadRingApprovedPatchIds: vi.fn(async () => new Set()) }));
 
 // The ring patch list narrows to catalog rows the caller's own devices
 // reported; the device scope itself is covered by its own tests.
 vi.mock('../services/patchOutstandingDevices', () => ({
   resolveOutstandingDeviceScope: vi.fn(() => []),
+  loadOutstandingDeviceCounts: vi.fn(async () => new Map()),
 }));
 
 vi.mock('../db', () => ({

@@ -15,6 +15,7 @@ import { firewallColumns } from '../../security/FirewallPage';
 import { passwordPolicyColumns } from '../../security/PasswordPolicyPage';
 import { patchComplianceColumns } from '../../patches/patchDeviceList';
 import { vendorUpdatesColumns } from '../../patches/vendorUpdatesList';
+import { missingAppsColumns } from '../../patches/missingAppsList';
 import { postureColumns } from '../fleetPostureList';
 import { findingMemberColumns } from '../../fleet/findingMembers';
 import { softwareVersionColumn } from '../../software/softwareDeviceList';
@@ -31,6 +32,7 @@ const PAGES: Record<string, () => ListColumn<DeviceRow>[]> = {
   passwordPolicy: () => passwordPolicyColumns(t),
   patchCompliance: () => patchComplianceColumns(t),
   vendorUpdates: () => vendorUpdatesColumns(t),
+  missingApps: () => missingAppsColumns(t),
   fleetPosture: () => postureColumns(t),
   findingMembers: () => findingMemberColumns(t),
   softwareDrawer: () => [softwareVersionColumn()],

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
@@ -472,5 +473,248 @@ func TestCheckpointJournalOverlap(t *testing.T) {
 	}
 	if len(keys) != 2 || keys[0] != e.BackupPath || !strings.HasSuffix(keys[1], "/path_1/two.gz") {
 		t.Fatal(keys)
+	}
+}
+
+func TestCheckpointRefreshPermissions(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	defer setUploadConcurrencyForTest(1)()
+	createTempFile(t, root, "second", "xyz")
+	p.limit = providers.ErrSeedObjectsLimit
+	ids := []string{brokeredJournalID, brokeredIssuedID, "snapshot-20261128T101500Z-333333333333333333333333"}
+	for i, id := range ids {
+		p.id = id
+		if i > 0 {
+			att := attestationOfStored(t, p.backing, ids[i-1])
+			m.config.BaseSnapshotID = &ids[i-1]
+			m.config.BaseAttestation = att
+			b := m.config.Seed.Block
+			b.BaseSnapshotID, b.BaseManifestSHA256, b.Ordinal = &ids[i-1], &att.ManifestSHA256, i+1
+			m.config.CaptureSecurityDescriptors = true
+			m.readSecurity = func(string) ([]byte, error) { return []byte{byte(i)}, nil }
+		}
+		if i == 1 {
+			p.limit = nil
+			p.puts.Store(1)
+		}
+		if i == 2 {
+			m.config.Seed.Block.SliceKind = "reconcile"
+		}
+		job, err := m.RunBackupContext(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s Snapshot
+		if err := json.Unmarshal(p.backing.files[path.Join(snapshotRootDir, id, snapshotManifestKey)], &s); err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 && (len(s.Files) != 2 || job.ReferencedFiles != i || p.puts.Load() != 2 || s.Files[0].SDIndex != 1 || s.Files[1].SDIndex != 1 || strings.Join(s.SecurityDescriptors, ",") != []string{"", "AQ==", "Ag=="}[i]) {
+			t.Errorf("slice %d files=%+v table=%v references=%d puts=%d", i, s.Files, s.SecurityDescriptors, job.ReferencedFiles, p.puts.Load())
+		}
+	}
+}
+
+func TestCheckpointPermissionMix(t *testing.T) {
+	dir := testSpool(t)
+	builder := baseSpoolOptions{dir: dir, checkpoint: true}.builder()
+	prior := newFileSDTable()
+	c := newSeedCheckpoint(dir, 128, nil, nil)
+	defer closeDecisionTest(t, c.entries)
+	c.permissions = newFileSDTable()
+	c.permissionRows = dir.New(128, walkLess)
+	defer closeDecisionTest(t, c.permissionRows)
+	stamp := time.Unix(500, 0)
+	want := map[string]string{}
+	for _, name := range []string{"carried", "changed", "failed", "size", "time", "full", "overflow"} {
+		slot := prior.index([]byte(name))
+		want[name] = name
+		if name == "overflow" {
+			slot = 0
+			want[name] = ""
+		}
+		builder.keep(&SnapshotFile{SourcePath: name, BackupPath: "old/" + name, Size: 1, ModTime: stamp, SDIndex: slot})
+		row := backupFile{sourcePath: name, size: 1, modTime: stamp, sd: []byte("fresh-" + name)}
+		switch name {
+		case "carried":
+			continue
+		case "changed":
+			want[name] = string(row.sd)
+		case "size":
+			row.size++
+		case "time":
+			row.modTime = stamp.Add(time.Second)
+		case "failed":
+			row.sd = nil
+		case "full", "overflow":
+			c.permissions.rawBytes = maxSDBytes
+		}
+		if err := c.recordPermissions(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base, _, err := builder.finish(&Snapshot{ID: "base", SecurityDescriptors: prior.encoded()}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, base)
+	s := &Snapshot{}
+	sink, err := newManifestSink(&bytes.Buffer{}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []SnapshotFile
+	if err := c.merge(t.Context(), base, s, newFileSDTable(), sink, &streamResult{observe: func(f SnapshotFile) { files = append(files, f) }}); err != nil {
+		t.Fatal(err)
+	}
+	table, _ := decodeSecurityDescriptors(s.SecurityDescriptors)
+	for _, f := range files {
+		got := string(sdBytesAt(table, f.SDIndex))
+		if got != want[f.SourcePath] || f.SourcePath == "overflow" && f.SDIndex != -1 {
+			t.Errorf("%s: got %q slot %d", f.SourcePath, got, f.SDIndex)
+		}
+		delete(want, f.SourcePath)
+	}
+	if len(want) != 0 || c.keptSD != 2 {
+		t.Fatal(want, c.keptSD)
+	}
+}
+
+func TestReconcileInterruptedPermissions(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	m, p, root := checkpointManager(t)
+	m.config.CaptureSecurityDescriptors = true
+	m.readSecurity = func(string) ([]byte, error) { return []byte("old"), nil }
+	if _, err := m.RunBackupContext(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	base := p.id
+	att := attestationOfStored(t, p.backing, base)
+	m.config.BaseSnapshotID, m.config.BaseAttestation = &base, att
+	b := m.config.Seed.Block
+	b.BaseSnapshotID, b.BaseManifestSHA256, b.Ordinal, b.SliceKind = &base, &att.ManifestSHA256, 2, "reconcile"
+	p.id = brokeredJournalID
+	p.limit = providers.ErrSeedObjectsLimit
+	p.puts.Store(0)
+	for _, name := range []string{"a", "b"} {
+		createTempFile(t, root, name, "data")
+	}
+	m.readSecurity = func(name string) ([]byte, error) { return []byte(filepath.Base(name)), nil }
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s Snapshot
+	if err := json.Unmarshal(p.backing.files[path.Join(snapshotRootDir, p.id, snapshotManifestKey)], &s); err != nil {
+		t.Fatal(err)
+	}
+	if job.SeedResult.Outcomes.Carried == 0 || s.CoverageKind != checkpointKind {
+		t.Fatalf("expected interrupted carry %+v", job.SeedResult)
+	}
+	table, _ := decodeSecurityDescriptors(s.SecurityDescriptors)
+	for _, f := range s.Files {
+		if filepath.Base(f.SourcePath) == "new" {
+			if got := string(sdBytesAt(table, f.SDIndex)); got != "new" {
+				t.Fatalf("carried permissions %q", got)
+			}
+			return
+		}
+	}
+	t.Fatal("missing carry")
+}
+
+func TestCheckpointKeptPermissionsWarning(t *testing.T) {
+	for _, kind := range []string{"seed", "reconcile"} {
+		t.Run(kind, func(t *testing.T) {
+			m, p, _ := checkpointManager(t)
+			m.config.CaptureSecurityDescriptors = true
+			m.readSecurity = func(string) ([]byte, error) { return []byte("old"), nil }
+			if _, err := m.RunBackupContext(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			base := p.id
+			att := attestationOfStored(t, p.backing, base)
+			m.config.BaseSnapshotID, m.config.BaseAttestation = &base, att
+			b := m.config.Seed.Block
+			b.BaseSnapshotID, b.BaseManifestSHA256, b.Ordinal, b.SliceKind = &base, &att.ManifestSHA256, 2, kind
+			p.id = brokeredJournalID
+			m.readSecurity = func(string) ([]byte, error) { return nil, os.ErrPermission }
+			job, err := m.RunBackupContext(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var s Snapshot
+			if err := json.Unmarshal(p.backing.files[path.Join(snapshotRootDir, p.id, snapshotManifestKey)], &s); err != nil {
+				t.Fatal(err)
+			}
+			table, _ := decodeSecurityDescriptors(s.SecurityDescriptors)
+			if len(s.Files) != 1 || string(sdBytesAt(table, s.Files[0].SDIndex)) != "old" || !strings.Contains(job.Warning, "1 item kept its earlier permissions") || !strings.Contains(job.Warning, "first: ") {
+				t.Errorf("files=%v warning=%s", s.Files, job.Warning)
+			}
+		})
+	}
+}
+
+// A prior table can exceed the current file budget. Count the outcome
+// after remapping the slot into the new manifest.
+func TestCheckpointPermissionFinalLimit(t *testing.T) {
+	dir := testSpool(t)
+	builder := baseSpoolOptions{dir: dir, checkpoint: true}.builder()
+	builder.keep(&SnapshotFile{SourcePath: "dir", Kind: KindDir, SDIndex: 1})
+	builder.keep(&SnapshotFile{SourcePath: "old", Kind: KindDir, SDIndex: -1})
+	base, _, err := builder.finish(&Snapshot{ID: "base", SecurityDescriptors: []string{strings.Repeat("AAAA", maxSDBytes/3+1)}}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, base)
+	c := newSeedCheckpoint(dir, 128, nil, nil)
+	defer closeDecisionTest(t, c.entries)
+	c.permissions = newFileSDTable()
+	c.permissionRows = dir.New(128, walkLess)
+	defer closeDecisionTest(t, c.permissionRows)
+	if err := c.recordPermissions(backupFile{sourcePath: "dir", kind: KindDir}); err != nil {
+		t.Fatal(err)
+	}
+	s := &Snapshot{}
+	sink, err := newManifestSink(&bytes.Buffer{}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report permissionReport
+	if err := c.merge(t.Context(), base, s, newSDTable(), sink, &streamResult{observe: report.countMissing}); err != nil {
+		t.Fatal(err)
+	}
+	if c.keptSD != 0 || c.mergeOverflow != 1 || report.overflow != 2 {
+		t.Fatalf("kept %d, merge overflow %d, final overflow %d", c.keptSD, c.mergeOverflow, report.overflow)
+	}
+}
+
+func TestSeedWalkPermissionsAndTotals(t *testing.T) {
+	m, p, root := checkpointManager(t)
+	m.config.CaptureSecurityDescriptors = true
+	m.readSecurity = func(name string) ([]byte, error) { return []byte(filepath.Base(name)), nil }
+	for _, name := range []string{"a", "b", "c"} {
+		createTempFile(t, root, name, "abc")
+	}
+	// Reverse the walk order relative to the snapshot table.
+	m.config.Paths = []string{filepath.Join(root, "new"), filepath.Join(root, "c"), filepath.Join(root, "b"), filepath.Join(root, "a")}
+	job, err := m.runWithPass(t.Context(), nil, &streamRun{budget: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s Snapshot
+	if err := json.Unmarshal(p.backing.files[path.Join(snapshotRootDir, p.id, snapshotManifestKey)], &s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Files) != 4 || len(s.SecurityDescriptors) != 4 || job.FilesBackedUp != 4 || job.SeedResult.FilesCovered != 4 || job.SeedResult.BytesCovered != 12 || job.ErrorCount != 0 {
+		t.Fatalf("manifest=%+v result=%+v", s, job.SeedResult)
+	}
+	table, warnings := decodeSecurityDescriptors(s.SecurityDescriptors)
+	if len(warnings) > 0 {
+		t.Fatal(warnings)
+	}
+	for _, f := range s.Files {
+		if got := string(sdBytesAt(table, f.SDIndex)); got != filepath.Base(f.SourcePath) {
+			t.Errorf("%s got %q", f.SourcePath, got)
+		}
 	}
 }

@@ -4,6 +4,7 @@
 // on its own.
 
 import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TopologyEntry from '../topology/TopologyEntry';
 import { ActionError } from '@/lib/runAction';
@@ -28,6 +29,8 @@ import AssetCircuitCard from './AssetCircuitCard';
 import { NetworkDeviceHeader } from './networkDevice/NetworkDeviceHeader';
 import { ReachabilityCard } from './networkDevice/ReachabilityCard';
 import { resolveHealthCard } from './networkDevice/health';
+import { Section } from './networkDevice/primitives';
+import { LoadErrorState, LoadingState, StateRegion } from '../shared/states';
 import { MonitoringTab } from './networkDevice/MonitoringTab';
 import { useAssetMonitoring } from './networkDevice/useAssetMonitoring';
 import { useAssetProbe } from './networkDevice/useAssetProbe';
@@ -41,6 +44,7 @@ import { buildDetailHash, parseDetailHash, type SettingsSection } from './networ
 import { usePageItemName } from '../layout/usePageItemName';
 
 export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetailPageProps) {
+  usePageHistory();
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -57,7 +61,10 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     fetchDevices,
   } = useNetworkAsset(assetId);
 
-  const { collection, snmpDevice } = useAssetMonitoring(assetId);
+  const monitoring = useAssetMonitoring(assetId);
+  const {
+    collection, snmpDevice, loaded: monitoringLoaded, loadError: monitoringError, reload: reloadMonitoring,
+  } = monitoring;
   usePageItemName(asset ? asset.label || asset.hostname || asset.ip : undefined);
   const probeState = useAssetProbe({
     assetId,
@@ -82,7 +89,11 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     setSettingsSection(section);
   }, [setActiveTab, setSettingsSection]);
 
-  const switchTab = useCallback((tab: Tab) => goTo(tab, null), [goTo]);
+  const switchTab = useCallback((tab: Tab) => {
+    // The tab opens on what is collected now, not on what was when the page opened.
+    if (tab === 'monitoring' && activeTab !== 'monitoring') void reloadMonitoring();
+    goTo(tab, null);
+  }, [goTo, activeTab, reloadMonitoring]);
   const openSettings = useCallback((section: SettingsSection) => goTo(activeTab, section), [goTo, activeTab]);
   const closeSettings = useCallback(() => goTo(activeTab, null), [goTo, activeTab]);
 
@@ -270,6 +281,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         asset={asset}
         reachability={extras.reachability ?? null}
         collection={collection}
+        timezone={timezone}
         onViewPorts={handleViewPorts}
       />
 
@@ -292,16 +304,38 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         >
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">
-              <HealthCard
-                assetId={asset.id}
-                assetType={asset.type}
-                collection={collection}
-                snmpEnabled={!!extras.snmpMonitoringEnabled}
-                hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
-                timezone={timezone}
-                onSetUpMonitoring={() => openSettings('monitoring')}
-                onViewMonitoring={handleViewMonitoring}
-              />
+              <StateRegion label={t('networkDeviceDetailPage.sections.deviceHealth')}>
+                {monitoringLoaded ? (
+                  <HealthCard
+                    assetId={asset.id}
+                    assetType={asset.type}
+                    collection={collection}
+                    snmpEnabled={!!extras.snmpMonitoringEnabled}
+                    hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
+                    timezone={timezone}
+                    onSetUpMonitoring={() => openSettings('monitoring')}
+                    onViewMonitoring={handleViewMonitoring}
+                  />
+                ) : (
+                  <Section title={t('networkDeviceDetailPage.sections.deviceHealth')} testId="network-detail-health">
+                    {monitoringError ? (
+                      <LoadErrorState
+                        error={monitoringError}
+                        onRetry={() => void reloadMonitoring()}
+                        title={t('networkDeviceDetailPage.health.loadFailed')}
+                        size="sm"
+                        testId="network-detail-health-error"
+                      />
+                    ) : (
+                      <LoadingState
+                        layout="block"
+                        label={t('networkDeviceDetailPage.loadingMonitoring')}
+                        testId="network-detail-health-loading"
+                      />
+                    )}
+                  </Section>
+                )}
+              </StateRegion>
             </div>
             <div className="min-w-0">
               <ReachabilityCard
@@ -378,6 +412,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         >
           <MonitoringTab
             assetId={asset.id}
+            monitoring={monitoring}
             timezone={timezone}
             onOpenMonitoringSettings={() => openSettings('monitoring')}
           />
@@ -405,7 +440,11 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         onClose={closeSettings}
         // `background: true`: a save must not flip `loading` and swap the whole
         // page for the skeleton under an open modal.
-        onSaved={() => fetchAsset({ background: true })}
+        onSaved={(change) => {
+          // The health card, the top figures and the Monitoring tab show what was just saved.
+          if (change?.monitoring) void reloadMonitoring();
+          return fetchAsset({ background: true });
+        }}
         onAnnounce={announce}
       />
     </div>

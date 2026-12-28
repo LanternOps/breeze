@@ -18,6 +18,7 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import InlineEntityPicker from "./InlineEntityPicker";
+import { EntityReads } from "./entityReads";
 import HashLink from "@/components/shared/HashLink";
 import AutomationRunHistory, {
   type RunHistorySource,
@@ -106,6 +107,9 @@ const actionTypeOptions: {
     labelKey: "configurationPolicies.featureTabs.automationTab.deploySoftware",
   },
 ];
+// What the server does (executeAutomationActionsInOrder): a step "fails" when it
+// cannot be started on a device. "notify" skips the rest there, as "stop" does,
+// and writes to the channels of the automation's own notification steps.
 const onFailureOptions: {
   value: OnFailure;
   labelKey: string;
@@ -114,17 +118,17 @@ const onFailureOptions: {
   {
     value: "stop",
     labelKey: "configurationPolicies.featureTabs.automationTab.stop",
-    descriptionKey: "configurationPolicies.featureTabs.automationTab.haltExecutionOnFirstFailure",
+    descriptionKey: "configurationPolicies.featureTabs.automationTab.stopHelp",
   },
   {
     value: "continue",
     labelKey: "configurationPolicies.featureTabs.automationTab.continue",
-    descriptionKey: "configurationPolicies.featureTabs.automationTab.skipFailedStepAndContinue",
+    descriptionKey: "configurationPolicies.featureTabs.automationTab.continueHelp",
   },
   {
     value: "notify",
-    labelKey: "configurationPolicies.featureTabs.automationTab.notify",
-    descriptionKey: "configurationPolicies.featureTabs.automationTab.continueAndSendANotification",
+    labelKey: "configurationPolicies.featureTabs.automationTab.stopAndNotify",
+    descriptionKey: "configurationPolicies.featureTabs.automationTab.stopAndNotifyHelp",
   },
 ];
 // The field each action type must carry; mirrors the API's save-time check
@@ -162,6 +166,26 @@ const actionFieldAliases: Partial<Record<ActionType, string[]>> = {
   create_alert: ["message"],
   deploy_software: ["catalog_id"],
 };
+/** The stored choice under any spelling the API accepts, the form's own first. */
+function storedChoice(action: Action): string {
+  const record = action as Record<string, unknown>;
+  const value = [
+    requiredActionField[action.type].key as string,
+    ...(actionFieldAliases[action.type] ?? []),
+  ]
+    .map((key) => record[key])
+    .find((v) => typeof v === "string" && v.trim() !== "");
+  return (value as string | undefined) ?? "";
+}
+/** A new choice under the form's own spelling; an older one must not outlive it. */
+function choicePatch(action: Action, id: string): Partial<Action> {
+  return {
+    ...Object.fromEntries(
+      (actionFieldAliases[action.type] ?? []).map((key) => [key, undefined]),
+    ),
+    [requiredActionField[action.type].key]: id,
+  };
+}
 function isActionIncomplete(action: Action): boolean {
   const required = requiredActionField[action.type];
   if (!required) return false;
@@ -424,13 +448,13 @@ export default function AutomationTab({
   const handleRemove = async () => {
     if (!existingLink) return;
     setLastWrite("remove");
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "automation");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
     setLastWrite("remove");
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "automation");
   };
   // Run history is a read, so it is an anchor: a viewer's body is a disabled
@@ -459,6 +483,7 @@ export default function AutomationTab({
   const meta = FEATURE_META.automation;
   return (
     <>
+    <EntityReads>
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
@@ -737,7 +762,7 @@ export default function AutomationTab({
                                       e.target.value as ActionType,
                                     )
                                   }
-                                  className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
+                                  className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
                                 >
                                   {actionTypeOptions.map((o) => (
                                     <option key={o.value} value={o.value}>
@@ -749,11 +774,13 @@ export default function AutomationTab({
 
                               {action.type === "run_script" && (
                                 <InlineEntityPicker
-                                  value={action.scriptId ?? ""}
+                                  value={storedChoice(action)}
                                   onChange={(id) =>
-                                    updateAction(index, ai, { scriptId: id })
+                                    updateAction(index, ai, choicePatch(action, id))
                                   }
                                   endpoint="/scripts?limit=200"
+                                  itemEndpoint="/scripts"
+                                  serverSearch
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.script",
                                   )}
@@ -867,11 +894,9 @@ export default function AutomationTab({
 
                               {action.type === "send_notification" && (
                                 <InlineEntityPicker
-                                  value={action.notificationChannelId ?? ""}
+                                  value={storedChoice(action)}
                                   onChange={(id) =>
-                                    updateAction(index, ai, {
-                                      notificationChannelId: id,
-                                    })
+                                    updateAction(index, ai, choicePatch(action, id))
                                   }
                                   endpoint="/alerts/channels?limit=200"
                                   label={i18n.t(
@@ -898,11 +923,13 @@ export default function AutomationTab({
                               {action.type === "deploy_software" && (
                                 <div className="space-y-1.5">
                                   <InlineEntityPicker
-                                    value={action.catalogId ?? ""}
+                                    value={storedChoice(action)}
                                     onChange={(id) =>
-                                      updateAction(index, ai, { catalogId: id })
+                                      updateAction(index, ai, choicePatch(action, id))
                                     }
                                     endpoint="/software/catalog?limit=100"
+                                    itemEndpoint="/software/catalog"
+                                    serverSearch
                                     label={i18n.t(
                                       "policies:configurationPolicies.featureTabs.automationTab.software",
                                     )}
@@ -963,11 +990,17 @@ export default function AutomationTab({
                         "policies:configurationPolicies.featureTabs.automationTab.onFailure",
                       )}
                     </label>
+                    <p
+                      data-testid="automation-failed-step-meaning"
+                      className="mt-1 text-xs text-muted-foreground"
+                    >
+                      {t("configurationPolicies.featureTabs.automationTab.failedStepMeaning")}
+                    </p>
                     <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
                       {onFailureOptions.map((opt) => (
                         <label
                           key={opt.value}
-                          className={`flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
+                          className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
                             item.onFailure === opt.value
                               ? "border-primary/40 bg-primary/10 text-primary"
                               : "border-muted text-muted-foreground hover:text-foreground"
@@ -981,7 +1014,7 @@ export default function AutomationTab({
                             onChange={() =>
                               updateItem(index, { onFailure: opt.value })
                             }
-                            className="hidden"
+                            className="sr-only"
                           />
                           <span className="font-medium text-foreground">
                             {t(/* i18n-dynamic */ opt.labelKey)}
@@ -1000,6 +1033,7 @@ export default function AutomationTab({
         })}
       </div>
     </FeatureTabShell>
+    </EntityReads>
     {/* Outside the shell, so filtering the history never marks the tab changed. */}
     {historySource && (
       <AutomationRunHistory

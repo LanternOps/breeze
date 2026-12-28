@@ -52,6 +52,11 @@ type Options struct {
 	Skip                                      func(path string, info os.FileInfo) bool
 	Done                                      func(snapshotPath string) bool
 	Progress                                  func(Progress)
+	// SourceGone reports that the roots can no longer be read at all. It is
+	// asked before entries that could not be read are committed as skipped.
+	SourceGone func() error
+
+	FreeSpaceForTest extsort.FreeSpace
 
 	segmentSize  int
 	directoryTag func(*os.File, os.FileInfo) (uint32, error)
@@ -90,6 +95,7 @@ type store struct {
 	batch                []item
 	pathBytes            int
 	reported             int64
+	accepted             int64 // skipped entries that are no sign of a lost source
 }
 
 // Run requires exclusive ownership of the checked state files until visit
@@ -131,6 +137,9 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 	}
 	if checked != nil && !os.SameFile(checked, got) {
 		return errors.New("inventory directory changed during open")
+	}
+	if o.FreeSpaceForTest != nil {
+		o.free = o.FreeSpaceForTest
 	}
 	if o.free == nil {
 		o.free = func(string) (uint64, uint64, error) { return available(base) }
@@ -220,6 +229,7 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 	if err := s.restore(); err != nil {
 		return err
 	}
+	s.accepted = s.Skipped
 	if !s.SeedInventoryComplete {
 		if err := s.walk(); err != nil {
 			return err
@@ -263,6 +273,14 @@ type cursor struct {
 }
 
 func (s *store) commit() error {
+	// The inventory is not made again once it is complete. If the source went
+	// away, keep the state before that: the next run lists the rest.
+	if s.Skipped != s.accepted && s.SourceGone != nil {
+		if err := s.SourceGone(); err != nil {
+			return err
+		}
+		s.accepted = s.Skipped
+	}
 	if err := s.flush(); err != nil {
 		return err
 	}

@@ -64,7 +64,7 @@ A run also starts a new chain after the agent on the device is re-enrolled, beca
 
 ## Interrupted and failed runs
 
-When a run is interrupted, the device keeps a checkpoint journal of the files it has already uploaded. The next run continues the same backup: it checks that each recorded file is unchanged and still stored correctly, then uploads only what is left. A journal is used for up to 7 days after the interrupted run started. After that, the backup starts over.
+When a run is interrupted, the device keeps a checkpoint journal of the files it has already uploaded. The next run continues the same backup: it checks that each recorded file is unchanged and still stored correctly, then uploads only what is left. While it checks, the job shows **Checking data already uploaded** and how many files it has checked. A journal is used for up to 7 days after the interrupted run started, or for 4.5 days on a destination that uses a storage session. After that, the backup starts over. On a destination that uses a storage session, the job of a backup profile then shows **Started again from the beginning**.
 
 A run that follows an interrupted run can wait before it uploads anything, until the interrupted run can no longer write to the same backup, which can take several minutes. While it waits, the job list, the job details and the device's **Backup** tab show **Waiting for the interrupted run to be released** and about how long until it starts, instead of a running job at 0 bytes. The message goes away once the time passes or data starts to move.
 
@@ -103,7 +103,7 @@ An older agent that does not report reuse shows **0 B reused** for every run, an
 
 ## Why storage in the bucket can be larger than you expect
 
-**Storage Used** on the backup dashboard is an estimate built from backup results. For each device's chain of backups, it counts the oldest retained backup at its full size and each later backup at its uploaded size. See [Monitoring Backups](/backup/monitoring/).
+**Storage used** on the backup dashboard is an estimate built from backup results. For each device's chain of backups, it counts the oldest retained backup at its full size and each later backup at its uploaded size. See [Monitoring Backups](/backup/monitoring/).
 
 The bucket itself can hold more than that:
 

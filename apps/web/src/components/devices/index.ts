@@ -1,4 +1,3 @@
-export { default as DeviceList } from './DeviceList';
 export { default as DeviceCard } from './DeviceCard';
 export { default as DeviceDetails } from './DeviceDetails';
 export { default as DeviceMetricsChart } from './DeviceMetricsChart';
@@ -19,4 +18,4 @@ export { default as DeviceIpHistoryTab } from './DeviceIpHistoryTab';
 export { default as DeviceCompare } from './DeviceCompare';
 export { default as ScriptPickerModal } from './ScriptPickerModal';
 
-export type { Device, DeviceStatus, OSType } from './DeviceList';
+export type { Device, DeviceStatus, OSType } from './deviceTypes';

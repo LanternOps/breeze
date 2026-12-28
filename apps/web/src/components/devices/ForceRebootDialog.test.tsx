@@ -104,6 +104,19 @@ describe('ForceRebootDialog (#8729)', () => {
     expect(forceRebootMock).toHaveBeenLastCalledWith('d1', { stepUpGrant: 'grant-1' });
   });
 
+  it('Enter in the code field submits, and a wrong code is said in words', async () => {
+    forceRebootMock.mockRejectedValueOnce(denial('STEP_UP_REQUIRED'));
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderDialog();
+    await typeHostname('LAPTOP-07');
+    await userEvent.click(confirmButton());
+    // An incomplete code is not sent.
+    await userEvent.type(await screen.findByTestId('force-reboot-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByTestId('force-reboot-stepup-code'), '6{Enter}');
+    expect(await screen.findByTestId('force-reboot-error')).toHaveTextContent(/^This code is wrong\./);
+  });
+
   // Review fix: a second STEP_UP_REQUIRED (grant spent by a double submit, or
   // MFA reset in another tab) must say so, not silently clear the code.
   it('explains a step-up that fails again instead of silently clearing the code', async () => {
@@ -225,4 +238,15 @@ describe('ForceRebootDialog (#8729)', () => {
       expect(box()!.checked).toBe(false);
     });
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+  forceRebootMock.mockReturnValue(new Promise(() => {}));
+  const { onClose } = renderDialog();
+  await typeHostname('LAPTOP-07');
+  await userEvent.click(confirmButton());
+  expect(confirmButton()).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

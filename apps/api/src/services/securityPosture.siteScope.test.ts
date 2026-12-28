@@ -286,3 +286,52 @@ describe('getSecurityPostureTrend — latest snapshot per org per day (#9926)', 
     expect(points.map((p) => p.overall)).toEqual([30]);
   });
 });
+
+describe('getSecurityPostureTrend — runs without data', () => {
+  // What a run stores for devices that sent nothing: the scorer's stand-ins.
+  const standIn = (iso: string, over: Record<string, unknown> = {}) => ({
+    orgId: ORG, capturedAt: new Date(iso), devicesAudited: 3, devicesMeasured: null,
+    overallScore: 65, patchComplianceScore: 100, encryptionScore: 50, avHealthScore: 40, firewallScore: 50,
+    openPortsScore: 67, passwordPolicyScore: 60, osCurrencyScore: 85, adminExposureScore: 70, ...over,
+  });
+  const trend = (siteIds?: string[]) => getSecurityPostureTrend({ orgIds: [ORG], siteIds, days: 7 });
+
+  it.each([['organization', undefined], ['site', [SITE]]])('leaves out a run in which no device was measured (%s runs)', async (_label, siteIds) => {
+    state.rows = [standIn('2026-09-20T10:00:00Z')];
+    expect(await trend(siteIds)).toEqual([]);
+  });
+
+  it('leaves out a run of an organization without devices', async () => {
+    state.rows = [standIn('2026-09-20T10:00:00Z', { devicesAudited: 0, overallScore: 0, patchComplianceScore: 0 })];
+    expect(await trend()).toEqual([]);
+  });
+
+  it('follows the number of measured devices the run stored', async () => {
+    state.rows = [
+      standIn('2026-09-20T10:00:00Z', { devicesMeasured: 1 }),
+      standIn('2026-09-21T10:00:00Z', { devicesMeasured: 0, firewallScore: 55 }),
+    ];
+    expect((await trend()).map((p) => p.timestamp)).toEqual(['2026-09-20']);
+  });
+
+  it.each([40, 100])('keeps an older run whose only reading is the open ports (score %s)', async (openPortsScore) => {
+    state.rows = [standIn('2026-09-20T10:00:00Z', { openPortsScore })];
+    expect(await trend()).toHaveLength(1);
+  });
+
+  // Averages over a few devices can meet the stand-ins: one firewall on, one off gives 50.
+  it('counts the measured devices of a site run itself, by their scores and then by their factors', async () => {
+    await trend([SITE]);
+    const selected = vi.mocked(db.select).mock.calls[0]![0] as unknown as { devicesMeasured: never };
+    const { sql: text } = dialect.sqlToQuery(selected.devicesMeasured);
+    expect(text).toMatch(/^count\(\*\) filter \(where .*"firewall_score" <> .*"factor_details" - 'os_currency'.*\)::int$/s);
+  });
+
+  it('keeps an older run with any other value, and does not let an unmeasured organization weigh in', async () => {
+    state.rows = [
+      standIn('2026-09-20T10:00:00Z', { firewallScore: 100, overallScore: 90 }),
+      standIn('2026-09-20T10:00:00Z', { orgId: 'org-silent', devicesAudited: 100 }),
+    ];
+    expect((await trend()).map((p) => p.overall)).toEqual([90]);
+  });
+});

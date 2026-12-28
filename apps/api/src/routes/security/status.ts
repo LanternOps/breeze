@@ -7,7 +7,7 @@ import { devices } from '../../db/schema';
 import { requirePermission, requireScope } from '../../middleware/auth';
 import { canAccessSite, getUserPermissions, type UserPermissions } from '../../services/permissions';
 import { listStatusQuerySchema, deviceIdParamSchema } from './schemas';
-import { getPagination, paginate, listStatusRows, toStatusResponse } from './helpers';
+import { deviceNameMatches, getPagination, paginate, listStatusRows, toStatusResponse } from './helpers';
 
 export const statusRoutes = new Hono();
 
@@ -46,7 +46,7 @@ statusRoutes.get(
       results = results.filter((status) => {
         const providerName = status.provider.name.toLowerCase();
         return (
-          status.deviceName.toLowerCase().includes(term) ||
+          deviceNameMatches(status, term) ||
           status.deviceId.toLowerCase().includes(term) ||
           providerName.includes(term)
         );

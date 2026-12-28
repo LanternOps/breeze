@@ -16,7 +16,7 @@
     "agents-md": "node scripts/agents/build-agents-md.mjs",
     "test:agents-md": "node --test scripts/agents/build-agents-md.test.mjs",
     "test:docs-automation": "node --test .github/scripts/docs-automation-retirement.test.mjs",
-    "test:workflow-security": "node --test .github/scripts/check-workflow-security.test.mjs scripts/security/pin-github-actions.test.mjs scripts/release/attest-macos-pkg.test.mjs scripts/release/macho-min-os.test.mjs agent/installer/macos/os-floor.test.mjs && node .github/scripts/check-workflow-security.mjs",
+    "test:workflow-security": "node --test .github/scripts/check-workflow-security.test.mjs scripts/security/pin-github-actions.test.mjs scripts/release/attest-macos-pkg.test.mjs scripts/release/macho-min-os.test.mjs agent/installer/macos/os-floor.test.mjs scripts/patch-advisory-feed/publish.test.mjs scripts/patch-advisory-feed/workflow.test.mjs && node .github/scripts/check-workflow-security.mjs",
     "pin:github-actions": "node scripts/security/pin-github-actions.mjs",
     "test:override-floors": "node --test scripts/security/check-override-floors.test.mjs",
     "check:override-floors": "node scripts/security/check-override-floors.mjs",
@@ -124,7 +124,11 @@
       "browserslist@<4.28.7": "4.28.9",
       "happy-dom@<21.0.4": ">=21.0.4 <22.0.0",
       "@azure/msal-node@<7.1.0": ">=7.1.0 <8.0.0",
-      "ws@>=7.0.0 <7.5.14": ">=7.5.14 <8.0.0"
+      "ws@>=7.0.0 <7.5.14": ">=7.5.14 <8.0.0",
+      "parse5@>=8.0.0 <8.1.1": ">=8.1.1 <9.0.0",
+      "plist@<5.0.1": ">=5.0.1 <6.0.0",
+      "domutils@>=3.0.0 <4.1.0": ">=4.1.0 <5.0.0",
+      "es-toolkit@<1.53.1": ">=1.53.1 <2.0.0"
     },
     "patchedDependencies": {
       "postgres@3.4.9": "patches/postgres@3.4.9.patch",

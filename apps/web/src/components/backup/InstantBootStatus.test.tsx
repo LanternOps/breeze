@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InstantBootStatus from './InstantBootStatus';
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n, loadLocale } from '../../lib/i18n';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({
@@ -70,5 +71,19 @@ describe('InstantBootStatus', () => {
     expect(screen.getByText(/Background sync/i)).toBeTruthy();
     expect(screen.getByText(/Migration completion controls remain hidden/i)).toBeTruthy();
     expect(screen.queryByText(/Complete Migration/i)).toBeNull();
+  });
+
+  it('shows the state in the language of the person', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: ['booting', 'running', 'completed', 'failed'].map((status) => (
+      { id: status, vmName: `vm-${status}`, status, hostDeviceId: 'host-0001' })) }));
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<InstantBootStatus />);
+      expect(await screen.findByText('Wird gestartet')).toBeTruthy();
+      for (const word of ['Wird ausgeführt', 'Abgeschlossen', 'Fehlgeschlagen']) expect(screen.getByText(word)).toBeTruthy();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

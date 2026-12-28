@@ -63,6 +63,36 @@ describe('DeviceCell', () => {
     expect(screen.queryByRole('link', { name: 'Org one' })).toBeNull();
   });
 
+  it('shows the hostname as a second line when the name shown is the display name', () => {
+    render(<DeviceCell device={{ ...device, name: 'Front desk', hostname: 'HOST-1' }} />);
+    expect(screen.getByRole('link', { name: 'Front desk' })).toBeInTheDocument();
+    const second = screen.getByText('HOST-1');
+    expect(second).toHaveAttribute('title', 'HOST-1');
+    expect(second).toHaveClass('block', 'truncate', 'text-xs', 'text-muted-foreground');
+  });
+
+  it.each([
+    ['equal to the name', 'HOST-1'],
+    ['equal to the name but for spaces', ' HOST-1 '],
+    ['blank', '   '],
+    ['empty', ''],
+    ['null', null],
+    ['absent', undefined],
+  ])('draws no second line when the hostname is %s', (_case, hostname) => {
+    const { container } = render(<DeviceCell device={{ ...device, status: undefined, hostname }} showOrg={false} />);
+    expect(container).toHaveTextContent(/^HOST-1$/);
+    expect(container.querySelector('[title]')).toBeNull();
+  });
+
+  it('puts the hostname above the organization', () => {
+    render(<DeviceCell device={{ ...device, name: 'Front desk', hostname: 'HOST-1' }} />);
+    const second = screen.getByText('HOST-1');
+    const org = screen.getByRole('link', { name: 'Org one' });
+    expect(second.compareDocumentPosition(org) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const name = screen.getByRole('link', { name: 'Front desk' });
+    expect(name.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('renders the registry row actions in the same menu as a list row', async () => {
     const user = userEvent.setup();
     const run = vi.fn().mockResolvedValue(undefined);

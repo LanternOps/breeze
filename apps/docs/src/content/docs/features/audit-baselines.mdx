@@ -17,18 +17,18 @@ Open **Compliance Baselines** from the Security section of the left sidebar. The
 
 | Tab | What it shows |
 |-----|---------------|
-| **Dashboard** | Fleet-wide compliance totals and a per-baseline breakdown (device counts, compliant/non-compliant, average score) |
-| **Baselines** | The list of configured baselines, with create, edit, and delete controls |
-| **Approvals** | Pending, approved, and rejected apply requests, with **Approve**/**Reject** actions on pending rows. Each request lists the baseline settings it covers; a request whose baseline has changed since it was made is marked and can no longer be approved or executed |
+| **Dashboard** | Fleet-wide compliance totals and a per-baseline breakdown (one result for each device and baseline: compliant/non-compliant, average score) |
+| **Baselines** | The list of configured baselines, with controls to create and edit a baseline, and an **Active** switch that leaves its name, system, profile and settings as they are. If activating a baseline switches another one off, the page asks first and names it |
+| **Approvals** | Pending, approved, and rejected apply requests, with **Approve**/**Reject** actions on pending rows. Each request names its devices and who asked, and lists the baseline settings it covers; **Execute** on an approved request asks once more, with the number and the names of the devices. A request whose baseline has changed since it was made is marked and can no longer be approved or executed |
 
-Clicking a baseline opens its detail page with **Overview**, **Compliance**, and **Apply** tabs -- Compliance shows per-device drift for that baseline, and Apply is where you push it to devices:
+Clicking a baseline opens its detail page with **Overview**, **Compliance**, and **Apply** tabs -- Compliance shows how many devices comply with that baseline, and Apply is where you push it to devices:
 
 <Steps>
 1. From a baseline's **Apply** tab, select the target devices.
 2. Run the preview (dry run) to see which devices are eligible and what would change.
-3. Submit the request. It appears in the **Approvals** tab as pending, with the baseline settings it covers.
+3. Submit the request. It appears in the **Approvals** tab, and under **3. Approval** in the baseline's **Apply** tab, as pending, with the baseline settings it covers.
 4. A different user than the requester approves or rejects it -- Breeze rejects a self-approval attempt.
-5. Once approved, the apply executes against the selected devices; the approval record tracks when it was consumed.
+5. Once approved, choose **Execute** and confirm the devices. The apply then runs against them; the approval record tracks when it was consumed.
 </Steps>
 
 A request covers the baseline settings as they were when it was made. If the baseline is edited afterwards, the request is marked as no longer matching and its **Approve** and **Execute** actions are hidden; submit a new request for the current settings.
@@ -61,7 +61,7 @@ A request covers the baseline settings as they were when it was made. If the bas
 | `updatedAt` | datetime | When the baseline was last modified |
 
 <Aside type="caution">
-Only one baseline can be active per organization per OS type. When you activate a baseline, any previously active baseline for the same org and OS is automatically deactivated.
+Only one baseline can be active per organization per OS type. When you activate a baseline, any previously active baseline for the same org and OS is automatically deactivated, and the audit log entry of the activation names it.
 </Aside>
 
 ### Compliance Result Fields
@@ -275,7 +275,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 |---|---|---|
 | `GET` | `/audit-baselines` | List baselines (filterable by org, OS type, profile, active status) |
 | `POST` | `/audit-baselines` | Create or update a baseline |
-| `GET` | `/audit-baselines/compliance` | Get compliance summary across devices and baselines |
+| `GET` | `/audit-baselines/compliance` | Get compliance summary across baselines and the devices of the sites you can access |
 | `GET` | `/audit-baselines/devices/:deviceId` | Get baseline compliance results for a specific device |
 | `POST` | `/audit-baselines/apply-requests` | Create an apply approval request |
 | `GET` | `/audit-baselines/apply-requests` | List apply approval requests (filterable by status, baseline) |
@@ -313,13 +313,20 @@ For Windows devices, you can push the baseline audit policy settings directly to
       "createdAt": "2026-01-15T10:00:00.000Z",
       "updatedAt": "2026-03-01T08:00:00.000Z"
     }
-  ]
+  ],
+  "canManage": true
 }
 ```
 
+`canManage` says whether you can create, edit or switch baselines.
+
 ### POST /audit-baselines
 
-Creates a new baseline or updates an existing one. If `id` is provided, the existing baseline is updated. If the profile is not `custom` and no `settings` are provided, the built-in template settings are used automatically.
+Creates a new baseline or updates an existing one. If `id` is provided, the existing baseline is updated. A baseline applies to the whole organization, so this needs access to all of its sites; otherwise the API returns `403`.
+
+To create a baseline, `name`, `osType` and `profile` are required. If the profile is not `custom` and no `settings` are provided, the built-in template settings are used automatically.
+
+In an update, a field that you leave out keeps its stored value, so a request with only the `id`, the `orgId` and `"isActive": false` changes only the active state. `settings` are kept while the OS type and the profile stay the same. If you change either without sending `settings`, the template of the new combination is used; a change to `custom` needs `settings`.
 
 **Request body:**
 

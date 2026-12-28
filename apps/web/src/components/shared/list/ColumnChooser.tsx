@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronUp, Columns3, RotateCcw, Search } from 'lucide-react';
@@ -26,6 +26,8 @@ export interface ColumnChooserProps {
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 const groupHeadingClass = 'px-2 pb-0.5 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 
 /**
@@ -52,9 +54,14 @@ export function ColumnChooser({
   const panelId = useId();
   const headingId = useId();
 
+  // A ticked column moves between Shown and Hidden, which unmounts the focused
+  // checkbox; focus follows it to its new group so it stays in the panel.
+  const refocus = useRef<{ id: string; wasShown: boolean } | null>(null);
+
   const close = useCallback((returnFocus: 'always' | 'ifLost') => {
     setOpen(false);
     setQuery('');
+    refocus.current = null;
     if (returnFocus === 'always') {
       triggerRef.current?.focus();
       return;
@@ -99,11 +106,31 @@ export function ColumnChooser({
     }
   };
 
+  const isShown = (item: ColumnChooserItem) => visibleIds.has(item.id) && !item.unavailableReason;
+  const toggle = (item: ColumnChooserItem) => {
+    refocus.current = { id: item.id, wasShown: isShown(item) };
+    onToggle(item.id);
+  };
+
+  useIsomorphicLayoutEffect(() => {
+    const pending = refocus.current;
+    if (!pending || !panelRef.current) return;
+    const item = items.find((i) => i.id === pending.id);
+    // Not moved yet: the checkbox that had focus is still mounted and keeps it.
+    if (item && isShown(item) === pending.wasShown) return;
+    refocus.current = null;
+    if (!item) return;
+    const boxes = panelRef.current.querySelectorAll<HTMLInputElement>('input[data-column-id]');
+    Array.from(boxes)
+      .find((box) => box.dataset.columnId === pending.id)
+      ?.focus();
+  }, [items, visibleIds]);
+
   const needle = query.trim().toLowerCase();
   const matches = (item: ColumnChooserItem) => needle === '' || item.label.toLowerCase().includes(needle);
 
   // Drawn right now: visible and usable here. An unavailable column is never "shown".
-  const shown = items.filter((i) => visibleIds.has(i.id) && !i.unavailableReason);
+  const shown = items.filter(isShown);
   const rest = items.filter((i) => !shown.includes(i));
   const shownMatches = shown.filter(matches);
   const restMatches = rest.filter(matches);
@@ -122,8 +149,9 @@ export function ColumnChooser({
           type="checkbox"
           checked
           disabled={locked}
+          data-column-id={item.id}
           onChange={() => {
-            if (!locked) onToggle(item.id);
+            if (!locked) toggle(item);
           }}
           className="h-4 w-4 rounded border-border disabled:cursor-not-allowed"
           aria-label={locked ? item.label : t('list.columns.hideColumn', { column: item.label })}
@@ -174,7 +202,8 @@ export function ColumnChooser({
           type="checkbox"
           checked={false}
           disabled={reason !== null}
-          onChange={() => onToggle(item.id)}
+          data-column-id={item.id}
+          onChange={() => toggle(item)}
           className="mt-0.5 h-4 w-4 rounded border-border disabled:cursor-not-allowed"
           aria-label={t('list.columns.showColumn', { column: item.label })}
         />

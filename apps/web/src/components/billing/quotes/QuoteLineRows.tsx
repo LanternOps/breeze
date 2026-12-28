@@ -7,11 +7,13 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronRight, GripVertical, Loader2, MoreHorizontal, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
-import { fetchAllSites } from '../../../lib/fetchAllSites';
+import { useDeviceSetOptions } from './useDeviceSetOptions';
+import ReadFailed from '../../shared/ReadFailed';
 import { runAction, handleActionError } from '../../../lib/runAction';
-import { formatPercent } from '@/lib/i18n/format';
+import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { uploadQuoteImage, addQuoteImageFromUrl, quoteImageUrl } from '../../../lib/api/quotes';
 import { catalogItemImagePath } from '../../../lib/api/catalog';
+import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { computeLineTotal, isUnorderableProductLine, markupPct, priceFromMarkup, toCents, fromCents, type QuoteLineForMath } from '@breeze/shared';
 import PolishButton from '../../catalog/PolishButton';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
@@ -51,35 +53,43 @@ function describedByIds(...ids: (string | null | undefined | false)[]): string |
 // committing off the RAW decimal string (unchanged commit* functions below);
 // only the rendered `value` and the onChange filter live here.
 
-// Keystroke filter: keep digits and at most one decimal point. These fields are
-// all min=0 (price/cost never go negative), so stripping everything else means
-// a garbage/non-numeric commit is structurally impossible from typing — no "."-
-// only edge case aside, which the existing commit-time Number.isFinite guard
-// already rejects without losing the user's entry.
+// Which sign of this amount is the decimal one. Two different signs say it
+// themselves ("1.234,56", "1,234.56"), and one comma before one or two digits is
+// no thousands sign; else the language of the person decides.
+function commaIsDecimal(raw: string): boolean {
+  const beforeDecimals = /\d([.,])\d{3}(?!\1)([.,])/.exec(raw)?.[2];
+  if (beforeDecimals) return beforeDecimals === ',';
+  return /^[^.,]*,\d{1,2}[^\d.,]*$/.test(raw) || formatNumber(1.5).includes(',');
+}
+
+// Keystroke filter: keep digits, at most one decimal sign (as a point) and a
+// leading '-'. Letters can never be committed. The sign stays although price/cost
+// never go negative: dropping it turned a typed "-4" into a saved 4, so the commit
+// has to see it and refuse it (`moneyError`).
 export function filterMoneyChars(raw: string): string {
+  const comma = commaIsDecimal(raw);
+  // The other sign groups thousands: always for a comma, for a point only before the decimal comma.
+  const pointGroups = comma && /\d\.\d{3}[.,]/.test(raw);
   let out = '';
-  let seenDot = false;
+  let seenDecimal = false;
   for (const ch of raw) {
-    if (ch >= '0' && ch <= '9') out += ch;
-    else if (ch === '.' && !seenDot) { out += ch; seenDot = true; }
+    if (ch === '-' && out === '') out += ch;
+    else if (ch >= '0' && ch <= '9') out += ch;
+    else if (!seenDecimal && ((ch === ',' && comma) || (ch === '.' && !pointGroups))) { out += '.'; seenDecimal = true; }
   }
   return out;
 }
 
-// Percent-only sibling of filterMoneyChars: markup is derived from price/cost
-// and CAN legitimately go negative (a line priced below cost is a real loss,
-// not a typo), so — unlike the money fields above — a single leading '-' is
-// let through before the digits/decimal point.
-export function filterPercentChars(raw: string): string {
-  let out = '';
-  let seenDot = false;
-  for (const ch of raw) {
-    if (ch === '-' && out === '') out += ch;
-    else if (ch >= '0' && ch <= '9') out += ch;
-    else if (ch === '.' && !seenDot) { out += ch; seenDot = true; }
-  }
-  return out;
+/** What is wrong with a typed amount, as the server judges it, or null. */
+export function moneyError(raw: string, belowZero: string, tooManyDecimals: string): string | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return belowZero;
+  return hasAtMostTwoDecimals(n) ? null : tooManyDecimals;
 }
+
+// The same characters for markup, which is derived from price/cost and CAN
+// legitimately be negative (a line priced below cost is a real loss, not a typo).
+export const filterPercentChars = filterMoneyChars;
 
 // Horizontal chrome (padding + border, both sides) of the two input shapes the
 // money/percent fields use. `box-sizing: border-box` (Tailwind preflight) makes
@@ -271,9 +281,7 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   const { t } = useTranslation('billing');
   const [live, setLive] = useState<LiveDeviceSetCount | null>(null);
   const [estimateFailed, setEstimateFailed] = useState(false);
-  const [groups, setGroups] = useState<Array<{ id: string; name: string; type: string }>>([]);
-  const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
-  const [pickerLoadFailed, setPickerLoadFailed] = useState(false);
+  const { groups, sites } = useDeviceSetOptions(line.orgId, editable);
   const [allowanceOn, setAllowanceOn] = useState(line.includedQuantity != null);
   const [included, setIncluded] = useState(line.includedQuantity == null ? '' : String(Number(line.includedQuantity)));
   const [mode, setMode] = useState<'bill' | 'flag'>(line.overageMode ?? 'bill');
@@ -302,23 +310,10 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
     }
   }, [quoteId, line.id]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!editable) return;
-    let alive = true;
-    setPickerLoadFailed(false);
-    void Promise.all([
-      Promise.resolve(fetchWithAuth(`/device-groups?orgId=${line.orgId}&limit=200`)).then(async (r) => {
-        if (!r?.ok) throw new Error('device-group picker load failed');
-        return (await r.json()).data ?? [];
-      }),
-      fetchAllSites(`/orgs/sites?organizationId=${line.orgId}`),
-    ]).then(([nextGroups, nextSites]) => {
-      if (alive) { setGroups(nextGroups); setSites(nextSites); }
-    }).catch(() => {
-      if (alive) setPickerLoadFailed(true);
-    });
-    return () => { alive = false; };
-  }, [editable, line.orgId]);
+  // A choice that needs an unread list stays locked: with no sites on offer, the
+  // only thing to pick would be "All sites".
+  const pickerList = line.contractLineType === 'per_device_group' ? groups
+    : line.contractLineType === 'per_seat' ? null : sites;
   const stored = Number(line.quantity);
   const drifted = live && !live.error && live.billed !== stored;
   let noun = t('quotes.document.deviceSet.setDevices');
@@ -350,14 +345,22 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
         {(drifted || estimateFailed) && editable && <button type="button" onClick={() => void refreshCounts()} className="font-medium text-primary hover:underline" data-testid={`quote-line-device-set-refresh-${line.id}`}>{t('quotes.editor.deviceSet.refresh')}</button>}
       </div>
       {estimateFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-estimate-error-${line.id}`}>{t('quotes.editor.deviceSet.estimateError')}</p>}
-      {pickerLoadFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-picker-error-${line.id}`}>{t('quotes.editor.deviceSet.pickerError')}</p>}
+      {editable && pickerList?.status === 'error' && (
+        <ReadFailed
+          testId={`quote-line-device-set-picker-error-${line.id}`}
+          message={line.contractLineType === 'per_device_group' ? t('quotes.editor.deviceSet.groupsUnread') : t('quotes.editor.deviceSet.sitesUnread')}
+          onRetry={pickerList.retry}
+        />
+      )}
       {line.descriptorUnresolved && line.contractLineType === 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.groupDeleted', { name: line.deviceGroupName ?? '' })}</p>}
       {line.descriptorUnresolved && line.contractLineType !== 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.siteDeleted', { name: line.siteName ?? '' })}</p>}
       <p>{t('quotes.editor.deviceSet.typeLocked')}</p>
       {editable && line.contractLineType === 'per_device_group' && (
         <label className="block">{t('quotes.editor.deviceSet.groupLabel')}
-          <select value={line.deviceGroupId ?? ''} onChange={(e) => { if (e.target.value) void onEdit?.({ deviceGroupId: e.target.value }, 'deviceGroup'); }} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-group-${line.id}`}>
-            <option value="" />{groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}
+          <select disabled={groups.status !== 'ready'} value={line.deviceGroupId ?? ''} onChange={(e) => { if (e.target.value) void onEdit?.({ deviceGroupId: e.target.value }, 'deviceGroup'); }} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-group-${line.id}`}>
+            <option value="" />
+            {line.deviceGroupId && !groups.items.some((g) => g.id === line.deviceGroupId) && <option value={line.deviceGroupId}>{line.deviceGroupName ?? t('common:states.unknown')}</option>}
+            {groups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? t('devices:deviceGroupsPage.dynamic') : t('devices:deviceGroupsPage.static')}</option>)}
           </select>
         </label>
       )}
@@ -374,8 +377,11 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
       )}
       {editable && (line.contractLineType === 'per_device' || line.contractLineType === 'per_device_role') && (
         <label className="block">{t('quotes.editor.deviceSet.siteLabel')}
-          <select value={line.siteId ?? ''} onChange={(e) => void onEdit?.({ siteId: e.target.value || null }, 'site')} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-site-${line.id}`}>
-            <option value="">{t('quotes.editor.deviceSet.allSites')}</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <select disabled={sites.status !== 'ready'} value={line.siteId ?? ''} onChange={(e) => void onEdit?.({ siteId: e.target.value || null }, 'site')} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-site-${line.id}`}>
+            <option value="">{t('quotes.editor.deviceSet.allSites')}</option>
+            {/* The stored site stays readable when it is not in the list. */}
+            {line.siteId && !sites.items.some((s) => s.id === line.siteId) && <option value={line.siteId}>{line.siteName ?? t('common:states.unknown')}</option>}
+            {sites.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       )}
@@ -435,9 +441,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
       setError(t('quotes.editor.errors.quantityWholeGreaterThanZero'));
       return;
     }
-    const priceNum = price.trim() === '' ? 0 : Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
-      setError(t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const priceProblem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (priceProblem) {
+      setError(priceProblem);
       return;
     }
     setError(null);
@@ -473,7 +479,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
   // Width is sized off whichever string is actually on screen — the formatted
   // display ("$1,234.56") is longer than the raw decimal, so basing width on
   // the raw value alone would clip the currency symbol/separators once unfocused.
-  const ghostPriceDisplay = priceFocused || price.trim() === '' ? price : formatMoney(price, currency);
+  // A price that cannot be saved stays as typed: formatted, 10.005 would read $10.01.
+  const ghostPriceValid = moneyError(price, 'invalid', 'invalid') === null;
+  const ghostPriceDisplay = priceFocused || price.trim() === '' || !ghostPriceValid ? price : formatMoney(price, currency);
 
   return (
     <>
@@ -959,13 +967,12 @@ export function EditableLineRow({
   const priceDirty = Number(price) !== Number(line.unitPrice);
 
   // Effective qty/price for the optimistic Total/Tax and the rail draft. A blank
-  // or non-positive qty / negative price isn't an optimism input — it would flash
-  // the line to $0 while the user is mid-retype (and `commitQty` rejects qty ≤ 0
-  // anyway), so fall back to the persisted value until the field holds a real one.
+  // qty/price or one that cannot be saved (the commit functions refuse it) isn't an
+  // optimism input: the total stays the persisted one until the field holds a real one.
   const qtyNum = Number(qty);
-  const priceNum = Number(price);
-  const qtyValid = qty.trim() !== '' && Number.isFinite(qtyNum) && qtyNum > 0;
-  const priceValid = price.trim() !== '' && Number.isFinite(priceNum) && priceNum >= 0;
+  const qtyValid = qty.trim() !== '' && Number.isInteger(qtyNum) && qtyNum > 0;
+  const priceValid = price.trim() !== '' && moneyError(price, 'invalid', 'invalid') === null;
+  const costValid = moneyError(cost, 'invalid', 'invalid') === null;
   const effQty = qtyValid ? qty : line.quantity;
   const effPrice = priceValid ? price : line.unitPrice;
   const totalDiverged = Number(effQty) !== Number(line.quantity) || Number(effPrice) !== Number(line.unitPrice);
@@ -1005,8 +1012,8 @@ export function EditableLineRow({
   // correct). Width is sized off these — the formatted form ("$1,234.56") is
   // longer than the raw decimal, so basing width on the raw value alone would
   // clip the currency symbol/separators once unfocused.
-  const priceDisplay = priceFocused || fieldErrors.price ? price : formatMoney(price, currency);
-  const costDisplay = costFocused || fieldErrors.cost ? cost : (cost.trim() === '' ? '' : formatMoney(cost, currency));
+  const priceDisplay = priceFocused || !priceValid ? price : formatMoney(price, currency);
+  const costDisplay = costFocused || !costValid ? cost : (cost.trim() === '' ? '' : formatMoney(cost, currency));
   const skuDirty = sku.trim() !== (line.sku ?? '');
   const partDirty = partNumber.trim() !== (line.partNumber ?? '');
   // #8232: product-like lines need a SKU or part number to reach the parts
@@ -1107,8 +1114,9 @@ export function EditableLineRow({
     const n = Number(price);
     priceEdited.current = false;
     if (n === Number(line.unitPrice)) { setPrice(line.unitPrice); setFieldError('price', null); return; } // unchanged — silent
-    if (!Number.isFinite(n) || n < 0) {
-      setFieldError('price', t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const problem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (problem) {
+      setFieldError('price', problem);
       return;
     }
     setFieldError('price', null);
@@ -1118,8 +1126,9 @@ export function EditableLineRow({
     costEdited.current = false;
     if (cost.trim() === '') { setFieldError('cost', null); if (line.unitCost !== null) void edit({ unitCost: null }, 'cost'); return; }
     const n = Number(cost);
-    if (!Number.isFinite(n) || n < 0) {
-      setFieldError('cost', t('quotes.editor.errors.costZeroOrMore'));
+    const problem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (problem) {
+      setFieldError('cost', problem);
       return;
     }
     setFieldError('cost', null);
@@ -1273,12 +1282,13 @@ export function EditableLineRow({
         </select>
       </td>
       <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">
-        <span data-testid={`quote-line-total-${line.id}`}>{formatMoney(displayTotal, currency)}</span>
+        <span data-testid={`quote-line-total-${line.id}`} className={totalDiverged ? 'italic' : undefined}>{formatMoney(displayTotal, currency)}</span>
         {/* Cadence suffix only when the quote actually mixes cadences — on a
             uniform quote it's repetition (the recurrence select still shows it). */}
         {mixedCadence && rec !== 'one_time' && (
           <span className="text-xs text-muted-foreground">{rec === 'monthly' ? t('quotes.editor.units.perMonth') : t('quotes.editor.units.perYear')}</span>
         )}
+        {totalDiverged && <div className="text-xs font-normal text-warning-ink" data-testid={`quote-line-total-unsaved-${line.id}`}>{t('billingUi.unsaved')}</div>}
         <div className="text-xs font-normal text-muted-foreground" data-testid={`quote-line-tax-${line.id}`}>
           {displayTax !== null
             ? t('quotes.editor.table.taxSuffix', { amount: formatMoney(displayTax, currency) })

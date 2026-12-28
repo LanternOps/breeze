@@ -2,6 +2,8 @@
  * Types of the shared list: the generic `ObjectList` core and the presets built
  * on it. See docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, C4.
  */
+import type { FilterSupports } from '../filter/types';
+import type { LoadError } from '../states/loadError';
 import type {
   DeviceListReviewTarget,
   DeviceRowClass,
@@ -87,7 +89,10 @@ export interface Page<Row> {
   classCounts?: Record<string, number>;
 }
 
-/** What a server source rejects with, so the list can pick its state. */
+/**
+ * What a server source rejects with, so the list can pick its state. The
+ * shared `LoadError` (`shared/states/loadError.ts`) is taken as well.
+ */
 export interface ListLoadError {
   kind: 'forbidden' | 'timeout' | 'invalid' | 'network';
   message: string;
@@ -99,27 +104,46 @@ export interface ListLoadError {
   refused?: 'sort';
 }
 
+interface ListSourceBase {
+  /**
+   * Whether the source can apply this filter (`supportsAnyFilter` for one that
+   * takes them all). One it refuses is never applied without the refused part:
+   * the list holds, with no request and no rows, until the filter is changed.
+   * Absent: the source takes no filter, so any filter in a link holds the list.
+   */
+  supports?: FilterSupports;
+}
+
 export type ListSource<Row, Q> =
-  | {
+  | (ListSourceBase & {
       kind: 'server';
       toServerQuery(state: ListQueryState): Q;
       load(q: Q, signal: AbortSignal): Promise<Page<Row>>;
-    }
-  | {
+    })
+  | (ListSourceBase & {
       kind: 'static';
       /** Every row: the list sorts and pages them in the browser. */
       rows: Row[];
+      /**
+       * Whether a row is in the list for this state: its filter, search and
+       * class. The list leaves the others out, counts and pages what is left,
+       * and unticks a row that stops matching. Needed for the source to take a
+       * filter at all; without it the page narrows `rows` itself.
+       */
+      matches?(row: Row, state: ListQueryState): boolean;
       /** The page is fetching the rows. With no rows yet the list shows its loading state; otherwise it dims them. */
       loading?: boolean;
       /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
-      error?: ListLoadError | null;
+      error?: ListLoadError | LoadError | null;
       onRetry?(): void;
-    };
+    });
 
 /** The facts actions gate on, kept for a ticked row after its page is gone. */
 export interface RowFacts {
   class: DeviceRowClass;
   status: string;
+  /** The end of the maintenance lease: while it runs the device is in maintenance whatever `status` says. */
+  maintenanceUntil?: string | null;
   orgId: string;
   siteId: string | null;
   decommissioned: boolean;
@@ -139,12 +163,18 @@ export type ActionTargets<Q> =
 export interface ObjectAction<Row, Q> {
   id: string;
   label: string;
+  /** The name on the menu of this one row, where it differs from `label`. */
+  rowLabel?: (row: Row) => string | undefined;
   permission?: string; // `resource:action`; absent from menus without it
   appliesTo: (row: Row) => true | { reason: string };
   /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */
   appliesToFacts?: (facts: RowFacts) => true | { reason: string };
   minTargets?: number; // absent = no minimum
   maxTargets?: number; // absent = no cap
+  /** Shown on the bulk bar in place of the generic cap message when more than `maxTargets` rows are eligible. */
+  overCapReason?: string;
+  /** With no eligible row selected, the bulk bar shows the rows' own reason when they all give the same one. */
+  explainIneligible?: boolean;
   /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
   sameOrg?: boolean;
   /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */
@@ -177,16 +207,22 @@ export interface MatchingCount {
 export type MatchingSkipReason =
   | 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState'
   // #14375: devices Lock cannot run on (@breeze/shared LockSkipReason).
-  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade';
+  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade'
+  // #14586: a patch install would take nothing on the device.
+  | 'noApprovedPatches';
 
-/** The server's answer when an "all matching" selection is confirmed for one action. */
-export interface MatchingResolution<Id = string> {
+/**
+ * The server's answer when an "all matching" selection is confirmed for one
+ * action. `Skip` is the list's own skip reasons; a device list keeps the
+ * default (C5 of the non-device lists plan).
+ */
+export interface MatchingResolution<Id = string, Skip extends string = MatchingSkipReason> {
   eligibleIds: Id[]; // empty when overCap or blocked
   eligibleCount: number;
   maxTargets: number;
   overCap: boolean;
   blockReason: BlockReason | null;
-  skipped: Partial<Record<MatchingSkipReason, number>>;
+  skipped: Partial<Record<Skip, number>>;
   moveFacts?: Array<{ id: Id; siteId: string }>; // site move: each row's current site
   deviceReportedFields: string[];
   /** A device group decision: the group revision the set was resolved at. */

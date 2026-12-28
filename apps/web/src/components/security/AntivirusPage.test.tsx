@@ -19,6 +19,7 @@ vi.mock('@/lib/listPreferences', () => ({
 
 import AntivirusPage from './AntivirusPage';
 import { ANTIVIRUS_PROVIDERS } from './antivirusProviders';
+import { ANTIVIRUS_TILES } from './antivirusDeviceList';
 import { antivirusFilterFields } from './antivirusDeviceList';
 import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
 import { i18n } from '@/lib/i18n';
@@ -31,17 +32,18 @@ const device = (n: number, p: Partial<DeviceListSecurityStatusProjection>, over:
   summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture(p) }, ...over });
 
 const ROWS = () => [
-  device(1, { status: 'protected', realTimeProtection: true }),
-  device(2, { status: 'at_risk', realTimeProtection: false }),
+  device(1, { status: 'protected', antivirusStatus: 'protected', realTimeProtection: true }),
+  device(2, { status: 'at_risk', antivirusStatus: 'unprotected', realTimeProtection: false }),
   device(3, {
     status: 'unprotected',
+    antivirusStatus: 'unknown',
     realTimeProtection: null,
     provider: { id: 'unknown', name: 'ServerFallbackName', vendor: 'Unknown' },
   }),
 ];
 
-// 12 devices: 5 protected, 2 offline, 1 at risk, 1 unprotected, 3 not reported.
-const TILES = { total: 12, protected: 5, offline: 2, atRisk: 1, unprotected: 1, notReported: 3 };
+// 12 devices: 6 protected, 2 unprotected, 1 unknown, 3 not reported (#14548: antivirus only).
+const TILES = { total: 12, protected: 6, unprotected: 2, unknown: 1, notReported: 3 };
 const PROVIDERS = { 'provider:windows_defender': 7, 'provider:sophos': 2 };
 
 type Answer = (url: string, body: unknown) => Response | Promise<Response> | undefined;
@@ -76,7 +78,7 @@ describe('AntivirusPage on the shared device list', () => {
       scope: {},
       class: 'agent',
       include: [{ name: 'securityStatus', args: {} }],
-      sort: { key: 'securityStatus.status', dir: 'asc' },
+      sort: { key: 'securityStatus.antivirusStatus', dir: 'asc' },
     });
     // The tiles and the chart are counts over the list's own query: no dashboard read (#13852).
     expect(server.calls.map((c) => c.url).filter((u) => u.startsWith('/security/'))).toEqual([]);
@@ -88,14 +90,14 @@ describe('AntivirusPage on the shared device list', () => {
     const t = await table();
     expect(within(t).getByTestId(`antivirus-provider-${uuid(1)}`)).toHaveTextContent('Microsoft Defender');
     expect(within(t).getByTestId(`antivirus-status-${uuid(1)}`)).toHaveTextContent('Protected');
-    expect(within(t).getByTestId(`antivirus-status-${uuid(2)}`)).toHaveTextContent('At Risk');
+    expect(within(t).getByTestId(`antivirus-status-${uuid(2)}`)).toHaveTextContent('Unprotected');
     expect(within(t).getByTestId(`antivirus-realtime-${uuid(1)}`)).toHaveTextContent('Active');
     expect(within(t).getByTestId(`antivirus-realtime-${uuid(2)}`)).toHaveTextContent('Inactive');
 
     for (const [name, key] of [
       ['Provider', 'securityStatus.provider'],
       ['Real-time', 'securityStatus.realTimeProtection'],
-      ['Status', 'securityStatus.status'],
+      ['Status', 'securityStatus.antivirusStatus'],
     ]) {
       const header = within(await table()).getByRole('columnheader', { name: new RegExp(`^${name}`) });
       fireEvent.click(within(header).getByRole('button'));
@@ -120,10 +122,9 @@ describe('AntivirusPage on the shared device list', () => {
   });
 
   it.each([
-    ['Protected', { field: 'securityStatus.status', operator: 'equals', value: 'protected' }],
-    ['At Risk', { field: 'securityStatus.status', operator: 'equals', value: 'at_risk' }],
-    ['Unprotected', { field: 'securityStatus.status', operator: 'equals', value: 'unprotected' }],
-    ['Offline', { field: 'securityStatus.status', operator: 'equals', value: 'offline' }],
+    ['Protected', { field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'protected' }],
+    ['Unprotected', { field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'unprotected' }],
+    ['Unknown', { field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'unknown' }],
     ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
     ['macOS', { field: 'osType', operator: 'equals', value: 'macos' }],
     ['Linux', { field: 'osType', operator: 'equals', value: 'linux' }],
@@ -177,6 +178,26 @@ describe('AntivirusPage on the shared device list', () => {
   });
 });
 
+// #14548: the Status column is the antivirus status, and an offline or updating
+// device keeps it, with a separate marker beside it.
+describe('AntivirusPage offline and updating marker (#14548)', () => {
+  it.each([['offline', 'Offline'], ['updating', 'Updating']])('a %s device keeps its antivirus status and shows a %s marker', async (state, label) => {
+    serve({ rows: [device(1, { status: 'offline', antivirusStatus: 'protected', realTimeProtection: true }, { status: state } as never)] });
+    render(<AntivirusPage />);
+    const t = await table();
+    expect(within(t).getByTestId(`antivirus-status-${uuid(1)}`)).toHaveTextContent(/^Protected$/);
+    expect(within(t).getByTestId(`antivirus-device-state-${uuid(1)}`)).toHaveTextContent(label);
+  });
+
+  it('an online device has no marker, and an unreported device none either', async () => {
+    serve({ rows: [device(1, { antivirusStatus: 'protected' }, { status: 'online' }), summary(7, { orgId: ORG_A, orgName: 'Alpha Org', status: 'offline', projections: { securityStatus: notReportedFixture() } })] });
+    render(<AntivirusPage />);
+    const t = await table();
+    expect(within(t).queryByTestId(`antivirus-device-state-${uuid(1)}`)).toBeNull();
+    expect(within(t).queryByTestId(`antivirus-device-state-${uuid(7)}`)).toBeNull();
+  });
+});
+
 describe('AntivirusPage filter fields', () => {
   const t = i18n.getFixedT('en', 'security');
 
@@ -191,9 +212,9 @@ describe('AntivirusPage filter fields', () => {
   it('offers the status and real-time fields', () => {
     const fields = antivirusFilterFields(t);
     expect(fields.map((f) => f.key)).toEqual([
-      'securityStatus.provider', 'securityStatus.status', 'securityStatus.realTimeProtection', 'securityStatus.reported',
+      'securityStatus.provider', 'securityStatus.antivirusStatus', 'securityStatus.realTimeProtection', 'securityStatus.reported',
     ]);
-    expect(fields[1]!.enumValues).toEqual(['protected', 'offline', 'at_risk', 'unprotected']);
+    expect(fields[1]!.enumValues).toEqual(['protected', 'unknown', 'unprotected']);
   });
 });
 
@@ -205,18 +226,19 @@ describe('AntivirusPage summary tiles (#13852)', () => {
     render(<AntivirusPage />);
     await table();
     await waitFor(async () => expect(await tile('total')).toBe('12'));
-    expect(await tile('protected')).toBe('5');
-    expect(await tile('offline')).toBe('2');
-    expect(await tile('at-risk')).toBe('1');
-    expect(await tile('unprotected')).toBe('1');
+    expect(await tile('protected')).toBe('6');
+    expect(await tile('unprotected')).toBe('2');
+    expect(await tile('unknown')).toBe('1');
     expect(await tile('not-reported')).toBe('3');
-    // Coverage is protected of the devices that report: 5 of 9 → 56%.
-    expect(await tile('coverage')).toBe('56%');
+    // Coverage is protected of the devices that report: 6 of 9 → 67%.
+    expect(await tile('coverage')).toBe('67%');
+    expect(screen.queryByTestId('antivirus-stat-offline')).toBeNull();
+    expect(screen.queryByTestId('antivirus-stat-at-risk')).toBeNull();
     const tilesRequest = countsCalls(server).find((c) => c.counts.some((count) => count.key === 'protected'))!;
     expect(tilesRequest.query).toMatchObject({ scope: {}, class: 'agent', include: [{ name: 'securityStatus', args: {} }] });
     expect(tilesRequest.query.filter).toBeUndefined();
-    expect(tilesRequest.counts.map((c) => c.key)).toEqual(['total', 'protected', 'offline', 'atRisk', 'unprotected', 'notReported']);
-    for (const [key, label] of [['protected', 'Protected'], ['offline', 'Offline'], ['atRisk', 'At Risk'], ['unprotected', 'Unprotected'], ['notReported', 'Not reported']]) {
+    expect(tilesRequest.counts.map((c) => c.key)).toEqual(['total', 'protected', 'unprotected', 'unknown', 'notReported']);
+    for (const [key, label] of [['protected', 'Protected'], ['unprotected', 'Unprotected'], ['unknown', 'Unknown'], ['notReported', 'Not reported']]) {
       fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
       const chip = tilesRequest.counts.find((c) => c.key === key)!.filter;
       await waitFor(() => expect(lastQuery(server).filter).toEqual(chip));
@@ -254,6 +276,41 @@ describe('AntivirusPage summary tiles (#13852)', () => {
       .toEqual(ANTIVIRUS_PROVIDERS.map((p) => p.id));
   });
 
+  it('each tile opens the devices it counts, in the list below', async () => {
+    const server = serve();
+    render(<AntivirusPage />);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('antivirus-stat-total')).toHaveTextContent('12'));
+    for (const [testId, key] of [
+      ['antivirus-stat-protected', 'protected'], ['antivirus-stat-unprotected', 'unprotected'], ['antivirus-stat-unknown', 'unknown'],
+      ['antivirus-stat-not-reported', 'notReported'], ['antivirus-stat-total', 'total'],
+    ]) {
+      const link = screen.getByTestId(testId).closest('a')!;
+      fireEvent.click(link);
+      const condition = ANTIVIRUS_TILES[key as keyof typeof ANTIVIRUS_TILES];
+      await waitFor(() => expect(lastQuery(server).filter).toEqual(condition ? { operator: 'AND', conditions: [condition] } : undefined));
+    }
+  });
+
+  it('a provider of the breakdown opens its devices in the list', async () => {
+    const server = serve();
+    render(<AntivirusPage />);
+    await table();
+    fireEvent.click(within(await screen.findByTestId('antivirus-provider-count-sophos')).getByRole('link', { name: 'Sophos' }));
+    await waitFor(() => expect(lastQuery(server).filter).toEqual({
+      operator: 'AND', conditions: [{ field: 'securityStatus.provider', operator: 'equals', value: 'sophos' }],
+    }));
+  });
+
+  it('gives every provider a colour of its own', async () => {
+    serve({ counts: { ...TILES, ...Object.fromEntries(ANTIVIRUS_PROVIDERS.map((p) => [`provider:${p.id}`, 1])) } });
+    render(<AntivirusPage />);
+    const colours = (await screen.findAllByTestId(/^antivirus-provider-count-/)).map((item) => item.querySelector('circle')?.getAttribute('fill') ?? null);
+    expect(colours).toHaveLength(ANTIVIRUS_PROVIDERS.length);
+    expect(colours).not.toContain(null);
+    expect(new Set(colours).size).toBe(ANTIVIRUS_PROVIDERS.length);
+  });
+
   it('shows 0% coverage, not NaN, when no device reports', async () => {
     serve({ counts: { total: 2, notReported: 2 } });
     render(<AntivirusPage />);
@@ -268,7 +325,7 @@ describe('AntivirusPage summary tiles (#13852)', () => {
     render(<AntivirusPage />);
     await table();
     await waitFor(async () => expect(await tile('total')).toBe('—'));
-    for (const id of ['protected', 'offline', 'at-risk', 'unprotected', 'not-reported', 'coverage']) {
+    for (const id of ['protected', 'unprotected', 'unknown', 'not-reported', 'coverage']) {
       expect(await tile(id)).toBe('—');
     }
     expect(screen.queryByText('Provider Distribution')).toBeNull();

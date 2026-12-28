@@ -83,8 +83,17 @@ function refuseRawNetworkIsolation(type: CommandType | string, payload: unknown)
   return isNetworkIsolationCommand(String(type), payload);
 }
 
-/** The only part of an AuthContext this module reads. */
-type AiAuth = Pick<AuthContext, 'aiOrigin'>;
+/** The only parts of an AuthContext this module reads. */
+type AiAuth = Pick<AuthContext, 'aiOrigin'> & Partial<Pick<AuthContext, 'principal'>>;
+
+/**
+ * #5137: whether a tool call acts as a person in their own session (chat), so
+ * the claim re-checks that person's permission before delivery. Decided here
+ * from the principal, never by the tool.
+ */
+function inOwnSession(auth: AiAuth): boolean {
+  return auth.principal?.kind === 'user_session';
+}
 
 /** Transaction handle accepted by `insertQueuedCommandInTransaction`. */
 type CommandQueueTx = Parameters<typeof insertQueuedCommandInTransaction>[0];
@@ -166,13 +175,13 @@ export async function aiQueueCommandForExecution(
   deviceId: string,
   type: CommandType | string,
   payload: CommandPayload = {},
-  options: Omit<Parameters<typeof queueCommandForExecution>[3] & object, 'aiOrigin'> = {},
+  options: Omit<Parameters<typeof queueCommandForExecution>[3] & object, 'aiOrigin' | 'requesterSession'> = {},
 ): Promise<QueueCommandForExecutionResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(type, payload)) return { error: USE_NETWORK_ISOLATION_ROUTES };
   const policy = await checkAiRemoteToolsPolicy(deviceId, type);
   if (!policy.allowed) return { error: policy.error };
-  return queueCommandForExecution(deviceId, type, payload, { ...options, aiOrigin });
+  return queueCommandForExecution(deviceId, type, payload, { ...options, aiOrigin, requesterSession: inOwnSession(auth) });
 }
 
 /**
@@ -209,7 +218,7 @@ export async function aiDispatchDeviceCommand(
   toolName: string,
   // #13203: `bitLockerChoice` is an operator's console decision, so this lane
   // neither types nor forwards it.
-  input: Omit<DispatchDeviceCommandInput, 'aiOrigin' | 'bitLockerChoice'>,
+  input: Omit<DispatchDeviceCommandInput, 'aiOrigin' | 'bitLockerChoice' | 'requesterSession'>,
 ): Promise<AiDispatchDeviceCommandResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(input.type, input.payload)) {
@@ -218,7 +227,7 @@ export async function aiDispatchDeviceCommand(
   const policy = await checkAiRemoteToolsPolicy(input.deviceId, input.type);
   if (!policy.allowed) return { ok: false, code: REMOTE_TOOLS_DISABLED_BY_POLICY, error: policy.error };
   const { bitLockerChoice: _operatorOnly, ...forwarded } = input as typeof input & { bitLockerChoice?: unknown };
-  return dispatchDeviceCommand({ ...forwarded, aiOrigin });
+  return dispatchDeviceCommand({ ...forwarded, aiOrigin, requesterSession: inOwnSession(auth) });
 }
 
 export async function aiDispatchScriptToDevice(

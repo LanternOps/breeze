@@ -43,8 +43,8 @@ import { processBackupVerificationResult } from '../routes/backup/verificationSe
 import { applyBackupCommandResultToJob } from './backupResultPersistence';
 import { applyVaultSyncCommandResult } from './vaultSyncPersistence';
 import { applyVaultConfigureCommandResult } from './vaultDeviceCommands';
-import { backupCommandResultSchema } from '../routes/backup/resultSchemas';
-import { describeZodIssues } from '../lib/zodIssues';
+import { tryParseBackupResultPayload } from './backupProgress';
+import { readBackupResultPayload } from './backupResultPayload';
 import { redactSecretsFromOutput, redactOptionalSecretText } from './secretRedaction';
 import { updateRestoreJobByCommandId } from './restoreResultPersistence';
 import { applyRebuildCommandResult } from './bareMetalRecoveryService';
@@ -74,7 +74,15 @@ import {
 // #5128 W3: patch installs can now be delivered days after the per-device BullMQ
 // task exited, so the agent's result must close the device out here rather than
 // through the executor's poll.
-import { handleInstallPatchesResult } from './patchJobFinalizer';
+// #14129: the same handler also records what each winget install did (outcomes,
+// broken installs); verify_packages and repair_package report outcomes too.
+import {
+  handleInstallPatchesWithOutcomes,
+  handleRepairPackageResult,
+  handleVerifyPackagesResult,
+} from './patchOutcomes/resultHandlers';
+// #8959 W2: registers the software_uninstall claim-time hold at boot (side effect only).
+import './softwareUninstallClaimHold';
 // #6354 W02: caller verification's workstation tier. Both transports reach
 // this one leaf handler; it decides nothing itself (W01 applyDecision does).
 import { handleCallerVerifyResult } from './callerVerification/workstationResult';
@@ -419,7 +427,7 @@ async function handleBareMetalRebuildResult({ command, result, resolvedDeviceId,
   await applyRebuildCommandResult({ recoveryId, orgId, result: result as unknown as Record<string, unknown> });
 }
 
-async function handleProviderBackedBackupResult({ command, result, resolvedDeviceId }: Parameters<CommandResultHandler>[0]): Promise<void> {
+async function handleProviderBackedBackupResult({ command, result, resolvedDeviceId, stdout }: Parameters<CommandResultHandler>[0]): Promise<void> {
   const payload =
     command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
       ? command.payload as Record<string, unknown>
@@ -448,16 +456,17 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
       .limit(1);
 
     if (backupJob) {
-      const parsedBackup = backupCommandResultSchema.safeParse(result.result ?? {});
-      if (!parsedBackup.success) {
+      const read = readBackupResultPayload(
+        result.status, tryParseBackupResultPayload(result.result, stdout), result.error || result.stderr);
+      if (!read.ok) {
+        // The agent's status is not passed on: it did not fail, so the upload
+        // stays protected and a search of the storage can still adopt it.
         await applyBackupCommandResultToJob({
           jobId: backupJob.id,
           orgId: backupJob.orgId,
           deviceId: backupJob.deviceId,
           resultStatus: 'failed',
-          result: {
-            error: `Malformed backup result payload: ${describeZodIssues(parsedBackup.error)}`,
-          },
+          result: { error: read.error },
         });
       } else {
         await applyBackupCommandResultToJob({
@@ -468,10 +477,10 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
           // Provider-backed backups do not report `partial` today, but this
           // path parses the agent's status and must not be the one place
           // that silently discards it.
-          agentStatus: parsedBackup.data.status,
+          agentStatus: read.data.status,
           result: {
-            ...parsedBackup.data,
-            error: result.error || result.stderr,
+            ...read.data,
+            error: read.error,
           },
           // Reached only after the terminal compare-and-set on this
           // device's own dispatched command row.
@@ -1570,7 +1579,9 @@ export const commandResultHandlers: Record<string, CommandResultHandler> = {
   peripheral_policy_sync_v2: handlePeripheralPolicyV2Result,
   pam_apply_v2: handlePamActuationV2Result,
   pam_cleanup_v2: handlePamActuationV2Result,
-  install_patches: handleInstallPatchesResult,
+  install_patches: handleInstallPatchesWithOutcomes,
+  verify_packages: handleVerifyPackagesResult,
+  repair_package: handleRepairPackageResult,
   system_cleanup_run: handleSystemCleanupRunResult,
   filesystem_analysis: handleFilesystemAnalysisResult,
   [CommandTypes.COLLECT_AUDIT_POLICY]: handleCollectAuditPolicyResult,

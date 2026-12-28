@@ -186,7 +186,7 @@ describe('pre-assignment route gates', () => {
     authState.current = authFor({ partnerOrgAccess: 'selected' });
     const res = await call();
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
+    expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: 'PARTNER_WIDE_WRITE_DENIED' });
     expect(listParkedDevices).not.toHaveBeenCalled();
     expect(assignParkedDevice).not.toHaveBeenCalled();
     expect(assignParkedDevicesBulk).not.toHaveBeenCalled();
@@ -373,6 +373,13 @@ describe('POST /pre-assignment/devices/assign-bulk', () => {
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('STEP_UP_REQUIRED');
   });
+
+  it('answers 403 with the partner-wide code when the batch is refused for org access', async () => {
+    vi.mocked(assignParkedDevicesBulk).mockResolvedValueOnce({ ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' });
+    const res = await post('/pre-assignment/devices/assign-bulk', bulkBody);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: 'PARTNER_WIDE_WRITE_DENIED' });
+  });
 });
 
 describe('POST /pre-assignment/switch', () => {
@@ -524,7 +531,7 @@ describe('technician triage (§9.4 contract)', () => {
     technicianAccessState.value = false;
     const res = await call();
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
+    expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: 'PARTNER_WIDE_WRITE_DENIED' });
     expect(listParkedDevices).not.toHaveBeenCalled();
     expect(assignParkedDevice).not.toHaveBeenCalled();
     expect(assignParkedDevicesBulk).not.toHaveBeenCalled();
@@ -594,7 +601,7 @@ describe('technician triage (§9.4 contract)', () => {
     technicianAccessState.value = true;
     const res = await call();
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
+    expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: 'PARTNER_WIDE_WRITE_DENIED' });
     expect(setDeployKeyEnrollmentSwitch).not.toHaveBeenCalled();
     expect(setHoldingAreaTechnicianAccess).not.toHaveBeenCalled();
     expect(expireDevicesParkedByDeployKey).not.toHaveBeenCalled();

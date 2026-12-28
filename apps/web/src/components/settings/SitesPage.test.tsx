@@ -33,6 +33,11 @@ vi.mock('../../stores/orgStore', async () => {
   return { useOrgStore };
 });
 
+const auth = vi.hoisted(() => ({ scope: 'partner' }));
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: auth.scope, orgId: null, partnerId: null } }),
+}));
+
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
@@ -85,6 +90,56 @@ describe('SitesPage (#9794)', () => {
     expect((init as { orgIdOverride?: string | null }).orgIdOverride).toBeNull();
   });
 
+  it('the names in a row are links; the organization is one only for a person who can open its record', async () => {
+    granted.add('organizations:read');
+    serveSites([SITE_A, SITE_B]);
+    const { unmount } = render(<SitesPage />);
+    const row = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
+    expect(row.getByRole('link', { name: 'Bravo Depot' })).toHaveAttribute('href', `/settings/sites/${SITE_B.id}`);
+    expect(row.getByRole('link', { name: 'Bravo Ltd' })).toHaveAttribute('href', `/organizations/${ORG_B}`);
+    unmount();
+
+    auth.scope = 'organization';
+    try {
+      render(<SitesPage />);
+      const again = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
+      expect(again.getByText('Bravo Ltd')).toBeInTheDocument();
+      expect(again.queryByRole('link', { name: 'Bravo Ltd' })).toBeNull();
+    } finally {
+      auth.scope = 'partner';
+    }
+  });
+
+  it('without organizations:read the organization is a name, not a link', async () => {
+    serveSites([SITE_A, SITE_B]);
+    render(<SitesPage />);
+    const row = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
+    expect(row.getByText('Bravo Ltd')).toBeInTheDocument();
+    expect(row.queryByRole('link', { name: 'Bravo Ltd' })).toBeNull();
+    expect(row.getByRole('link', { name: 'Bravo Depot' })).toBeInTheDocument();
+  });
+
+  it('without devices:read the number of removed devices is there, without a link', async () => {
+    serveSites([{ ...SITE_A, removedDeviceCount: 2 } as typeof SITE_A]);
+    render(<SitesPage />);
+    const row = within(await screen.findByTestId(`sites-row-${SITE_A.id}`));
+    expect(row.getByText(/2 removed/)).toBeInTheDocument();
+    expect(row.queryByRole('link', { name: /removed/ })).toBeNull();
+  });
+
+  it('the number of removed devices opens them in the devices list, in the organization of the site', async () => {
+    granted.add('devices:read');
+    serveSites([{ ...SITE_A, removedDeviceCount: 2 } as typeof SITE_A]);
+    render(<SitesPage />);
+    const link = within(await screen.findByTestId(`sites-row-${SITE_A.id}`)).getByRole('link', { name: /^2 removed/ });
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    expect(path).toBe('/devices');
+    const params = new URLSearchParams(hash);
+    expect(params.get('removed')).toBe('1');
+    expect(params.get('orgId')).toBe(ORG_A);
+    expect(decodeFilterFromHash(`#${hash}`)).toEqual({ operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: SITE_A.id }] });
+  });
+
   it('with an org selected lists that org only and drops the Organization column', async () => {
     useOrgStore.setState({ currentOrgId: ORG_A });
     serveSites([SITE_A, SITE_B]);
@@ -118,26 +173,19 @@ describe('SitesPage (#9794)', () => {
     expect(String(listCalls()[0]![0])).toBe('/orgs/sites?page=1&limit=100');
   });
 
-  it('Edit in fleet view writes to the row\'s own org, not the (null) ambient scope', async () => {
+  it('Edit navigates to the site record on its Details tab and does not open the edit modal', async () => {
     granted.add('sites:write');
     serveSites([SITE_A, SITE_B]);
-    fetchMock.mockImplementation(async (input, init) => {
-      const method = (init as RequestInit | undefined)?.method;
-      if (method === 'PATCH') return jsonResponse({});
-      return jsonResponse({ data: [SITE_A, SITE_B] });
-    });
     render(<SitesPage />);
     await screen.findByTestId(`sites-row-${SITE_B.id}`);
+    vi.mocked(navigateTo).mockClear();
 
     fireEvent.click(screen.getByTestId(`site-${SITE_B.id}-menu`));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    fireEvent.change(await screen.findByLabelText('Site name'), { target: { value: 'Renamed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
-    const patch = fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')!;
-    expect(patch[0]).toBe(`/orgs/sites/${SITE_B.id}`);
-    expect((patch[1] as { orgIdOverride?: string }).orgIdOverride).toBe(ORG_B);
+    expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_B.id}#details`);
+    expect(screen.queryByLabelText('Site name')).toBeNull();
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
 
   it('hides Add site, Edit and Delete without sites:write', async () => {

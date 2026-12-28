@@ -12,6 +12,9 @@ import { ListCards } from './ListCards';
 import { ListPager } from './ListPager';
 import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState } from './ListStates';
 import { ListTable, resolveColumns } from './ListTable';
+import { StateRegion } from '../states/StateRegion';
+import type { LegacyFilterKeys } from '../filter/legacyFilterKeys';
+import type { SetListFilter } from '../filter/types';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { ListSort } from './parts';
 import type {
@@ -26,7 +29,8 @@ import type {
   RowLayout,
 } from './types';
 import { parseListHash, useListHashState, type ListHashOptions } from './useListHashState';
-import { useListData } from './useListData';
+import { useListData, type ListData } from './useListData';
+import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
 import { useListSelection } from './useListSelection';
 import { useRovingRows } from './useRovingRows';
@@ -34,7 +38,7 @@ import { useRovingRows } from './useRovingRows';
 /** What a filter toolbar reads and changes. Every change goes through the list's URL state. */
 export interface ListToolbarApi {
   filter: FilterConditionGroup | null;
-  setFilter(filter: FilterConditionGroup | null): void;
+  setFilter: SetListFilter;
   search: string;
   setSearch(search: string): void;
   cls: string | null;
@@ -42,6 +46,22 @@ export interface ListToolbarApi {
   groupIds: string[];
   setGroupIds(groupIds: string[]): void;
   clearFilters(): void;
+  /** The link names a filter that cannot be read; `filter` is null then, which is not "no filter". */
+  unreadable: boolean;
+  /** The link value that cannot be read, for a bar that names what in it could not be. */
+  unreadableFilter?: string;
+  /**
+   * The list loads nothing because its filter cannot be read or sent. A page
+   * offers nothing that acts on "the list as filtered" meanwhile (export, counts).
+   */
+  held: boolean;
+  /**
+   * The rows shown are of the filter, search, class, groups and organization
+   * asked for now. False from the change until its rows arrive: an export or
+   * anything else of the page's that acts on the list waits for it. (The list's
+   * own selection and bulk bar already do.)
+   */
+  rowsCurrent: boolean;
   /** What is selected: ticked row ids, or "all matching" with the rows unticked since. */
   selection: ListToolbarSelection;
 }
@@ -57,6 +77,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   hashPrefix?: string;
   /** Accessible name of the table. */
   label: string;
+  /** What the list holds, in the plural and translated ('scripts'), for "No scripts match". */
+  object: string;
   columns: ListColumn<Row>[];
   defaultColumns: string[];
   source: ListSource<Row, Q>;
@@ -72,6 +94,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   rowSelection?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
+  /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
+  bulkInlineCount?: number;
   /** Row and bulk surfaces. */
   actions?: ObjectAction<Row, Q>[];
   /** The filter toolbar; a function receives the list's filter state. */
@@ -80,8 +104,18 @@ export interface ObjectListProps<Row, Q = unknown> {
   presetChip?: { label: string };
   states?: ListStateOverrides;
   requiresOrg?: boolean;
+  /** Keys the list's links used before `filters`, each turned into conditions before the first request. */
+  legacyFilterKeys?: LegacyFilterKeys;
   /** The order until the user picks one (a saved sort or one in the URL wins). */
   defaultSort?: ListSort;
+  /**
+   * Whether the list can be ordered by this sort key now (the host's state
+   * decides, such as the device class shown). A sort it cannot use is never
+   * sent: one in the URL leaves it, through the list's own URL state and with
+   * no request of its own; a saved one stays saved and applies again once the
+   * key is usable. Absent: every key is usable.
+   */
+  sortAllowed?(key: string): boolean;
   /**
    * What the source reads beyond the list's own state (a preset, a
    * projection's arguments), serialized. A change is another set of rows: it
@@ -89,6 +123,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    * never runs, and goes back to page 1.
    */
   sourceKey?: string;
+  /**
+   * A change reads the rows on screen again in place, without a loading state:
+   * page, ticks and scroll stay, and a failed read leaves the rows as they are.
+   */
+  refreshToken?: number;
   /**
    * The page's own narrowing of the list, kept outside its filter (a review
    * state). A change goes back to page one and clears the selection.
@@ -121,6 +160,13 @@ export interface ObjectListProps<Row, Q = unknown> {
    * "all matching" selection is left as it is. Absent: the page as loaded.
    */
   arrangeRows?(rows: Row[]): ArrangedRow<Row>[];
+  /**
+   * The text for `count` rows of the page that `arrangeRows` left out and an
+   * "all matching" selection still includes (#14316): the server's set does not
+   * know what the browser folds away. Shown beside the "all matching" offer,
+   * and in the bulk bar once it is chosen. Absent: neither says anything.
+   */
+  hiddenMatchingNote?(count: number): string;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
   /**
@@ -132,6 +178,18 @@ export interface ObjectListProps<Row, Q = unknown> {
 }
 
 const DEFAULT_PAGE_SIZE: ListPageSize = 50;
+const NOTHING_LOADED = {
+  rows: [],
+  total: null,
+  loaded: false,
+  loading: false,
+  error: null,
+  query: null,
+  shownState: null,
+  current: false,
+  matching: null,
+  errorState: null,
+} satisfies Partial<ListData<never, never>>;
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: string }> | undefined): ReadonlySet<string> {
@@ -140,6 +198,12 @@ function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: strin
 
 function sameSort(a: ListSort | null, b: ListSort | null): boolean {
   return a === b || (a !== null && b !== null && a.key === b.key && a.dir === b.dir);
+}
+
+/** A source takes only a filter it says it does; rows held in the browser also need the rule that applies it. */
+function takesFilter<Row, Q>(source: ListSource<Row, Q>, filter: FilterConditionGroup): boolean {
+  if (source.kind === 'static' && !source.matches) return false;
+  return source.supports?.(filter).ok ?? false;
 }
 
 /** Wildcard-aware, as `lib/permissions.ts`: `*:*`, `devices:*` and `*:execute` each grant `devices:execute`. */
@@ -159,6 +223,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     listId,
     hashPrefix,
     label,
+    object,
     columns,
     defaultColumns,
     source,
@@ -167,28 +232,33 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     isSelectable,
     rowSelection = true,
     bulkEmptyHint,
+    bulkInlineCount,
     actions = [],
     toolbar,
     presetChip,
     states,
     requiresOrg = false,
+    legacyFilterKeys,
     narrowKey = '',
+    refreshToken = 0,
     selectionKey = '',
     onMatchingPreflight,
     renderBody,
     openRowOnEnter,
     liveRow,
     arrangeRows,
+    hiddenMatchingNote,
     onForbiddenChange,
     defaultSort,
+    sortAllowed,
     sourceKey = '',
     testId,
   } = props;
   const { t } = useTranslation('common');
   const rowLabel = props.getRowLabel ?? getRowId;
 
-  const hashOptions = useMemo<ListHashOptions>(() => ({ hashPrefix }), [hashPrefix]);
-  const { state: hash, update } = useListHashState(hashOptions);
+  const hashOptions = useMemo<ListHashOptions>(() => ({ hashPrefix, legacyKeys: legacyFilterKeys }), [hashPrefix, legacyFilterKeys]);
+  const { state: hash, update, setFilter } = useListHashState(hashOptions);
   // The hash is adopted in a layout effect after the first render (SSR-safe);
   // the first request waits for it so it already carries the URL's state.
   const [hashReady, setHashReady] = useState(false);
@@ -211,8 +281,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
-  const ownSort: ListSort | null = prefs.preferences.sort ?? defaultSort ?? null;
-  const sort: ListSort | null = hash.sort ?? ownSort;
+  const sortUsable = (s: ListSort | null): s is ListSort => s !== null && (!sortAllowed || sortAllowed(s.key));
+  const ownSortCandidate: ListSort | null = prefs.preferences.sort ?? defaultSort ?? null;
+  // A sort the host cannot use now is left out of the order; a saved one stays saved (`sortAllowed`).
+  const ownSort: ListSort | null = sortUsable(ownSortCandidate) ? ownSortCandidate : null;
+  const hashSortUsable = hash.sort === null || sortUsable(hash.sort);
+  const sort: ListSort | null = (hashSortUsable ? hash.sort : null) ?? ownSort;
 
   const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
   const { shown, chooserItems } = useMemo(
@@ -231,6 +305,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
   }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
 
+  // A sort in the URL the host cannot use leaves it (or gives way to the own
+  // sort, so a copied link still carries the order shown). The query already
+  // leaves it out, so this sends no request of its own; preferences are kept.
+  useIsomorphicLayoutEffect(() => {
+    if (hashSortUsable) return;
+    update({ sort: ownSort });
+  }, [hashSortUsable, ownSort?.key, ownSort?.dir, update]);
+
   // Another set of rows starts at page 1. A layout effect, so the request for
   // the new set (a passive effect) never carries the old page.
   const shownSourceKey = useRef(sourceKey);
@@ -239,27 +321,41 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     shownSourceKey.current = sourceKey;
     update({ page: 1 });
   }, [sourceKey, update]);
+  // A narrowing of the same rows starts at page 1 too, the same way.
+  const shownNarrowKey = useRef(narrowKey);
+  useIsomorphicLayoutEffect(() => {
+    if (shownNarrowKey.current === narrowKey) return;
+    shownNarrowKey.current = narrowKey;
+    update({ page: 1 });
+  }, [narrowKey, update]);
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
+  // A filter that cannot be read or sent is not an absent filter: nothing loads
+  // and no row is drawn until it is cleared or edited.
+  const unreadable = hash.unreadableFilter !== undefined;
+  const held = unreadable || (hash.filter !== null && !takesFilter(source, hash.filter));
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
   // The rows loaded are of this organization scope and this source: a change
   // of either is another set of rows, never shown as the next one's. Kept
   // apart from `scopeKey`, which the selection's reset key reads on its own.
   const dataKey = JSON.stringify([scopeKey, sourceKey]);
-  // In the render where the source changes, the page-1 reset above has not
-  // run yet: the query asks for page 1 already, so the change sends one request.
-  const sourceChanging = shownSourceKey.current !== sourceKey;
+  // In the render where the source or the narrowing changes, the page-1 resets
+  // above have not run yet: the query asks for page 1 already, so the change
+  // sends one request.
+  const rowsChanging = shownSourceKey.current !== sourceKey || shownNarrowKey.current !== narrowKey;
   const queryState: ListQueryState = {
     filter: hash.filter,
     search: hash.search,
     sort,
-    page: sourceChanging ? 1 : hash.page,
+    page: rowsChanging ? 1 : hash.page,
     pageSize,
     cls: hash.cls ?? undefined,
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const data = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired });
+  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired && !held, refreshToken });
+  // Rows loaded before the hold (and a static source's) are of another filter.
+  const data: ListData<Row, Q> = held ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
   const getRowIdRef = useRef(getRowId);
   getRowIdRef.current = getRowId;
@@ -274,20 +370,21 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
-  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey]);
-  const shownNarrowKey = useRef(narrowKey);
-  useIsomorphicLayoutEffect(() => {
-    if (shownNarrowKey.current === narrowKey) return;
-    shownNarrowKey.current = narrowKey;
-    update({ page: 1 });
-  }, [narrowKey, update]);
-  const staticRows = source.kind === 'static' ? source.rows : null;
-  // A static source holds every row, so a tick on a row that left it is dropped.
+  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey, hash.unreadableFilter ?? null, held]);
+  // Rows of an earlier filter stay on screen until the new ones arrive; nothing may be chosen among them.
+  const rowsCurrent = data.current;
+  const staleReason = t('list.bulk.unavailable');
+  const selectable = useCallback(
+    (row: Row) => (rowsCurrent ? (isSelectable?.(row) ?? true) : { reason: staleReason }),
+    [rowsCurrent, isSelectable, staleReason],
+  );
+  const staticRows = data.matching;
+  // A static source holds every row, so a tick on a row that left it (or stopped matching) is dropped.
   const presentIds = useMemo(
     () => (staticRows ? new Set(staticRows.map((row) => getRowIdRef.current(row))) : undefined),
     [staticRows],
   );
-  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey, presentIds });
+  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable: selectable, resetKey, presentIds });
 
   // A ticked row of the page that is no longer drawn is unticked, before paint.
   const leftOut = useMemo(() => {
@@ -368,11 +465,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const sortToSave = useRef<ListSort | null | undefined>(undefined);
   const setSort = (key: string) => {
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
-    update({ sort: next });
+    // Another order starts at page 1. Only here, not in the hash state: the saved
+    // sort written into a deep link on load must keep the page it names.
+    update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
   const setCardSort = (next: ListSort | null) => {
-    update({ sort: next });
+    update({ sort: next, page: 1 });
     sortToSave.current = next;
   };
   const shownSort = data.shownState?.sort;
@@ -419,7 +518,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const toolbarApi: ListToolbarApi = {
     filter: hash.filter,
-    setFilter: (filter) => update({ filter }),
+    setFilter,
     search: hash.search,
     setSearch: (search) => update({ search }),
     cls: hash.cls,
@@ -427,6 +526,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds,
     setGroupIds: (groupIds) => update({ groupIds }),
     clearFilters,
+    unreadable,
+    unreadableFilter: hash.unreadableFilter,
+    held,
+    rowsCurrent,
     selection:
       selection.selection.mode === 'matching'
         ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
@@ -436,12 +539,16 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   let view: ListViewState | null = null;
   if (orgRequired) view = { kind: 'orgRequired' };
+  else if (held) view = { kind: 'unreadable' };
   else if (data.error?.kind === 'forbidden') view = { kind: 'forbidden', message: data.error.message || undefined };
   else if (data.error?.kind === 'timeout') view = { kind: 'timeout', message: data.error.message };
-  else if (data.error) view = { kind: 'error', message: data.error.message };
+  else if (data.error) view = { kind: 'error', message: data.error.message, retryable: data.error.kind !== 'invalid' };
   else if (!data.loaded) view = { kind: 'loading' };
   else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
-    view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
+    // Without a single row to filter it is not the filter that leaves none. Only a static source
+    // knows that: a server's page counts what matched.
+    const nothingAtAll = source.kind === 'static' && source.rows.length === 0;
+    view = userFiltered && !nothingAtAll ? { kind: 'noMatch' } : { kind: 'empty' };
   }
 
   // A permission denial is drawn alone (as the pages draw AccessDenied): no
@@ -486,8 +593,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     : undefined;
 
   const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
+  const hiddenMatching =
+    selection.selection.mode === 'matching' ? leftOut.filter((row) => selection.isSelected(getRowId(row))).length : leftOut.length;
+  const matchingNote = hiddenMatching > 0 ? hiddenMatchingNote?.(hiddenMatching) : undefined;
   const offerMatching =
     rowSelection &&
+    rowsCurrent &&
     source.kind === 'server' &&
     data.query !== null &&
     selection.selection.mode === 'ids' &&
@@ -504,8 +616,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     await action.run(selection.targets());
   };
 
+  const focusRoot = useRef<HTMLElement>(null);
+  useListFocus(focusRoot, label);
+
   return (
-    <section className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
+    <section ref={focusRoot} className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
       <div role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-live`}>
         {selection.announcement}
       </div>
@@ -548,10 +663,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           >
             {t('list.selection.selectAllMatching', { count: data.total ?? 0, formatted: formatNumber(data.total ?? 0) })}
           </button>
+          {matchingNote && <span data-testid={`${testId}-matching-note`}>{matchingNote}</span>}
         </p>
       )}
 
-      {rowSelection && selection.selectedCount > 0 && !forbidden && (
+      {rowSelection && selection.selectedCount > 0 && !forbidden && rowsCurrent && (
         <BulkBar
           selectedLabel={selectedLabel}
           actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
@@ -560,54 +676,59 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
+          note={selection.selection.mode === 'matching' ? matchingNote : undefined}
+          inlineCount={bulkInlineCount}
           testId={`${testId}-bulk`}
         />
       )}
 
-      {view ? (
-        <ListStates
-          state={view}
-          columnCount={shown.length + 1}
-          overrides={states}
-          onRetry={data.retry}
-          onClearFilters={userFiltered ? clearFilters : undefined}
-          testId={`${testId}-state`}
-        />
-      ) : renderBody ? (
-        renderBody(drawnRows)
-      ) : (
-        <ListTable
-          label={label}
-          columns={shown}
-          rows={drawnRows}
-          getRowId={getRowId}
-          sort={sort}
-          onSort={setSort}
-          total={data.total}
-          offset={(hash.page - 1) * pageSize}
-          selection={drawnSelection}
-          renderRowActions={renderRowActions}
-          busy={dimmed}
-          rowLayout={rowLayout}
-          tbodyRef={roving.tbodyRef}
-          onBodyKeyDown={roving.onBodyKeyDown}
-          onBodyFocus={roving.onBodyFocus}
-          cards={
-            <ListCards
-              columns={shown}
-              rows={drawnRows}
-              getRowId={getRowId}
-              sort={sort}
-              onSortChange={setCardSort}
-              selection={drawnSelection}
-              renderRowActions={renderRowActions}
-              rowLayout={rowLayout}
-              testId={`${testId}-cards`}
-            />
-          }
-          testId={`${testId}-table`}
-        />
-      )}
+      <StateRegion label={label}>
+        {view ? (
+          <ListStates
+            state={view}
+            columnCount={shown.length + 1}
+            object={object}
+            overrides={states}
+            onRetry={data.retry}
+            onClearFilters={userFiltered || held ? clearFilters : undefined}
+            testId={`${testId}-state`}
+          />
+        ) : renderBody ? (
+          renderBody(drawnRows)
+        ) : (
+          <ListTable
+            label={label}
+            columns={shown}
+            rows={drawnRows}
+            getRowId={getRowId}
+            sort={sort}
+            onSort={setSort}
+            total={data.total}
+            offset={(hash.page - 1) * pageSize}
+            selection={drawnSelection}
+            renderRowActions={renderRowActions}
+            busy={dimmed}
+            rowLayout={rowLayout}
+            tbodyRef={roving.tbodyRef}
+            onBodyKeyDown={roving.onBodyKeyDown}
+            onBodyFocus={roving.onBodyFocus}
+            cards={
+              <ListCards
+                columns={shown}
+                rows={drawnRows}
+                getRowId={getRowId}
+                sort={sort}
+                onSortChange={setCardSort}
+                selection={drawnSelection}
+                renderRowActions={renderRowActions}
+                rowLayout={rowLayout}
+                testId={`${testId}-cards`}
+              />
+            }
+            testId={`${testId}-table`}
+          />
+        )}
+      </StateRegion>
 
       {data.loaded && !view && (
         <ListPager

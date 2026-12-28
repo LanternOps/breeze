@@ -373,8 +373,15 @@ async function expectReadersReturnManifest(
      WHERE c.id = ${control.dbId}::uuid AND s.id = ${snap.dbId}::uuid
   `);
 
-  const published = await readersOf(t, snap.dbId, candidateKeys, selectPaths);
-  expect(published).toEqual(await readersOf(t, control.dbId, candidateKeys, selectPaths));
+  // Each read owns a separate org-scoped transaction. Drain both before teardown.
+  const [actual, reference] = await Promise.allSettled([
+    readersOf(t, snap.dbId, candidateKeys, selectPaths),
+    readersOf(t, control.dbId, candidateKeys, selectPaths),
+  ]);
+  if (actual.status === 'rejected') throw actual.reason;
+  if (reference.status === 'rejected') throw reference.reason;
+  const published = actual.value;
+  expect(published).toEqual(reference.value);
 
   // An index that is not complete (inline agent rows) authorizes nothing; the caller checks the rest.
   if ((await indexState(snap.dbId)).status !== 'complete') return published;
@@ -957,7 +964,7 @@ describe('round trip through the readers (#11736 step 2, plan Task 6)', () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 10, 1) + minute * 60_000).toISOString().replace(/\.\d+Z$/, 'Z');
   const keyOf = (snap: Snap, name: string) => `snapshots/${snap.snapshotId}/files/${name}`;
 
-  runDb('every reader returns exactly the manifest of each delta and of each new checkpoint', async () => {
+  async function firstCheckpoint() {
     const t = await seedWriteTenant({ jobStatus: 'completed' });
     const [s0, s1, s2, s3, s4] = [await snapshotOf(t), await snapshotOf(t), await snapshotOf(t), await snapshotOf(t), await snapshotOf(t)];
     const P = {
@@ -982,7 +989,6 @@ describe('round trip through the readers (#11736 step 2, plan Task 6)', () => {
     expect(await hydrate(s0.dbId, manifestOf(s0.snapshotId, base))).toMatchObject({ status: 'complete', checkpointEntriesWritten: 200 });
     const [h1] = await checkpointsOfDevice(t.deviceId);
     expect(await indexState(s0.dbId)).toMatchObject({ format: 'delta', checkpoint_id: h1!.id, adds: 0, tombstones: 0 });
-    await expectReadersReturnManifest(t, s0, base);
 
     // S1, one delta with every kind of change, ten differences in all:
     //  - re-added: deleted and added again at the same path and size, as a new object;
@@ -997,8 +1003,24 @@ describe('round trip through the readers (#11736 step 2, plan Task 6)', () => {
       { sourcePath: `${P.fileToDir}/child.dat`, backupPath: keyOf(s1, 'child'), size: 9, modTime: at(21) },
       { sourcePath: P.dirToFile, backupPath: keyOf(s1, 'dir-to-file'), size: 10, modTime: at(22) },
     ];
-    await hydrate(s1.dbId, manifestOf(s1.snapshotId, tree1));
-    expect(await indexState(s1.dbId)).toMatchObject({ format: 'delta', checkpoint_id: h1!.id, adds: 5, tombstones: 5 });
+    const publishChanges = async () => {
+      await hydrate(s1.dbId, manifestOf(s1.snapshotId, tree1));
+      expect(await indexState(s1.dbId)).toMatchObject({ format: 'delta', checkpoint_id: h1!.id, adds: 5, tombstones: 5 });
+    };
+    const publishEmptyDelta = async () => {
+      await hydrate(s2.dbId, manifestOf(s2.snapshotId, base));
+      expect(await indexState(s2.dbId)).toMatchObject({ format: 'delta', checkpoint_id: h1!.id, adds: 0, tombstones: 0 });
+    };
+    return { t, s0, s1, s2, s3, s4, P, plain, base, tree1, publishChanges, publishEmptyDelta };
+  }
+
+  // Each reader pass checks every key against both the published and rows indexes.
+  // Give the two checkpoint histories independent fixtures so neither depends on
+  // test order and a slow pass cannot consume the other case's timeout.
+  runDb('every reader returns exactly the first checkpoint, mixed delta and empty delta', async () => {
+    const { t, s0, s1, s2, P, base, tree1, publishChanges, publishEmptyDelta } = await firstCheckpoint();
+    await expectReadersReturnManifest(t, s0, base);
+    await publishChanges();
     const r1 = await expectReadersReturnManifest(t, s1, tree1, {
       keys: [keyOf(s0, 're-added'), keyOf(s0, 'modified'), keyOf(s0, 'file-to-dir'), keyOf(s0, 'deleted')],
       paths: [P.deleted],
@@ -1028,12 +1050,17 @@ describe('round trip through the readers (#11736 step 2, plan Task 6)', () => {
     expect(await searchFor(s0, 'deleted.dat')).toEqual([`C:/case/deleted.dat file ${ms(at(4))}`]);
 
     // S2, an empty delta: the tree is the checkpoint's again, so the deleted file is back.
-    await hydrate(s2.dbId, manifestOf(s2.snapshotId, base));
-    expect(await indexState(s2.dbId)).toMatchObject({ format: 'delta', checkpoint_id: h1!.id, adds: 0, tombstones: 0 });
+    await publishEmptyDelta();
     await expectReadersReturnManifest(t, s2, base, {
       keys: [keyOf(s1, 're-added'), keyOf(s1, 'modified'), keyOf(s1, 'child'), keyOf(s1, 'dir-to-file')],
       paths: [`${P.fileToDir}/child.dat`],
     });
+  });
+
+  runDb('every reader returns exactly the new checkpoint and its delta while the old deltas stay readable', async () => {
+    const { t, s0, s1, s2, s3, s4, P, plain, base, tree1, publishChanges, publishEmptyDelta } = await firstCheckpoint();
+    await publishChanges();
+    await publishEmptyDelta();
 
     // S3, past 5%: thirty files replaced. It writes a new checkpoint and stores no rows of its own.
     const tree3: Entry[] = [

@@ -8,9 +8,11 @@ Add an entry the moment you introduce something an operator or self-hoster would
 notice — a new env var, a new log line, a new metric, a changed default, a
 behaviour change. A commit subject weeks later will not carry it.
 
-Last release: **v0.133.0** (tagged on `76f3485846`). Next: the release after v0.133.0; the range is `v0.133.0..main`.
+Last release: **v0.134.0** (tagged on `74630a2882`). Next: the release after v0.134.0; the range is `v0.134.0..main`.
 
-Entries that shipped in v0.133.0 were removed on 2026-12-17: every entry that was in this file at `76f3485846`, the commit v0.133.0 is tagged on. They are in that release's body and in this file's git history. No entry had been added after that commit. "Release to-do" was left as it is.
+Every entry that was in this file at `74630a2882`, the commit v0.134.0 is tagged on, was removed on 2026-12-27. They are in that release's body and in this file's git history. No entry had been added after that commit, although pull requests were merged: sweep `v0.134.0..main` before you write the next release's notes. "Release to-do" was left as it is.
+
+Numbers in brackets are pull requests. A pull request adds its own line under its area.
 
 ---
 
@@ -66,7 +68,7 @@ Lab checks owed before the next tag:
 
 - [x] **Check the agent version for chat retirement** (#13963). Verify that `ENDPOINT_CHAT_RETIRED_AGENT_VERSION` in `packages/shared/src/validators/endpointChat.ts` matches the tag being cut (currently `0.133.0`). If it differs, change the constant in a source commit before tagging the release candidate.
   Done: the constant is `0.133.0`, the version being cut.
-- [ ] **Check the phone build before store upload** (#13963). Verify that `REQUESTER_REPLY_PUSH_MIN_APP_VERSION` in `packages/shared/src/utils/mobilePushReasons.ts` matches the store version in `apps/mobile/app.json` (both currently `1.0.8`). Run the checklist in PR #13994 on a device.
+- [ ] **Check the phone build before store upload** (#13963). Verify that `REQUESTER_REPLY_PUSH_MIN_APP_VERSION` in `packages/shared/src/utils/mobilePushReasons.ts` is not above the store version in `apps/mobile/app.json`. It is `1.0.8`, the first build with these notifications; the store version is `1.0.9`. Run the checklist in PR #13994 on a device.
 - [x] **Record the Breeze Assist and agent lab results** (#13963, W09). Include Windows 11, macOS, Linux desktop and the upgrade-in-place checks in the release sweep document. The lab server for these checks must be reachable over HTTPS with a certificate the test machine trusts: Breeze Assist gets its per-person sign-in only over HTTPS, so a plain-HTTP worktree stack cannot run them (the 2026-12-14 macOS attempt stopped there). The test machine's console must be unlocked, and someone must be able to click the notification.
   Done: recorded in `docs/testing/release-sweeps/` in PR #14319, run on `v0.133.0-rc.2`.
 - [ ] **Ship all three chat changes together** (#13963). Any release that includes the server refusal of new ticket-less chats (#13995), the console's **Start chat** action (#14000) or the Breeze Assist and agent changes (#13990) must include all three.
@@ -74,12 +76,12 @@ Lab checks owed before the next tag:
 
 ## Self-Hosting / Upgrade Notes (fold into the release body)
 
+- **Recurring jobs come back by themselves when Redis loses them** (#15422). If Redis loses its data while Breeze runs, or restarts empty, a restart of Breeze is no longer needed: the jobs are back within about 40 seconds after Redis answers, and the log names them in a line with `[jobSchedulerLoss]`. A run that was due meanwhile is skipped. If a job cannot come back, `/ready` answers 503 and that line starts with `[CRITICAL]`; a separate `worker` container may then stop itself, at most three times a day, so that Docker starts it again. To stop a recurring job, use its setting: one that is deleted in Redis comes back. Before you go back to an older version, stop the `worker` container.
+- **Three new metrics and an alert rule** (#15422): `breeze_job_schedules_registered`, `breeze_job_schedules_missing`, `breeze_job_schedules_restored_total` and `BreezeRecurringJobsMissing`. Take the new `monitoring/rules/breeze-rules.yml`.
+- **Redis may use less memory** (#15422). Five internal queues that nothing read are emptied after the first start.
+
 ## Known issues (fold into the release body)
 
 ## Features / API
 
-- **Technicians can triage the holding area** (#8318 wave H, API only; the console switch and screens follow). A partner can let technicians limited to selected organizations assign parked devices and reattach them, with the new partner switch `holding_area_technician_access` (off by default). `POST /api/v1/pre-assignment/technician-access` turns it on or off: full partner administrators only, MFA, and a fresh step-up (`holding_area_technician_access_enable`) to turn it on; each change writes the audit entry `partner.holding_area_technician_access.update`. `GET /api/v1/pre-assignment/access` tells the caller whether they can triage. While the switch is on, a technician sees the holding-area list and can assign parked devices (one or in bulk) into organizations they can reach; another organization answers 403 `TARGET_ORG_ACCESS_DENIED`, per item in a bulk request. Each assignment's `device.parked.assigned` audit entry now carries `actorRole` (`full_admin` or `technician`). A technician can also reattach a parked device onto an earlier record in one of their organizations, except a reattach backed only by hardware hints of a device a deploy key parked, which stays with full partner administrators (403 `full_admin_required`) wherever the device is now, also after it was assigned out of the holding area; a device with holding-area history but no enrollment record counts as deploy-key parked. This also applies to a technician's hint-only reattach of such a device that an administrator assigned. Turning the switch off stops a technician's bulk assignment at its next item and cancels their open reattach requests at the next step (`requester_revoked`). Reviewing a TPM key change on a parked device stays with full partner administrators.
-
 ## Migrations
-
-- `2027-02-21-110000-partner-holding-area-technician-access.sql` (#8318 wave H): adds `partners.holding_area_technician_access boolean NOT NULL DEFAULT false`. The constant default means no table rewrite; existing partners start with the switch off.

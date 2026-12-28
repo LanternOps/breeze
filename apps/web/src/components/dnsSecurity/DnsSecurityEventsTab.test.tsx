@@ -223,9 +223,9 @@ describe('DnsSecurityEventsTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
     fireEvent.click(screen.getByTestId('dns-events-load-more'));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/HTTP 500/));
+    expect(await screen.findByRole('alert')).toHaveTextContent('More events could not be loaded');
     expect(screen.getByText('a.example.com')).toBeInTheDocument();
-    expect(screen.getByTestId('dns-events-load-more')).not.toBeDisabled();
+    expect(screen.getByTestId('dns-events-more-retry')).not.toHaveAttribute('aria-disabled');
   });
 
   it('a 401 on Load more redirects to login without an error or new rows', async () => {
@@ -258,5 +258,43 @@ describe('DnsSecurityEventsTab', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/Failed to load events/);
     });
+  });
+});
+
+describe('DnsSecurityEventsTab device display name (#14589)', () => {
+  const eventRow = (id: string) => ({
+    id,
+    timestamp: '2026-10-27T10:00:00.000Z',
+    domain: `${id}.example.com`,
+    queryType: 'A',
+    action: 'blocked',
+    category: 'malware',
+    threatType: null,
+    sourceIp: null,
+    sourceHostname: null,
+    deviceId: null,
+    deviceHostname: null,
+    integrationId: 'int-1',
+  });
+
+  it('shows the display name, then the hostname, and keeps the source fallbacks for an unmatched event', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [
+          { ...eventRow('a'), deviceId: 'dev-1', deviceHostname: 'host-a', deviceDisplayName: 'Front desk' },
+          { ...eventRow('b'), deviceId: 'dev-2', deviceHostname: 'host-b', deviceDisplayName: null },
+          { ...eventRow('c'), deviceId: null, deviceHostname: null, deviceDisplayName: null, sourceHostname: 'source-c' },
+        ],
+        pagination: { total: 3 },
+      }),
+    );
+
+    render(<DnsSecurityEventsTab />);
+
+    expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'host-b' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.queryByRole('link', { name: 'host-a' })).toBeNull();
+    expect(screen.getByText('host-a')).toHaveAttribute('title', 'host-a');
+    expect(screen.getByText('source-c')).toBeInTheDocument();
   });
 });

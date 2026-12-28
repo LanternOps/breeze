@@ -56,6 +56,15 @@ describe('gateBulkAction (ids mode, from row facts)', () => {
     );
   });
 
+  it('with nothing eligible, explainIneligible shows the rows\' shared reason, and the generic one when they differ', () => {
+    const rocks = { mode: 'ids' as const, rows: ticked(2, 'rock') };
+    expect(gateBulkAction(action({ id: 'Peel', explainIneligible: true }), rocks)).toEqual({ eligible: 0, selected: 2, reason: 'Apples only' });
+    const generic = gateBulkAction(action({ id: 'Peel' }), rocks).reason;
+    expect(generic).not.toBe('Apples only');
+    const each = action({ id: 'Peel', explainIneligible: true, appliesTo: (row) => ({ reason: `Not ${row.id}` }) });
+    expect(gateBulkAction(each, rocks).reason).toBe(generic);
+  });
+
   it('below minTargets, or with nothing eligible, the action is disabled', () => {
     expect(gateBulkAction(action({ id: 'Compare', minTargets: 2 }), { mode: 'ids', rows: ticked(1) }).reason).toBe(
       'Compare needs at least 2 eligible.',
@@ -105,6 +114,18 @@ describe('gateBulkAction (ids mode, from row facts)', () => {
     expect(gateBulkAction(action({ id: 'Export' }), { mode: 'matching', selected: 9000, count: null }).reason).toBeNull();
     expect(gateBulkAction(action({ id: 'Run script', maxTargets: 500 }), { mode: 'matching', selected: 9000, count: null }).reason).toBe(
       'Run script takes up to 500; 9,000 are eligible. Narrow the filter.',
+    );
+  });
+});
+
+describe('gateBulkAction: an action that names its own cap reason', () => {
+  it('shows overCapReason in place of the generic cap message, in both modes', () => {
+    const one = action({ id: 'Remove', maxTargets: 1, overCapReason: 'One at a time' });
+    expect(gateBulkAction(one, { mode: 'ids', rows: ticked(1) }).reason).toBeNull();
+    expect(gateBulkAction(one, { mode: 'ids', rows: ticked(2) }).reason).toBe('One at a time');
+    expect(gateBulkAction(one, { mode: 'matching', selected: 2, count: null }).reason).toBe('One at a time');
+    expect(gateBulkAction(one, { mode: 'matching', selected: 2, count: { eligible: 2, overCap: true, blockReason: null } }).reason).toBe(
+      'One at a time',
     );
   });
 });
@@ -204,6 +225,30 @@ describe('BulkBar', () => {
     expect(bar).toHaveTextContent('3 selected');
   });
 
+  // #14316: from `sm` up the bar sat in the page flow, so ticking a row below the
+  // fold left the count off screen. It sticks to the top of the scroller with an
+  // opaque background (jsdom has no layout; the browser check measured it).
+  it('from sm up, sticks to the top of the scrolling page above the rows', () => {
+    renderBar();
+    const bar = screen.getByRole('toolbar', { name: 'Bulk actions' });
+    expect(bar).toHaveClass('sm:sticky', 'sm:top-0', 'sm:z-20', 'bg-card');
+    expect(bar).not.toHaveClass('sm:static');
+  });
+
+  // A disabled action's reason makes the bar two lines tall. The reason must be
+  // a full-width line inside the sticky bar, so the bar keeps its own place in
+  // the flow (it pushes the header row down rather than covering it), and the
+  // line moves with the bar when it sticks.
+  it('a disabled reason line is part of the sticky bar, not laid over the rows', () => {
+    renderBar({ gateFor: () => ({ eligible: 0, selected: 3, reason: 'Nothing selected can be peeled.' }) });
+    const bar = screen.getByRole('toolbar', { name: 'Bulk actions' });
+    const [reason] = screen.getAllByTestId('fruit-bulk-disabled-reason');
+    expect(bar).toContainElement(reason);
+    expect(reason).toHaveClass('w-full');
+    expect(reason.className).not.toMatch(/(^|\s)(sm:)?(absolute|fixed|sticky)(\s|$)/);
+    expect(bar).toHaveClass('sm:sticky', 'flex-wrap');
+  });
+
   it('shows the first actions inline and the rest in an ActionMenu overflow', async () => {
     const user = userEvent.setup();
     renderBar();
@@ -213,6 +258,22 @@ describe('BulkBar', () => {
     expect(more).toHaveAttribute('aria-haspopup', 'menu');
     await user.click(more);
     expect(screen.getByRole('menuitem', { name: 'Compost' })).toHaveClass('text-destructive');
+  });
+
+  it('inlineCount sets how many actions are buttons; the rest stay in the overflow, in order', async () => {
+    const user = userEvent.setup();
+    renderBar({ inlineCount: 2 });
+    expect(screen.getByTestId('fruit-bulk-action-Peel')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-bulk-action-Wash')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-bulk-action-Slice')).toBeNull();
+    await user.click(screen.getByTestId('fruit-bulk-more'));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Slice', 'Compost']);
+  });
+
+  it('with inlineCount covering every action there is no overflow menu', () => {
+    renderBar({ inlineCount: 4 });
+    for (const id of ['Peel', 'Wash', 'Slice', 'Compost']) expect(screen.getByTestId(`fruit-bulk-action-${id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-bulk-more')).toBeNull();
   });
 
   it('a gated action is disabled with its reason and does not run', () => {
@@ -226,6 +287,18 @@ describe('BulkBar', () => {
     expect(button).toHaveAttribute('title', 'Run script takes up to 500; 3,214 are eligible. Narrow the filter.');
     fireEvent.click(button);
     expect(props.onRun).not.toHaveBeenCalled();
+  });
+
+  it('a disabled action\'s reason is visible text its button is described by, not only a hover title (#14316)', () => {
+    renderBar({
+      actions: [action({ id: 'Peel' }), action({ id: 'Wash' })],
+      gateFor: () => ({ eligible: 0, selected: 2, reason: 'Nothing selected can be peeled.' }),
+    });
+    const reason = screen.getAllByText('Nothing selected can be peeled.');
+    expect(reason).toHaveLength(1);
+    for (const id of ['Peel', 'Wash']) {
+      expect(screen.getByTestId(`fruit-bulk-action-${id}`)).toHaveAccessibleDescription('Nothing selected can be peeled.');
+    }
   });
 
   it('every action is unavailable with the given reason', () => {
@@ -275,12 +348,11 @@ describe('BulkBar', () => {
     expect(peel).toHaveFocus();
   });
 
-  it('docks to the bottom of the viewport on a phone and sits in the flow above sm', () => {
+  it('docks to the bottom of the viewport on a phone', () => {
     renderBar();
     const bar = screen.getByRole('toolbar');
     expect(bar.className).toMatch(/(^|\s)fixed(\s|$)/);
     expect(bar.className).toMatch(/bottom-0/);
-    expect(bar.className).toMatch(/sm:static/);
   });
 });
 

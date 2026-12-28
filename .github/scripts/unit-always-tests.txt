@@ -13,4 +13,5 @@ apps/web/src/lib/__tests__/maturityDocs.test.ts
 apps/web/src/lib/__tests__/no-fixed-inset-overlay.test.ts
 apps/web/src/lib/__tests__/no-handwritten-tablist.test.ts
 apps/web/src/lib/__tests__/no-locale-date-time.test.ts
+apps/web/src/lib/__tests__/no-new-handwritten-selection.test.ts
 apps/web/src/lib/__tests__/no-window-confirm.test.ts

@@ -10,7 +10,7 @@ import {
   type RegistrationResponseJSON
 } from '@simplewebauthn/browser';
 import { extractApiError } from '@/lib/apiError';
-import { runLogoutHooks } from './logoutHooks';
+import { runLogoutHooks, runSignOutPressedHooks } from './logoutHooks';
 // #9427 W3: stores register through ./logoutHooks directly (see that module).
 export { registerLogoutHook } from './logoutHooks';
 import { resetPartnerCurrencyCache } from '@/lib/partnerCurrencyCache';
@@ -20,7 +20,9 @@ import { AUTH_BINDING_BOOTSTRAP_PATH, ensureBrowserAuthBinding, resetBrowserAuth
 import { resetApproximateTotalCache } from '@/lib/approximateTotalCache';
 import { clearSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { clearRememberedEnrollmentArtifacts } from '@/lib/rememberedEnrollmentArtifacts';
+import { claimUnansweredActions, clearUnansweredActions } from '@/lib/unansweredActions';
 import { clearTicketComposerDrafts } from '@/lib/ticketComposerDrafts';
+import { clearAlertsList, setAlertsListOwner } from '@/lib/alertsListAddress';
 import { totpEnrolledAfterPrimaryChange } from '@/lib/mfaFactorState';
 import { getSafeNext, loginPathWithNext } from '@/lib/authNext';
 import { isGlobalScopeRoute } from '@/lib/routeScope';
@@ -207,6 +209,8 @@ export const useAuthStore = create<AuthState>()(
       setUser: (user) => {
         // Another user on this document: the previous partner's previews go now.
         if (get().user?.id !== user?.id) resetPartnerPreviewsCache();
+        // Also when the page opens: another tab may have changed the user.
+        if (user) claimUnansweredActions(user.id);
         set((state) => ({
           user,
           isAuthenticated: !!user,
@@ -241,6 +245,8 @@ export const useAuthStore = create<AuthState>()(
         // Preview features switched on for the previous partner never carry
         // into this session, even before its own read answers.
         resetPartnerPreviewsCache();
+        // A tab can reach the sign-in page without logout().
+        claimUnansweredActions(user.id);
         set((state) => ({
           user,
           tokens,
@@ -283,6 +289,10 @@ export const useAuthStore = create<AuthState>()(
         // Unsent ticket replies and internal notes belong to this user; the
         // next sign-in on this tab must not find them in the composer.
         clearTicketComposerDrafts();
+        // The address of the alerts list, with this user's search and filter.
+        clearAlertsList();
+        // Virtual machine actions and restores that had no answer yet.
+        clearUnansweredActions();
         // An evicted session must never come back via a stray throttle-recovery
         // reload — the redirect to /login owns navigation from here.
         cancelThrottleReload();
@@ -430,6 +440,10 @@ export const useAuthStore = create<AuthState>()(
 // and never imports this store. Covers rehydration, login, logout and setUser.
 setPartnerPreviewsSignedIn(useAuthStore.getState().isAuthenticated);
 useAuthStore.subscribe((state) => setPartnerPreviewsSignedIn(state.isAuthenticated));
+
+// The remembered address of the alerts list belongs to the signed-in user.
+setAlertsListOwner(useAuthStore.getState().user?.id ?? null);
+useAuthStore.subscribe((state) => setAlertsListOwner(state.user?.id ?? null));
 
 // Org-context injection — orgStore registers a provider to avoid circular imports
 let _getOrgId: (() => string | null) | null = null;
@@ -1357,6 +1371,7 @@ export function stopSessionReconnect(): void {
  * which evict locally either way. Not stored: the session is ending.
  */
 export async function mintBearerForSignOut(): Promise<string | undefined> {
+  runSignOutPressedHooks();
   stopSessionReconnect();
   cancelThrottleReload();
   const held = useAuthStore.getState().tokens?.accessToken;
@@ -1652,6 +1667,14 @@ export interface FetchWithAuthOptions extends RequestInit {
    * deliberately cross-org reads).
    */
   orgIdOverride?: string | null;
+  /**
+   * Called directly before each request leaves: after the wait for a token, and
+   * again before a replay. What it throws is thrown to the caller, and nothing
+   * is sent. For work that can be stopped while it waits.
+   */
+  beforeSend?: () => void;
+  /** The status of each answer, also of one that is replayed and that the caller never sees. */
+  onAnswer?: (status: number) => void;
 }
 
 /**
@@ -1710,7 +1733,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // real RequestInit and is what every `fetch` below spreads. An unknown key in
   // a RequestInit is silently ignored by the platform, so leaking these would
   // fail invisibly rather than loudly.
-  const { skipOrgIdInjection, skipUnauthorizedRetry, orgIdOverride, ...init } = options;
+  const { skipOrgIdInjection, skipUnauthorizedRetry, orgIdOverride, beforeSend, onAnswer, ...init } = options;
 
   // Auto-inject orgId from the org store so partner/system users always scope API calls.
   // Astro islands hydrate independently: a page island can reach this before the
@@ -1819,9 +1842,15 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
     : null;
   const signal = externalSignal ?? controller!.signal;
 
+  const send = async (request: RequestInit): Promise<Response> => {
+    beforeSend?.();
+    const answer = await fetch(buildApiUrl(url), request);
+    onAnswer?.(answer.status);
+    return answer;
+  };
   let response: Response;
   try {
-    response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+    response = await send({ ...init, headers, credentials: 'include', signal });
   } catch (err) {
     if (timeout) clearTimeout(timeout);
     throw err;
@@ -1839,13 +1868,13 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
 
       // Retry original request with new token
       headers.set('Authorization', `Bearer ${outcome.tokens.accessToken}`);
-      response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+      response = await send({ ...init, headers, credentials: 'include', signal });
     } else {
       // If another in-flight request already refreshed state, retry once with latest token.
       const latestToken = useAuthStore.getState().tokens?.accessToken;
       if (latestToken && latestToken !== previousAccessToken) {
         headers.set('Authorization', `Bearer ${latestToken}`);
-        response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+        response = await send({ ...init, headers, credentials: 'include', signal });
       } else {
         // Refresh failed and no newer token exists.
         //
@@ -1916,7 +1945,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         // via `credentials: 'include'`. So the fix is a bare replay of the
         // exact same request, once. If the replay 428s again, fall through
         // and hand it back to the caller exactly like any other error.
-        response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+        response = await send({ ...init, headers, credentials: 'include', signal });
       }
     } catch {
       // Not JSON or parse failed — surface as a normal 428 to caller
@@ -1961,7 +1990,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         if (freshToken) headers.set('Authorization', `Bearer ${freshToken}`);
         void response.body?.cancel().catch(() => {});
         try {
-          response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal: retrySignal });
+          response = await send({ ...init, headers, credentials: 'include', signal: retrySignal });
         } finally {
           clearTimeout(retryTimer);
         }
@@ -2338,6 +2367,7 @@ export function validateCfTerminalNavigationUrl(raw: unknown): string | null {
 }
 
 export async function apiLogout(retainedAccessToken?: string): Promise<LogoutOutcome> {
+  runSignOutPressedHooks();
   const { tokens } = useAuthStore.getState();
   const accessToken = retainedAccessToken ?? tokens?.accessToken;
   let outcome: LogoutOutcome = {
@@ -2384,6 +2414,7 @@ export async function apiLogout(retainedAccessToken?: string): Promise<LogoutOut
 export async function apiPrepareCfTerminalLogout(
   retainedAccessToken?: string,
 ): Promise<CfTerminalLogoutPreparationOutcome> {
+  runSignOutPressedHooks();
   const { tokens } = useAuthStore.getState();
   const accessToken = retainedAccessToken ?? tokens?.accessToken;
   let outcome: CfTerminalLogoutPreparationOutcome = {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Cpu, Info, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -8,13 +8,18 @@ import {
   OEM_UPDATES_POLICY_DEFAULTS,
   OEM_WEEKS_OF_MONTH,
   oemLaneHonoursBlockedUpdateIds,
+  oemLaneNeedsRestartControlForEveryCategory,
+  oemMinWindowHours,
   oemUpdatesInlineSettingsSchema,
   oemUpdatesInlineSettingsWriteSchema,
+  oemWindowTooShort,
   type OemCategory,
   type OemLane,
   type OemUpdatesGateSnapshot,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
+import ReadFailed from '../../shared/ReadFailed';
+import { StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../../shared/states';
 import type { FeatureTabProps } from './types';
 import { useFeatureLink } from './useFeatureLink';
 import FeatureTabShell from './FeatureTabShell';
@@ -143,7 +148,8 @@ export default function VendorUpdatesTab({
   const [form, setForm] = useState<FormState>(() => readForm(source));
   const [attempted, setAttempted] = useState(false);
   const [gates, setGates] = useState<OemUpdatesGateSnapshot | null>(null);
-  const [gatesFailed, setGatesFailed] = useState(false);
+  const [gatesFailure, setGatesFailure] = useState<LoadError | null>(null);
+  const gatesSeq = useRef(0);
   const preselected = useRef(false);
 
   useEffect(() => {
@@ -151,23 +157,24 @@ export default function VendorUpdatesTab({
     setAttempted(false);
   }, [existingLink, parentLink]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetchWithAuth(GATES_URL);
-        const snapshot = res.ok ? readGates(await res.json()) : null;
-        if (cancelled) return;
-        if (snapshot) setGates(snapshot);
-        else setGatesFailed(true);
-      } catch {
-        if (!cancelled) setGatesFailed(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const loadGates = useCallback(async () => {
+    const seq = ++gatesSeq.current;
+    try {
+      const snapshot = readGates(await readBody(await fetchWithAuth(GATES_URL)));
+      if (!snapshot) throw new Error('vendor update gates: malformed response');
+      if (seq !== gatesSeq.current) return;
+      setGates(snapshot);
+      setGatesFailure(null);
+    } catch (err) {
+      if (seq === gatesSeq.current) setGatesFailure(loadErrorFromThrown(err));
+    }
   }, []);
+  useEffect(() => {
+    void loadGates();
+    return () => {
+      gatesSeq.current += 1;
+    };
+  }, [loadGates]);
 
   const laneGates = (lane: OemLane) => gates?.lanes.find((l) => l.lane === lane);
   const isOpen = (lane: OemLane, category: OemCategory) => laneGates(lane)?.categories[category] === true;
@@ -240,7 +247,7 @@ export default function VendorUpdatesTab({
     if (result) onLinkChanged(result, 'oem_updates');
   };
   const discard = async () => {
-    if (existingLink && (await remove(existingLink.id))) onLinkChanged(null, 'oem_updates');
+    if (existingLink && (await remove(existingLink.id, { toParent: !!parentLink }))) onLinkChanged(null, 'oem_updates');
   };
 
   const setVendor = (lane: OemLane, patch: Partial<VendorState>) =>
@@ -303,12 +310,17 @@ export default function VendorUpdatesTab({
           <p>{k('invalid')}</p>
         </div>
       )}
-      {gatesFailed && (
-        <div role="alert" data-testid="vendor-updates-gates-error" className="mb-4 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>{k('gatesError')}</p>
-        </div>
-      )}
+      <StateRegion label={k('vendorsHeading')}>
+        {gatesFailure?.kind === 'forbidden' ? (
+          <p role="alert" className="mb-4 text-sm text-muted-foreground" data-testid="vendor-updates-gates-denied">
+            {k('gatesError')} {t('common:shared.accessDenied.message')}
+          </p>
+        ) : gatesFailure ? (
+          <div className="mb-4">
+            <ReadFailed variant="warning" message={k('gatesError')} onRetry={loadGates} testId="vendor-updates-gates-error" />
+          </div>
+        ) : null}
+      </StateRegion>
       {gates && !anyOpen && (
         <div data-testid="vendor-updates-still-gated" className="mb-4 flex items-start gap-2 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
@@ -381,6 +393,26 @@ export default function VendorUpdatesTab({
           {form.reboot === 'never' && (
             <p data-testid="vendor-updates-reboot-never-note" className="mt-1 text-xs text-muted-foreground">{k('rebootNeverHelp')}</p>
           )}
+          {/* #14673: a vendor tool that restarts the device by itself (Dell) runs only with a restart Breeze controls. */}
+          {OEM_LANES.filter((lane) => form.vendors[lane].enabled && oemLaneNeedsRestartControlForEveryCategory(lane)).map((lane) => {
+            const vendor = VENDOR_NAMES[lane];
+            // #14713: no run of this vendor fits. A warning only: other vendors in the policy still run.
+            if (form.reboot !== 'never' && oemWindowTooShort(lane, toNumber(form.windowHours))) {
+              return (
+                <div key={lane} role="alert" data-testid={`vendor-updates-${lane}-window-too-short`} className="mt-2 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-warning-ink">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <p>{t('configurationPolicies.featureTabs.vendorUpdatesTab.windowTooShortForVendor', { vendor, hours: oemMinWindowHours(lane) })}</p>
+                </div>
+              );
+            }
+            return (
+              <p key={lane} data-testid={`vendor-updates-${lane}-restart-note`} className="mt-1 text-xs text-foreground">
+                {form.reboot === 'never'
+                  ? t('configurationPolicies.featureTabs.vendorUpdatesTab.restartNeverVendorRestartsItself', { vendor })
+                  : t('configurationPolicies.featureTabs.vendorUpdatesTab.restartOvernightVendorRestartsItself', { vendor })}
+              </p>
+            );
+          })}
         </section>
 
         <section className="space-y-3">
@@ -425,7 +457,8 @@ export default function VendorUpdatesTab({
                             />
                             {k(`categories.${category}`)}
                           </label>
-                          {!open && (
+                          {/* Only what the server said: an unread gate is not a closed one. */}
+                          {gates && !open && (
                             <p data-testid={`vendor-updates-${lane}-${category}-closed`} className="pl-6 text-xs text-muted-foreground">
                               {k('categoryClosed')}
                             </p>

@@ -10,7 +10,9 @@ import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { HostedDeviceList } from '../devices/DevicesPage';
 import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
-import type { DeviceAction } from '../devices/list/deviceActions';
+import { deviceLiveSessionReason, type DeviceAction } from '../devices/list/deviceActions';
+import { QUICK_ADD_CHIPS } from '../devices/QuickAddChips';
+import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 
 type LauncherMode = 'terminal' | 'files';
 
@@ -51,11 +53,38 @@ function formatLastSeen(value?: string): string {
   return formatDateTime(value, { fallback: '-' });
 }
 
-/** Only online devices can start a session. */
+/**
+ * Only online devices can start a session. A connected device in maintenance
+ * lists as Maintenance, so both statuses are asked for; one that is not
+ * connected keeps its launch action, disabled with the reason.
+ */
 export const ONLINE_PRESET = {
   operator: 'AND' as const,
-  conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }],
+  conditions: [{ field: 'status', operator: 'in' as const, value: ['online', 'maintenance'] }],
 };
+
+function standardChipCondition(id: string) {
+  const chip = QUICK_ADD_CHIPS.find((candidate) => candidate.id === id);
+  if (!chip) throw new Error(`Unknown quick filter: ${id}`);
+  return chip.condition;
+}
+
+/**
+ * The standard one-click filters that can match a device on a list pinned to
+ * those statuses: not Online or Offline (the preset answers them) and not
+ * "Not seen 7d", which no online device is (#14316).
+ */
+function launcherQuickFilters(t: (key: string) => string): QuickFilter[] {
+  return [
+    { id: 'servers', label: t('devices:quickAddChips.chips.servers'), condition: standardChipCondition('servers') },
+    { id: 'needsPatches', label: t('devices:quickAddChips.chips.needsPatches'), condition: standardChipCondition('needsPatches') },
+    { id: 'critical', label: t('devices:quickAddChips.chips.critical'), condition: standardChipCondition('critical') },
+    { id: 'rebootNeeded', label: t('devices:quickAddChips.chips.rebootNeeded'), condition: standardChipCondition('rebootNeeded') },
+    { id: 'logShippingFailing', label: t('devices:quickAddChips.chips.logShippingFailing'), condition: standardChipCondition('logShippingFailing') },
+    { id: 'lowDisk', label: t('devices:quickAddChips.chips.lowDisk'), condition: standardChipCondition('lowDisk') },
+    { id: 'untagged', label: t('devices:quickAddChips.chips.untagged'), condition: standardChipCondition('untagged') },
+  ];
+}
 
 /**
  * Columns the launcher shows until the account chooses its own. The
@@ -112,6 +141,7 @@ function LauncherEmptyState() {
 
 function ScopedLauncherDeviceList({ mode, context }: RemoteDeviceLauncherPageProps & { context: DeviceListContext }) {
   const { t } = useTranslation('remote');
+  const { t: tDevices } = useTranslation('devices');
   const config = MODE_CONFIG[mode];
   const actionId = mode === 'terminal' ? 'open-terminal' : 'open-files';
   const pageActions = useMemo<DeviceAction[]>(
@@ -119,7 +149,10 @@ function ScopedLauncherDeviceList({ mode, context }: RemoteDeviceLauncherPagePro
       {
         id: actionId,
         label: t(/* i18n-dynamic */ config.actionLabelKey),
-        appliesTo: () => true,
+        appliesTo: (row) => {
+          const reason = row.class === 'agent' ? deviceLiveSessionReason(row.status, tDevices) : undefined;
+          return reason ? { reason } : true;
+        },
         // Only agent devices have sessions; a manual or network asset has no launch action.
         visibleFor: (row) => row.class === 'agent',
         run: async (targets) => {
@@ -133,16 +166,18 @@ function ScopedLauncherDeviceList({ mode, context }: RemoteDeviceLauncherPagePro
         primary: true,
       },
     ],
-    [actionId, config.actionLabelKey, config.pathPrefix, t],
+    [actionId, config.actionLabelKey, config.pathPrefix, t, tDevices],
   );
+  const quickFilters = useMemo(() => launcherQuickFilters(t), [t]);
   return (
     <HostedDeviceList
       context={context}
       list={{
         listId: `remote-launcher-${mode}`,
         label: t(/* i18n-dynamic */ config.titleKey),
-        preset: { filter: ONLINE_PRESET, label: t('common:states.online') },
+        preset: { filter: ONLINE_PRESET, label: `${t('common:states.online')}, ${t('devices:deviceList.statuses.full.maintenance')}` },
         defaultColumns: LAUNCHER_COLUMNS,
+        quickFilters,
         pageActions,
         testId: 'remote-launcher-list',
         emptyState: <LauncherEmptyState />,

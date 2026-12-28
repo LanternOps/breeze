@@ -1,7 +1,8 @@
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition, FilterOperator } from '@breeze/shared';
 import { FILTER_FIELDS } from '../filters/filterFields';
-import { OPERATOR_LABELS } from '../filters/OperatorSelector';
+import { operatorLabel as operatorText } from '../filters/OperatorSelector';
 import { formatHeldDateTime } from '../../lib/filterDateTime';
+import { i18n } from '@/lib/i18n';
 import { filterValueLabel } from '../filters/filterValueLabels';
 
 interface LegacyDeviceGroupRule {
@@ -94,6 +95,8 @@ function formatFilterValue(value: unknown, names?: ReadonlyMap<string, string>, 
     return '';
   }
   const raw = String(value);
+  // A group the lookup does not list is gone or not readable: say so rather than show its id (#14316).
+  if (names && field?.key === 'groupId' && !names.has(raw)) return i18n.t('common:filters.value.unknownGroup');
   // A fixed value or a yes/no reads as its label, as on the chips (#14387).
   return names?.get(raw) ?? filterValueLabel(field, value);
 }
@@ -111,7 +114,7 @@ function describeEntry(
 
   const known = labels.get(entry.field);
   const fieldLabel = known?.label ?? entry.field;
-  const operatorLabel = OPERATOR_LABELS[entry.operator] ?? entry.operator;
+  const operatorLabel = operatorText(entry.operator);
   if (NO_VALUE_OPERATORS.includes(entry.operator)) return `${fieldLabel} ${operatorLabel}`;
 
   const table = lookups?.[LOOKUP_KEY_BY_FIELD[entry.field]];

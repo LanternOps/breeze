@@ -18,6 +18,8 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
+var diskFullError error = syscall.ENOSPC
+
 // observingProvider records the staging file's permission bits just before
 // and just after the wrapped provider writes it.
 type observingProvider struct {

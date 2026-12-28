@@ -28,7 +28,7 @@ const { getJwtClaimsMock, orgState } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) => (sel ? sel(orgState.current) : orgState.current),
@@ -37,6 +37,11 @@ vi.mock('../../stores/orgStore', () => ({
 // '../components/shared/Toast', so this intercepts runAction's own import too
 // (established pattern: AiAgentSchedulesSection.test.tsx).
 const showToast = vi.hoisted(() => vi.fn());
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo: (...args: unknown[]) => navigateTo(...args),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
 // W08 (#9921): the partner "Wisp enabled" card has its own suite; stubbed here so its reads stay out of these fetch assertions.
@@ -227,8 +232,11 @@ describe('AiAgentsPage — patch agent next occurrence and Run now', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ orgId: 'org-1' }) }),
     ));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success' }),
+      expect.objectContaining({ type: 'success', action: expect.objectContaining({ label: 'Open run' }) }),
     ));
+    const toast = showToast.mock.calls.map(([arg]) => arg).find((arg) => arg.type === 'success');
+    toast.action.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/ai-agents/runs/r-1');
   });
 
   it('surfaces a declined admission as a failure toast, not silence', async () => {
@@ -581,6 +589,23 @@ describe('AiAgentsPage', () => {
 
     await waitFor(() => expect(screen.getByText('Could not load agents.')).toBeInTheDocument());
     expect(screen.queryByTestId('ai-agents-empty')).toBeNull();
+  });
+
+  it('reads the agents again on Retry', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'nope' }, false, 500));
+    render(<AiAgentsPage />);
+    const retry = await screen.findByTestId('ai-agents-error-retry');
+    mockEndpoints();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('ai-agent-edit-a1')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agents-error')).toBeNull();
+  });
+
+  it('says that access is missing on a 403, without a Retry', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'forbidden' }, false, 403));
+    render(<AiAgentsPage />);
+    expect(await screen.findByTestId('ai-agents-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('ai-agents-error-retry')).toBeNull();
   });
 
   it("disables the 'act' mode option when the API does not list it", async () => {
@@ -1415,6 +1440,7 @@ describe('AiAgentsPage deep link (#4187 UI critique)', () => {
 
     await screen.findByTestId('ai-agent-row-a1');
     expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull();
+    expect(screen.getByTestId('ai-agents-linked-agent')).toHaveTextContent('The linked agent no longer exists, or you cannot see it.');
   });
 
   // Review finding 6: the list carries disabled rows (`includeDisabled=1`), so
@@ -1425,8 +1451,18 @@ describe('AiAgentsPage deep link (#4187 UI critique)', () => {
     mockEndpoints([PARTNER_AGENT, DISABLED_AGENT]);
     render(<AiAgentsPage />);
 
-    await screen.findByTestId('ai-agents-disabled-section');
+    const section = await screen.findByTestId('ai-agents-disabled-section');
     expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull();
+    expect(screen.getByTestId('ai-agents-linked-agent')).toHaveTextContent(`The linked agent “${DISABLED_AGENT.name}” is disabled.`);
+    expect(section).toHaveAttribute('open');
+  });
+
+  it('says nothing about a linked agent it can open', async () => {
+    window.location.hash = '#agent=a2';
+    mockEndpoints([PARTNER_AGENT, ORG_AGENT]);
+    render(<AiAgentsPage />);
+    await screen.findByTestId('ai-agent-editor-drawer');
+    expect(screen.queryByTestId('ai-agents-linked-agent')).toBeNull();
   });
 
   // Same finding: the deep link is ONE-SHOT. The latch that stops every list
@@ -1657,6 +1693,51 @@ describe('AiAgentsPage unsaved-schedule close guard (#4187 UI critique round 2)'
 
     expect(screen.getByTestId('ai-agent-editor-drawer')).toBeInTheDocument();
     expect(screen.getByTestId('ai-agent-schedule-editor')).toBeInTheDocument();
+  });
+
+  it('asks before Cancel discards an edited agent, and blocks the other ways out with the reason', async () => {
+    mockEndpoints([PARTNER_AGENT]);
+    render(<AiAgentsPage />);
+    await waitFor(() => screen.getByTestId('ai-agent-edit-a1'));
+    fireEvent.click(screen.getByTestId('ai-agent-edit-a1'));
+    const name = await screen.findByTestId('ai-agent-name');
+    const stored = (name as HTMLInputElement).value;
+    fireEvent.change(name, { target: { value: 'Night watch' } });
+
+    fireEvent.keyDown(screen.getByTestId('ai-agent-editor-drawer'), { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('ai-agent-editor-drawer-backdrop'));
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue('Night watch');
+    expect(screen.getByTestId('ai-agent-editor-drawer-close-blocked')).toHaveTextContent('agent');
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+    // The agent's own Save is what the edit is for: it stays live.
+    expect(screen.getByTestId('ai-agent-save')).not.toBeDisabled();
+
+    // Taking the edit back leaves nothing to ask about.
+    fireEvent.change(name, { target: { value: stored } });
+    expect(screen.queryByTestId('ai-agent-editor-drawer-close-blocked')).toBeNull();
+
+    fireEvent.change(name, { target: { value: 'Night watch' } });
+    fireEvent.click(screen.getByTestId('ai-agent-cancel'));
+    expect(screen.getByTestId('ai-agent-editor-drawer')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('ai-agent-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull());
+  });
+
+  it('a link to another agent does not take the place of an edited one, then or later', async () => {
+    mockEndpoints([PARTNER_AGENT, { ...PARTNER_AGENT, id: 'a2', name: 'Second agent' }]);
+    render(<AiAgentsPage />);
+    fireEvent.click(await screen.findByTestId('ai-agent-edit-a1'));
+    const name = await screen.findByTestId('ai-agent-name');
+    const stored = (name as HTMLInputElement).value;
+    fireEvent.change(name, { target: { value: 'Night watch' } });
+    window.history.replaceState(null, '', '#agent=a2');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue('Night watch');
+    fireEvent.change(name, { target: { value: stored } });
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue(stored);
+    window.history.replaceState(null, '', window.location.pathname);
   });
 
   it('closes straight away when nothing is unsaved', async () => {

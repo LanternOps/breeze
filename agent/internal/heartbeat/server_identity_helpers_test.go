@@ -5,8 +5,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/breeze-rmm/agent/internal/logging"
 )
 
 // #8318 review fix 14: the identity sync and the reattach share one backoff
@@ -35,9 +33,7 @@ func TestDoublingBackoff(t *testing.T) {
 }
 
 func TestLogOncePerReason(t *testing.T) {
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 	var a, b atomic.Pointer[string]
 	logOncePerReason(&a, "warn", "ignoring rebind directive", "expired")
 	logOncePerReason(&a, "warn", "ignoring rebind directive", "expired")

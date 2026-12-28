@@ -1,15 +1,18 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import SsoProviderList, { type SsoProvider } from './SsoProviderList';
 import SsoProviderForm, { type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
 import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
 import { getOrgScope, useOrgScope } from '@/hooks/useOrgScope';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
+import { extractApiError } from '../../lib/apiError';
 import { replaceUrl } from '../../lib/replaceUrl';
 
 type ModalMode = 'closed' | 'add' | 'edit' | 'delete' | 'test';
@@ -64,6 +67,8 @@ export default function SsoProvidersPage() {
     const query = params.toString();
     replaceUrl(`${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
   }, []);
+  // The provider whose stored settings could not be read for editing.
+  const [editLoadError, setEditLoadError] = useState<{ provider: SsoProvider; message?: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
@@ -174,17 +179,15 @@ export default function SsoProvidersPage() {
     }
   }, []);
 
-  const fetchProviderDetails = useCallback(async (providerId: string) => {
+  const fetchProviderDetails = useCallback(async (providerId: string): Promise<{ details: any } | { message?: string }> => {
     try {
       const response = await fetchWithAuth(`/sso/providers/${providerId}`);
-      if (response.ok) {
-        const data = await response.json();
-        return data.data;
-      }
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.data) return { details: data.data };
+      return { message: response.ok ? undefined : extractApiError(data, '') || undefined };
     } catch {
-      // Details fetch failed
+      return {};
     }
-    return null;
   }, []);
 
   // #3524 Finding 1: fetchProviders and fetchRoles both read the CURRENT org
@@ -200,20 +203,36 @@ export default function SsoProvidersPage() {
     fetchRoles();
   }, [fetchProviders, fetchPresets, fetchRoles, orgScope.scope, orgScope.orgId]);
 
+  // Counts what the user opened. The details of an Edit arrive later, and must
+  // not change the target of a form that was opened since.
+  const openSeq = useRef(0);
+
   const handleAdd = () => {
+    openSeq.current++;
+    setEditLoadError(null);
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
     setModalMode('add');
   };
 
   const handleEdit = async (provider: SsoProvider) => {
+    const seq = ++openSeq.current;
+    const result = await fetchProviderDetails(provider.id);
+    if (seq !== openSeq.current) return;
+    if (!('details' in result)) {
+      // No form over settings that were not read: its defaults would be saved
+      // over the stored ones.
+      setEditLoadError({ provider, message: result.message });
+      return;
+    }
+    setEditLoadError(null);
     setSelectedProvider(provider);
-    const details = await fetchProviderDetails(provider.id);
-    setSelectedProviderDetails(details);
+    setSelectedProviderDetails(result.details);
     setModalMode('edit');
   };
 
   const handleTest = async (provider: SsoProvider) => {
+    openSeq.current++;
     setSelectedProvider(provider);
     setTestResult(null);
     setTestingConnection(true);
@@ -331,11 +350,13 @@ export default function SsoProvidersPage() {
   };
 
   const handleDelete = (provider: SsoProvider) => {
+    openSeq.current++;
     setSelectedProvider(provider);
     setModalMode('delete');
   };
 
   const handleCloseModal = () => {
+    openSeq.current++;
     setModalMode('closed');
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
@@ -593,6 +614,17 @@ export default function SsoProvidersPage() {
         </div>
       )}
 
+      <StateRegion label={t('ssoProvidersPage.editSSOProvider')}>
+        {editLoadError && (
+          <ErrorState
+            title={t('ssoProvidersPage.loadDetailsFailed', { name: editLoadError.provider.name })}
+            message={editLoadError.message}
+            onRetry={() => void handleEdit(editLoadError.provider)}
+            testId="sso-details-load-error"
+          />
+        )}
+      </StateRegion>
+
       <SsoProviderList
         providers={providers}
         onEdit={handleEdit}
@@ -631,6 +663,7 @@ export default function SsoProvidersPage() {
               />
             )}
             <SsoProviderForm
+              key={selectedProvider?.id ?? 'new'}
               onSubmit={handleSubmit}
               onCancel={handleCloseModal}
               onTestConnection={modalMode === 'edit' ? handleTestFromForm : undefined}

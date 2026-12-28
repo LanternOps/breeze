@@ -71,6 +71,10 @@ type journalHeader struct {
 	// about to publish, under SnapshotID: each is recorded before its upload
 	// starts, with the digest of the bytes being uploaded.
 	PublishedObjects []PublishedObject `json:"publishedObjects,omitempty"`
+	// ManifestJobID binds the root digest in PublishedObjects to the job
+	// that prepared it. Older helpers could change JobID while retaining
+	// the previous job's digest until StartAttempt.
+	ManifestJobID string `json:"manifestJobId,omitempty"`
 	// VerifyStoredEntries is set once a later job continued this snapshot
 	// (a brokered write the control plane let it take over, see
 	// ContinueRun). From then on an entry is reused only when the stored
@@ -105,6 +109,8 @@ const journalFormatVersion = 2
 // for concurrent use — createSnapshotWithProgress calls it serially from the
 // single-goroutine upload loop.
 type snapshotJournal struct {
+	syncState      journalSync
+	syncFile       func() error
 	appendOnly     bool
 	evidenceSeq    uint64               // successful appends in this run, including plain replacements
 	replacementSeq uint64               // last append that could have changed metadata
@@ -264,6 +270,7 @@ func openSnapshotJournalAt(path journalPath, identity string, maxAge time.Durati
 // journal releases only the replay runs, never sibling walk or base runs.
 func openSpoolingJournal(path journalPath, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
 	builder := newJournalReplay(workspace.Dir, budget)
+	builder.names = workspace.names
 	j, resumed, err := openJournalFile(path, identity, maxAge, builder)
 	// Stale, mismatched and corrupt journals may have left partial runs.
 	if closeErr := builder.lines.Close(); closeErr != nil {
@@ -336,6 +343,8 @@ func openJournalFile(path journalPath, identity string, maxAge time.Duration, bu
 			writable := true
 			tailFull := false
 			if read.tornAt != noTornTail {
+				slog.Warn("ignoring a torn last line in the backup journal. Breeze will check stored files again.",
+					"path", path, "offset", read.tornAt, "verificationRecordsDropped", read.dropped)
 				if repairErr := journalTailRepairFn(path, read.tornAt, header); repairErr != nil {
 					// The disk may well still be full. What the journal holds is
 					// worth far more than what this run could add: resume from it
@@ -351,7 +360,14 @@ func openJournalFile(path journalPath, identity string, maxAge time.Duration, bu
 			var f *os.File
 			var openErr error
 			if writable {
-				f, openErr = path.root.OpenFile(path.name, os.O_WRONLY|os.O_APPEND, 0o600)
+				// The exclusive lock lets us seek once. On Windows O_APPEND
+				// drops write access needed to flush the file to disk.
+				f, openErr = path.root.OpenFile(path.name, os.O_WRONLY, 0o600)
+				if openErr == nil {
+					if _, openErr = f.Seek(0, io.SeekEnd); openErr != nil {
+						_ = f.Close()
+					}
+				}
 			}
 			if openErr == nil {
 				var resumedBytes int64
@@ -377,6 +393,7 @@ func openJournalFile(path journalPath, identity string, maxAge time.Duration, bu
 				}
 				if writable {
 					j.writer = bufio.NewWriter(journalOutput(f))
+					j.syncFile = f.Sync
 				}
 				j.tailUnrepaired = !writable
 				j.tailFull = tailFull
@@ -444,6 +461,8 @@ type journalRead struct {
 	// tornAt is the byte offset of a torn last line (see journal_tail.go), or
 	// noTornTail. The caller repairs the tail before appending to the file.
 	tornAt int64
+	// Streaming replay collapses repeated entries after this scan.
+	dropped int
 }
 
 type journalConsumer func(journalEntryLine, []byte, uint64) error
@@ -529,8 +548,7 @@ func scanJournal(path journalPath, consume journalConsumer) (*journalRead, error
 		r.tornAt = lines.next
 	}
 	if r.tornAt != noTornTail {
-		slog.Warn("ignoring a torn last line in the backup journal",
-			"path", path, "offset", r.tornAt, "verificationRecordsDropped", len(r.verifications))
+		r.dropped = len(r.verifications)
 		r.verifications = nil
 	}
 	return r, nil
@@ -620,7 +638,12 @@ func createFreshJournalWithID(path journalPath, identity, snapshotID string) (*s
 		return nil, false, fmt.Errorf("failed to write backup journal header: %w", err)
 	}
 
+	if err := syncFreshJournal(f, path.root); err != nil {
+		_ = f.Close()
+		return nil, false, fmt.Errorf("could not save the new backup journal to disk: %w", err)
+	}
 	return &snapshotJournal{
+		syncFile:   f.Sync,
 		file:       f,
 		writer:     bufio.NewWriter(output),
 		path:       path.String(),
@@ -720,6 +743,7 @@ var errJournalUnusable = errors.New("checkpoint journal could not be restarted")
 // as usual: another job or base discards it, and the job that wrote it resumes it,
 // since this run wrote nothing to its snapshot.
 func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
+	j.stopSync(false)
 	if j.file != nil {
 		_ = j.file.Close()
 		j.file = nil
@@ -730,6 +754,7 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 		return fmt.Errorf("%w: %w", errJournalUnusable, err)
 	}
 	j.file = fresh.file
+	j.syncFile = fresh.syncFile
 	j.writer = fresh.writer
 	j.tailUnrepaired = false
 	j.tailFull = false
@@ -801,6 +826,9 @@ func (j *snapshotJournal) ContinueRun(jobID, dispatchedBaseSnapshotID string, ta
 	if takeover || j.header.JobID != jobID {
 		j.continuedFromOtherJob = true
 		j.header.VerifyStoredEntries = true
+		// Invalidate the publication in the same synced line as the
+		// ownership change, even when the server alone reports a takeover.
+		j.clearAttempt()
 	}
 	j.header.JobID = jobID
 	j.header.DispatchedBaseSnapshotID = dispatchedBaseSnapshotID
@@ -827,10 +855,15 @@ func (j *snapshotJournal) StartAttempt() error {
 	if j == nil {
 		return nil
 	}
+	j.clearAttempt()
+	return j.rewriteHeader()
+}
+
+func (j *snapshotJournal) clearAttempt() {
 	j.header.BaseDecided = false
 	j.header.ParentSnapshotID = ""
 	j.header.PublishedObjects = nil
-	return j.rewriteHeader()
+	j.header.ManifestJobID = ""
 }
 
 // RecordBaseDecision records the base this run actually uses ("" = a full
@@ -857,6 +890,9 @@ func (j *snapshotJournal) RecordPublishedObject(obj PublishedObject) error {
 		}
 	}
 	j.header.PublishedObjects = append(objects, obj)
+	if obj.Role == AttestationRoleManifest {
+		j.header.ManifestJobID = j.header.JobID
+	}
 	return j.rewriteHeader()
 }
 
@@ -899,6 +935,9 @@ func (j *snapshotJournal) rewriteHeader() error {
 		slog.Warn("failed to flush backup journal header update", "path", j.path, "error", err.Error())
 		return j.writeFailure(err)
 	}
+	if err := j.checkpoint(true); err != nil {
+		return j.writeFailure(err)
+	}
 	return nil
 }
 
@@ -909,6 +948,7 @@ func applyHeaderUpdate(header *journalHeader, update journalHeader) {
 	header.BaseDecided = update.BaseDecided
 	header.ParentSnapshotID = update.ParentSnapshotID
 	header.PublishedObjects = update.PublishedObjects
+	header.ManifestJobID = update.ManifestJobID
 	header.VerifyStoredEntries = update.VerifyStoredEntries
 }
 
@@ -925,9 +965,8 @@ func (j *snapshotJournal) StaleSnapshotID() (string, bool) {
 // Record appends f as a successfully uploaded file, flushing so the entry
 // is durably visible to a later process (e.g. a crashed-and-restarted
 // agent) without waiting for Close/Complete/Abandon. Per-line fsync is
-// deliberately skipped as overkill; a flush per file is enough to survive
-// anything short of a power loss, which the journal doesn't try to
-// guarantee against anyway.
+// deliberately skipped as overkill; periodic syncs bound the tail a power
+// loss can discard (see journal_sync.go).
 //
 // A write failure here is logged and returned but must NOT be treated as
 // fatal by the caller — a journal is a checkpoint, not a correctness
@@ -937,6 +976,11 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 	if j == nil {
 		return nil
 	}
+	return j.recordUpload(f, f)
+}
+
+// recordUpload appends line for the uploaded file f, see Record.
+func (j *snapshotJournal) recordUpload(f SnapshotFile, line any) error {
 	if j.file == nil {
 		return errors.New("backup journal is closed")
 	}
@@ -946,7 +990,7 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 		// see contentlessEntry's doc comment (snapshot.go).
 		return nil
 	}
-	if err := j.appendLine(f); err != nil {
+	if err := j.appendLine(line); err != nil {
 		return err
 	}
 	if j.appendOnly {
@@ -973,6 +1017,10 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 
 // appendLine writes one data line and flushes it, see Record.
 func (j *snapshotJournal) appendLine(line any) error {
+	return j.writeLine(line, false)
+}
+
+func (j *snapshotJournal) writeLine(line any, syncNow bool) error {
 	if j.file == nil || j.writer == nil {
 		return errors.New("backup journal is closed")
 	}
@@ -987,6 +1035,9 @@ func (j *snapshotJournal) appendLine(line any) error {
 	}
 	if err := j.writer.Flush(); err != nil {
 		slog.Warn("failed to flush backup journal entry", "path", j.path, "error", err.Error())
+		return j.writeFailure(err)
+	}
+	if err := j.checkpoint(syncNow); err != nil {
 		return j.writeFailure(err)
 	}
 	return nil
@@ -1087,6 +1138,7 @@ func (j *snapshotJournal) Complete() error {
 	}
 	defer j.lock.release()
 	defer j.discardReplay()
+	j.stopSync(false)
 	var closeErr error
 	if j.file != nil {
 		closeErr = j.file.Close()
@@ -1107,7 +1159,7 @@ func poisonJournalFile(path journalPath) error {
 	if err != nil {
 		return fmt.Errorf("failed to poison completed backup journal %s: %w", path, err)
 	}
-	return f.Close()
+	return errors.Join(syncJournalHandle(f), f.Close())
 }
 
 // Abandon closes the journal file handle but keeps the file on disk: the
@@ -1123,6 +1175,7 @@ func (j *snapshotJournal) Abandon() {
 	if j.file == nil {
 		return
 	}
+	j.stopSync(true)
 	if err := j.file.Close(); err != nil {
 		slog.Warn("failed to close backup journal", "path", j.path, "error", err.Error())
 	}

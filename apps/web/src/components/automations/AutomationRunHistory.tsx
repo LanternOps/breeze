@@ -188,6 +188,8 @@ type AutomationRunHistoryProps = {
    * group's review list; without one it stays plain text.
    */
   reviewGroupIdForRun?: (run: AutomationRun) => string | null;
+  /** The run that is open when the history opens. */
+  openRunId?: string | null;
 };
 
 export type AutomationRunHistoryStatusKey =
@@ -303,6 +305,12 @@ function DeviceResultRow({ result, t }: { result: DeviceRunResult; t: ScriptsT }
             <p className="text-sm font-medium">{result.deviceName}</p>
             {result.error && (
               <p className="text-xs text-red-600">{result.error}</p>
+            )}
+            {/* #15407: a skipped device has no error; its reason is in the output. */}
+            {result.status === 'skipped' && result.output && (
+              <p className="whitespace-pre-line text-xs text-muted-foreground" data-testid="device-skip-reason">
+                {result.output}
+              </p>
             )}
           </div>
         </div>
@@ -465,6 +473,7 @@ function RunItem({
   onRunCancelled,
   reviewGroupId,
   triggerLabel,
+  opened,
 }: {
   run: AutomationRun;
   timezone: string;
@@ -476,8 +485,10 @@ function RunItem({
   reviewGroupId?: string | null;
   /** Set on config-policy runs: what fired the run. */
   triggerLabel?: string;
+  /** The run the history was opened for: its device results show at once. */
+  opened: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(opened);
   const [showLogs, setShowLogs] = useState(false);
   const [detail, setDetail] = useState<{ deviceResults: DeviceRunResult[]; logs?: string[] } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -583,9 +594,12 @@ function RunItem({
 
   const StatusIcon = statusConfig[run.status].icon;
   const reasonKey = run.status === 'skipped' ? skipReasonKey(run.skipReason) : null;
-  const duration = run.completedAt
+  // A skipped run did no work, and server clocks can disagree by a few ms or
+  // more, so only a positive span of a run that ran is worth a line (#14316).
+  const elapsed = run.completedAt
     ? new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime()
     : null;
+  const duration = run.status !== 'skipped' && elapsed !== null && elapsed > 0 ? elapsed : null;
 
   const finishedCount = run.devicesSuccess + run.devicesFailed + run.devicesSkipped;
   const progressPct = run.devicesTotal > 0
@@ -673,7 +687,7 @@ function RunItem({
                 </span>
               )}
             </div>
-            {duration && (
+            {duration !== null && (
               <p className="text-muted-foreground">{t('automationRunHistory.duration', { duration: formatDuration(duration) })}</p>
             )}
           </div>
@@ -826,7 +840,8 @@ export default function AutomationRunHistory({
   permissions,
   canManagePartnerWide,
   onRunCancelled,
-  reviewGroupIdForRun
+  reviewGroupIdForRun,
+  openRunId
 }: AutomationRunHistoryProps) {
   const { t } = useTranslation('scripts');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -974,6 +989,7 @@ export default function AutomationRunHistory({
                 <RunItem
                   key={run.id}
                   run={run}
+                  opened={run.id === openRunId}
                   timezone={timezone}
                   onLoadRunDetail={onLoadRunDetail ?? (source ? fetchRunDetail : undefined)}
                   t={t}

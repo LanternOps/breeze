@@ -19,9 +19,22 @@ func TestPrintProtocolInfoReportsAllProtocols(t *testing.T) {
 	if err := printProtocolInfo(&buf); err != nil {
 		t.Fatal(err)
 	}
-	var got map[string]int
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("output %q is not a JSON object of integers: %v", buf.String(), err)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(buf.Bytes(), &fields); err != nil {
+		t.Fatalf("invalid protocol output %q: %v", buf.String(), err)
+	}
+	wantAuto := backup.SeedAutoSliceEnabled && backupSeedProtocolVersion == 1
+	if raw, present := fields["backupSeedAutoSlice"]; present != wantAuto || present && string(raw) != "true" {
+		t.Fatalf("unexpected auto slice capability in %s", buf.String())
+	}
+	delete(fields, "backupSeedAutoSlice")
+	got := make(map[string]int, len(fields))
+	for k, raw := range fields {
+		var version int
+		if err := json.Unmarshal(raw, &version); err != nil || string(raw) == "null" {
+			t.Fatalf("expected numeric version for %s in %s", k, buf.String())
+		}
+		got[k] = version
 	}
 	for _, k := range []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupHypervCheckpointProtocolVersion", "backupManifestProtocolVersion", "backupSeedProtocolVersion"} {
 		if _, ok := got[k]; !ok {

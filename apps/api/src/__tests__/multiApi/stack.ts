@@ -110,17 +110,22 @@ export async function labelledMetric(base: string, name: string, labels: string)
 
 /**
  * Requests a process answered, from its own `http_requests_total`, summed over
- * the route templates that start with `prefix`: which process served a request.
+ * the route templates that start with `prefix` (or equal it, with `exact`),
+ * and only those sent with `method` when given: which process served a request.
  */
-export async function servedRequests(base: string, prefix: string): Promise<number> {
+export async function servedRequests(base: string, prefix: string, exact = false, method?: string): Promise<number> {
   const res = await fetch(`${base}/metrics/scrape`, {
     headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
   });
   if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
   let sum = 0;
   for (const line of (await res.text()).split('\n')) {
-    const m = /^http_requests_total\{[^}]*route="([^"]*)"[^}]*\} (\S+)$/.exec(line);
-    if (m && m[1]!.startsWith(prefix)) sum += Number(m[2]);
+    const m = /^http_requests_total\{([^}]*)\} (\S+)$/.exec(line);
+    if (!m) continue;
+    const route = /(?:^|,)route="([^"]*)"/.exec(m[1]!)?.[1];
+    if (route === undefined || !(exact ? route === prefix : route.startsWith(prefix))) continue;
+    if (method !== undefined && /(?:^|,)method="([^"]*)"/.exec(m[1]!)?.[1] !== method) continue;
+    sum += Number(m[2]);
   }
   return sum;
 }
@@ -262,6 +267,10 @@ export class SimAgent {
   refuse: (command: CommandFrame) => string | undefined = () => undefined;
   /** Takes a command (it is done) without answering it yet, as an agent whose answer is slow. */
   silent: (command: CommandFrame) => boolean = () => false;
+  /** Every drain frame a draining process sent this agent (#14262), with when it arrived. */
+  readonly drains: Array<{ reconnectWithinMs: unknown; reason: unknown; at: number }> = [];
+  /** How the last socket ended, once it has. */
+  closed: { code: number; reason: string; at: number } | null = null;
   private socket: WebSocket | null = null;
 
   private constructor(
@@ -291,14 +300,21 @@ export class SimAgent {
     // Node's WebSocket takes request headers here; the DOM type only knows protocols.
     const init = { headers: { authorization: `Bearer ${this.token}` } } as unknown as string[];
     const socket = new WebSocket(url, init);
+    this.closed = null;
+    socket.addEventListener('close', ({ code, reason }) => {
+      if (this.socket === socket) this.closed = { code, reason, at: Date.now() };
+    });
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => { socket.close(); reject(new Error(`no welcome frame from ${url}`)); }, 15_000);
       const fail = (why: string) => { clearTimeout(timer); reject(new Error(`agent socket ${url}: ${why}`)); };
       socket.addEventListener('error', () => fail('failed before the welcome frame'));
       socket.addEventListener('close', (event) => fail(`closed with ${event.code} before the welcome frame`));
       socket.addEventListener('message', (event) => {
-        const frame = JSON.parse(String(event.data)) as { type?: string; id?: string; candidate?: { candidate?: string } };
-        if (frame.type === 'connected') { clearTimeout(timer); resolve(); return; }
+        const frame = JSON.parse(String(event.data)) as {
+          type?: string; id?: string; candidate?: { candidate?: string }; reconnectWithinMs?: unknown; reason?: unknown;
+        };
+        if (frame.type === 'drain') { this.drains.push({ reconnectWithinMs: frame.reconnectWithinMs, reason: frame.reason, at: Date.now() }); return; }
+        if (frame.type === 'connected') { this.socket = socket; clearTimeout(timer); resolve(); return; }
         if (frame.type === 'ping') { socket.send(JSON.stringify({ type: 'pong', timestamp: Date.now() })); return; }
         if (frame.type === 'desktop_ice_candidate') { this.candidates.push(frame.candidate?.candidate ?? ''); return; }
         if (!frame.id) return;

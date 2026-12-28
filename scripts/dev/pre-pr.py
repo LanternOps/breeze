@@ -49,7 +49,9 @@ CONTRACTS = [
     "scripts/check-tauri-versions.test.mjs",
     "scripts/ci-shepherd/*.test.mjs",
     "scripts/eslint/no-direct-sqlstate.test.mjs",
+    "scripts/patch-advisory-feed/*.test.mjs",
     "scripts/prod/caddy-route-parity.test.mjs",
+    "scripts/prod/multi-api-roll.test.mjs",
     "scripts/release/attest-macos-pkg.test.mjs",
     "scripts/release/macho-min-os.test.mjs",
     "scripts/release/package-viewer-windows-updater.test.mjs",
@@ -208,7 +210,7 @@ def main():
     if any(path.startswith("agent/") for path in paths):
         if shutil.which("golangci-lint"):
             results.append(check("golangci-lint", ROOT / "agent",
-                                 ["golangci-lint", "run", "--new-from-rev=origin/main", "./..."]))
+                                 ["golangci-lint", "run", "--new-from-merge-base=origin/main", "./..."]))
         else:
             skipped += 1
             warnings.append("WARN: Go lint NOT RUN (golangci-lint not installed); CI will run it")

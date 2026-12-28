@@ -20,7 +20,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { UserPermissions } from './permissions';
 import { memberOrgCondition } from './deviceGroupReadAccess';
 import { judgeGroupExecution, reviewedGroupsExecute } from './executionGroupMembers';
-import type { RefusedExecutionGroup } from './executionTargetGating';
+import type { ExecutionTargetScan, RefusedExecutionGroup } from './executionTargetGating';
 import { refusalDisclosureFor, shownRefusal, type RefusalDisclosure } from './groupRefusalDisclosure';
 import { admissionSummaryCounts } from './groupAdmissions';
 
@@ -65,17 +65,19 @@ export function executionSummary(
 /**
  * The summary of each group (lower-case id) the caller can read. The caller
  * decides which groups it may read first; a group it may not is answered
- * {@link UNAVAILABLE_EXECUTION} by the caller. One judge call for all.
+ * {@link UNAVAILABLE_EXECUTION} by the caller. One judge call for all; `scan`
+ * shares the group reads of a caller that judged the groups already.
  */
 export async function summarizeGroupExecution(
   readableIds: readonly string[],
   auth: AuthContext,
   perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined,
+  options: { scan?: ExecutionTargetScan } = {},
 ): Promise<Map<string, GroupExecutionSummary>> {
   const out = new Map<string, GroupExecutionSummary>();
   const ids = [...new Set(readableIds.map((id) => id.toLowerCase()))];
   if (ids.length === 0) return out;
-  const { kinds, refusedGroups } = await judgeGroupExecution(ids);
+  const { kinds, refusedGroups } = await judgeGroupExecution(ids, options);
   const refusals = new Map(refusedGroups.map((group) => [group.id.toLowerCase(), group]));
   const disclosure = await refusalDisclosureFor(refusedGroups, auth, perms);
   const counts = await memberCounts(ids, auth);

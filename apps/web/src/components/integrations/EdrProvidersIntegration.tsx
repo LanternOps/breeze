@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { showToast } from "../shared/Toast";
@@ -50,7 +50,8 @@ export default function EdrProvidersIntegration() {
   const { t } = useTranslation("integrations");
   // The EDR routes are partner-scoped. Gate on the JWT scope — never on
   // useOrgStore().partners.length, which is empty for real partner users.
-  const isOrgScoped = getJwtClaims().scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
   // The API 403s connection writes for selected-org-access partner users.
   const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const organizations = useOrgStore((s) => s.organizations);

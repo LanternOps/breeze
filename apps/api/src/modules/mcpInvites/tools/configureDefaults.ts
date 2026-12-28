@@ -175,7 +175,9 @@ async function configureDefaultsHandler(
     userAgent: ctx.userAgent ?? undefined,
   });
   writeAuditEvent(auditShim, {
-    orgId: defaultOrgId,
+    // Partner-wide setup: the partner's own trail.
+    orgId: null,
+    partnerId,
     actorType: 'api_key',
     actorId: apiKeyId,
     action: 'bootstrap.configure_defaults',

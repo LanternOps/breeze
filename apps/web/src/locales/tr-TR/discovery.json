@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Varlık Bilgisi",
     "confirmUnlink": "Bu cihazın bağlantısı kaldırılsın mı?",
-    "detailsUnavailableDescription": "Bu cihazın kaydını yükleyemedik. Kaldırılmış olabilir veya erişiminiz olmayabilir.",
+    "detailsUnavailableDescription": "Bu ağ varlığını yükleyemedik. Kaldırılmış olabilir veya erişiminiz olmayabilir.",
     "detailsUnavailableTitle": "Ayrıntılar mevcut değil",
-    "deviceDetailsTitle": "Cihaz ayrıntıları",
+    "deviceDetailsTitle": "Ağ varlığı ayrıntıları",
     "errors": {
       "generic": "Bir hata oluştu"
     },
@@ -17,7 +17,7 @@
       "tags": "Etiketler (virgülle ayrılmış)"
     },
     "lastSeen": "Son görülme {{time}}",
-    "loadingDetails": "Cihaz ayrıntıları yükleniyor…",
+    "loadingDetails": "Ağ varlığı ayrıntıları yükleniyor…",
     "networkDetailsTitle": "Ağ Ayrıntıları",
     "noOpenPorts": "Açık bağlantı noktası algılanmadı.",
     "noSnmpData": "SNMP verisi toplanmadı — cihaz yanıt vermemiş olabilir veya SNMP araştırılmamış olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "{{name}} ile aynı cihaz",
     "peek": {
       "manageTitle": "Bu varlığı yönet",
-      "manageDescription": "Kimlik, izleme, bağlantı ve kaldırma işlemleri cihaz sayfasında yönetilir.",
-      "openDevicePage": "Cihaz sayfasını aç",
+      "manageDescription": "Kimlik, izleme, bağlantı ve kaldırma işlemleri varlığın sayfasında yönetilir.",
+      "openDevicePage": "Ağ varlığını aç",
       "settings": "Ayarlar…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Son görülme · {{source}} {{age}}",
@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Onayla",
       "approveSelected": "Seçileni onayla ({{count}})",
       "approving": "Onaylanıyor...",
       "clearAll": "Tümünü temizle",
       "clearSelection": "Seçimi temizle",
       "deselectAllVisible": "Tüm görünürlerin seçimini kaldır",
-      "dismiss": "Kapat",
       "dismissSelected": "Seçileni reddet ({{count}})",
       "dismissing": "Kapatılıyor...",
       "selectAllVisible": "Görünenlerin tümünü seç",
       "selectAllVisibleAssets": "Tüm görünür varlıkları seç",
       "selectAsset": "Varlık seçin {{asset}}",
-      "viewDetails": "Ayrıntıları görüntüle",
-      "settings": "Ayarlar…"
+      "viewDetails": "Ayrıntıları görüntüle"
     },
     "columns": {
       "approval": "Onay",
@@ -76,22 +73,41 @@
       "lastSeen": "Son Görülme"
     },
     "description": "Ortamınızda tespit edilen varlıkları inceleyin.",
+    "search": "Ad, IP veya MAC adresi ara",
     "empty": "Henüz hiçbir öğe keşfedilmedi.",
     "emptyFiltered": "Mevcut filtrelerle eşleşen öğe yok.",
     "errors": {
       "approve": "Varlık onaylanamadı",
       "bulkApprove": "Seçilen varlıklar onaylanamadı",
+      "bulkApproveUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların onaylanıp onaylanmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
       "bulkDismiss": "Seçilen öğeler kapatılamadı",
+      "bulkDismissUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların yok sayılıp sayılmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
       "dismiss": "Öğe kapatılamadı",
       "fetch": "Keşfedilen öğeler getirilemedi",
       "generic": "Bir hata oluştu"
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Alt ağ"
+      "subnet": "Alt ağ",
+      "noAddress": "Adres yok",
+      "otherSubnets": "Diğer alt ağlar"
     },
     "loading": "Keşfedilen varlıklar yükleniyor...",
     "monitored": "İzlendi",
+    "neverSeen": "Kayıtlı görülme yok",
+    "tooManySelected": "Tek seferde en fazla {{limit}} varlık değiştirilebilir. {{count}} varlık seçili.",
+    "toasts": {
+      "approved": "{{count}} varlık onaylandı",
+      "approved_one": "{{count}} varlık onaylandı",
+      "approved_other": "{{count}} varlık onaylandı",
+      "approvedSome": "{{total}} varlıktan {{changed}} tanesi onaylandı. Diğerleri değiştirilmedi.",
+      "approvedUncounted": "Seçilen varlıklar onaylandı",
+      "dismissed": "{{count}} varlık yok sayıldı",
+      "dismissed_one": "{{count}} varlık yok sayıldı",
+      "dismissed_other": "{{count}} varlık yok sayıldı",
+      "dismissedSome": "{{total}} varlıktan {{changed}} tanesi yok sayıldı. Diğerleri değiştirilmedi.",
+      "dismissedUncounted": "Seçilen varlıklar yok sayıldı"
+    },
     "title": "Keşfedilen Varlıklar",
     "tryAgain": "Tekrar deneyin",
     "agentInstalled": "Ajan"
@@ -100,6 +116,7 @@
     "actions": {
       "assets": "Varlıklar",
       "cancelJob": "İşi iptal et",
+      "cancelScanOf": "{{name}} taramasını iptal et",
       "clearAll": "Tümünü temizle",
       "clearFilter": "Filtreyi temizle",
       "viewDiscoveredAssets": "Keşfedilen varlıkları görüntüleyin"
@@ -114,11 +131,19 @@
       "scheduled": "Planlandı",
       "started": "Başlatıldı"
     },
+    "confirmCancel": {
+      "title": "Bu tarama iptal edilsin mi?",
+      "message": "\"{{name}}\" taraması iptal edildi olarak işaretlenir ve henüz ulaşmamış sonuçlar kaydedilmez. Taramaya başlamış bir ajan taramayı yine de tamamlayabilir. Zaten bulunan varlıklar kalır.",
+      "confirm": "Taramayı iptal et",
+      "keep": "Taramaya devam et"
+    },
     "description": "Çalışan ve planlanmış taramaları izleyin.",
     "empty": "Henüz keşif işi yok.",
     "emptyForProfile": "Bu profil için henüz iş yok.",
+    "emptyFiltered": "Geçerli filtrelerle eşleşen iş yok.",
+    "subnetUnknown": "Profiller yüklenemedi, bu nedenle bu alt ağın işleri bilinmiyor.",
     "errors": {
-      "cancel": "İş iptal edilemedi",
+      "cancelNamed": "\"{{name}}\" taraması iptal edilemedi",
       "fetch": "Keşif işleri getirilemedi",
       "generic": "Bir hata oluştu"
     },
@@ -127,6 +152,9 @@
       "subnet": "Alt ağ"
     },
     "loading": "Keşif işleri yükleniyor...",
+    "toasts": {
+      "cancelled": "\"{{name}}\" taraması iptal edildi"
+    },
     "status": {
       "scheduled": "Planlandı",
       "running": "Çalışıyor",
@@ -137,7 +165,8 @@
     },
     "title": "Keşif İşleri",
     "tryAgain": "Tekrar deneyin",
-    "unknownProfile": "Bilinmeyen profil"
+    "unknownProfile": "Bilinmeyen profil",
+    "profileNameUnavailable": "Profil adı kullanılamıyor"
   },
   "discoveryPage": {
     "actions": {
@@ -155,12 +184,13 @@
       "loadProfileDetails": "Profil ayrıntıları yüklenemedi",
       "loadProfileDetailsHttp": "Profil ayrıntıları yüklenemedi (HTTP {{status}})",
       "profileDeletedRefresh": "Bu profil silinmiş olabilir. Lütfen sayfayı yenileyin.",
-      "profileDetailsUnavailable": "Profil ayrıntısı uç noktası kullanılamıyor. SNMP kimlik bilgileri yüklenmeyebilir.",
       "runProfile": "\"{{name}}\" keşif profili çalıştırılamadı",
       "saveProfile": "Profil kaydedilemedi",
       "selectSite": "Lütfen bu keşif profili için bir site seçin.",
       "snmpAuthPassphrase": "SNMPv3 kimlik doğrulama parolası gerekli.",
-      "snmpUsername": "SNMPv3 kullanıcı adı gerekli."
+      "snmpUsername": "SNMPv3 kullanıcı adı gerekli.",
+      "profileChanged": "Bu profili başka biri değiştirdi, bu yüzden değişiklikleriniz kaydedilmedi. Form artık kayıtlı durumu gösteriyor: değişikliklerinizi yeniden yapın.",
+      "profileChangedUnread": "Bu profili başka biri değiştirdi, bu yüzden değişiklikleriniz kaydedilmedi. Profil yeniden okunamadı: bu formu kapatıp yeniden açın."
     },
     "modal": {
       "closeAria": "Profil ayarları modunu kapat",
@@ -169,15 +199,16 @@
       "description": "Ağ kapsamını, tarama yöntemlerini ve zamanlama ayarlarını yapılandırın.",
       "editTitle": "Discovery Profilini Düzenle",
       "newTitle": "Yeni Keşif Profili",
+      "unsaved": {
+        "title": "Kaydedilmemiş değişiklikler silinsin mi?",
+        "message": "“{{name}}” keşif profilindeki değişiklikler kaydedilmedi. Formu kapatırsanız silinir.",
+        "messageNew": "Yeni keşif profili kaydedilmedi. Formu kapatırsanız silinir.",
+        "discard": "Değişiklikleri sil",
+        "keep": "Düzenlemeye devam et",
+        "leave": "Keşif profilindeki değişiklikler kaydedilmedi. Sayfadan ayrılınsın mı?"
+      },
       "updateProfile": "Profili Güncelle",
       "updating": "Güncelleniyor..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d önce",
-      "hoursAgo": "{{count}}h önce",
-      "justNow": "az önce",
-      "minutesAgo": "{{count}}m önce",
-      "monthsAgo": "{{count}}ay önce"
     },
     "schedule": {
       "cron": "Cron programı",
@@ -205,8 +236,8 @@
       "profileUpdated": "\"{{name}}\" keşif profili güncellendi",
       "profileDeleted": "\"{{name}}\" keşif profili silindi",
       "profileMoved": "Profil {{site}} sitesine taşındı.",
-      "assetsMoved_one": "{{count}} ağ cihazı taşındı",
-      "assetsMoved_other": "{{count}} ağ cihazı taşındı",
+      "assetsMoved_one": "{{count}} ağ varlığı taşındı",
+      "assetsMoved_other": "{{count}} ağ varlığı taşındı",
       "agentLinksRemoved_one": "{{count}} aracı bağlantısı kaldırıldı",
       "agentLinksRemoved_other": "{{count}} aracı bağlantısı kaldırıldı",
       "monitorsReattached_one": "{{count}} izleyici yeniden bağlandı",
@@ -222,6 +253,10 @@
       "friday": "Cuma",
       "saturday": "Cumartesi",
       "sunday": "Pazar"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Ağ haritası",
+      "networkAssets": "Ağ varlıkları"
     }
   },
   "discoveryProfileForm": {
@@ -238,7 +273,9 @@
       "hourly": "Saatlik",
       "interval": "Özel aralık",
       "monthly": "Aylık",
-      "weekly": "Haftalık"
+      "weekly": "Haftalık",
+      "manual": "Elle (yalnızca elle başlatıldığında)",
+      "stored": "Koru: {{schedule}}"
     },
     "days": {
       "monday": "Pazartesi",
@@ -290,20 +327,27 @@
     },
     "schedule": {
       "description": "Keşif işlerinin ne zaman çalışması gerektiğini ayarlayın.",
-      "title": "Program"
+      "title": "Program",
+      "manualHelp": "Bu profilin zamanlaması yok. Yalnızca biri başlattığında tarama yapar.",
+      "storedHelp": "Kayıtlı zamanlama: {{schedule}}. Bu formda bunun için alan yok. Başka bir sıklık seçmediğiniz sürece olduğu gibi kalır."
     },
     "snmp": {
       "description": "SNMP keşif araştırmaları için kullanılan kimlik bilgileri.",
-      "title": "SNMP Ayarlar"
+      "title": "SNMP Ayarlar",
+      "reentry": "Bu profil daha önce taramadığı adresleri tarayacak. Kaydetmeden önce kayıtlı SNMP gizli bilgilerini yeniden girin veya kaldırın.",
+      "reentryElsewhere": "Bu profil daha önce taramadığı adresleri tarayacak, bu nedenle kayıtlı SNMP gizli bilgileri yeniden girilmelidir. Bu formda bazıları için alan yok: alt ağları veya siteyi, gizli bilgilerle birlikte API üzerinden değiştirin."
     },
     "subnetsHelp": "CIDR aralıklarını virgülle veya yeni satırlarla ayırarak girin.",
     "validation": {
       "invalidCidr": "\"{{value}}\": geçerli bir CIDR aralığı veya IP adresi değil",
       "nameRequired": "Bir profil adı girin.",
+      "timeRequired": "Bir başlangıç saati girin.",
       "octet": "\"{{value}}\": sekizli değeri 255'i aşıyor",
       "prefix": "\"{{value}}\": önek uzunluğu 0–32 olmalıdır",
       "subnetRequired": "En az bir alt ağ veya IP adresi gerekli.",
-      "subnetTooLarge": "\"{{value}}\": alt ağ çok büyük. Aracı, {{limit}} adresten büyük alt ağları (/16'dan büyük) atlar; daha küçük aralıklara bölün"
+      "subnetTooLarge": "\"{{value}}\": alt ağ çok büyük. Aracı, {{limit}} adresten büyük alt ağları (/16'dan büyük) atlar; daha küçük aralıklara bölün",
+      "communityRequired": "Topluluk adı olmadan bu ayarlar SNMP verisi toplamaz. Bir tane girin (birçok cihaz \"public\" kullanır) ya da SNMP yöntemini kapatın.",
+      "dayOfMonthRequired": "1 ile 28 arasında bir gün girin."
     },
     "actions": {
       "saveProfile": "Profili Kaydet"
@@ -315,17 +359,47 @@
       "portScan": "TCP Bağlantı Noktası Taraması"
     },
     "siteMove": {
-      "notice": "Bu profil artık yeni siteden tarama yapacak. Daha önce keşfedilen cihazlar, siz taşımadıkça mevcut sitede kalır.",
-      "moveAssets_one": "Bu profilin keşfettiği {{count}} ağ cihazını da yeni siteye taşı",
-      "moveAssets_other": "Bu profilin keşfettiği {{count}} ağ cihazını da yeni siteye taşı",
-      "moveAssetsUnknown": "Bu profilin keşfettiği ağ cihazlarını da yeni siteye taşı"
+      "notice": "Bu profil artık yeni siteden tarama yapacak. Daha önce keşfedilen ağ varlıkları, siz taşımadıkça mevcut sitede kalır.",
+      "moveAssets_one": "Bu profilin keşfettiği {{count}} ağ varlığını da yeni siteye taşı",
+      "moveAssets_other": "Bu profilin keşfettiği {{count}} ağ varlığını da yeni siteye taşı",
+      "moveAssetsUnknown": "Bu profilin keşfettiği ağ varlıklarını da yeni siteye taşı"
     },
     "scanAgentHelp": {
       "automatic": "Bu sitede, alt ağlardan birinde adresi olan çevrimiçi bir ajan tercih edilir.",
       "pinned": "Taramalar yalnızca bu ajandan çalışır. Ajan çevrimdışıysa tarama başka bir ajana geçmek yerine başarısız olur.",
       "loadError": "Bu sitenin ajanları yüklenemedi. Otomatik seçim kullanılabilir durumda."
     },
-    "subnetTopologyNote": "Buradaki alt ağlar, topoloji haritasında bu sitenin ağlarını da tanımlar."
+    "subnetTopologyNote": "Buradaki alt ağlar, topoloji haritasında bu sitenin ağlarını da tanımlar.",
+    "secret": {
+      "stored": "Kayıtlı",
+      "communitiesStored_one": "{{count}} kayıtlı",
+      "communitiesStored_other": "{{count}} kayıtlı",
+      "replace": "Değiştir",
+      "remove": "Kaldır",
+      "keep": "Kayıtlı olanı koru",
+      "willBeRemoved": "Kayıtlı olan, kaydettiğinizde kaldırılacak.",
+      "onePerLine": "Her satıra bir tane. Her tarama bunları bu sırayla dener.",
+      "communitiesWithV3": "Tarama, SNMPv3 oturumundan sonra bu toplulukları denemeye devam eder. Yalnızca SNMPv3 kullanılacaksa onları kaldırın.",
+      "empty": "Yeni bir değer girin ya da \"Kayıtlı olanı koru\" seçeneğini kullanın.",
+      "keepAsWell": "Onları da koru"
+    },
+    "kept": {
+      "title": "Bu formun göstermediği ayarlar",
+      "help": "Bu profilde şu ayarlar da var. Kaydettiğinizde olduğu gibi kalırlar.",
+      "paused": "Duraklatıldı: zamanlama çalışmıyor",
+      "description": "Açıklama",
+      "methods": "Diğer keşif yöntemleri: {{methods}}",
+      "excludeIps": "Hariç tutulan adresler: {{addresses}}",
+      "portRanges": "Port aralıkları",
+      "network": "Öğrenilmiş tek bir ağla sınırlı",
+      "deepScan": "Derin tarama",
+      "identifyOs": "İşletim sistemi algılama",
+      "resolveHostnames": "Ana bilgisayar adı çözümleme",
+      "timeout": "Tarama süre sınırı",
+      "concurrency": "Aynı anda taranan adres sayısı",
+      "severalLogins": "Sırayla denenen birden çok SNMP oturumu",
+      "loginFields": "SNMP oturumunun diğer alanları: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -333,8 +407,9 @@
       "editProfile": "Profili düzenle",
       "runNow": "Şimdi çalıştır",
       "runProfile": "Çalıştır {{name}}",
-      "running": "Koşuyor...",
+      "running": "Çalışıyor...",
       "runningProfile": "Çalışıyor {{name}}",
+      "showAll": "Tüm profilleri göster",
       "viewJobs": "İşleri görüntüle"
     },
     "columns": {
@@ -347,10 +422,13 @@
     "configuredCount_one": "{{count}} profil yapılandırıldı",
     "configuredCount_other": "{{count}} profil yapılandırıldı",
     "empty": "Henüz keşif profili yok. Taramaya başlamak için ilk profilinizi oluşturun.",
+    "emptySite": "Bu sitenin keşif profili yok. Diğer sitelerin profillerini görmek için site filtresini kaldırın.",
     "lastRun": "Son çalıştırma {{time}}",
     "loading": "Keşif profilleri yükleniyor...",
     "nextRun": "Sonraki: {{time}}",
     "notRunYet": "Henüz çalıştırılmadı",
+    "onlyProfile": "Yalnızca {{name}} profili gösteriliyor.",
+    "profileNotListed": "Açtığınız profil bu listede yok. Silinmiş veya başka bir siteye ait olabilir.",
     "scheduleHint": "Programlar otomatik olarak veya isteğe bağlı olarak çalıştırılır",
     "status": {
       "active": "Aktif",
@@ -399,6 +477,7 @@
       "create": "Temel oluşturulamadı",
       "delete": "Taban çizgisi silinemedi",
       "load": "Ağ taban çizgileri yüklenemedi",
+      "loadMore": "Sonraki taban çizgileri yüklenemedi",
       "run": "Temel tarama tetiklenemedi",
       "save": "Temel kaydedilemedi",
       "update": "Taban çizgisi güncellenemedi"
@@ -426,12 +505,14 @@
       "updated": "Temel ayarlar güncellendi."
     },
     "next": "Sonraki: {{time}}",
+    "shownOf": "{{total}} taban çizgisinden {{shown}} tanesi gösteriliyor",
+    "shownMore": "{{shown}} taban çizgisi gösteriliyor, daha fazlası var",
     "options": {
       "selectSite": "Siteyi seçin"
     },
     "paused": "Duraklatıldı",
     "scheduleBlocked": "Yinelenen tarama duraklatıldı: yeniden onay gerekiyor",
-    "permissionManage": "İzin kontrolü başarısızlığından sonra mutasyona uğratma eylemleri devre dışı bırakılır. `devices:write` gerektirir.",
+    "permissionManage": "Sunucu son değişikliği reddetti; bu nedenle taban çizgisi oluşturma, düzenleme, çalıştırma ve silme burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -455,6 +536,7 @@
       "linking": "Bağlantı oluşturuluyor..."
     },
     "alreadyAcknowledged": "Bu etkinlik zaten onaylandı.",
+    "alertRaised": "Bir uyarı oluşturuldu",
     "currentState": "Mevcut Durum",
     "errors": {
       "acknowledge": "Etkinlik onaylanamadı",
@@ -464,24 +546,39 @@
     "eventDetailsTitle": "Etkinlik Detayları",
     "fields": {
       "acknowledgedAt": "Onaylandı",
-      "alertId": "Uyarı Kimliği",
+      "alert": "Uyarı",
       "assetType": "Varlık Türü",
       "linkedDevice": "Bağlantılı Cihaz",
       "subnet": "Alt ağ"
     },
     "linkManagedDeviceTitle": "Bağlantıyla Yönetilen Cihaz",
     "noNotes": "Kaydedilmiş not yok.",
+    "noStates": "Bu cihaz hakkında değişiklikten önce veya sonra hiçbir şey kaydedilmedi.",
     "notLinked": "Bağlantılı değil",
     "notesTitle": "Notlar",
     "options": {
       "selectDevice": "Cihazı seçin"
     },
-    "permissionAcknowledge": "İzin denetimi başarısız olduktan sonra gizlendi. `alerts:acknowledge` gerektirir.",
-    "permissionLinkDevice": "İzin denetimi başarısız olduktan sonra gizlendi. `devices:write` gerektirir.",
+    "openAlert": "Uyarıyı aç",
     "placeholders": {
       "ackNotes": "İsteğe bağlı teşekkür notları"
     },
     "previousState": "Önceki Durum",
+    "stateColumns": {
+      "field": "Alan"
+    },
+    "stateFields": {
+      "approvalStatus": "Onay",
+      "hostname": "Ana bilgisayar adı",
+      "ipAddress": "IP adresi",
+      "isOnline": "Tarama tarafından görüldü",
+      "lastSeen": "Son görülme",
+      "macAddress": "MAC adresi",
+      "manufacturer": "Üretici",
+      "openPorts": "Açık bağlantı noktaları"
+    },
+    "stateNotRecorded": "Kaydedilmedi",
+    "statesTitle": "Ne değişti",
     "status": {
       "acknowledged": "Onaylandı",
       "unacknowledged": "Onaylanmadı"
@@ -491,12 +588,17 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Teşekkürler",
+      "allBaselines": "Tüm değişiklikleri göster",
       "acknowledgeSelected": "Seçileni Onayla",
       "acknowledging": "Teşekkür ediyorum...",
       "details": "Ayrıntılar",
       "goToProfiles": "Profillere Git",
       "link": "Bağlantı",
-      "resetFilters": "Filtreleri sıfırla"
+      "resetFilters": "Filtreleri sıfırla",
+      "clearFilters": "Filtreleri temizle",
+      "loadMore": "Daha fazla yükle",
+      "loadingMore": "Daha fazlası yükleniyor...",
+      "showAcknowledged": "Onaylananları da göster"
     },
     "columns": {
       "detected": "Algılandı",
@@ -512,7 +614,8 @@
       "noProfilesDescription": "Ağ değişikliği etkinlikleri, keşif profilleri tarafından oluşturulur. Bir profil oluşturun ve yeni, değiştirilmiş veya kaybolan cihazları kaydetmek için Uyarı'yı ​​etkinleştirin.",
       "noProfilesTitle": "Değişiklikleri izlemeye başlamak için bir ağ keşif profili oluşturun.",
       "profileAlertingDisabled": "“{{profile}}” üzerindeki keşif taramaları, söz konusu profilde Uyarı etkinleştirilene kadar değişiklikleri kaydetmez.\nAğ değişikliklerini izlemeye başlamak için profil ayarlarında (Profiller sekmesi) ",
-      "enableAlertingSuffix": "."
+      "enableAlertingSuffix": ".",
+      "noneUnacknowledged": "Onaylanmamış değişiklik olayı yok."
     },
     "errors": {
       "acknowledgeEvent": "Etkinlik onaylanamadı",
@@ -521,7 +624,8 @@
       "loadChanges": "Ağ değişiklikleri yüklenemedi",
       "loadDevices": "Cihazlar yüklenemedi",
       "loadMetadata": "Ağ meta verileri yüklenemedi",
-      "loadProfileFilters": "Profil filtreleri yüklenemedi"
+      "loadProfileFilters": "Profil filtreleri yüklenemedi",
+      "loadMore": "Sonraki olaylar yüklenemedi"
     },
     "eventsLoaded": "{{count}} olaylar yüklendi",
     "fields": {
@@ -538,13 +642,15 @@
     },
     "noMac": "MAC yok",
     "notLinked": "Bağlantılı değil",
+    "onlyBaseline": "Yalnızca {{subnet}} taban çizgisinin değişiklikleri gösteriliyor.",
+    "onlyOneBaseline": "Yalnızca bir taban çizgisinin değişiklikleri gösteriliyor.",
     "options": {
       "allProfiles": "Tüm profiller",
       "allSites": "Tüm siteler",
       "allTypes": "Tüm türler"
     },
-    "permissionAcknowledge": "İzin kontrolü başarısızlığından sonra devre dışı bırakılan eylemleri onaylayın. `alerts:acknowledge` gerektirir.",
-    "permissionLink": "İzin kontrolü başarısızlığından sonra cihaz bağlantısı devre dışı bırakıldı. `devices:write` gerektirir.",
+    "permissionAcknowledge": "Sunucu son onayı reddetti; bu nedenle onaylama burada kapatıldı. Rolünüzün uyarıları onaylama izni olmayabilir.",
+    "permissionLink": "Sunucu cihazı bağlamayı reddetti; bu nedenle bağlama burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
     "placeholders": {
       "bulkNotes": "İsteğe bağlı toplu onay notları"
     },
@@ -554,7 +660,9 @@
       "unacknowledged": "Onaylanmadı"
     },
     "title": "Ağ Değişiklikleri",
-    "unknownHost": "Bilinmeyen sunucu"
+    "unknownHost": "Bilinmeyen sunucu",
+    "eventsLoadedOf": "{{total}} olaydan {{shown}} tanesi yüklendi",
+    "eventsLoadedMore": "{{shown}} olay yüklendi, daha fazlası var"
   },
   "networkEvents": {
     "type": {
@@ -633,6 +741,9 @@
       "layoutSaved": "Düzen kaydedildi",
       "nodeAdded": "Düğüm eklendi",
       "nodeRemoved": "Düğüm kaldırıldı"
+    },
+    "status": {
+      "warning": "Uyarı"
     },
     "title": "Ağ Topolojisi",
     "tryAgain": "Tekrar deneyin",

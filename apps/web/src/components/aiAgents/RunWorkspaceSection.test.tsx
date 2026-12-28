@@ -78,3 +78,12 @@ describe('RunWorkspaceSection (spec §5.8)', () => {
     expect(getByTestId('run-workspace-step-1').textContent).toContain('artifactExpired');
   });
 });
+
+describe('RunWorkspaceSection wording', () => {
+  it('says the state of the sandbox from the locales, and an unknown one as it came', () => {
+    const { getByTestId, rerender } = render(<RunWorkspaceSection workspace={workspace} />);
+    expect(getByTestId('run-workspace-status')).toHaveTextContent('aiAgentsPage.runs.detail.workspace.statuses.destroyed');
+    rerender(<RunWorkspaceSection workspace={{ ...workspace, status: 'paused' }} />);
+    expect(getByTestId('run-workspace-status')).toHaveTextContent(/^paused$/);
+  });
+});

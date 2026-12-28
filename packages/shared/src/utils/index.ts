@@ -23,6 +23,8 @@ export * from './invoiceLineDetail';
 export * from './csvExport';
 export * from './deviceOsDisplay';
 export * from './deviceDisplayLabels';
+export * from './deviceMaintenance';
+export * from './softwareRemovalReason';
 export * from './reportRunCsv';
 export * from './xlsxExport';
 export * from './ticketSlaPerformanceWorkbook';
@@ -57,6 +59,7 @@ export {
   type ExclusionPatternVerdict,
   type ExclusionPatternProblem,
 } from './backupExclusionGlob';
+export * from './backupAppCacheExclusions';
 export * from './hardwareLifecycle';
 export * from './hardwareLifecycleStorage';
 export * from './storageFormat';
@@ -67,6 +70,7 @@ export * from './backupJobAccounting';
 export * from './backupFileIndexNote';
 export * from './backupSkippedOccurrence';
 export * from './restoreTargetRoot';
+export * from './vmRestoreEligibility';
 export * from './identityAccess';
 export * from './threatDetection';
 export * from './threatDetectionDisplay';
@@ -82,6 +86,7 @@ export * from './discoverySubnetLimit';
 export * from './networkProxyOptIn';
 export * from './forceReboot';
 export * from './deviceLock';
+export * from './deviceFileName';
 export * from './restartBitLocker';
 export * from './networkIsolation';
 export * from './businessTime';
@@ -93,3 +98,6 @@ export * from './orgNameMatch';
 export * from './printerMib';
 export * from './printerDerivations';
 export * from './wispConcernFold';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcomes';

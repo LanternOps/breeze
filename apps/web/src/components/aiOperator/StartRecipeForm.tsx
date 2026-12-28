@@ -47,6 +47,7 @@ import {
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { showToast } from '../shared/Toast';
 import { contactsPage, type ContactOption } from '@/lib/api/callerVerification';
 import {
@@ -985,6 +986,8 @@ function OnboardingStartRecipeForm({ workflow, orgId, launch, onClose, onboardin
               data-testid="start-recipe-existing-contact-link"
               data-contact-id={existingContact.id ?? undefined}
               href={`/organizations/${orgId}#contacts`}
+              // The dialog also opens from this very tab: the click must be seen, and the list is behind it.
+              onClick={(event) => { if (claimSamePageHashClick(event)) onClose?.(); }}
               className="mt-1 inline-block font-medium underline"
             >
               {t('startRecipe.onboarding.existingContactLink')}

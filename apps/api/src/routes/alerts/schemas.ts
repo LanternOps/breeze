@@ -63,6 +63,10 @@ export const listAlertsSchema = z.object({
     )
     .optional(),
   deviceId: z.string().guid().optional(),
+  // #14520 — only alerts owned by this site (topology site, else the device's
+  // site). Checked against the caller's site allowlist and read in the
+  // request's DB context before it filters.
+  siteId: z.string().guid().optional(),
   // #12324 — the Alerts page's advanced device filter, as URL-encoded JSON
   // (the same condition tree `POST /filters/preview` takes). Sent as
   // conditions, not resolved device ids: an id list for a large fleet does not
@@ -93,6 +97,13 @@ export const listAlertsSchema = z.object({
   // NOT EXISTS in the route (see hideAiNoiseCondition in alerts.ts), not a
   // post-fetch filter, so pagination stays correct.
   hideAiNoise: z.enum(['true', 'false']).optional()
+});
+
+// GET /alerts/summary. `orgId` stays an unchecked string as before; `siteId`
+// narrows every count to one site's alerts, as on the list (#14520).
+export const alertSummaryQuerySchema = z.object({
+  orgId: z.string().optional(),
+  siteId: z.string().guid().optional()
 });
 
 export const resolveAlertSchema = z.object({

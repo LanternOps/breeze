@@ -33,6 +33,9 @@ interface SelfManagedRoute {
 
 const UPLOAD_SESSION = String.raw`^\/api\/v1\/software\/catalog\/[^/]+\/versions\/uploads\/[^/]+`;
 
+const SYSTEM_TOOLS_DEVICE_READS =
+  /^\/api\/v1\/system-tools\/devices\/[^/]+\/(?:processes(?:\/[^/]+)?|files(?:\/(?:drives|download|trash))?)\/?$/;
+
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // Monitor test (#13656 W2b): the probe command goes through agent routing,
   // which relays to the API process holding the agent's socket and waits up
@@ -116,6 +119,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/billing\/portal\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/support\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/invoices\/[^/]+\/autopay\/charge-now\/?$/ },
+  // Bill a contract now: with automatic issue the invoice is also mailed before
+  // the answer. The handler authorizes in a short caller-scoped context, bills in
+  // its own transaction and mails with none open.
+  { method: 'POST', pattern: /^\/api\/v1\/contracts\/[^/]+\/generate\/?$/ },
   // Autopay routes own short authorized contexts; no outer request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/billing\/autopay\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/orgs\/[^/]+\/autopay\/?$/ },
@@ -349,6 +356,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // roll back every move already reported `moved`. The handler's whole-batch pre-read opens its
   // own caller-scoped context too.
   { method: 'POST', pattern: /^\/api\/v1\/devices\/bulk\/site\/?$/ },
+  // #12444 bulk flow conversion — same connection-hold reason. createConversionsForOwner lists the
+  // owner's Jobs, then converts each (up to BULK_CONVERSION_LIMIT), every step in its own short
+  // caller-scoped transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/flows\/conversions\/bulk\/?$/ },
   // Parked-device assignment. Each assignment runs in its own short system
   // transaction (one per device for a bulk batch of up to 50), and the list
   // opens its own system read. Under the ambient request transaction every one
@@ -488,6 +499,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // call `deliver()` after it commits.
   { method: 'POST', pattern: /^\/api\/v1\/software\/(deployments|deploy)\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployments\/[^/]+\/retry\/?$/ },
+  // #13183 — fleet deployment request create. Same reason, once per
+  // organization: each organization's rows are written in their own short
+  // withAuthDbAccessContext block (so one organization's failure rolls back
+  // only its rows) and its pushes go out after that block commits. Preview and
+  // the reads keep the ambient transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction
@@ -499,6 +516,13 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // commits — the same shape as the #6849 patch-job route.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run-all\/?$/ },
+  // #7947 W8a bulk cancel — same connection-hold reason as devices/bulk/site.
+  // runBulkItems cancels each job (status-guarded UPDATE, then the queued
+  // dispatch removal and the stop command) in its own short caller-scoped
+  // transaction, up to BACKUP_JOB_BULK_MAX. Under the ambient request
+  // transaction one pooled connection would sit idle-in-transaction for the
+  // whole batch (#1105). The handler reads nothing outside those transactions.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered
@@ -510,6 +534,27 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // withAuthDbAccessContext block and dispatch strictly after it commits.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/mssql\/backup\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/hyperv\/backup\/?$/ },
+  // Requests that send a command and wait for the device's answer: 60 to 120 s
+  // for one command, and the file routes send up to 100 one after the other.
+  // Under the request transaction the connection is idle in transaction all that
+  // time; a database with `idle_in_transaction_session_timeout` ends it, and the
+  // caller gets a plain 500 for something the device may have done (#1105 class).
+  // The handlers check in a short caller-scoped context, write the command (and
+  // its audit entry) and wait with none held, and read again what they need in a
+  // second short context before they store a result. The other routes of the same
+  // two system tools files wait 15 to 30 s and have the same shape.
+  // Contract: routes/deviceWaits.contract.test.ts.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/hyperv\/discover\/[^/]+\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/hyperv\/(?:checkpoints|vm-state)\/[^/]+\/[^/]+\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/mssql\/(?:discover|verify)\/[^/]+\/?$/ },
+  // HEAD too: Hono answers it with the GET handler.
+  { method: 'GET', pattern: SYSTEM_TOOLS_DEVICE_READS },
+  { method: 'HEAD', pattern: SYSTEM_TOOLS_DEVICE_READS },
+  { method: 'POST', pattern: /^\/api\/v1\/system-tools\/devices\/[^/]+\/processes\/[^/]+\/kill\/?$/ },
+  {
+    method: 'POST',
+    pattern: /^\/api\/v1\/system-tools\/devices\/[^/]+\/files\/(?:upload|copy|move|mkdir|delete|trash\/restore|trash\/purge)\/?$/,
+  },
   // Checking a replaced storage key (routes/backup/storageCredentials.ts)
   // calls the storage provider with that key, against a TENANT-CONTROLLED
   // endpoint. The handler reads and records in short withAuthDbAccessContext
@@ -754,10 +799,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transaction that Google probe runs inside a held pooled connection — the #1105
   // pool-poison class (a hang at concurrency >= pool size). runOutsideDbContext in
   // the service only swaps the ALS proxy; it cannot close the outer transaction, so
-  // the route must own its context. (Only the Gmail connect makes an outbound call
-  // at connect time; the Microsoft /connect builds a consent URL with no server-side
-  // Graph call, so it is not listed.)
+  // the route must own its context. The Microsoft /connect only builds a consent URL.
   { method: 'POST', pattern: /^\/api\/v1\/tickets\/mailbox\/connect\/gmail\/?$/ },
+  // IMAP likewise authenticates and opens the folder between short DB scopes.
+  { method: 'POST', pattern: /^\/api\/v1\/tickets\/mailbox\/connect\/imap\/?$/ },
   // #3127 — the four chat message-send routes. When a session's turn is
   // blocked only on approval waits, the handler settles those waits and then
   // waits (bounded, TURN_SETTLE_WAIT_MS) for the turn to conclude — no DB work,

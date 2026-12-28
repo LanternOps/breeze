@@ -157,7 +157,7 @@ describe('the class each write is raised at (pinned here as well as in the guard
       expect(checkGuardrails('manage_device_software', { action })).toMatchObject({ tier: 3, approvalScope: 'supervised' });
     }
     expect(checkGuardrails('bootstrap_homebrew', {})).toMatchObject({ tier: 3, approvalScope: 'supervised' });
-    for (const action of ['approve', 'deny', 'clear']) {
+    for (const action of ['approve', 'deny', 'clear', 'keep_removing_off']) {
       expect(checkGuardrails('manage_software_inventory', { action })).toMatchObject({ tier: 3, approvalScope: 'supervised' });
     }
     expect(checkGuardrails('manage_fleet_findings', { action: 'acknowledge' })).toMatchObject({ tier: 2 });
@@ -209,7 +209,8 @@ describe('manage_software_inventory:approve', () => {
     expect(out.body.success, out.raw).toBe(true);
     const [policy] = await defaultAllowlist(f.orgA);
     expect(policy).toMatchObject({ id: out.body.policyId, orgId: f.orgA, mode: 'allowlist', enforceMode: false, createdBy: f.userId });
-    expect((policy!.rules as { software: unknown[] }).software).toEqual([{ name: 'Firefox', vendor: 'Mozilla' }]);
+    // #7947: an approved title is permitted, not required.
+    expect((policy!.rules as { software: unknown[] }).software).toEqual([{ name: 'Firefox', vendor: 'Mozilla', permittedOnly: true }]);
     const [config] = await configPolicyNamed(f.orgA, 'Default Allowlist Config');
     expect(config).toMatchObject({ createdBy: f.userId, status: 'active' });
     const [assignment] = await getTestDb().select().from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, config!.id));

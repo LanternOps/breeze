@@ -51,6 +51,7 @@ function Harness() {
         onSaveAsGroup={onSaveAsGroup}
       />
       <button type="button" data-testid="harness-change-rule" onClick={() => setValue(changedRule)} />
+      <button type="button" data-testid="harness-other-rule" onClick={() => setValue(legacyRule)} />
     </>
   );
 }
@@ -117,6 +118,14 @@ describe('changing an opened group\'s rule', () => {
   it('asks before Update group, saying the rule applies everywhere the group is used', async () => {
     await editRuleThenChange('g-org');
     expect(await openUpdateConfirm()).toHaveTextContent(i18n.t('devices:deviceGroupMenu.updateConfirmMessage'));
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('drops the Update group confirmation when the list\'s filter changes under it', async () => {
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('harness-other-rule'));
+    await waitFor(() => expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument());
     expect(writes()).toHaveLength(0);
   });
 
