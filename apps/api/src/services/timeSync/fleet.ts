@@ -49,6 +49,7 @@ export const fleetDomainFiltersSchema = reportFiltersSchema.extend({
 /** The filters of the list and of both exports. */
 export const fleetReportFiltersSchema = fleetDomainFiltersSchema.extend({
   sort: z.enum(FLEET_TIME_SORT_KEYS).optional(),
+  /** Belongs to `sort`: without one the report keeps its own order, and this is taken but not used. */
   sortDir: z.enum(['asc', 'desc']).optional(),
 });
 export type FleetTimeDomainFilters = ReportFilters & {
@@ -307,15 +308,17 @@ const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 /**
  * The ids of all candidates by health. The live policy decides about health,
  * so the database cannot order by it. `fleetHealth` reads it in batches and
- * asks the canonical view only about a device whose policy could change it.
+ * asks the canonical view only about a device whose policy could change it, or
+ * about every one when a finding is looked for, which only the view knows.
  */
 async function idsByHealth(
   q: ParsedFleetFilters,
   where: SQL | undefined,
 ): Promise<string[]> {
   const found: DeviceHealth[] = [];
-  // A finding is looked for in the hydrated rows, not here.
-  for await (const row of fleetHealth({ ...q, finding: undefined }, where))
+  // Without the sort: with a finding `fleetHealth` reads the rows of the report,
+  // and in the order of health those would ask for these ids again.
+  for await (const row of fleetHealth({ ...q, sort: undefined }, where))
     found.push(row);
   const sign = q.sortDir === 'desc' ? -1 : 1;
   return found
@@ -411,8 +414,8 @@ export async function listFleetTimeStatus(
   let data: FleetTimeRow[] = [];
   let total = 0;
   const start = (q.page - 1) * q.limit;
-  if (q.sort === 'health' && !q.finding) {
-    // The health of every candidate is known here, so only the page is hydrated.
+  if (q.sort === 'health') {
+    // The ids are those the health and finding filters select, so only the page is hydrated.
     const ids = await idsByHealth(q, where);
     total = ids.length;
     data = await hydrate(

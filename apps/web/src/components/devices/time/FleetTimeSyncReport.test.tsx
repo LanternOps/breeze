@@ -629,12 +629,93 @@ describe('names, removed devices, search and order', () => {
   });
 
   it('goes back to the former order with Back', async () => {
+    window.location.hash = 'sort=source.desc';
     render(<FleetTimeSyncReport />);
     fireEvent.click(await screen.findByTestId('time-sort-device'));
     await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device' }));
-    window.location.hash = '';
-    fireEvent(window, new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(lastRequest()).not.toHaveProperty('sort'));
+    window.history.back();
+    await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'source', sortDir: 'desc' }));
+    expect(hash().get('sort')).toBe('source.desc');
+  });
+
+  it('adds no Back step for a search, and one for each filter, order and page', async () => {
+    m.fetch.mockResolvedValue(response({ ...result([row('Member')]), total: 200 }));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    const steps = window.history.length;
+    search('des');
+    search('desk');
+    await waitFor(() => expect(lastRequest()).toMatchObject({ search: 'desk' }));
+    expect(hash().get('q')).toBe('desk');
+    expect(window.history.length).toBe(steps);
+    fireEvent.change(screen.getByTestId('time-filter-role'), { target: { value: 'dc' } });
+    fireEvent.click(await screen.findByTestId('time-sort-device'));
+    await waitFor(() => expect(screen.getByTestId('time-results')).toHaveAttribute('aria-busy', 'false'));
+    fireEvent.click(screen.getByTestId('time-next'));
+    expect(hash().get('page')).toBe('2');
+    expect(window.history.length).toBe(steps + 3);
+    window.history.back();
+    await waitFor(() => expect(lastRequest()).toMatchObject({ page: '1', search: 'desk', role: 'dc', sort: 'device' }));
+  });
+
+  it('keeps the focus on Next and Previous while the page is read, and does nothing at a second press', async () => {
+    const page = (number: number) => response({ ...result([row(`Page${number}`)]), page: number, total: 120 });
+    m.fetch.mockResolvedValue(page(1));
+    render(<FleetTimeSyncReport />);
+    const next = await screen.findByTestId('time-next');
+    expect(screen.getByTestId('time-previous')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('time-previous'));
+    expect(hash().get('page') ?? '1').toBe('1');
+    let answer!: (value: unknown) => void;
+    m.fetch.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => expect(lastRequest()).toMatchObject({ page: '2' }));
+    // A `disabled` button would drop the focus in a browser; jsdom does not.
+    expect(next).not.toBeDisabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(next);
+    expect(hash().get('page')).toBe('2');
+    await act(async () => answer(page(2)));
+    await screen.findByTestId('time-row-Page2');
+    expect(screen.getByTestId('time-next')).toHaveFocus();
+    expect(screen.getByTestId('time-next')).toHaveAttribute('aria-disabled', 'false');
+
+    m.fetch.mockResolvedValue(page(3));
+    fireEvent.click(screen.getByTestId('time-next'));
+    await screen.findByTestId('time-row-Page3');
+    expect(screen.getByTestId('time-next')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('time-next'));
+    expect(hash().get('page')).toBe('3');
+    expect(screen.getByTestId('time-next')).toHaveFocus();
+  });
+
+  it.each(['list', 'domain'])('fades the old rows of the view "%s" while the next ones are read', async (view) => {
+    window.location.hash = `view=${view}`;
+    const domain: FleetTimeDomainSummary = {
+      orgId: org, orgName: 'Customer', domainDns: 'example.com', devices: 1, pdcExpected: false, pdcEnrolled: false, pdc: null,
+      health: { healthy: 1, warning: 0, critical: 0, unknown: 0 },
+    };
+    const answer = () => response(view === 'list' ? result([row('Member')]) : { data: [domain], total: 1, page: 1, limit: 50 });
+    m.fetch.mockResolvedValue(answer());
+    render(<FleetTimeSyncReport />);
+    const table = await screen.findByRole('table');
+    const rows = () => screen.getByRole('table').querySelector('tbody');
+    expect(rows()).not.toHaveClass('opacity-60');
+    expect(table).not.toHaveAttribute('aria-busy');
+    let done!: (value: unknown) => void;
+    m.fetch.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+    search('desk');
+    await waitFor(() => expect(rows()).toHaveClass('opacity-60'));
+    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
+    await act(async () => done(answer()));
+    expect(rows()).not.toHaveClass('opacity-60');
+    expect(screen.getByRole('table')).not.toHaveAttribute('aria-busy');
+  });
+
+  it('says beside the exports when removed devices are in the files', async () => {
+    render(<FleetTimeSyncReport />);
+    expect(await screen.findByText(/Removed devices are in the files only while “Show removed devices” is on\./)).toBeInTheDocument();
   });
 
   it('sorts on the server by a click on a column, the other way at the next one, and keeps the ticks', async () => {

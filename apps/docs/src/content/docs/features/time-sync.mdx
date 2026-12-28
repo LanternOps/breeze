@@ -88,7 +88,7 @@ the number for each health. Each number opens the list of exactly those devices.
 of an organization that report no domain are one row, and the same domain name in two
 organizations is two rows. The time source is read from the domain's PDC emulator. A
 missing-PDC warning means no PDC is present in your accessible inventory; it may be
-unenrolled or outside your access. The PDC is looked up without the search and the health,
+unenrolled, outside your access or removed. The PDC is looked up without the search and the health,
 finding, role and site filters.
 
 **Export current CSV** includes all matching devices, not just the visible page,
@@ -98,6 +98,9 @@ Current expected timezone is recalculated from the site's current setting.
 retained window, ending no later than today. The search and the filters select the current device population;
 the export then lists every requested day for each selected device. Days without a
 row have `evidence_state=gap`, an empty health value and `snapshot_count=0`.
+
+Removed devices are in the files only while **Show removed devices** is on. For evidence of a
+period in which a device was removed, turn it on before you export.
 
 Both exports begin with:
 

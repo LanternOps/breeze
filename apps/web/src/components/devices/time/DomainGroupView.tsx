@@ -34,7 +34,7 @@ export function TimeRows({ rows, selection, busy, sort, onSort }: {
   const pageState = selection?.pageState(rows);
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full text-sm" aria-busy={busy ? true : undefined}>
         <thead>
           <tr className="text-left">
             {selection && (
@@ -70,7 +70,7 @@ export function TimeRows({ rows, selection, busy, sort, onSort }: {
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className={busy ? 'opacity-60' : undefined}>
           {rows.map((r) => {
             const name = deviceDisplayLabel(r.displayName, r.hostname);
             const removed = r.status === 'decommissioned';
@@ -168,9 +168,12 @@ const HEALTH_COLUMNS = ['critical', 'warning', 'unknown', 'healthy'] as const;
 /** The domains of the report, each with its numbers over all of its devices. */
 export default function DomainGroupView({
   domains,
+  busy,
   devicesHref,
 }: {
   domains: FleetTimeDomainSummary[];
+  /** The next rows are being read. */
+  busy: boolean;
   /** The list of exactly the devices that a number counts. */
   devicesHref: (domain: FleetTimeDomainSummary, health?: TimeSyncHealth) => string;
 }) {
@@ -196,7 +199,7 @@ export default function DomainGroupView({
     );
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full text-sm" aria-busy={busy ? true : undefined}>
         <thead className="bg-muted/40">
           <tr>
             {(['domain', 'organization', 'source'] as const).map((key) => (
@@ -212,7 +215,7 @@ export default function DomainGroupView({
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className={busy ? 'opacity-60' : undefined}>
           {domains.map((domain) => (
             <tr
               key={`${domain.orgId}:${domain.domainDns ?? ''}`}
