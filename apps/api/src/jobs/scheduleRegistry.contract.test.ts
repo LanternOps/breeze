@@ -825,6 +825,58 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     }
   });
 
+  it('falls back for a date that no year has, exactly where the real parser throws', async () => {
+    // 30 February, or the 31st of months with 30 days. Structurally valid, so
+    // the check above lets it through, and then `queue.add` rejects.
+    const { cronFromEnv } = await import('./scheduleRegistry');
+    const slot = jobSchedule('user-risk-scan');
+    const previous = process.env.BREEZE_TEST_CRON_OVERRIDE;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const parses = (pattern: string): boolean => {
+      try {
+        CronExpressionParser.parse(pattern, { currentDate: REFERENCE_START, tz: 'UTC' });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const days = ['*', '?', '1', '28-31', '29', '30', '30,31', '31', '30-31', '5,31', '*/30'];
+    const months = ['*', '2', 'feb', '4', '2,4', '4,6', 'apr,jun', '4-6', '2-3', '*/2', '1/3', '9,11,2'];
+    const weekdays = ['*', '?', '1', 'mon-fri', '*/2'];
+    try {
+      let fellBack = 0;
+      for (const seconds of ['', '0 ']) {
+        for (const day of days) {
+          for (const month of months) {
+            for (const weekday of weekdays) {
+              const override = `${seconds}0 3 ${day} ${month} ${weekday}`;
+              errorSpy.mockClear();
+              process.env.BREEZE_TEST_CRON_OVERRIDE = override;
+              const pattern = cronFromEnv('BREEZE_TEST_CRON_OVERRIDE', 'user-risk-scan');
+              expect(pattern, override).toBe(parses(override) ? override : slot);
+              if (pattern === override) continue;
+              fellBack += 1;
+              expect(errorSpy, override).toHaveBeenCalledWith(expect.stringContaining('a date that never exists'));
+            }
+          }
+        }
+      }
+      expect(fellBack).toBeGreaterThan(0);
+
+      // The last two: one date listed twice, and a list too long to read.
+      for (const override of [
+        '0 3 30 2 *', '0 3 31 4,6 *', '0 0 3 31 apr,jun ?', '0 3 30,30 2 *', `0 3 ${Array(200).fill('30').join()} 2 *`,
+      ]) {
+        process.env.BREEZE_TEST_CRON_OVERRIDE = override;
+        expect(cronFromEnv('BREEZE_TEST_CRON_OVERRIDE', 'user-risk-scan'), override).toBe(slot);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.BREEZE_TEST_CRON_OVERRIDE;
+      else process.env.BREEZE_TEST_CRON_OVERRIDE = previous;
+      errorSpy.mockRestore();
+    }
+  });
+
   it('allocates the m365 sync retention slot in the daily lane', () => {
     const pattern = jobSchedule('m365-sync-retention');
     expect(pattern).toBe('8 19 * * *');

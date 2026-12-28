@@ -3601,6 +3601,7 @@
       "checks": "denetim sonuçları",
       "sessions": "oturumlar",
       "tickets": "biletler",
+      "tasks": "görevler",
       "deployments": "dağıtımlar",
       "packages": "paketler",
       "threats": "tehditler",
@@ -3619,6 +3620,7 @@
       "backupJobs": "yedekleme işleri",
       "monitors": "monitörler",
       "flows": "akışlar",
+      "fixes": "düzeltmeler",
       "applications": "uygulamalar",
       "alerts": "uyarılar",
       "deviceGroups": "cihaz grupları"

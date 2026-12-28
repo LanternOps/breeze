@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Esecuzioni collegate",
-      "empty": "Nessuna esecuzione collegata ancora."
+      "empty": "Nessuna esecuzione collegata ancora.",
+      "numbered": "Esecuzione {{number}}"
     },
     "notFound": {
       "title": "Attività non trovata",
@@ -171,6 +172,7 @@
     "loadFailed": "Impossibile caricare le attività.",
     "empty": "Nessuna attività IA per ora.",
     "emptyHint": "Le attività che avvii dalla Libreria, da un ticket, da un contatto o da un avviso compaiono qui.",
+    "allStates": "Tutti gli stati",
     "loadMore": "Carica altro",
     "loadMoreFailed": "Impossibile caricare altre attività.",
     "refreshFailed": "Impossibile aggiornare le attività. L’elenco le mostra com’erano il {{time}}."
@@ -220,6 +222,8 @@
       "offboard": "Gestire l'uscita di una persona",
       "notEnabled": "Questa ricetta non è abilitata per questa installazione.",
       "fromDeviceOrAlert": "Avvia questa ricetta da un dispositivo o da un avviso.",
+      "openDevices": "Apri i dispositivi",
+      "openAlerts": "Apri gli avvisi",
       "onboard": "Gestire l'inserimento di una persona"
     },
     "recipe": {
@@ -235,6 +239,8 @@
   "startRecipe": {
     "title": "Gestire l'uscita di una persona",
     "close": "Chiudi",
+    "unnamedContact": "Contatto senza nome",
+    "unnamedSite": "Sito senza nome",
     "person": {
       "label": "Persona che lascia l'azienda",
       "hintLabel": "Nome o indirizzo email",
@@ -427,6 +433,7 @@
         "effects": "Approvare ed eseguire le modifiche",
         "manualWork": "Lavoro della checklist",
         "verifyOutcome": "Verificare il risultato",
+        "observe": "Osservare",
         "document": "Redigere il resoconto",
         "confirmDetails": "Conferma i dati della nuova persona",
         "createAccounts": "Approva e crea gli account",
