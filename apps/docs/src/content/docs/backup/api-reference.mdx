@@ -110,7 +110,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/backup/hyperv/vms` | List VMs (org-wide) |
+| GET | `/backup/hyperv/vms` | List VMs (org-wide), each with the name of its host (`deviceName`, `deviceHostname`) |
 | GET | `/backup/hyperv/vms/:deviceId` | List VMs on a host |
 | POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`). `503` with the code `command_timeout` or `command_not_sent` and the `backupJobId` when the host does not answer in time — see the note above |
 | POST | `/backup/hyperv/restore` | Import a VM from a backup snapshot (`deviceId`, `snapshotId`, optional `vmName`, optional `generateNewId`, default `true`). Returns `202` with `commandId` and `restoreJobId` once dispatched |

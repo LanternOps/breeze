@@ -18,6 +18,8 @@ export type VmActionRequest = {
   vmId: string;
   deviceId: string;
   vmName: string;
+  /** The name of its host: two hosts can each have a machine of this name. */
+  hostName?: string;
   key: VmActionKey;
   /** The id the host itself gives the machine; a discovery answers with it. */
   hostVmId?: string;

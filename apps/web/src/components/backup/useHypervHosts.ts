@@ -151,7 +151,8 @@ export function useHypervHosts(orgId: string) {
 
   /** `onDone` runs only when the action was carried out. */
   const sendAction = useCallback(async (request: VmActionRequest, onDone?: () => void): Promise<void> => {
-    const { vmId, deviceId, vmName, key, checkpointName } = request;
+    const { vmId, deviceId, vmName, hostName, key, checkpointName } = request;
+    const vm = hostName ? t('hypervVMActions.vmOnHost', { vm: vmName, host: hostName }) : vmName;
     const checkpointAction = key.startsWith('checkpoint-') ? key.slice('checkpoint-'.length) : null;
     const timeoutMs = checkpointAction ? CHECKPOINT_TIMEOUT_MS : HOST_TIMEOUT_MS;
     // The checkpoints on screen are older than an action on this host: one that turns up later is not proven new.
@@ -169,19 +170,19 @@ export function useHypervHosts(orgId: string) {
           orgIdOverride: orgId,
           signal: AbortSignal.timeout(timeoutMs),
         }),
-        errorFallback: t('hypervVMActions.actionFailed', { vm: vmName }),
-        successMessage: t('hypervVMActions.actionDone', { vm: vmName }),
+        errorFallback: t('hypervVMActions.actionFailed', { vm }),
+        successMessage: t('hypervVMActions.actionDone', { vm }),
         parseSuccess: requireApiAnswer,
         suppressErrorToast: isUnknownOutcome,
       });
     } catch (err) {
       if (!(err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body))) {
         dropVmAction(at);
-        handleActionError(err, t('hypervVMActions.actionFailed', { vm: vmName }));
+        handleActionError(err, t('hypervVMActions.actionFailed', { vm }));
         return;
       }
       if (!settleVmAction(at, 'unknown')) return;
-      showToast({ type: 'error', message: t('hypervVMActions.actionNoAnswer', { vm: vmName }) });
+      showToast({ type: 'error', message: t('hypervVMActions.actionNoAnswer', { vm }) });
       await refreshHost(deviceId);
       endVmActionRefresh(at);
       return;

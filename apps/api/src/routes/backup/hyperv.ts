@@ -2,7 +2,7 @@ import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, getTableColumns, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupJobs, backupSnapshots, devices, hypervVms } from '../../db/schema';
 import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
@@ -118,9 +118,16 @@ hypervRoutes.get('/vms', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMI
     return c.json({ vms: [], total: 0 });
   }
 
-  let query = db
-    .select()
+  // Named here and not only by discovery-targets, which leaves out a host
+  // without a Hyper-V backup policy.
+  const query = db
+    .select({
+      ...getTableColumns(hypervVms),
+      deviceDisplayName: devices.displayName,
+      deviceHostname: devices.hostname,
+    })
     .from(hypervVms)
+    .leftJoin(devices, and(eq(devices.id, hypervVms.deviceId), eq(devices.orgId, hypervVms.orgId)))
     .where(and(
       eq(hypervVms.orgId, orgId),
       authorizedDeviceIds ? inArray(hypervVms.deviceId, authorizedDeviceIds) : undefined,
@@ -136,7 +143,14 @@ hypervRoutes.get('/vms', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMI
     filtered = filtered.filter((r) => r.state === state);
   }
 
-  return c.json({ vms: filtered, total: filtered.length });
+  return c.json({
+    vms: filtered.map(({ deviceDisplayName, deviceHostname, ...vm }) => ({
+      ...vm,
+      deviceName: deviceDisplayName || deviceHostname || null,
+      deviceHostname: deviceHostname ?? null,
+    })),
+    total: filtered.length,
+  });
 });
 
 // ── GET /hyperv/vms/:deviceId — VMs on a specific host ──────────────

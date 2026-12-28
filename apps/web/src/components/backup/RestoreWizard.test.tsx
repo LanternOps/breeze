@@ -10,7 +10,9 @@ import { clearUnansweredActions } from '../../lib/unansweredActions';
 const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
-const authState = vi.hoisted(() => ({ user: { mfaEnabled: true } as { mfaEnabled?: boolean } | null }));
+const authState = vi.hoisted(() => ({ user: null as { mfaEnabled?: boolean; permissions?: object[] } | null }));
+/** Every permission, unless a test says otherwise. */
+const permissions: object[] = [{ resource: '*', action: '*' }];
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
@@ -33,7 +35,7 @@ describe('RestoreWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearUnansweredActions();
-    authState.user = { mfaEnabled: true };
+    authState.user = { mfaEnabled: true, permissions };
   });
 
   describe('partial restore', () => {
@@ -54,6 +56,49 @@ describe('RestoreWizard', () => {
         if (input === '/backup/restore') return makeJsonResponse({ id: 'job', status: 'pending' });
         return makeJsonResponse({ data: [] });
       });
+    });
+
+    it('restores the snapshot that a job made when it was opened from that job, not the id of the job', async () => {
+      const made = { id: 'snap-of-job', deviceId: 'a', label: 'Of the job', jobId: 'job-7' };
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (input === '/backup/snapshots'
+        ? makeJsonResponse({ data: [complete, made] }) : served(input, init)));
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="job-7" />);
+      await screen.findByTestId('restore-device-select');
+      click(/Review/i);
+      click(/Start restore/i);
+      await screen.findByTestId('restore-success-banner');
+      expect(posts()).toEqual([expect.objectContaining({ snapshotId: 'snap-of-job' })]);
+      expect(JSON.stringify(posts())).not.toContain('job-7');
+    });
+
+    it.each([
+      ['may not run anything on devices', [{ resource: 'backup', action: 'read' }], true],
+      ['may not read backups', [{ resource: 'devices', action: 'execute' }], true],
+      ['is not known yet', undefined, false],
+    ])('shows no Start when the role %s, and says so only when it is known', async (_name, held, said) => {
+      authState.user = { mfaEnabled: true, permissions: held };
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="full" />);
+      await screen.findByTestId('restore-device-select');
+      click(/Review/i);
+      expect(screen.queryByRole('button', { name: /Start restore/i })).toBeNull();
+      if (said) expect(screen.getByTestId('restore-missing')).toHaveTextContent('Your role does not allow you to start a restore.');
+      else expect(screen.queryByTestId('restore-missing')).toBeNull();
+    });
+
+    it('starts with exactly the permissions that the server asks for', async () => {
+      authState.user = { mfaEnabled: true, permissions: [{ resource: 'backup', action: 'read' }, { resource: 'devices', action: 'execute' }] };
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="full" />);
+      await screen.findByTestId('restore-device-select');
+      click(/Review/i);
+      expect(screen.getByRole('button', { name: /Start restore/i })).toBeEnabled();
+    });
+
+    it('keeps the label "Device" apart from its choice', async () => {
+      render(<RestoreWizard orgId="org-1" />);
+      await screen.findByTestId('restore-device-select');
+      // The gap of the block around it is a margin, which an inline label does not take.
+      expect(screen.getByText('Device', { selector: 'label' })).toHaveClass('block');
     });
 
     async function pickFile() {
@@ -535,7 +580,7 @@ describe('RestoreWizard', () => {
   });
 
   it('warns a user without a second factor, with a set-up link, before Start (#9629)', async () => {
-    authState.user = { mfaEnabled: false };
+    authState.user = { mfaEnabled: false, permissions };
     await goToReview('unattested_legacy');
     const note = screen.getByTestId('restore-review-second-factor-note');
     expect(note.getAttribute('data-tone')).toBe('warning');
@@ -544,13 +589,13 @@ describe('RestoreWizard', () => {
   });
 
   it.each(['attested', 'producer_only', 'pending', 'attestation_failed', 'something_new', undefined])('shows no second-factor note for a %s snapshot (#9629)', async (status) => {
-    authState.user = { mfaEnabled: false };
+    authState.user = { mfaEnabled: false, permissions };
     await goToReview(status);
     expect(screen.queryByTestId('restore-review-second-factor-note')).toBeNull();
   });
 
   it('puts a short "needs second factor" hint on an unverified snapshot card only when none is enrolled (#9629)', async () => {
-    authState.user = { mfaEnabled: false };
+    authState.user = { mfaEnabled: false, permissions };
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/snapshots') {
@@ -670,7 +715,7 @@ describe('RestoreWizard', () => {
   });
 
   it.each([null, {}])('treats an unknown second-factor state (%j) as informational, not a set-up warning (#9629)', async (user) => {
-    authState.user = user as { mfaEnabled?: boolean } | null;
+    authState.user = user && { permissions, ...user as object };
     await goToReview('unattested');
     expect(screen.getByTestId('restore-review-second-factor-note').getAttribute('data-tone')).toBe('info');
     expect(screen.queryByTestId('snapshot-second-factor-hint')).toBeNull();

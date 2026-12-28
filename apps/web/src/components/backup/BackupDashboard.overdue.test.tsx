@@ -16,7 +16,7 @@ vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
 vi.mock('./SnapshotBrowser', () => ({ default: () => <input aria-label="snapshot search" /> }));
 vi.mock('../../stores/auth', async () => {
   const { create } = await import('zustand');
-  return { registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), useAuthStore: create(() => ({ user: { id: 'u1' } })) };
+  return { registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), useAuthStore: create(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } })) };
 });
 
 vi.mock('../shared/Toast', async (original) => ({ ...await original<object>(), showToast: vi.fn() }));
@@ -81,7 +81,7 @@ beforeEach(() => {
   run = () => json({ jobCount: 1 }, 201);
   sent = [];
   token = () => {};
-  useAuthStore.setState({ user: { id: 'u1' } as never });
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never });
   fetchMock.mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://x');
     if (url.pathname === '/backup/dashboard') {
@@ -705,7 +705,7 @@ describe('Run overdue', () => {
       run = (id) => (id === 'd001' ? json({}, 429) : new Promise<Response>((resolve) => { late = resolve; }));
       await start(3);
       await wait(100);
-      act(() => useAuthStore.setState({ user: { id: 'u2' } as never }));
+      act(() => useAuthStore.setState({ user: { id: 'u2', permissions: [{ resource: '*', action: '*' }] } as never }));
       run = () => json({}, 201);
       await pressRun();
       await dialog();
@@ -720,7 +720,7 @@ describe('Run overdue', () => {
       run = () => new Promise<Response>((resolve) => { late = resolve; });
       await start(1);
       await wait(100);
-      act(() => useAuthStore.setState({ user: { id: 'u2' } as never }));
+      act(() => useAuthStore.setState({ user: { id: 'u2', permissions: [{ resource: '*', action: '*' }] } as never }));
       await act(async () => { late(json({}, 429)); });
       run = () => json({}, 201);
       await pressRun();

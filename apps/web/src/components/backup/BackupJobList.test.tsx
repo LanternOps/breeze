@@ -366,14 +366,17 @@ describe('BackupJobList', () => {
   });
 
   it.each([
-    ['one organization is open', { currentOrgId: 'org-1', allOrgs: false }, 'read', 'completed', true],
-    ['all organizations are in view', { currentOrgId: null, allOrgs: true }, 'read', 'completed', false],
-    ['the role may not read backups', { currentOrgId: 'org-1', allOrgs: false }, 'none', 'completed', false],
-    ['the backup is a part that cannot be restored yet', { currentOrgId: 'org-1', allOrgs: false }, 'read', 'checkpointed', false],
-  ])('leads from the snapshot of a job to its restore only where that works: %s (F41)', async (_name, scope, action, status, offered) => {
+    ['one organization is open', { currentOrgId: 'org-1', allOrgs: false }, 'read', 'completed', true, 'file'],
+    ['the backup is of a whole system', { currentOrgId: 'org-1', allOrgs: false }, 'read', 'completed', true, 'system_image'],
+    ['the backup is of a database', { currentOrgId: 'org-1', allOrgs: false }, 'read', 'completed', false, 'mssql'],
+    ['the backup is of a virtual machine', { currentOrgId: 'org-1', allOrgs: false }, 'read', 'completed', false, 'hyperv'],
+    ['all organizations are in view', { currentOrgId: null, allOrgs: true }, 'read', 'completed', false, 'file'],
+    ['the role may not read backups', { currentOrgId: 'org-1', allOrgs: false }, 'none', 'completed', false, 'file'],
+    ['the backup is a part that cannot be restored yet', { currentOrgId: 'org-1', allOrgs: false }, 'read', 'checkpointed', false, 'file'],
+  ])('leads from the snapshot of a job to its restore only where that works: %s (F41)', async (_name, scope, action, status, offered, kind) => {
     useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'read' }, { resource: 'backup', action }] } } as never);
     useOrgStore.setState({ ...scope, organizations: [{ id: 'org-1', name: 'Contoso' }] } as never);
-    const job = { id: 'job-1', type: 'file', deviceId: 'device-1', deviceName: 'Alpha Workstation', configName: 'Nightly', status, startedAt: null, completedAt: null, errorCount: 0 };
+    const job = { id: 'job-1', type: 'manual', kind, deviceId: 'device-1', deviceName: 'Alpha Workstation', configName: 'Nightly', status, startedAt: null, completedAt: null, errorCount: 0 };
     fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [job] } : { ...job, snapshotId: 'snapshot-1' }));
     render(<BackupJobList />);
     await screen.findByText('Alpha Workstation');

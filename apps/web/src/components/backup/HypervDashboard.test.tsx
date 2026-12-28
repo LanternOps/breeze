@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import HypervDashboard from './HypervDashboard';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
@@ -56,6 +56,7 @@ const manage = async (n = 0) => {
 describe('HypervDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never });
     clearUnansweredActions();
     window.location.hash = '#hyperv';
     window.localStorage.clear();
