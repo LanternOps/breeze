@@ -18,12 +18,13 @@ import { usePermissions } from '@/lib/permissions';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { ActionError } from '@/lib/runAction';
 import { useHashTab } from '@/lib/useHashState';
-import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../../stores/auth';
 import { useFlowsGate } from '../../../stores/featuresStore';
 import { useNewRecordOrg } from '../../../hooks/useNewRecordOrg';
 import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
+import { PageHeader } from '../../shared/PageHeader';
 import { RecordState } from '../../shared/record';
 import { loadErrorFromThrown, StateRegion, type LoadError } from '../../shared/states';
 import { showToast } from '../../shared/Toast';
@@ -39,6 +40,7 @@ import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
 import { FlowsUnavailable } from '../FlowsUnavailable';
+import { useMayChangeFlow } from '../useMayChangeFlow';
 import { FlowDocumentTab } from './FlowDocumentTab';
 import { FlowFormView } from './FlowFormView';
 import { FlowOwnerSection, type FlowOwner } from './FlowOwnerSection';
@@ -136,6 +138,8 @@ type SaveError =
 
 type Pending = 'save' | 'enable';
 
+const TAB_PREFIX = 'flow-editor-tab-';
+
 interface Loaded {
   flow: FlowDetailDto | null;
   /** The definition last loaded or saved: "unchanged" is measured against it. */
@@ -185,8 +189,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const { t } = useTranslation(['flows', 'scripts']);
   const { enabled } = useFlowsGate();
   const { can } = usePermissions();
-  const canManagePartnerWideRaw = useAuthStore((s) => s.user?.canManagePartnerWide);
-  const canManagePartnerWide = canManagePartnerWideRaw === true;
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const mayChangeFlow = useMayChangeFlow();
   const jwt = useJwtClaims();
   const organizations = useOrgStore((s) => s.organizations);
 
@@ -236,6 +240,13 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const [targetUnsetHeld, setTargetUnsetHeld] = useState(false);
   // Save was held because it is not chosen who a new flow is for; cleared on a choice.
   const [ownerUnsetHeld, setOwnerUnsetHeld] = useState(false);
+  // A parameter name typed in the form is refused, so the document does not hold it.
+  const [namesHeld, setNamesHeld] = useState(false);
+  // Save, or the way to the other tab, was held because of it.
+  const [namesAsked, setNamesAsked] = useState(false);
+  if (namesAsked && !namesHeld) setNamesAsked(false);
+  // The stored document took the place of the one in the form: nothing typed there belongs to it.
+  const [formKey, setFormKey] = useState(0);
   const ownerRef = useRef<HTMLInputElement>(null);
   const orgRef = useRef<HTMLSelectElement>(null);
   const [savedThisSession, setSavedThisSession] = useState(false);
@@ -265,6 +276,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         const next = editorFromDocument(flow.definition);
         setLoadedState({ flow, baseline: flow.definition, version: flow.definitionVersion, validation });
         setEditor(next);
+        setFormKey((n) => n + 1);
         setSaveError(null);
         setTargetFilterMessage(null);
         setTargetUnsetHeld(false);
@@ -306,7 +318,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const unsaved = isNew
     ? (edited && editor?.text !== openedText) || (chosenOwner !== null && !(chosenOwner === 'organization' && newOrg.openedForOrg)) || newOrg.chosen
     : edited && !sameFlowDocument(parsedDoc, baseline);
-  useUnsavedGuard(unsaved && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
+  useUnsavedGuard((unsaved || namesHeld) && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
   // Chosen in the form, or found by the header after the page opened: devices, groups, scripts
   // and channels of a different organization are chosen again.
   const formOrg = useRef(newOrgId);
@@ -347,8 +359,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const isEnabledFlow = flow?.status === 'enabled';
   // A partner-wide flow is edited only by a partner/system viewer who may manage
   // partner-wide state; the API answers an org token with a 404 (FlowDetailPage hides Edit the same way).
-  const ownerAllowsChange = flow?.ownerScope !== 'partner'
-    || ((viewerScope === 'partner' || viewerScope === 'system') && canManagePartnerWideRaw !== false);
+  const ownerAllowsChange = flow === null || mayChangeFlow(flow);
   const editable = canWrite && (isNew || (flow !== null && isEditableStatus(flow.status) && ownerAllowsChange));
   // Held while a new flow is created: the page then opens the stored flow, without what was typed meanwhile.
   const readOnly = !editable || (isNew && busy);
@@ -479,6 +490,11 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       return;
     }
     if (listsBlocked) return; // the page says why, with Retry
+    // The field says which name; saving would store the name before it, unseen.
+    if (namesHeld) {
+      setNamesAsked(true);
+      return;
+    }
     // The form produced the text being saved and its triggers list shows a blocking issue: the inline
     // message says what to fix, so do not send a document the server will refuse.
     const fromForm = editor.formValues !== null && editor.formText === editor.text;
@@ -602,12 +618,11 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         {savedFlowId ? t('flowEditor.backToFlow') : t('detail.back')}
       </a>
 
-      <header className="space-y-1">
-        <h1 className="text-xl font-semibold" data-testid="flow-editor-title">
-          {isNew ? t('flowEditor.titleNew') : t('flowEditor.titleEdit', { name: flow?.name ?? '' })}
-        </h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('flowEditor.subtitle')}</p>
-      </header>
+      <PageHeader
+        title={isNew ? t('flowEditor.titleNew') : t('flowEditor.titleEdit', { name: flow?.name ?? '' })}
+        headingTestId="flow-editor-title"
+        description={t('flowEditor.subtitle')}
+      />
 
       {isShadow && (
         <p role="status" className="max-w-2xl text-sm text-muted-foreground" data-testid="flow-editor-shadow-line">
@@ -648,22 +663,22 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         </div>
       )}
 
-      <div role="tablist" className="flex gap-4 border-b" data-testid="flow-editor-tabs">
-        {EDITOR_TABS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            data-testid={`flow-editor-tab-${id}`}
-            className={cn('-mb-px border-b-2 px-1 pb-2 text-sm', tab === id ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}
-            onClick={() => openTab(id)}
-          >
-            {id === 'form' ? t('flowEditor.tabs.form') : t('flowEditor.tabs.document')}
-          </button>
-        ))}
+      <div data-testid="flow-editor-tabs">
+        <OverflowTabs
+          tabs={EDITOR_TABS.map((id) => ({ id, label: id === 'form' ? t('flowEditor.tabs.form') : t('flowEditor.tabs.document'), icon: null }))}
+          activeTab={tab}
+          onTabChange={(id) => {
+            // The refused name is only in the form: leaving it would drop what was typed.
+            if (id !== 'form' && namesHeld) setNamesAsked(true);
+            else openTab(id as EditorTab);
+          }}
+          ariaLabel={t('flowEditor.tabs.label')}
+          testIdPrefix={TAB_PREFIX}
+          alwaysScroll
+        />
       </div>
 
+      <div role="tabpanel" id={overflowPanelId(tab, TAB_PREFIX)} aria-labelledby={overflowTabId(tab, TAB_PREFIX)}>
       {tab === 'document' ? (
         <FlowDocumentTab
           text={editor.text}
@@ -676,7 +691,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       ) : editor.formValues ? (
         <div className="space-y-6">
           <FlowFormView
-            key={listsKey}
+            key={`${listsKey}-${formKey}`}
             values={editor.formValues}
             onChange={onFormChange}
             partnerWide={partnerWide}
@@ -685,6 +700,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
             orgId={partnerWide ? undefined : (flow?.orgId ?? newOrgId ?? undefined)}
             orgName={organizations.length > 1 ? (id) => organizations.find((org) => org.id === id)?.name : undefined}
             onListsFailedChange={setListsFailed}
+            onNamesHeldChange={setNamesHeld}
           />
           <FlowIssuesPanel issues={issues} hideNone={targetFilterMessage !== null} />
         </div>
@@ -702,6 +718,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
           )}
         </div>
       )}
+      </div>
 
       {live.error && (
         <p className="text-sm text-destructive" data-testid="flow-editor-validate-error">{t('flowEditor.validateFailed', { message: live.error })}</p>
@@ -710,6 +727,12 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       {triggersInvalid && (
         <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-triggers-invalid">
           {t('flowEditor.triggersInvalid')}
+        </p>
+      )}
+
+      {namesAsked && (
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-names-held">
+          {t('flowEditor.parameterNames')}
         </p>
       )}
 
