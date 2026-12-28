@@ -6,8 +6,9 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/shared/Toast', () => ({ showToast }));
 // The record's own fetcher must be the ONLY door out of this tab.
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('@/stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/stores/auth')>()), fetchWithAuth }));
+const grants = vi.hoisted(() => ({ write: true }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !(r === 'documents' && a === 'write') || grants.write }) }));
 
 // The tab and its question each listen.
 const scopeListeners = vi.hoisted(() => new Set<() => void>());
@@ -16,7 +17,8 @@ vi.mock('@/hooks/useScopeChange', async () => {
   return { useScopeChange: (fn: () => void) => useEffect(() => { scopeListeners.add(fn); return () => { scopeListeners.delete(fn); }; }) };
 });
 
-vi.mock('react-i18next', () => ({
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-i18next')>()),
   useTranslation: () => ({
     t: (key: string, vars?: Record<string, unknown>) =>
       (vars && Object.keys(vars).length ? `${key}:${JSON.stringify(vars)}` : key),
@@ -39,12 +41,23 @@ const json = (body: unknown, status = 200) =>
 
 let orgFetch: ReturnType<typeof vi.fn>;
 const renderTab = () => render(<OrgDocumentsTab orgId={ORG} orgName="Acme Dental" orgFetch={orgFetch as unknown as OrgFetch} />);
+/** The list draws each row twice, as a table row and as a phone card; these read the table. */
+const cell = <T extends HTMLElement = HTMLElement>(id: string) => within(screen.getByTestId('org-documents-table')).getByTestId<T>(id);
+const findCell = async (id: string) => within(await screen.findByTestId('org-documents-table')).findByTestId(id);
+const menu = async (id = 'd1') => { await userEvent.click(await findCell(`org-documents-menu-${id}`)); };
+const rowAction = async (action: 'replace' | 'delete', id = 'd1') => {
+  await menu(id);
+  await userEvent.click(await screen.findByTestId(`org-documents-action-${action}-${id}`));
+};
+const openQuestion = (kind: string) => (kind === 'delete' ? rowAction('delete') : findCell('org-document-portal-d1').then((box) => userEvent.click(box)));
 const pdf = () => new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'runbook.pdf', { type: 'application/pdf' });
 
 describe('OrgDocumentsTab (#5573 W03)', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/organizations/o1#documents');
     vi.clearAllMocks();
+    window.localStorage.clear();
+    grants.write = true;
     orgFetch = vi.fn(async (path: string) => {
       if (path.startsWith(`/orgs/${ORG}/documents?`) || path === `/orgs/${ORG}/documents`) return json({ data: [doc()] });
       return json({ data: doc() });
@@ -57,7 +70,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     expect(orgFetch).toHaveBeenCalled();
     expect(orgFetch.mock.calls[0]![0]).toContain(`/orgs/${ORG}/documents`);
     expect(fetchWithAuth).not.toHaveBeenCalled();
-    expect(screen.getByText('Firewall baseline')).toBeInTheDocument();
+    expect(within(screen.getByTestId('org-documents-table')).getByText('Firewall baseline')).toBeInTheDocument();
     // Exactly one load: the effect must not depend on a render-unstable value
     // (a non-memoised `t` made it refetch on every render).
     expect(orgFetch.mock.calls).toHaveLength(1);
@@ -91,7 +104,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
   it('shows the failure message instead of an empty library when the load fails', async () => {
     orgFetch.mockResolvedValue(json({ error: 'boom', code: 'NOT_FOUND' }, 404));
     renderTab();
-    expect(await screen.findByTestId('org-documents-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('org-documents-state-error')).toBeInTheDocument();
     expect(screen.queryByTestId('org-documents-table')).not.toBeInTheDocument();
   });
 
@@ -161,7 +174,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
   it('replace posts to /replace and shows the 409 NOT_HEAD message from the response body', async () => {
     renderTab();
     await screen.findByTestId('org-documents-table');
-    await userEvent.click(screen.getByTestId('org-document-replace-d1'));
+    await rowAction('replace');
     await userEvent.upload(screen.getByTestId('org-document-file'), pdf());
     orgFetch.mockResolvedValueOnce(json({ error: 'stale', code: 'NOT_HEAD' }, 409));
     await userEvent.click(screen.getByTestId('org-document-submit'));
@@ -185,13 +198,13 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     ])('%s a document in the portal asks first and names the document and the organization', async (_what, visible, message) => {
       orgFetch.mockImplementation(async (path: string) => (path.includes('/documents?') ? json({ data: [doc({ portalVisible: visible })] }) : json({ data: doc() })));
       renderTab();
-      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      await userEvent.click(await findCell('org-document-portal-d1'));
       const question = await screen.findByTestId('org-document-portal-question');
       expect(question).toHaveTextContent(message);
       expect(question).toHaveTextContent('"title":"Firewall baseline"');
       expect(question).toHaveTextContent('"orgName":"Acme Dental"');
       expect(sent('PATCH')).toHaveLength(0);
-      const box = screen.getByTestId<HTMLInputElement>('org-document-portal-d1');
+      const box = cell<HTMLInputElement>('org-document-portal-d1');
       expect(box.checked).toBe(visible);
       await userEvent.dblClick(screen.getByTestId('org-document-portal-confirm'));
       await waitFor(() => expect(sent('PATCH')).toHaveLength(1));
@@ -204,11 +217,11 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
       let visible = false;
       orgFetch.mockImplementation(async (path: string) => (path.includes('/documents?') ? json({ data: [doc({ portalVisible: visible })] }) : json({ data: doc() })));
       renderTab();
-      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      await userEvent.click(await findCell('org-document-portal-d1'));
       await screen.findByTestId('org-document-portal-question');
       visible = true;
       fireEvent.click(screen.getByTestId('org-documents-show-superseded'));
-      await waitFor(() => expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(true));
+      await waitFor(() => expect(cell<HTMLInputElement>('org-document-portal-d1').checked).toBe(true));
       await userEvent.click(screen.getByTestId('org-document-portal-confirm'));
       await waitFor(() => expect(sent('PATCH')).toHaveLength(1));
       expect(JSON.parse(String(sent('PATCH')[0]![1].body))).toEqual({ portalVisible: true });
@@ -216,19 +229,19 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
 
     it('a refused change leaves the checkbox and shows the message of the server', async () => {
       renderTab();
-      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      await userEvent.click(await findCell('org-document-portal-d1'));
       orgFetch.mockResolvedValueOnce(json({ error: 'Not allowed here' }, 403));
       await userEvent.click(await screen.findByTestId('org-document-portal-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Not allowed here' })));
-      expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(false);
+      expect(cell<HTMLInputElement>('org-document-portal-d1').checked).toBe(false);
     });
 
     it.each([
-      ['org-document-portal-d1', 'org-document-portal-confirm', 'PATCH'],
-      ['org-document-delete-d1', 'org-document-delete-confirm', 'DELETE'],
+      ['portal', 'org-document-portal-confirm', 'PATCH'],
+      ['delete', 'org-document-delete-confirm', 'DELETE'],
     ])('%s: without an answer it says that the result is not known, reads again and does not repeat', async (open, confirm, method) => {
       renderTab();
-      await userEvent.click(await screen.findByTestId(open));
+      await openQuestion(open);
       await screen.findByTestId(confirm);
       const before = listReads();
       orgFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -242,13 +255,13 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     it('delete asks in the shared question, does nothing when it is dismissed and sends one DELETE when confirmed', async () => {
       const browserQuestion = vi.spyOn(window, 'confirm');
       renderTab();
-      await userEvent.click(await screen.findByTestId('org-document-delete-d1'));
+      await rowAction('delete');
       expect(await screen.findByTestId('org-document-delete-question')).toHaveTextContent('Firewall baseline');
       expect(browserQuestion).not.toHaveBeenCalled();
       fireEvent.keyDown(screen.getByTestId('org-document-delete-confirm'), { key: 'Escape' });
       await waitFor(() => expect(screen.queryByTestId('org-document-delete-question')).toBeNull());
       expect(sent('DELETE')).toHaveLength(0);
-      await userEvent.click(screen.getByTestId('org-document-delete-d1'));
+      await rowAction('delete');
       orgFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
       await userEvent.dblClick(await screen.findByTestId('org-document-delete-confirm'));
       await waitFor(() => expect(sent('DELETE').map((c) => c[0])).toEqual([`/orgs/${ORG}/documents/d1`]));
@@ -258,7 +271,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     it('a change of the organization at the top closes an open question and an open form', async () => {
       renderTab();
       await userEvent.click(await screen.findByTestId('org-documents-upload-open'));
-      await userEvent.click(screen.getByTestId('org-document-delete-d1'));
+      await rowAction('delete');
       await screen.findByTestId('org-document-delete-question');
       act(() => [...scopeListeners].forEach((fn) => fn()));
       await waitFor(() => expect(screen.queryByTestId('org-document-delete-question')).toBeNull());
@@ -280,16 +293,16 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     });
     const openReplace = async () => {
       renderTab();
-      await userEvent.click(await screen.findByTestId('org-document-replace-d1'));
+      await rowAction('replace');
     };
     const sendReplace = async () => {
       await userEvent.upload(screen.getByTestId('org-document-file'), pdf());
       await userEvent.click(screen.getByTestId('org-document-submit'));
     };
     const hideRow = async () => {
-      await userEvent.click(screen.getByTestId('org-document-portal-d1'));
+      await userEvent.click(cell('org-document-portal-d1'));
       await userEvent.click(await screen.findByTestId('org-document-portal-confirm'));
-      await waitFor(() => expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(false));
+      await waitFor(() => expect(cell<HTMLInputElement>('org-document-portal-d1').checked).toBe(false));
     };
 
     it('does not show a document again that was hidden while the form was open', async () => {
@@ -396,7 +409,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
 
     const askHide = async () => {
       renderTab();
-      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      await userEvent.click(await findCell('org-document-portal-d1'));
       const question = await screen.findByTestId('org-document-portal-question');
       await waitFor(() => expect(screen.getByTestId('org-document-portal-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
       return question;
@@ -474,7 +487,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
 
     it('the delete question names the visible earlier versions, which go with it in one request', async () => {
       renderTab();
-      await userEvent.click(await screen.findByTestId('org-document-delete-d1'));
+      await rowAction('delete');
       const question = await screen.findByTestId('org-document-delete-question');
       expect(await within(question).findByTestId('org-document-earlier-visible')).toHaveTextContent('fw-2.pdf');
       expect(question).toHaveTextContent('orgRecord.documents.earlier.visibleDelete');
@@ -485,9 +498,9 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     });
   });
 
-  it.each(['org-document-portal-d1', 'org-document-delete-d1'])('%s: the question gives the file name and the category', async (open) => {
+  it.each(['portal', 'delete'])('%s: the question gives the file name and the category', async (open) => {
     renderTab();
-    await userEvent.click(await screen.findByTestId(open));
+    await openQuestion(open);
     const line = await screen.findByTestId('org-document-question-file');
     expect(line).toHaveTextContent('fw.pdf');
     expect(line).toHaveTextContent('orgRecord.documents.category.baseline');
@@ -502,7 +515,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     const table = await screen.findByTestId('org-documents-table');
     expect(within(table).queryByRole('link')).toBeNull();
     orgFetch.mockResolvedValueOnce({ ok: true, status: 200, blob: async () => new Blob(['%PDF-']) } as unknown as Response);
-    await userEvent.click(screen.getByTestId('org-document-download-d1'));
+    await userEvent.click(cell('org-documents-inline-download-d1'));
     await waitFor(() => expect(orgFetch.mock.calls.some((c) => String(c[0]).endsWith('/content'))).toBe(true));
     await waitFor(() => expect(open).toHaveBeenCalledWith('blob:doc', '_blank', 'noopener'));
     open.mockRestore();
@@ -512,10 +525,108 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     orgFetch.mockResolvedValueOnce(json({ data: [doc({ supersededByDocumentId: 'd2' })] }));
     renderTab();
     await screen.findByTestId('org-documents-table');
-    expect(screen.getByTestId('org-document-superseded-d1')).toBeInTheDocument();
-    expect(screen.getByTestId('org-document-download-d1')).toBeInTheDocument();
+    expect(cell('org-document-superseded-d1')).toBeInTheDocument();
+    expect(cell('org-documents-inline-download-d1')).toBeInTheDocument();
     // An earlier version cannot be replaced or deleted — the current one is.
-    expect(screen.queryByTestId('org-document-replace-d1')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('org-document-delete-d1')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('org-documents-table')).queryByTestId('org-documents-menu-d1')).toBeNull();
+    expect(screen.queryByTestId('org-documents-action-replace-d1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('org-documents-action-delete-d1')).not.toBeInTheDocument();
+  });
+
+  describe('the list', () => {
+    const three = [
+      doc({ id: 'd1', title: 'Beta plan', category: 'runbook', byteSize: 900, createdAt: '2026-10-02T00:00:00.000Z', portalVisible: true }),
+      doc({ id: 'd2', title: 'alpha report', category: 'baseline', byteSize: 5_000_000, createdAt: '2026-10-01T00:00:00.000Z' }),
+      doc({ id: 'd3', title: 'Gamma policy', category: 'policy', byteSize: 40_000, createdAt: '2026-10-03T00:00:00.000Z' }),
+    ];
+    const order = () => within(screen.getByTestId('org-documents-table')).getAllByTestId(/^org-documents-table-row-/).map((r) => r.getAttribute('data-testid')!.split('-').at(-1));
+    const sortBy = (column: string) => userEvent.click(within(screen.getByTestId('org-documents-table')).getByRole('button', { name: new RegExp(`column\\.${column}`) }));
+    beforeEach(() => { orgFetch.mockImplementation(async () => json({ data: three })); });
+
+    it('keeps the order of the library until a column is chosen, then sorts by title, size and date', async () => {
+      renderTab();
+      await screen.findByTestId('org-documents-table');
+      expect(order()).toEqual(['d1', 'd2', 'd3']);
+      await sortBy('title');
+      expect(order()).toEqual(['d2', 'd1', 'd3']);
+      await sortBy('size');
+      expect(order()).toEqual(['d1', 'd3', 'd2']);
+      await sortBy('size');
+      expect(order()).toEqual(['d2', 'd3', 'd1']);
+      await sortBy('uploaded');
+      expect(order()).toEqual(['d2', 'd1', 'd3']);
+      // Sorting is the browser's: the library is read once.
+      expect(orgFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the sorting and the category together in the address, and opens again on both', async () => {
+      const first = renderTab();
+      await screen.findByTestId('org-documents-table');
+      await sortBy('title');
+      await userEvent.selectOptions(screen.getByTestId('org-documents-category-filter'), 'runbook');
+      await waitFor(() => expect(orgFetch.mock.calls.at(-1)![0]).toContain('category=runbook'));
+      expect(window.location.hash).toMatch(/^#documents&/);
+      expect(window.location.hash).toContain('documents.category=runbook');
+      expect(window.location.hash).toContain('documents.sort=title');
+      first.unmount();
+      window.localStorage.clear();
+      renderTab();
+      await screen.findByTestId('org-documents-table');
+      expect(screen.getByTestId('org-documents-category-filter')).toHaveValue('runbook');
+      expect(order()).toEqual(['d2', 'd1', 'd3']);
+    });
+
+    it('lets the person choose the columns, but not leave out the title', async () => {
+      renderTab();
+      await screen.findByTestId('org-documents-table');
+      const headers = () => within(screen.getByTestId('org-documents-table')).getAllByRole('columnheader').map((h) => h.textContent);
+      expect(headers().join()).toContain('column.size');
+      await userEvent.click(screen.getByTestId('org-documents-columns-trigger'));
+      await userEvent.click(within(await screen.findByTestId('org-documents-columns-option-size')).getByRole('checkbox'));
+      expect(headers().join()).not.toContain('column.size');
+      expect(within(screen.getByTestId('org-documents-columns-option-title')).getByRole('checkbox')).toBeDisabled();
+    });
+
+    it('a reader without the right to change documents can download, and nothing else', async () => {
+      grants.write = false;
+      renderTab();
+      expect(await findCell('org-documents-inline-download-d1')).toBeInTheDocument();
+      expect(within(screen.getByTestId('org-documents-table')).queryByRole('checkbox')).toBeNull();
+      expect(cell('org-document-portal-text-d1')).toHaveTextContent('labels.yes');
+      expect(within(screen.getByTestId('org-documents-table')).queryByTestId('org-documents-menu-d1')).toBeNull();
+      expect(screen.queryByTestId('org-documents-action-delete-d1')).toBeNull();
+      expect(screen.queryByTestId('org-documents-action-replace-d1')).toBeNull();
+    });
+
+    it('a category without a document says so and offers to show every one again', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#documents&documents.category=runbook');
+      orgFetch.mockImplementation(async (path: string) => json({ data: path.includes('category=') ? [] : three }));
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-documents-clear-category'));
+      await screen.findByTestId('org-documents-table');
+      expect(order()).toHaveLength(3);
+      expect(window.location.hash).not.toContain('documents.category');
+    });
+
+    it('another category starts at the first page', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#documents&documents.page=2&documents.size=25');
+      const many = Array.from({ length: 30 }, (_, i) => doc({ id: `m${i}`, title: `Doc ${i}` }));
+      orgFetch.mockImplementation(async () => json({ data: many }));
+      renderTab();
+      await screen.findByTestId('org-documents-table');
+      expect(order()).toHaveLength(5);
+      await userEvent.selectOptions(screen.getByTestId('org-documents-category-filter'), 'runbook');
+      await waitFor(() => expect(order()).toHaveLength(25));
+      expect(window.location.hash).not.toContain('documents.page=2');
+    });
+
+    it('a failed read offers to try again, and the answer then stands', async () => {
+      orgFetch.mockImplementation(async () => json({ error: 'busy' }, 500));
+      renderTab();
+      const retry = await screen.findByTestId('org-documents-state-retry');
+      orgFetch.mockImplementation(async () => json({ data: three }));
+      await userEvent.click(retry);
+      expect(await screen.findByTestId('org-documents-table')).toBeInTheDocument();
+    });
   });
 });

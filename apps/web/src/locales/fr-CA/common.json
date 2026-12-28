@@ -3616,6 +3616,7 @@
       "remediations": "corrections",
       "elevationRequests": "demandes d’élévation",
       "findings": "constats",
+      "documents": "documents",
       "scripts": "scripts",
       "backupJobs": "tâches de sauvegarde",
       "monitors": "moniteurs",

@@ -3616,6 +3616,7 @@
       "remediations": "düzeltmeler",
       "elevationRequests": "yükseltme istekleri",
       "findings": "bulgular",
+      "documents": "belgeler",
       "scripts": "komut dosyaları",
       "backupJobs": "yedekleme işleri",
       "monitors": "monitörler",
