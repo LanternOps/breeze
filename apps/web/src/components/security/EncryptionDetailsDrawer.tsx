@@ -37,7 +37,7 @@ export default function EncryptionDetailsDrawer({ deviceId, deviceName, volumes,
   const { t } = useTranslation("security");
   return (
     <Drawer open onClose={onClose} title={<EntityLink kind="device" id={deviceId} name={deviceName} />} dataTestId="encryption-details">
-      <div className="space-y-4">
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {volumes.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="encryption-no-volumes">{t("securityEncryptionPage.noVolumesReported")}</p>
         ) : (

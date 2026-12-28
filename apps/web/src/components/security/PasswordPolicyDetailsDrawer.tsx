@@ -19,7 +19,7 @@ export default function PasswordPolicyDetailsDrawer({ deviceId, deviceName, chec
   const { t } = useTranslation("security");
   return (
     <Drawer open onClose={onClose} title={<EntityLink kind="device" id={deviceId} name={deviceName} />} dataTestId="password-policy-details">
-      <div className="overflow-x-auto">
+      <div className="flex-1 overflow-auto px-5 py-4">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
