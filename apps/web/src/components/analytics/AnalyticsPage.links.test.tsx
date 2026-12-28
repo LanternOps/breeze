@@ -149,7 +149,7 @@ describe('tiles', () => {
   it('a value that was not read is no link', async () => {
     for (const path of ['/metrics', '/analytics/executive-summary', '/alerts/summary']) routes[path] = FAIL;
     await open();
-    for (const key of ['devices', 'offline', 'critical']) {
+    for (const key of ['sessions', 'devices', 'offline', 'critical']) {
       expect(within(screen.getByTestId(`analytics-tile-${key}`)).queryByRole('link')).toBeNull();
     }
     expect(screen.queryByTestId('analytics-severity-high-link')).toBeNull();

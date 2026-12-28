@@ -1025,7 +1025,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(summaryMetrics.sessions),
         icon: Cast,
         iconTone: 'text-muted-foreground',
-        href: '/remote',
+        href: summaryMetrics.sessions === undefined ? null : '/remote',
         change: summaryMetrics.sessionsChange,
         changeLabel: summaryMetrics.sessionsChangeLabel
       },
