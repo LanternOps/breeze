@@ -141,6 +141,7 @@
       "completed": "Completed",
       "failed": "Failed",
       "rejected": "Denied",
+      "refused": "Stopped",
       "expired": "Expired",
       "cancelled": "Cancelled"
     },
@@ -182,6 +183,8 @@
     "error": "Error",
     "failed": "Failed",
     "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found among the calls and requests you can see.",
+    "noMatch": "No entry matches your search.",
+    "titlesIncomplete": "Not every conversation title is known, so an entry may be missing here.",
     "rejected": "Denied",
     "rejectionsAndDenials": "Denied & blocked",
     "stopped": "Stopped",

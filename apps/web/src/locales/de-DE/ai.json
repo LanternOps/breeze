@@ -980,6 +980,10 @@
       "needsYouApprovals_other": "{{count}} warten auf Ihre Genehmigung",
       "threadPaused": "Wisp ist pausiert. Setzen Sie es oben in der Kopfzeile fort, um weiterzusprechen.",
       "threadEnded": "Diese Berechtigung ist beendet. Starten Sie eine neue, um mit Wisp zu sprechen.",
+      "endedConversations": "Ihre Unterhaltungen unter dieser Berechtigung",
+      "endedConversationsEmpty": "Unter dieser Berechtigung haben Sie sich nicht mit Wisp unterhalten.",
+      "endedConversationsFailed": "Ihre Unterhaltungen konnten nicht geladen werden",
+      "endedConversationsOlder": "Ältere Unterhaltungen anzeigen",
       "threadOpening": "Unterhaltung wird geöffnet…",
       "threadOpenFailed": "Die Unterhaltung konnte nicht geöffnet werden.",
       "threadMoved": "Die Seitenleiste zeigt diese Unterhaltung nicht mehr.",
@@ -1356,6 +1360,13 @@
       "partnerEnforced_one": "{{display}} Unterhaltung in Ihren Organisationen steht unter diesem Zeitraum zur Entfernung an; ihre Nachrichten werden beim nächsten nächtlichen Lauf entfernt.",
       "partnerEnforced_other": "{{display}} Unterhaltungen in Ihren Organisationen stehen unter diesem Zeitraum zur Entfernung an; ihre Nachrichten werden beim nächsten nächtlichen Lauf entfernt."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Unterhaltung ohne Titel",
+    "loadFailed": "Die Unterhaltung konnte nicht geladen werden",
+    "notFound": "Diese Unterhaltung ist für Sie nicht mehr verfügbar.",
+    "empty": "Diese Unterhaltung enthält keine Nachrichten.",
+    "titlesFailed": "Einige Unterhaltungstitel konnten nicht geladen werden. Die Liste zeigt stattdessen ihre IDs."
   },
   "aiErrorBanner": {
     "timedOut": "Diese Antwort hat das Zeitlimit überschritten",

@@ -141,6 +141,7 @@
       "completed": "Completato",
       "failed": "Non riuscito",
       "rejected": "Negato",
+      "refused": "Interrotto",
       "expired": "Scaduta",
       "cancelled": "Annullata"
     },
@@ -182,6 +183,8 @@
     "error": "Errore",
     "failed": "Fallito",
     "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita tra le chiamate e le richieste che puoi vedere.",
+    "noMatch": "Nessuna voce corrisponde alla ricerca.",
+    "titlesIncomplete": "Non tutti i titoli delle conversazioni sono noti, quindi potrebbe mancare una voce.",
     "rejected": "Negato",
     "rejectionsAndDenials": "Negati e bloccati",
     "stopped": "Interrotto",

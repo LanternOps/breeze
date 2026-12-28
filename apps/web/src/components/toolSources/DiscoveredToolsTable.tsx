@@ -8,37 +8,24 @@ import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { Switch } from '../pam/ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { bulkTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
+import { isUnusable, operationOf } from './toolUsable';
+import { useEnableSelected, withTool, type UpdateTools } from './useEnableSelected';
 
 const TIERS: ToolTier[] = [1, 2, 3];
-
-/** The `{ method, path }` of an openapi tool's operation binding, or null.
- *  Rows from before the openapi kind (or a malformed binding) have none. */
-function operationOf(tool: ToolSourceToolDto): { method: string; path: string } | null {
-  const op = (tool.annotations as { operation?: unknown } | null | undefined)?.operation;
-  if (!op || typeof op !== 'object') return null;
-  const { method, path } = op as { method?: unknown; path?: unknown };
-  if (typeof method !== 'string' || typeof path !== 'string') return null;
-  return { method: method.toUpperCase(), path };
-}
-
-/** A tool the assistant can never actually call: removed upstream, or carrying
- *  a name the resolver refuses (`name_not_addressable`, written by discovery).
- *  Enabling it would be a switch that silently does nothing. */
-function isUnusable(tool: ToolSourceToolDto): boolean {
-  return tool.removedAt !== null || tool.lastError === 'name_not_addressable';
-}
 
 /**
  * The discovered tools of one source (#5216 W01 PR C): what the assistant may
  * call, and at what approval bar. Every mutation goes through
- * `runClientAction` (CLAUDE.md, "Web Mutation Handlers"); the bulk actions use
- * the API's own bulk route rather than fanning out per row, so a partial
- * failure is one outcome instead of N silent ones.
+ * `runClientAction` (CLAUDE.md, "Web Mutation Handlers"). The buttons for all
+ * tools use the API's own bulk route; selected tools are enabled one by one
+ * (`useEnableSelected`), with one outcome for all of them.
  */
 export function DiscoveredToolsTable({
   sourceId,
   kind = 'mcp',
   tools,
+  canChange = true,
+  updateTools,
   onChanged,
   onTest,
 }: {
@@ -46,6 +33,10 @@ export function DiscoveredToolsTable({
   /** Which columns to show; defaults to MCP (no method/path). */
   kind?: ToolSourceKind;
   tools: ToolSourceToolDto[];
+  /** The viewer may change this source's tools; without it none can be selected. */
+  canChange?: boolean;
+  /** Takes what an answer says about the tools into the list, before it is read again. */
+  updateTools?: UpdateTools;
   onChanged: () => void;
   onTest: (tool: ToolSourceToolDto) => void;
 }) {
@@ -54,14 +45,32 @@ export function DiscoveredToolsTable({
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const isOpenapi = kind === 'openapi';
+  const { selection, bar, dialog: enableSelectedDialog } = useEnableSelected({ sourceId, tools, updateTools, onChanged });
+  const pageState = selection.pageState(tools);
+
+  const selectBox = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
+    const reason = selection.selectableReason(tool);
+    return (
+      <input
+        type="checkbox"
+        data-testid={`tool-${surface}-${tool.id}-select`}
+        aria-label={t('common:list.selection.selectRow', { name: tool.qualifiedName })}
+        title={reason ?? undefined}
+        disabled={reason !== null}
+        checked={selection.isSelected(tool.id)}
+        onChange={(event) => selection.toggleRow(tool, { shiftKey: (event.nativeEvent as MouseEvent).shiftKey, pageRows: tools })}
+      />
+    );
+  };
 
   const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }) => {
     setBusyId(tool.id);
     try {
-      await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
+      const saved = await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
         errorFallback: t('toasts.toolUpdateFailed'),
         successMessage: t('toasts.toolUpdated'),
       });
+      if (saved) updateTools?.(withTool(saved));
       onChanged();
     } catch (err) {
       handleActionError(err, t('toasts.toolUpdateFailed'));
@@ -172,6 +181,17 @@ export function DiscoveredToolsTable({
       </button>
     ) : null;
 
+  const selectAll = (testId: string) => (
+    <input
+      type="checkbox"
+      data-testid={testId}
+      aria-label={t('common:list.selection.selectPage')}
+      checked={pageState === 'all'}
+      ref={(input) => { if (input) input.indeterminate = pageState === 'some'; }}
+      onChange={() => selection.togglePage(tools)}
+    />
+  );
+
   if (tools.length === 0) {
     return (
       <p data-testid="tools-empty" className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
@@ -181,7 +201,7 @@ export function DiscoveredToolsTable({
   }
 
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
       <div className="flex justify-end gap-2">
         <button type="button" data-testid="tools-enable-reads" className="h-8 rounded-md border px-2 text-sm" onClick={() => setConfirmingEnableReads(true)}>
           {t('tools.enableReads')}
@@ -225,11 +245,20 @@ export function DiscoveredToolsTable({
         )}
       </ConfirmDialog>
 
+      {canChange && bar}
+      {enableSelectedDialog}
+      {canChange && <p aria-live="polite" className="sr-only">{selection.announcement}</p>}
+
       <ResponsiveTable
         table={
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
+                {canChange && (
+                  <th className="w-10 p-2">
+                    {selectAll('tools-select-all')}
+                  </th>
+                )}
                 <th className="p-2">{t('tools.name')}</th>
                 {isOpenapi && <th className="p-2">{t('tools.method')}</th>}
                 {isOpenapi && <th className="p-2">{t('tools.path')}</th>}
@@ -246,6 +275,7 @@ export function DiscoveredToolsTable({
                 const op = isOpenapi ? operationOf(tool) : null;
                 return (
                 <tr key={tool.id} data-testid={`tool-row-${tool.id}`} className="border-t">
+                  {canChange && <td className="p-2">{selectBox(tool)}</td>}
                   <td className="p-2 font-mono text-xs">{tool.qualifiedName}</td>
                   {isOpenapi && (
                     <td className="p-2 text-xs font-medium" data-testid={`tool-row-${tool.id}-method`}>{op?.method ?? ''}</td>
@@ -273,10 +303,19 @@ export function DiscoveredToolsTable({
         }
         cards={
           <>
+            {canChange && (
+              <label className="flex items-center gap-2 px-1 text-sm">
+                {selectAll('tools-select-all-cards')}
+                {t('common:list.selection.selectPage')}
+              </label>
+            )}
             {tools.map((tool) => (
               <DataCard key={tool.id}>
                 <div className="space-y-2">
-                  <p className="font-mono text-xs">{tool.qualifiedName}</p>
+                  <div className="flex items-start gap-2">
+                    {canChange && selectBox(tool, 'card')}
+                    <p className="min-w-0 break-all font-mono text-xs">{tool.qualifiedName}</p>
+                  </div>
                   {isOpenapi && operationOf(tool) && (
                     <p className="break-all font-mono text-xs text-muted-foreground">
                       {operationOf(tool)?.method} {operationOf(tool)?.path}

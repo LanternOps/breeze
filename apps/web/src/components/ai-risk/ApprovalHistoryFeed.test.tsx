@@ -6,7 +6,7 @@ const { fetchWithAuthMock, runActionMock } = vi.hoisted(() => ({
   runActionMock: vi.fn(),
 }));
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/runAction', () => ({
   runAction: runActionMock,
   handleActionError: vi.fn(),
@@ -145,7 +145,7 @@ describe('ApprovalHistoryFeed platform refusals (#10411)', () => {
        
       />,
     );
-    const refusedBadge = screen.getByText('refused');
+    const refusedBadge = screen.getByText('Stopped');
     expect(refusedBadge.className).not.toContain('amber');
   });
 });

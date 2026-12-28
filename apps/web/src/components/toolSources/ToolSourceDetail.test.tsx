@@ -23,10 +23,11 @@ const api = vi.hoisted(() => ({
   updateToolSource: vi.fn(),
 }));
 vi.mock('./api', () => api);
+const viewer = vi.hoisted(() => ({ user: { canManagePartnerWide: true, permissions: [] as Array<{ resource: string; action: string }> } }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    selector({ user: { canManagePartnerWide: true } }),
+  useAuthStore: (selector: (s: typeof viewer) => unknown) => selector(viewer),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) =>
@@ -74,6 +75,51 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('ToolSourceDetail', () => {
+  it.each([
+    ['may change every organization', true, null, true],
+    ['may not change a partner-wide source', false, null, false],
+    ['may change the source of an organization', false, 'org-1', true],
+  ])('offers to select tools to a person who %s: %s', async (_who, partnerWide, orgId, offered) => {
+    viewer.user = { canManagePartnerWide: partnerWide, permissions: [{ resource: 'tool_sources', action: 'write' }] };
+    api.getToolSource.mockResolvedValue(source({ orgId }));
+    api.listSourceTools.mockResolvedValue([{
+      id: 't-1', sourceId: 's-1', name: 'get', qualifiedName: 'hudu__get', description: '', annotations: {}, proposedTier: 1, tier: 1,
+      enabled: false, reviewNeeded: false, removedAt: null, lastError: null,
+    }]);
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-row-t-1');
+    expect(screen.queryByTestId('tool-row-t-1-select') !== null).toBe(offered);
+    viewer.user = { canManagePartnerWide: true, permissions: [] };
+  });
+
+  it('shows enabled tools as on, and only the refused one ticked, when the read after it fails', async () => {
+    viewer.user = { canManagePartnerWide: true, permissions: [{ resource: 'tool_sources', action: 'write' }] };
+    const row = (id: string, enabled = false) => ({
+      id, sourceId: 's-1', name: id, qualifiedName: `hudu__${id}`, description: '', annotations: {}, proposedTier: 1, tier: 1,
+      revision: 'r', enabled, reviewNeeded: false, removedAt: null, lastError: null,
+    });
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    api.listSourceTools.mockResolvedValue(ids.map((id) => row(id)));
+    api.patchSourceTool.mockImplementation(async (_f: unknown, _s: string, id: string) => {
+      if (id === 'c') throw new Error('refused');
+      return row(id, true);
+    });
+    render(<ToolSourceDetail sourceId="s-1" />);
+    fireEvent.click(await screen.findByTestId('tools-select-all'));
+    fireEvent.click(screen.getByTestId('tools-bulk-action-enable'));
+    // The page reads the source and its tools again when the requests are done.
+    api.getToolSource.mockRejectedValue(new Error('down'));
+    fireEvent.click(screen.getByTestId('tools-enable-selected-confirm'));
+    await screen.findByTestId('tool-source-refresh-failed');
+    await waitFor(() => expect(screen.getByTestId('tools-bulk-count')).toHaveTextContent('1 selected'));
+    for (const id of ids) {
+      const on = id !== 'c';
+      expect(screen.getByTestId(`tool-row-${id}-enabled`)).toHaveAttribute('aria-checked', String(on));
+      expect((screen.getByTestId(`tool-row-${id}-select`) as HTMLInputElement).checked).toBe(!on);
+    }
+    viewer.user = { canManagePartnerWide: true, permissions: [] };
+  });
+
   it('warns without polling when re-discovery was not queued', async () => {
     api.discoverToolSource.mockResolvedValueOnce({ warning: 'discovery_not_queued' });
     render(<ToolSourceDetail sourceId="s-1" />);

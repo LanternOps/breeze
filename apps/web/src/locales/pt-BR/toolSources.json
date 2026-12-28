@@ -118,6 +118,31 @@
     "enableReadsConfirmMessage": "{{count}} ferramenta(s) poderão ser chamadas pelo Breeze AI sem necessidade de aprovação:",
     "enableReadsConfirmEmpty": "Nenhuma ferramenta é elegível — as demais já estão ativadas, não são nível 1 ou ainda precisam de revisão.",
     "enableReadsConfirmSkipped": "{{count}} ferramenta(s) adicional(is) ainda precisam de revisão e não serão ativadas.",
+    "enableSelected": "Habilitar selecionadas",
+    "enableSelectedTitle_one": "Habilitar {{count}} ferramenta?",
+    "enableSelectedTitle_other": "Habilitar {{count}} ferramentas?",
+    "enableSelectedMessage": "O Breeze AI poderá chamar o que você habilitar aqui.",
+    "enableSelectedActs_one": "{{count}} delas pode alterar algo no sistema conectado:",
+    "enableSelectedActs_other": "{{count}} delas podem alterar algo no sistema conectado:",
+    "enableSelectedReads_one": "{{count}} está definida como somente leitura no Breeze e é chamada sem aprovação:",
+    "enableSelectedReads_other": "{{count}} estão definidas como somente leitura no Breeze e são chamadas sem aprovação:",
+    "enableSelectedUnchecked": "Este é o nível de risco definido no Breeze. O Breeze não verifica o que uma chamada faz no provedor.",
+    "enableSelectedChanged": "Nada foi habilitado. Estas ferramentas mudaram desde a pergunta, então confira a lista novamente:",
+    "enableSelectedChange": {
+      "gone": "não está mais disponível",
+      "definition": "definição alterada",
+      "review": "precisa de revisão"
+    },
+    "enableSelectedNoneLeft": "Nenhuma das ferramentas selecionadas pode ser habilitada agora.",
+    "enableSelectedUnread": "Não foi possível ler as ferramentas novamente, então nada foi habilitado. Tente de novo.",
+    "enableSelectedUnsent": {
+      "left": "a página foi deixada",
+      "signedOut": "sua sessão terminou"
+    },
+    "notSelectable": {
+      "enabled": "Já está habilitada",
+      "review": "Defina primeiro o nível de risco: a definição precisa de revisão"
+    },
     "disableAll": "Desabilitar todas",
     "test": "Testar",
     "tier1": "Nível 1 — Leituras",
