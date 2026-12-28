@@ -234,6 +234,8 @@ function formatDateTime(dateString: string, t: ScriptsT, timezone?: string): str
 }
 
 const runId = (run: ScriptExecution) => run.id;
+// A wide table scrolls inside its card; the actions of a row stay in reach, as in the shared list.
+const STICKY_END = 'sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
 const CHECKBOX = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function ExecutionHistory({
@@ -502,7 +504,7 @@ export default function ExecutionHistory({
               <SortableTh sortKey="startedAt" label={t('executionHistory.headers.started')} {...sorting} />
               <SortableTh sortKey="duration" label={t('executionHistory.headers.duration')} {...sorting} />
               <SortableTh sortKey="exitCode" label={t('executionHistory.headers.exitCode')} {...sorting} />
-              <th className="px-4 py-2.5 text-right">{t('common:labels.actions')}</th>
+              <th className={cn('bg-muted px-4 py-2.5 text-right', STICKY_END)}>{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -599,7 +601,7 @@ export default function ExecutionHistory({
                         <span className="text-sm text-muted-foreground">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={cn('bg-card px-4 py-3', STICKY_END)}>
                       <div className="flex items-center justify-end gap-1">
                         {onCancel && canCancel && (CANCELLABLE_STATUSES.has(execution.status) || execution.status === 'cancelling') && (
                           <button
