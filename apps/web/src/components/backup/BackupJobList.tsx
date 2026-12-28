@@ -871,9 +871,10 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
                     <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
-                    {details.snapshotId && mayOpenRestore && RESTORABLE_STATUSES.includes(job.status) && (
+                    {details.snapshotId && mayOpenRestore && RESTORABLE_STATUSES.includes(job.status) && job.kind !== 'mssql' && job.kind !== 'hyperv' && (
                       <HashLink
                         data-testid="backup-job-restore-link"
+                        // That tab restores files: a database or a virtual machine has its own way.
                         // The restore tab knows a snapshot by the job that made it, too.
                         hash={buildRestoreHash(job.id, [])}
                         className="mt-1 inline-block font-medium text-primary hover:underline"

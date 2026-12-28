@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import SLAConfigDialog from './SLAConfigDialog';
+import { NAMED_TARGETS, useSlaTargetNames } from './useSlaTargetNames';
 import AccessDenied from '../shared/AccessDenied';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
@@ -98,6 +99,7 @@ export default function SLADashboard() {
   // (a user limited to sites). Absent on an older API: the role alone decides.
   const [writable, setWritable] = useState(true);
   const canWrite = usePermissions().can('organizations', 'write') && writable;
+  const names = useSlaTargetNames(configs);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingConfig, setEditingConfig] = useState<SLAConfig | null>(null);
 
@@ -188,12 +190,21 @@ export default function SLADashboard() {
         : null;
 
   /** Both halves of a scope: a config can cover devices and groups at once. */
-  const targetsText = ({ targetDevices, targetGroups }: SLAConfig): string => {
-    const [devices, groups] = [targetDevices?.length ?? 0, targetGroups?.length ?? 0];
+  const targetTexts = ({ targetDevices, targetGroups }: SLAConfig): string[] => {
+    /** The first names, "and N more" for the rest; null when none is known. */
+    const named = (ids: string[], known: ReadonlyMap<string, string>): string | null => {
+      const shown = ids.slice(0, NAMED_TARGETS).flatMap((id) => known.get(id) ?? []);
+      if (shown.length === 0) return null;
+      const rest = ids.length - shown.length;
+      return rest > 0 ? t('sLADashboard.namesAndMore', { names: shown.join(', '), count: rest }) : shown.join(', ');
+    };
+    const [devices, groups] = [targetDevices ?? [], targetGroups ?? []];
+    const deviceNames = named(devices, names.devices);
+    const groupNames = named(groups, names.groups);
     return [
-      ...(devices > 0 ? [t('sLADashboard.targetDevices', { count: devices })] : []),
-      ...(groups > 0 ? [t('sLADashboard.targetGroups', { count: groups })] : []),
-    ].join(', ');
+      ...(devices.length > 0 ? [deviceNames ? t('sLADashboard.devicesNamed', { names: deviceNames }) : t('sLADashboard.targetDevices', { count: devices.length })] : []),
+      ...(groups.length > 0 ? [groupNames ? t('sLADashboard.groupsNamed', { names: groupNames }) : t('sLADashboard.targetGroups', { count: groups.length })] : []),
+    ];
   };
 
   if (loading) {
@@ -322,7 +333,9 @@ export default function SLADashboard() {
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rpoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rtoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground" data-testid="sla-config-targets">
-                      {targetsText(cfg) || <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>}
+                      {targetTexts(cfg).length > 0
+                        ? targetTexts(cfg).map((text) => <p key={text} className="break-words">{text}</p>)
+                        : <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>}
                     </td>
                     <td className="py-2.5 pr-4" data-testid="sla-config-active">
                       {!canWrite ? (

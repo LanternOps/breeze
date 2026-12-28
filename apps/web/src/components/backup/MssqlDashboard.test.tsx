@@ -7,8 +7,10 @@ import MssqlDashboard from './MssqlDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
+const session = vi.hoisted(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] as object[] | undefined } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(session),
 }));
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -790,5 +792,65 @@ describe('MssqlDashboard', () => {
       expect(screen.queryAllByText(/OLDER/)).toHaveLength(0);
       expect(screen.getAllByText(/NEWER/).length).toBeGreaterThan(0);
     });
+  });
+
+  describe('an instance named by the address that is not there', () => {
+    const notice = () => screen.queryByTestId('mssql-linked-instance-not-found');
+    it.each([['the list has others', mockInstances], ['the list is empty', []]])('is said, and leaves the address, when %s', async (_name, instances) => {
+      window.location.hash = '#mssql&q=2022&instance=gone';
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (input === '/backup/mssql/instances' ? makeJsonResponse({ data: instances }) : served(input, init)));
+      render(<MssqlDashboard />);
+      expect(await screen.findByTestId('mssql-linked-instance-not-found')).toHaveTextContent('The SQL Server instance of this link was not found');
+      expect(window.location.hash).toBe('#mssql&q=2022');
+      fireEvent.click(within(notice()!).getByRole('button', { name: 'Close' }));
+      expect(notice()).toBeNull();
+    });
+
+    it('is not said while the list is read, or when it could not be read', async () => {
+      window.location.hash = '#mssql&instance=gone';
+      let answer!: (response: Response) => void;
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (input === '/backup/mssql/instances'
+        ? new Promise<Response>((resolve) => { answer = resolve; }) : served(input, init)));
+      render(<MssqlDashboard />);
+      await waitFor(() => expect(answer).toBeTypeOf('function'));
+      expect(notice()).toBeNull();
+      answer(makeJsonResponse({}, false, 500));
+      await screen.findByRole('button', { name: 'Try again' });
+      expect(notice()).toBeNull();
+      expect(window.location.hash).toBe('#mssql&instance=gone');
+    });
+
+    it('is not said of one that only the search leaves out', async () => {
+      window.location.hash = '#mssql&q=nothing&instance=instance-1';
+      render(<MssqlDashboard />);
+      await screen.findByText(/No instances match/i);
+      expect(notice()).toBeNull();
+      expect(window.location.hash).toBe('#mssql&q=nothing&instance=instance-1');
+    });
+  });
+
+  it.each([
+    ['may only read', [{ resource: 'organizations', action: 'read' }]],
+    ['is not known yet', undefined],
+  ])('shows the instances without discovery and backup when the role %s', async (_name, permissions) => {
+    session.user.permissions = permissions;
+    window.location.hash = '#mssql&instance=instance-1';
+    try {
+      const { unmount } = render(<MssqlDashboard />);
+      expect(await screen.findByText('AppDb')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Backup Now|Discover/i })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+      unmount();
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (input === '/backup/mssql/instances' ? makeJsonResponse({ data: [] }) : served(input, init)));
+      render(<MssqlDashboard />);
+      await screen.findByText('No SQL Server instances found');
+      expect(screen.queryByRole('button', { name: /discovery/i })).toBeNull();
+      expect(screen.queryByText(/Run discovery/i)).toBeNull();
+    } finally {
+      session.user.permissions = [{ resource: '*', action: '*' }];
+    }
   });
 });

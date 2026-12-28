@@ -33,6 +33,7 @@ import RestoreResultNotices from './RestoreResultNotices';
 import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
@@ -551,6 +552,9 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   const secondFactorMissing = useAuthStore((state) => state.user?.mfaEnabled === false);
   const selectedNeedsConfirmation = isUnverifiedSnapshotStatus(selectedSnapshot?.integrityStatus);
 
+  // Every start asks for both (routes/backup). Unknown while they load: no button, and nothing said.
+  const { permissions, can } = usePermissions();
+  const mayStart = can('backup', 'read') && can('devices', 'execute');
   const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'files');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     const startedAt = begin(selectedSnapshot?.deviceName ?? null);
@@ -650,7 +654,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   const missingBefore = (index: number): string | null =>
     Array.from({ length: index }, (_, earlier) => missingIn(earlier)).find((reason) => reason !== null) ?? null;
   const missing = step === LAST_STEP ? missingBefore(LAST_STEP) : missingIn(step);
-  const startBlocked = missing ?? (unanswered && !restoring ? t('restoreWizard.earlierRestoreUnanswered') : null);
+  const startBlocked = permissions && !mayStart ? t('restoreWizard.startNotAllowed') : missing ?? (unanswered && !restoring ? t('restoreWizard.earlierRestoreUnanswered') : null);
 
   const jobStatuses = jobStatusLabels(t);
   const restoreStatus = (status: string): string => {
@@ -999,7 +1003,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
               </div>
               {destination === 'alternate' && (
                 <div className="space-y-2">
-                  <label htmlFor="restore-alt-path" className="text-xs font-medium text-muted-foreground">{t('restoreWizard.alternatePath')}</label>
+                  <label htmlFor="restore-alt-path" className="block text-xs font-medium text-muted-foreground">{t('restoreWizard.alternatePath')}</label>
                   <input
                     id="restore-alt-path"
                     className="w-full rounded-md border bg-background px-3 py-2 text-sm"
@@ -1141,7 +1145,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
               >
                 {t('restoreWizard.continue')} <ArrowRight className="h-4 w-4" />
               </button>
-            ) : (
+            ) : mayStart && (
               <button
                 onClick={handleRestore}
                 disabled={restoring || unanswered !== null || missing !== null}

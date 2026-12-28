@@ -238,6 +238,8 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
     fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
   } = props;
+  // POST /backup/jobs/run/:deviceId and /backup/jobs/run-all ask for this one.
+  const canRun = usePermissions().can('devices', 'execute');
   const jobsCard = useRef<HTMLDivElement>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const { question } = overdueRun;
@@ -249,7 +251,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   );
   return (
     <div className="space-y-6">
-      <TabIntro actions={(
+      <TabIntro actions={canRun && (
         <button
           type="button"
           onClick={handleRunAllClick}
@@ -328,7 +330,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   {stat.id === 'total_backups' && stat.value != null ? (
                     <HashLink
                       hash="overview&page=1"
-                      aria-label={t('backupOverviewContent.openAllJobs', { value: stat.value })}
+                      aria-label={t('backupOverviewContent.openAllJobs', { count: Number(stat.value) })}
                       className="text-2xl font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
                     >
                       {stat.value}
@@ -556,7 +558,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               overdueDevices.map((device) => <OverdueDeviceRow key={device.id ?? device.name} device={device} />)
             )}
           </div>
-          <button
+          {canRun && <button
             type="button"
             data-testid="backup-run-overdue"
             onClick={overdueRun.press}
@@ -564,7 +566,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
           >
             {overdueRun.busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {t('backupOverviewContent.runOverdueBackups')} </button>
+            {t('backupOverviewContent.runOverdueBackups')} </button>}
         </div>
 
         <div className="rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">

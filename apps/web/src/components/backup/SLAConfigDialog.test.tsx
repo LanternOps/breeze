@@ -147,6 +147,31 @@ describe('SLAConfigDialog API contract', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each<[string, () => void]>([
+    ['the devices', () => fireEvent.click(screen.getByLabelText(/h1/))],
+    ['the groups', () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Device Groups' }));
+      fireEvent.click(screen.getByLabelText('Servers'));
+    }],
+    ['the RPO minutes', () => fireEvent.change(screen.getByLabelText(/RPO/), { target: { value: '45' } })],
+    ['the RTO minutes', () => fireEvent.change(screen.getByLabelText(/RTO/), { target: { value: '45' } })],
+    ['the days of grace', () => fireEvent.change(screen.getByTestId('sla-seed-grace'), { target: { value: '7' } })],
+    ['the switch of the alert', () => fireEvent.click(screen.getByRole('switch', { name: 'Alert on breach' }))],
+    ['the switch of the rule', () => fireEvent.click(screen.getByRole('switch', { name: 'Active' }))],
+  ])('asks before closing when only a change of %s would be lost', async (_name, change) => {
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => (url === '/device-groups'
+      ? Promise.resolve(ok({ data: [{ id: 'g-1', name: 'Servers' }] })) : served(url, init)));
+    const onClose = vi.fn();
+    render(<SLAConfigDialog config={null} onClose={onClose} />);
+    await screen.findByLabelText(/h1/);
+    change();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('closes at once when nothing was typed', () => {
     const onClose = vi.fn();
     render(<SLAConfigDialog config={null} onClose={onClose} />);

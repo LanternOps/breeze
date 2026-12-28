@@ -13,6 +13,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import HypervVMActions, { useVmActionLabel } from './HypervVMActions';
 import { useHypervHosts } from './useHypervHosts';
+import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import type { TFunction } from 'i18next';
@@ -21,6 +22,7 @@ import { useHashParam } from '@/lib/useHashParam';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { readCheckpointTime, type VmAction, type VmActionKey, type VmActionRequest } from '@/lib/unansweredActions';
 import { showToast } from '../shared/Toast';
@@ -47,6 +49,9 @@ export type HypervCheckpoint = {
 type HypervVm = {
   id: string;
   deviceId: string;
+  /** The host's name; absent from an older API. */
+  deviceName?: string | null;
+  deviceHostname?: string | null;
   vmId?: string | null;
   vmName?: string | null;
   name?: string | null;
@@ -96,6 +101,12 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
   const [vms, setVms] = useState<HypervVm[]>([]);
   const [discoveryTargets, setDiscoveryTargets] = useState<DeviceSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  /** The last read of the machines came through: one that is not in the list is not there. */
+  const [vmsRead, setVmsRead] = useState(false);
+  /** The last read of the hosts came through; the state of a host is not known otherwise. */
+  const [targetsRead, setTargetsRead] = useState(false);
+  // Discovery, power and checkpoint actions all ask for this one.
+  const canExecute = usePermissions().can('devices', 'execute');
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
   const lastLoad = useRef<{ result: Promise<boolean> }>(undefined);
@@ -131,6 +142,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
         const later = overtaken();
         if (later) return await later;
         setVms(vmData);
+        setVmsRead(true);
 
         if (deviceResponse.ok) {
           const devicePayload = await deviceResponse.json();
@@ -139,6 +151,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
           const laterTargets = overtaken();
           if (laterTargets) return await laterTargets;
           setDiscoveryTargets(targets);
+          setTargetsRead(true);
           setDiscoverTargetDeviceId((current) => {
             if (current && targets.some((device) => device.id === current)) {
               return current;
@@ -148,6 +161,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
         } else {
           console.warn('[HypervDashboard] Failed to load discovery targets:', deviceResponse.status);
           setError(stableT('hypervDashboard.targetsFailed'));
+          setTargetsRead(false);
         }
         return true;
       } catch (err) {
@@ -155,6 +169,8 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
         if (later) return await later;
         console.error('[HypervDashboard] fetchData:', err);
         setError(stableT('hypervDashboard.vmsFailed'));
+        setVmsRead(false);
+        setTargetsRead(false);
         return false;
       } finally {
         setLoading(false);
@@ -205,10 +221,19 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
     return vms.map((vm) => ({
       ...vm,
       name: vm.vmName ?? vm.name ?? t('hypervDashboard.unnamedVm'),
-      hostName: names.get(vm.deviceId) ?? t('bareMetalRecovery.subject.unnamedDevice', { id: vm.deviceId.slice(0, 8) }),
+      hostName: vm.deviceName || vm.deviceHostname || names.get(vm.deviceId) || t('bareMetalRecovery.subject.unnamedDevice', { id: vm.deviceId.slice(0, 8) }),
     }));
   }, [vms, discoveryTargets, t]);
   const openVm = rows.find((vm) => vm.id === openVmId);
+  const closeVm = useCallback(() => setOpenVmId(''), [setOpenVmId]);
+  const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
+    id: openVmId, found: !!openVm, listed: vmsRead && !loading, clear: closeVm,
+  });
+  const linkNotice = linkNotFound && (
+    <LinkNotFound text={t('hypervDashboard.linkedVmNotFound')} onClose={dismissLinkNotFound} testId="hyperv-linked-vm-not-found" />
+  );
+  // Only the hosts that a policy protects tell their state; of another one nothing is said.
+  const openHostStatus = targetsRead && discoveryTargets.find((device) => device.id === openVm?.deviceId)?.status;
 
   const selectedDiscoveryTarget = useMemo(
     () => discoveryTargets.find((device) => device.id === discoverTargetDeviceId) ?? null,
@@ -238,14 +263,14 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
   }), [t, refreshingHosts, pending]);
   const rowActions = useMemo<ObjectAction<VmListRow, unknown>[]>(() => [{
     id: 'manage',
-    label: t('hypervDashboard.manage'),
+    label: canExecute ? t('hypervDashboard.manage') : t('hypervDashboard.view'),
     appliesTo: () => true,
     run: async (targets) => {
       if (targets.mode === 'ids' && targets.ids[0]) setOpenVmId(targets.ids[0]);
     },
     surfaces: ['row'],
     primary: true,
-  }], [t, setOpenVmId]);
+  }], [t, setOpenVmId, canExecute]);
 
   /** Beside the list, and for the open machine in its details: the list lies behind them. */
   const outcomeUnknown = (vm: VmListRow | undefined) => {
@@ -254,10 +279,10 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
     return (
       <OutcomeUnknown
         key={vm.id}
-        vmName={vm.name}
+        vmName={t('hypervVMActions.vmOnHost', { vm: vm.name, host: vm.hostName })}
         actions={actions}
         refreshing={refreshingHosts.includes(vm.deviceId)}
-        onRefresh={() => refreshHost(vm.deviceId)}
+        onRefresh={canExecute ? () => refreshHost(vm.deviceId) : undefined}
       />
     );
   };
@@ -283,6 +308,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('hypervDashboard.tryAgain')} </button>
+        {linkNotice && <div className="mt-4">{linkNotice}</div>}
       </div>
     );
   }
@@ -307,10 +333,13 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <Monitor className="h-12 w-12 text-muted-foreground/40" />
         <h3 className="mt-4 text-base font-semibold text-foreground">{emptyStateTitle}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {emptyStateDescription}
-        </p>
-        {discoveryTargets.length > 0 && (
+        {canExecute && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {emptyStateDescription}
+          </p>
+        )}
+        {linkNotice && <div className="mt-4 max-w-lg">{linkNotice}</div>}
+        {canExecute && discoveryTargets.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {singleEligibleDiscoveryTarget ? (
               <div className="min-w-64 rounded-md border bg-background px-3 py-2 text-left text-sm">
@@ -347,7 +376,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
               {t('hypervDashboard.runDiscovery')} </button>
           </div>
         )}
-        {discoveryTargets.length > 0 && !eligibleDiscoveryTargets.length && (
+        {canExecute && discoveryTargets.length > 0 && !eligibleDiscoveryTargets.length && (
           <p className="mt-3 text-xs text-muted-foreground">
             {t('hypervDashboard.aProtectedHyperVHostExistsButDiscovery')} </p>
         )}
@@ -368,6 +397,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {canExecute && <>
           {discoveryTargets.length > 0 ? (
             singleEligibleDiscoveryTarget ? (
               <div className="hidden h-9 min-w-56 items-center rounded-md border bg-background px-3 text-xs text-foreground md:flex">
@@ -404,6 +434,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
               <Search className="h-3.5 w-3.5" />
             )}
             {t('hypervDashboard.discoverVms')} </button>
+          </>}
           <button
             type="button"
             onClick={fetchData}
@@ -425,6 +456,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
         </div>
       )}
 
+      {linkNotice}
       {staleHosts.length > 0 && (
         <div
           role="alert"
@@ -462,9 +494,13 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
         testId="hyperv-vms"
       />
 
-      <Drawer open={!!openVm} onClose={() => setOpenVmId('')} title={openVm?.name ?? ''} width="max-w-2xl" dataTestId="hyperv-vm-details">
+      <Drawer open={!!openVm} onClose={closeVm} title={openVm?.name ?? ''} width="max-w-2xl" dataTestId="hyperv-vm-details">
         {openVm && (
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <p data-testid="hyperv-vm-host" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <span>{t('hypervDashboard.host')}:</span>
+              <EntityLink kind="device" id={openVm.deviceId} name={openVm.hostName} />
+            </p>
             <VmStateNow vm={openVm} refreshing={refreshingHosts.includes(openVm.deviceId)} running={pending[openVm.id] ?? null} />
             {staleHosts.includes(openVm.deviceId) && (
               <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
@@ -472,18 +508,21 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
               </p>
             )}
             {outcomeUnknown(openVm)}
-            <HypervVMActions
+            {canExecute && <HypervVMActions
               key={`actions-${openVm.id}`}
               vmName={openVm.name}
               vmId={openVm.id}
               hostVmId={openVm.vmId ?? undefined}
               deviceId={openVm.deviceId}
+              hostName={openVm.hostName}
+              hostNotOnline={!!openHostStatus && openHostStatus !== 'online'}
               currentState={normalizeVmState(openVm.state)}
               checkpoints={openVm.checkpoints}
               pendingAction={pending[openVm.id] ?? null}
               unknownActions={unknown.filter((action) => action.vmId === openVm.id)}
+              onCheckHost={() => void reloadSilently()}
               onAction={startAction}
-            />
+            />}
             {openVm.checkpoints && openVm.checkpoints.length > 0 ? (
               <div>
                 <h4 className="mb-2 text-sm font-semibold text-foreground">{t('hypervDashboard.checkpoints')}</h4>
@@ -502,7 +541,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
 // ── State ─────────────────────────────────────────────────────────
 
 /** The state from the last discovery, when that was, and the action under way. */
-function VmStateNow({ vm, refreshing, running }: { vm: HypervVm; refreshing: boolean; running: VmActionKey | null }) {
+function VmStateNow({ vm, refreshing, running }: { vm: VmListRow; refreshing: boolean; running: VmActionKey | null }) {
   const { t } = useTranslation(['backup', 'common']);
   const actionLabel = useVmActionLabel();
   const state = normalizeVmState(vm.state);
@@ -521,7 +560,9 @@ function VmStateNow({ vm, refreshing, running }: { vm: HypervVm; refreshing: boo
       {running && (
         <p data-testid="hyperv-action-running" className="mt-1 flex items-center gap-1 text-xs text-primary-ink">
           <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-          {t('hypervVMActions.waitingFor', { action: actionLabel(running) })}
+          {t('hypervVMActions.waitingFor', {
+            action: actionLabel(running), vm: t('hypervVMActions.vmOnHost', { vm: vm.name, host: vm.hostName }),
+          })}
         </p>
       )}
     </div>
@@ -597,7 +638,8 @@ function OutcomeUnknown({ vmName, actions, refreshing, onRefresh }: {
   vmName: string;
   actions: VmAction[];
   refreshing: boolean;
-  onRefresh: () => Promise<void>;
+  /** Absent when the person may not ask the host. */
+  onRefresh?: () => Promise<void>;
 }) {
   const { t } = useTranslation('backup');
   const actionLabel = useVmActionLabel();
@@ -616,14 +658,14 @@ function OutcomeUnknown({ vmName, actions, refreshing, onRefresh }: {
           </p>
         ))}
       </div>
-      <button
+      {onRefresh && <button
         type="button"
         onClick={() => void onRefresh()}
         disabled={refreshing}
         className="rounded-md border border-warning/40 px-2.5 py-1 text-xs font-medium hover:bg-warning/10 disabled:opacity-50"
       >
         {t('hypervVMActions.askHostAgain')}
-      </button>
+      </button>}
     </div>
   );
 }

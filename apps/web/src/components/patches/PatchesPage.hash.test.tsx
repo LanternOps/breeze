@@ -40,12 +40,13 @@ vi.mock('@breeze/shared', async (importOriginal) => ({
 }));
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { decodeListFilter } from '../shared/list/useListHashState';
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500) =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
@@ -356,7 +357,7 @@ describe('the chosen ring on the way through a job or the ring editor (#14905)',
   const RING = '11111111-1111-4111-8111-111111111111';
   const JOB = '33333333-3333-4333-8333-333333333333';
   const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 50)); });
-  const catalogReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => /^\/patches\?|\/patches\?limit/.test(url));
+  const catalogReads = () => listsRead(fetchMock);
   beforeEach(() => {
     vi.clearAllMocks();
     fetchMock.mockImplementation(async (input) => {
@@ -388,18 +389,18 @@ describe('the chosen ring on the way through a job or the ring editor (#14905)',
       await settle();
       fireEvent.click(await screen.findByRole('button', { name: /^cancel$/i }));
     }],
-  ])('is kept by %s, and the patches are not read again', async (_name, detour) => {
+  ])('is kept by %s, and Compliance reads no patches', async (_name, detour) => {
     render(<PatchesPage />);
     await screen.findByTestId('compliance-tab');
     await settle();
-    const before = catalogReads();
-    expect(before.at(-1)).toContain(`/update-rings/${RING}/patches`);
     await detour();
     await settle();
     fireEvent.click(await screen.findByTestId('patch-tab-compliance'));
     await screen.findByTestId('compliance-tab');
     expect(window.location.hash).toBe(`#ring=${RING}`);
-    expect(catalogReads()).toEqual(before);
+    expect(catalogReads()).toEqual([]);
+    fireEvent.click(screen.getByTestId('patch-tab-patches'));
+    await waitFor(() => expect(catalogReads()).toEqual([`/update-rings/${RING}/patches?view=catalog`]));
   });
 
   it('is given up on the way to an address of the Compliance tab that names none', async () => {
@@ -408,6 +409,7 @@ describe('the chosen ring on the way through a job or the ring editor (#14905)',
     await settle();
     await act(async () => { window.location.hash = '#compliance'; });
     await settle();
-    expect(catalogReads().at(-1)).toMatch(/^\/patches\?/);
+    fireEvent.click(screen.getByTestId('patch-tab-patches'));
+    await waitFor(() => expect(catalogReads()).toEqual(['/patches?view=catalog']));
   });
 });

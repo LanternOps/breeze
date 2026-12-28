@@ -28,7 +28,7 @@ const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/lib/scrollWithin', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/scrollWithin')>()), scrollWithinNearest }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health-overview" /> }));
 /** What the role of the signed-in person allows; undefined until it is known. */
-const person = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
+const person = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
@@ -835,9 +835,36 @@ describe('BackupDashboard usage history chart', () => {
       render(<BackupDashboard />);
       for (const note of await screen.findAllByTestId('backup-nothing-yet')) expect(within(note).queryByRole('link')).toBeNull();
     } finally {
-      person.permissions = undefined;
+      person.permissions = [{ resource: '*', action: '*' }];
     }
   });
+
+  it.each([
+    ['may only read', [{ resource: 'backup', action: 'read' }, { resource: 'organizations', action: 'read' }], false],
+    ['is not known yet', undefined, false],
+    ['may run commands on devices', [{ resource: 'organizations', action: 'read' }, { resource: 'devices', action: 'execute' }], true],
+  ])('offers "Run all" and "Run overdue backups" only to those who may start them: the role %s', async (_name, permissions, offered) => {
+    person.permissions = permissions;
+    try {
+      serveOverview({
+        overdueDevices: [{ id: 'device-1', name: 'Alpha', lastBackup: null }], overdueError: false, attentionItems: [], attentionError: false,
+        coverage: { protectedDevices: 1 }, totals: { jobs: 1, snapshots: 1 },
+      });
+      render(<BackupDashboard />);
+      expect(await screen.findByText('Alpha')).toBeTruthy();
+      expect(!!screen.queryByRole('button', { name: /Run all backups/i })).toBe(offered);
+      expect(!!screen.queryByTestId('backup-run-overdue')).toBe(offered);
+    } finally {
+      person.permissions = [{ resource: '*', action: '*' }];
+    }
+  });
+
+  it.each([[1, '1 backup in total: open the list of all jobs'], [2, '2 backups in total: open the list of all jobs']])(
+    'reads the number of all backups out as a sentence (%s)', async (jobs, name) => {
+      serveOverview({ totals: { jobs, snapshots: 1 } });
+      render(<BackupDashboard />);
+      expect(await screen.findByRole('link', { name })).toHaveTextContent(String(jobs));
+    });
 
   it('says nothing is backed up yet, and where to set it up, in place of an all-clear', async () => {
     serveOverview({

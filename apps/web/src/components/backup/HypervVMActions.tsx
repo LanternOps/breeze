@@ -43,6 +43,12 @@ type HypervVMActionsProps = {
   /** The id the host gives the machine: only with it can a discovery show what an action did. */
   hostVmId?: string;
   deviceId: string;
+  /** Named in every question: two hosts can each have a machine of this name. */
+  hostName: string;
+  /** The host is known to be not online: the server refuses every action then. */
+  hostNotOnline?: boolean;
+  /** Asks for the state of the host again. */
+  onCheckHost?: () => void;
   currentState: VmState;
   /** From the last discovery; gives the checkpoint to apply its time. */
   checkpoints?: HypervCheckpoint[];
@@ -116,6 +122,9 @@ export default function HypervVMActions({
   vmId,
   hostVmId,
   deviceId,
+  hostName,
+  hostNotOnline = false,
+  onCheckHost,
   currentState,
   checkpoints,
   pendingAction,
@@ -139,7 +148,7 @@ export default function HypervVMActions({
       : undefined;
     void onAction(
       {
-        vmId, deviceId, vmName, key, hostVmId,
+        vmId, deviceId, vmName, hostName, key, hostVmId,
         ...(name !== undefined ? { checkpointName: name } : {}),
         ...(known ? { knownCheckpointIds: known } : {}),
       },
@@ -162,11 +171,11 @@ export default function HypervVMActions({
     if (confirmation) send(confirmation);
   };
 
-  const isOff = (key: VmActionKey) => pendingAction !== null || unknownActions.some((action) => action.key === key);
+  const isOff = (key: VmActionKey) => hostNotOnline || pendingAction !== null || unknownActions.some((action) => action.key === key);
 
   const confirmText = (() => {
     const key = confirmation?.key ?? 'stop';
-    const names = { vm: vmName, checkpoint: confirmation?.checkpointName ?? '' };
+    const names = { vm: t('hypervVMActions.vmOnHost', { vm: vmName, host: hostName }), checkpoint: confirmation?.checkpointName ?? '' };
     const appliedTime = checkpointTime(checkpoints ?? [], names.checkpoint);
     const own = {
       stop: {
@@ -214,7 +223,7 @@ export default function HypervVMActions({
       'checkpoint-apply': t('hypervVMActions.runAgainApply', names),
     };
     return {
-      title: t('hypervVMActions.runAgainTitle', { action, vm: vmName }),
+      title: t('hypervVMActions.runAgainTitle', { action, vm: names.vm }),
       message: [t('hypervVMActions.runAgainMessage'), secondRun[key], own?.message].filter(Boolean).join(' '),
       label: t('hypervVMActions.runAgain', { action }),
     };
@@ -222,6 +231,16 @@ export default function HypervVMActions({
 
   return (
     <div className="space-y-3">
+      {hostNotOnline && (
+        <div role="status" data-testid="hyperv-host-not-online" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
+          {t('hypervVMActions.hostNotOnline', { host: hostName })}{' '}
+          {onCheckHost && (
+            <button type="button" onClick={onCheckHost} className="font-medium text-primary hover:text-primary/80">
+              {t('common:actions.refresh')}
+            </button>
+          )}
+        </div>
+      )}
       {/* Power Actions */}
       <div>
         <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -322,7 +341,7 @@ export default function HypervVMActions({
               type="button"
               data-testid={`hyperv-run-again-${key}`}
               onClick={() => setConfirmation({ key, checkpointName: name, again: true })}
-              disabled={pendingAction !== null}
+              disabled={hostNotOnline || pendingAction !== null}
               className="rounded-md border border-warning/40 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-warning/10 disabled:opacity-50"
             >
               {t('hypervVMActions.runAgain', { action: actionLabel(key) })}
@@ -335,6 +354,8 @@ export default function HypervVMActions({
         open={confirmation !== null}
         onClose={() => setConfirmation(null)}
         onConfirm={handleConfirm}
+        // It can go offline while the question is open.
+        confirmDisabled={hostNotOnline}
         title={confirmText.title}
         message={confirmText.message}
         confirmLabel={confirmText.label}

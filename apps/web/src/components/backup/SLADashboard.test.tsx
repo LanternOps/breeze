@@ -295,14 +295,44 @@ describe('SLADashboard breach event device cell', () => {
   });
 
   it.each([
-    [{ targetDevices: ['d1', 'd2'], targetGroups: ['g1'] }, '2 devices, 1 device group'],
-    [{ targetDevices: ['d1'], targetGroups: [] }, '1 device'],
-    [{ targetDevices: null, targetGroups: ['g1', 'g2'] }, '2 device groups'],
-  ])('says every device and group a target covers (F47)', async (targets, text) => {
+    [{ targetDevices: ['d1', 'd2'], targetGroups: ['g1'] }, ['2 devices', '1 device group']],
+    [{ targetDevices: ['d1'], targetGroups: [] }, ['1 device']],
+    [{ targetDevices: null, targetGroups: ['g1', 'g2'] }, ['2 device groups']],
+  ])('says every device and group a target covers, also when they cannot be named (F47)', async (targets, texts) => {
     fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/sla/configs'
       ? { data: [{ id: 'c1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, ...targets }] }
       : String(input) === '/backup/sla/events' ? { data: [] } : { data: {} }));
     render(<SLADashboard />);
-    expect(await screen.findByTestId('sla-config-targets')).toHaveTextContent(new RegExp(`^${text}$`));
+    const cell = await screen.findByTestId('sla-config-targets');
+    expect([...cell.children].map((line) => line.textContent)).toEqual(texts);
+  });
+
+  it('names the first devices and groups of a target, and counts the rest (F47)', async () => {
+    const ids = ['d1', 'd2', 'd3', 'd4', 'd5'];
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/sla/configs') {
+        return makeJsonResponse({ data: [
+          { id: 'c1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ids, targetGroups: ['g1'] },
+          // One that this person cannot see is counted, not left out.
+          { id: 'c2', name: 'Silver', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ['d1', 'gone'], targetGroups: [] },
+        ] });
+      }
+      if (url === '/device-groups') return makeJsonResponse({ data: [{ id: 'g1', name: 'Servers' }, { id: 'g2', name: 'Laptops' }] });
+      if (url.startsWith('/devices/options?')) {
+        const wanted = ids.filter((id) => decodeURIComponent(url).includes(id));
+        return makeJsonResponse({
+          data: ['other', ...wanted].map((id) => ({ id, hostname: `host-${id}`, displayName: id === 'd1' ? 'Accounts' : null, osType: 'windows', status: 'online', siteId: null, siteName: null })),
+          page: { nextCursor: null, returned: 1, total: 6, hasMore: false, observedAt: '' },
+        });
+      }
+      return makeJsonResponse({ data: url === '/backup/sla/events' ? [] : {} });
+    });
+    render(<SLADashboard />);
+    const lines = () => screen.getAllByTestId('sla-config-targets').map((cell) => [...cell.children].map((line) => line.textContent));
+    await waitFor(() => expect(lines()).toEqual([
+      ['Devices: Accounts, host-d2, host-d3 and 2 more', 'Device groups: Servers'],
+      ['Devices: Accounts and 1 more'],
+    ]));
   });
 });
