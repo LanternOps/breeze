@@ -49,10 +49,12 @@ export default function PsaTickets({ connections, refresh }: {
           total={total}
           connections={connections}
           loading={answer === null}
+          busy={loading}
           states={states}
           stateFilter={state}
           onStateFilterChange={next => setChosen({ scope, page: 1, state: next })}
-          pager={total > PER_PAGE && (
+          // Beyond the first page it stays, also over few rows: it leads back to the last page.
+          pager={(total > PER_PAGE || page > 1) && (
             <ListPager
               page={shownPage(page, PER_PAGE, total, loading)}
               pageSize={PER_PAGE}

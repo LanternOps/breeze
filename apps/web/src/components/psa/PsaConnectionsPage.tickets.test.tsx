@@ -133,6 +133,44 @@ describe('PSA alert tickets with more than one page', () => {
   });
 });
 
+describe('PSA alert tickets when something changes', () => {
+  it('leads back to the last page when the tickets beyond it are gone', async () => {
+    tickets = tickets.slice(0, 26);
+    render(<PsaConnectionsPage />);
+    await screen.findByText('CW-1');
+    tickets = tickets.slice(0, 25);
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
+    await waitFor(() => expect(ticketReads().filter((url) => url.includes('page=1&'))).toHaveLength(2));
+    expect(await screen.findByText('CW-25')).toBeInTheDocument();
+    expect(screen.queryByText('No PSA tickets')).toBeNull();
+  });
+
+  it('keeps the page and the status after a connection was paused, and reads the tickets again once', async () => {
+    render(<PsaConnectionsPage />);
+    await screen.findByText('CW-1');
+    fireEvent.change(statusFilter(), { target: { value: 'created' } });
+    await screen.findByText('59 tickets');
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
+    await screen.findByText('CW-26');
+    const before = ticketReads().length;
+    fireEvent.click(screen.getByRole('button', { name: /^pause$/i }));
+    await waitFor(() => expect(ticketReads()).toHaveLength(before + 1));
+    expect(ticketReads().at(-1)).toMatch(/page=2&.*createState=created/);
+    expect(statusFilter()).toHaveValue('created');
+    expect(screen.getByText('CW-26')).toBeInTheDocument();
+  });
+
+  it('marks the former rows while the tickets of another status are read', async () => {
+    render(<PsaConnectionsPage />);
+    const table = (await screen.findByText('CW-1')).closest('[aria-busy]')!;
+    expect(table).toHaveAttribute('aria-busy', 'false');
+    fireEvent.change(statusFilter(), { target: { value: 'failed' } });
+    expect(table).toHaveAttribute('aria-busy', 'true');
+    await screen.findByText('CW-60');
+    expect(table).toHaveAttribute('aria-busy', 'false');
+  });
+});
+
 describe('PSA alert tickets on one page', () => {
   it('shows no pager and searches all of them', async () => {
     tickets = tickets.slice(0, 3);

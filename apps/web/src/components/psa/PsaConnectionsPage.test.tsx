@@ -284,10 +284,6 @@ describe('PsaConnectionsPage round-trip contract', () => {
     expect(request.method).toBe('PATCH');
     expect(request.body).toEqual({
       name: 'Renamed',
-      credentials: {
-        baseUrl: 'https://acme.atlassian.net',
-        username: 'admin@acme.com',
-      },
       // #9947: stored sync keys are neither echoed back nor overwritten — the
       // server-side PATCH merge keeps whatever is already stored.
       settings: {
@@ -298,9 +294,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
     // the server-side merge keeps the stored values.
     const body = request.body as Record<string, unknown>;
     expect(body).not.toHaveProperty('provider');
-    expect(body.credentials).not.toHaveProperty('apiToken');
-    expect(body.credentials).not.toHaveProperty('password');
-    expect(body.credentials).not.toHaveProperty('clientSecret');
+    expect(body).not.toHaveProperty('credentials');
   });
 
   it('renders the ConnectWise-specific credential fields and nests them in the payload', async () => {

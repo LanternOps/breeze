@@ -43,6 +43,8 @@ type PsaTicketListProps = {
   timezone?: string;
   /** No answer yet: say nothing about how many there are. */
   loading?: boolean;
+  /** Another page or status is being read: these rows are still the former ones. */
+  busy?: boolean;
 };
 
 const SUCCESS_CLASS = 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-400';
@@ -95,7 +97,8 @@ export default function PsaTicketList({
   onStateFilterChange,
   connections = [],
   timezone,
-  loading = false
+  loading = false,
+  busy = false
 }: PsaTicketListProps) {
   const { t } = useTranslation('common');
   const [query, setQuery] = useState('');
@@ -186,7 +189,7 @@ export default function PsaTicketList({
       </div>
 
       <div className="mt-6 rounded-md border">
-      <div className="overflow-x-auto">
+      <div className={`overflow-x-auto ${busy ? 'opacity-60' : ''}`} aria-busy={busy}>
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">

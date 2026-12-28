@@ -204,7 +204,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       });
 
       await fetchWebhooks({ quiet: true });
-      if (activeWebhookIdRef.current === webhook.id) reloadDeliveries();
+      if (activeWebhookIdRef.current === webhook.id) {
+        // The test is the newest delivery.
+        setChosenPage({ webhookId: webhook.id, page: 1 });
+        reloadDeliveries();
+      }
     } catch (err) {
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.testFailed'));
     }
@@ -599,7 +603,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                 showOrganization={Boolean(activeWebhook.partnerId)}
                 deliveries={deliveries}
                 total={history.answer.pagination.total}
-                pager={history.answer.pagination.total > DELIVERIES_PER_PAGE && (
+                // Beyond the first page it stays, also over few rows: it leads back to the last page.
+                pager={(history.answer.pagination.total > DELIVERIES_PER_PAGE || deliveriesPage > 1) && (
                   <ListPager
                     page={shownPage(deliveriesPage, DELIVERIES_PER_PAGE, history.answer.pagination.total, history.loading)}
                     pageSize={DELIVERIES_PER_PAGE}

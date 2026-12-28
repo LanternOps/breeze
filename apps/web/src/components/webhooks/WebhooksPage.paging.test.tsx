@@ -125,6 +125,27 @@ describe('WebhooksPage delivery history with more than one page', () => {
     expect(screen.getByText('wh-1 reason 51')).toBeInTheDocument();
   });
 
+  it('shows the test just sent, also from an older page', async () => {
+    render(<WebhooksPage />);
+    await historyTable('wh-1 reason 1');
+    fireEvent.click(screen.getByTestId('webhook-deliveries-pager-next'));
+    await screen.findByText('wh-1 reason 51');
+    deliveries['wh-1'] = [delivery('wh-1', 999), ...deliveries['wh-1']!];
+    fireEvent.click(screen.getByRole('button', { name: /^test webhook$/i }));
+    expect(await screen.findByText('wh-1 reason 999')).toBeInTheDocument();
+  });
+
+  it('leads back to the last page when the deliveries beyond it are gone', async () => {
+    deliveries['wh-1'] = deliveries['wh-1']!.slice(0, 51);
+    render(<WebhooksPage />);
+    await historyTable('wh-1 reason 1');
+    deliveries['wh-1'] = deliveries['wh-1']!.slice(0, 50);
+    fireEvent.click(screen.getByTestId('webhook-deliveries-pager-next'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([url]) => /deliveries\?page=1&/.test(String(url)))).toHaveLength(2));
+    expect(await screen.findByText('wh-1 reason 50')).toBeInTheDocument();
+    expect(screen.queryByText(/No delivery attempts/)).toBeNull();
+  });
+
   it('shows no pager when all deliveries fit on one page', async () => {
     deliveries['wh-1'] = [delivery('wh-1', 1)];
     render(<WebhooksPage />);

@@ -219,7 +219,7 @@ describe('PsaConnectionsPage clears a stored value', () => {
   // The route deletes a key on null, and keeps what it is not sent.
   it.each(['', '   '])('tells the server to delete a user name that was cleared to "%s"', async (blank) => {
     const sent = await saveWith(() => type('psa-credential-username', blank));
-    expect(sent).toEqual({ baseUrl: 'https://acme.atlassian.net', username: null, email: 'old@acme.com' });
+    expect(sent).toEqual({ username: null });
   });
 
   it('tells the server about a cleared address, so that it can refuse it with the reason', async () => {
@@ -232,8 +232,19 @@ describe('PsaConnectionsPage clears a stored value', () => {
       type('psa-credential-apiToken', 'typed');
       type('psa-credential-apiToken', '');
     });
-    expect(sent).not.toHaveProperty('apiToken');
-    expect(sent).not.toHaveProperty('password');
+    // Nothing changed, so nothing about credentials is sent.
+    expect(sent).toBeUndefined();
+  });
+
+  // The route takes a sent email as a switch to email plus token, and then
+  // deletes a stored personal access token or password.
+  it('does not send the unchanged email along with another value', async () => {
+    expect(await saveWith(() => type('psa-credential-personalAccessToken', 'pat'))).toEqual({ personalAccessToken: 'pat' });
+  });
+
+  it('sends every value for another address, where the server keeps none', async () => {
+    const sent = await saveWith(() => fireEvent.change(screen.getByLabelText(/instance url/i), { target: { value: 'https://new.example.test' } }));
+    expect(sent).toEqual({ baseUrl: 'https://new.example.test', username: 'admin@acme.com', email: 'old@acme.com' });
   });
 });
 

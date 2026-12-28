@@ -87,9 +87,20 @@ const CREDENTIAL_FIELDS = [
   'personalAccessToken'
 ] as const;
 
+const originOf = (url: string | undefined): string | undefined => {
+  try {
+    return url ? new URL(url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 // Map flat form values onto the server's nested {credentials, settings} payload.
 // On PATCH the server merges what it is sent over what it stores, so:
 // - a blank secret is omitted, which keeps the stored one (the form says so);
+// - a stored value that was not changed is omitted too: the server reads a value
+//   of one sign-in method as a switch to it, and would delete the secret of the other;
+// - at another address the server keeps nothing, so everything is sent;
 // - a stored value that the form showed and the user cleared is sent as null,
 //   which deletes it (or is refused, when the provider needs it);
 // - a queue that was cleared is sent as empty.
@@ -97,10 +108,11 @@ const CREDENTIAL_FIELDS = [
 function toConnectionPayload(values: PsaConnectionFormValues, stored?: PsaConnectionDetails | null) {
   const storedQueue = stored?.settings?.defaultQueue;
   const credentials: Record<string, string | null> = {};
+  const sendsAll = !stored || originOf(values.baseUrl) !== originOf(stored.credentials?.baseUrl);
   for (const field of CREDENTIAL_FIELDS) {
     const value = values[field];
     if (typeof value === 'string' && value.trim() !== '') {
-      credentials[field] = value;
+      if (sendsAll || value !== stored?.credentials?.[field]) credentials[field] = value;
     } else if (stored?.credentials?.[field]) {
       credentials[field] = null;
     }
@@ -108,7 +120,8 @@ function toConnectionPayload(values: PsaConnectionFormValues, stored?: PsaConnec
 
   return {
     name: values.name,
-    credentials,
+    // Without a change there is nothing for the server to check or to write.
+    ...(!stored || Object.keys(credentials).length > 0 ? { credentials } : {}),
     settings: {
       ...(values.defaultQueue && values.defaultQueue.trim() !== '' 
         ? { defaultQueue: values.defaultQueue }
@@ -183,7 +196,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [connections, setConnections] = useState<PsaConnection[]>([]);
-  const [ticketsRefresh, setTicketsRefresh] = useState(0);
+  // Goes up after an action: the tickets and the alert ticketing cards are read again.
+  const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -225,20 +239,27 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
     [canManagePartnerWide]
   );
 
-  const fetchConnections = useCallback(async () => {
+  // The newest request wins. A quiet one, after an action, keeps the page on
+  // screen with its searches, filters and ticket page.
+  const listRequestRef = useRef(0);
+
+  const fetchConnections = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const request = ++listRequestRef.current;
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/psa/connections');
       if (!response.ok) {
         throw new Error(stableT('longTail.psa.PsaConnectionsPage.errors.fetchConnections'));
       }
       const data = await response.json();
+      if (request !== listRequestRef.current) return;
       setConnections(data.data ?? []);
     } catch (err) {
+      if (request !== listRequestRef.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.psa.PsaConnectionsPage.errors.generic'));
     } finally {
-      setLoading(false);
+      if (request === listRequestRef.current) setLoading(false);
     }
   }, [stableT]);
 
@@ -306,7 +327,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
           ? t('longTail.psa.PsaConnectionsPage.success.resumed', { name: connection.name })
           : t('longTail.psa.PsaConnectionsPage.success.paused', { name: connection.name })
       });
-      await fetchConnections();
+      await fetchConnections({ quiet: true });
+      setRevision(n => n + 1);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -410,8 +432,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
           : t('longTail.psa.PsaConnectionsPage.success.created', { name: values.name })
       });
 
-      await fetchConnections();
-      setTicketsRefresh(n => n + 1);
+      await fetchConnections({ quiet: true });
+      setRevision(n => n + 1);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -436,8 +458,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
         successMessage: t('longTail.psa.PsaConnectionsPage.success.deleted', { name: selectedConnection.name })
       });
 
-      await fetchConnections();
-      setTicketsRefresh(n => n + 1);
+      await fetchConnections({ quiet: true });
+      setRevision(n => n + 1);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -466,7 +488,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchConnections}
+          onClick={() => void fetchConnections()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('longTail.psa.PsaConnectionsPage.actions.tryAgain')}
@@ -533,10 +555,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       {isPartnerScope && connections
         .filter(createsAlertTickets)
         .map(c => (
-          <PsaAlertTicketingCard key={c.id} connectionId={c.id} connectionName={c.name} />
+          <PsaAlertTicketingCard key={`${c.id}:${revision}`} connectionId={c.id} connectionName={c.name} />
         ))}
 
-      <PsaTickets connections={connections} refresh={ticketsRefresh} />
+      <PsaTickets connections={connections} refresh={revision} />
 
       {(modalMode === 'add' || modalMode === 'edit') && (
         // PsaConnectionForm draws its own card, so the dialog panel stays
