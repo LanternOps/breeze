@@ -1,5 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type SQLWrapper } from 'drizzle-orm';
+import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
 import { redactPersistedToolInput } from './aiToolOutput';
@@ -21,7 +21,7 @@ export function likePrefixPattern(prefix: string): string {
 // filter on the action also tests the action it corrects. Like every action
 // filter here this is evaluated on the rows an arm has read, never as an index
 // condition (see the feed predicate comment below).
-function matchesAction(test: (action: SQLWrapper) => SQL): SQL {
+function matchesAction(test: (action: Column | SQL) => SQL): SQL {
   const correctsAction = sql`${auditLogs.details}->>'correctsAction'`;
   return sql`(${test(auditLogs.action)} OR (${auditLogs.action} = ${AUDIT_CORRECTION_ACTION} AND ${test(correctsAction)}))`;
 }
@@ -247,6 +247,8 @@ export async function queryDeviceEventFeed(
     commonConditions.push(or(...actionClauses)!);
   }
 
+  // By the row's own result: a correcting entry is a `failure`, the entry it
+  // corrects a `success`. Either row names the other, so none needs its pair here.
   if (result) {
     commonConditions.push(eq(auditLogs.result, result));
   }

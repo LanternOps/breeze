@@ -149,9 +149,10 @@ describe('readers after a request whose change was not saved (real Postgres)', (
     const { events } = await run('get_device_events', { deviceId: device.id, category: 'device' });
     const event = new Map<string, Entry>(events.map((entry: Entry) => [entry.id, entry]));
     expect(event.size).toBe(3);
-    expect(event.get(lost['device.update']!)).toMatchObject({ correction: mark('device.update'), corrects: null });
-    expect(event.get(correctionIdFor(lost['device.update']!)!)).toMatchObject({ correction: null, corrects: { id: lost['device.update'] } });
-    expect(event.get(saved['device.update']!)).toMatchObject({ correction: null, corrects: null });
+    expect(event.get(lost['device.update']!)!.correction).toEqual(mark('device.update'));
+    expect(event.get(correctionIdFor(lost['device.update']!)!)!.corrects).toEqual(link('device.update'));
+    expect(event.get(saved['device.update']!)).not.toHaveProperty('correction');
+    expect(event.get(saved['device.update']!)).not.toHaveProperty('corrects');
 
     const { entries } = await run('query_audit_log', { resourceType: 'device', resourceId: device.id });
     const entry = new Map<string, Entry>(entries.map((row: Entry) => [row.id, row]));

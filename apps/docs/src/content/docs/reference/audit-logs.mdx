@@ -103,7 +103,7 @@ An audit entry is written at once, before the request that records it has saved 
 - The details of either entry have a link to the other one.
 - CSV exports, and JSON exports with chosen columns, have a last column, `correction`: `not_saved` or `unknown` on a first entry, `corrects <id>` on a correcting entry, and empty on every other. It is added whenever `action` or `result` is exported.
 
-The reports and the statistics count a corrected entry as before and show beside each count how many of the counted entries were corrected (`corrected`, or the name of the count with `Corrected` after it, such as `dataChangesCorrected`). Correcting entries are not counted as actions. The change history of a device and the AI assistant's audit tools carry the same mark on a corrected entry.
+The reports and the statistics count a corrected entry as before and show beside each count how many of the counted entries were corrected (`corrected`, or the name of the count with `Corrected` after it, such as `dataChangesCorrected`). Correcting entries are not counted as actions. The change history of a device (`GET /devices/:id/events`) and the AI assistant's tools that read the audit log return the same mark on a corrected entry.
 
 ### Tamper Evidence
 

@@ -147,7 +147,7 @@ describe('get_device_events (W13-D4)', () => {
       pagination: { page: 1, limit: 25, total: null },
     });
     const { events } = await run('get_device_events', { deviceId: DEV }) as { events: Array<Record<string, unknown>> };
-    expect(events.map((e) => [e.id, e.correction, e.corrects])).toEqual([['e1', correction, null], ['c1', null, corrects], ['e3', null, null]]);
+    expect(events.map((e) => [e.id, e.correction, e.corrects])).toEqual([['e1', correction, undefined], ['c1', undefined, corrects], ['e3', undefined, undefined]]);
   });
 
   it('an unreachable device is "not found" and the feed is never queried', async () => {
