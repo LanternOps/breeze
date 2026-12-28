@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let scope: "system" | "partner" | "organization" | null = "partner";
@@ -1218,6 +1218,79 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
     expect(screen.queryByTestId("integrations-nav-status-psa")).toBeNull();
     // Accessible name carries the count, not a bare number.
     expect(navLink(/Huntress/)).toHaveAccessibleName(/Open problems: 1/);
+  });
+
+  describe("after a repair", () => {
+    const answer = (list: unknown[]) => new Response(JSON.stringify({ data: list, truncated: false }), { status: 200 });
+    let open: () => Promise<Response>;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      open = async () => answer([incident({ id: "a" })]);
+      const base = fetchWithAuthMock.getMockImplementation()!;
+      fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) =>
+        url.includes("/connection-health/incidents?status=open") ? open() : base(url, ...rest),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const badge = () => screen.queryByTestId("integrations-nav-status-huntress");
+
+    it("drops the old problem from the list and the overview when another entry is opened, without a spinner", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      let release: (r: Response) => void = () => undefined;
+      open = () => new Promise<Response>((resolve) => { release = resolve; });
+      fireEvent.click(navLink(/UniFi/));
+      fireEvent.click(navLink(/Connection health/));
+      expect(screen.queryByTestId("connection-health-loading")).toBeNull();
+      expect(badge()).toBeInTheDocument();
+      await act(async () => release(answer([])));
+      await waitFor(() => expect(badge()).toBeNull());
+      expect(screen.getByTestId("connection-health-empty")).toBeInTheDocument();
+    });
+
+    it("reads again when the person comes back to the window, and once a minute while it is open", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      open = async () => answer([]);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      await waitFor(() => expect(badge()).toBeNull());
+
+      open = async () => answer([incident({ id: "b" })]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      await waitFor(() => expect(badge()).toBeInTheDocument());
+    });
+
+    it("keeps the last list when a later read fails", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      open = async () => new Response("{}", { status: 500 });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(badge()).toBeInTheDocument();
+      expect(screen.queryByTestId("connection-health-error")).toBeNull();
+    });
+
+    it("does not let an older answer replace a newer one", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      let releaseOld: (r: Response) => void = () => undefined;
+      open = () => new Promise<Response>((resolve) => { releaseOld = resolve; });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      open = async () => answer([]);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      await waitFor(() => expect(badge()).toBeNull());
+      await act(async () => releaseOld(answer([incident({ id: "a" })])));
+      expect(badge()).toBeNull();
+    });
+
+    it("says when a repaired connection leaves the list", async () => {
+      render(<IntegrationsPage />);
+      expect(await screen.findByTestId("connection-health-next-check")).toHaveTextContent(
+        "Breeze checks every 15 minutes. A repaired connection leaves this list after the next check.",
+      );
+    });
   });
 
   it("carries the same entries and counts in the narrow-screen select", async () => {

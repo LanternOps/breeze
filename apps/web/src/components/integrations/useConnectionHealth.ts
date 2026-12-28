@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWithAuth } from "../../stores/auth";
 
 export type ConnectionIncident = {
@@ -27,7 +27,15 @@ export type ConnectionHealthState =
   | { kind: "error" }
   | { kind: "ready"; open: ConnectionIncidentList; recent: ConnectionIncidentList };
 
-export type ConnectionHealth = { state: ConnectionHealthState; retry: () => void };
+export type ConnectionHealth = {
+  state: ConnectionHealthState;
+  retry: () => void;
+  /** Reads again behind what is shown: no spinner, and a failed read changes nothing. */
+  refresh: () => void;
+};
+
+/** How often an open, visible page reads the incidents again. */
+const REFRESH_MS = 60_000;
 
 /** null = not an incident list; never read as "nothing is broken". */
 const asList = (body: unknown): ConnectionIncidentList | null => {
@@ -59,28 +67,49 @@ async function loadConnectionHealth(): Promise<ConnectionHealthState> {
 
 /**
  * Open + recently resolved connection-health incidents. The Integrations page
- * loads this once and shares it between the health overview and the per-item
+ * shares one copy between the health overview and the per-item
  * status badges in its navigation; `enabled: false` skips the fetch for a
- * caller that was handed the data instead.
+ * caller that was handed the data instead. A repair is only seen by the
+ * server's own check, so the list is read again while the page is open.
  */
 export function useConnectionHealth(enabled = true): ConnectionHealth {
   const [state, setState] = useState<ConnectionHealthState>({ kind: "loading" });
 
+  // Only the newest read may write; unmounting outdates them all.
+  const seq = useRef(0);
+
+  const read = useCallback(async (quiet: boolean) => {
+    const mine = ++seq.current;
+    const next = await loadConnectionHealth();
+    if (mine !== seq.current) return;
+    setState((prev) => (quiet && next.kind === "error" && prev.kind !== "loading" ? prev : next));
+  }, []);
+
+  const refresh = useCallback(() => {
+    if (enabled) void read(true);
+  }, [enabled, read]);
+
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    void loadConnectionHealth().then((next) => {
-      if (!cancelled) setState(next);
-    });
-    return () => {
-      cancelled = true;
+    void read(false);
+    const whenVisible = () => {
+      if (document.visibilityState === "visible") void read(true);
     };
-  }, [enabled]);
+    const timer = setInterval(whenVisible, REFRESH_MS);
+    window.addEventListener("focus", whenVisible);
+    document.addEventListener("visibilitychange", whenVisible);
+    return () => {
+      seq.current += 1;
+      clearInterval(timer);
+      window.removeEventListener("focus", whenVisible);
+      document.removeEventListener("visibilitychange", whenVisible);
+    };
+  }, [enabled, read]);
 
   const retry = useCallback(() => {
     setState({ kind: "loading" });
-    void loadConnectionHealth().then(setState);
-  }, []);
+    void read(false);
+  }, [read]);
 
-  return { state, retry };
+  return { state, retry, refresh };
 }

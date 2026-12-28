@@ -8,6 +8,8 @@ import { fetchWithAuth } from "../../../stores/auth";
 import { fetchAllSites, ListFetchError } from "../../../lib/fetchAllSites";
 import { fetchAllOrganizationsFrom } from "../../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../../lib/runAction";
+import { showToast } from "../../shared/Toast";
+import { waitForSyncCompletion } from "../pax8SyncPoll";
 import { navigateTo } from "@/lib/navigation";
 import { loginPathWithNext, useJwtClaims } from "../../../lib/authScope";
 import { useTranslation } from "react-i18next";
@@ -109,6 +111,8 @@ export function useUnifiIntegration() {
   const [connecting, setConnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const syncAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => syncAbortRef.current?.abort(), []);
 
   // Site-mapping + sync-history state (only loaded once connected).
   const [hosts, setHosts] = useState<UnifiHostOption[] | null>(null);
@@ -154,6 +158,7 @@ export function useUnifiIntegration() {
     Record<string, CollectorDraft>
   >({});
   const [savingCollector, setSavingCollector] = useState<string | null>(null);
+  const [removingCollector, setRemovingCollector] = useState<string | null>(null);
 
   // Self-hosted controller state (Task D2): registered controllers, agent-discovered
   // local sites to map, and the registration form draft.
@@ -773,6 +778,33 @@ export function useUnifiIntegration() {
     [onUnauthorized],
   );
 
+  const handleRemoveCollector = useCallback(
+    async (hostId: string, hostName: string) => {
+      setRemovingCollector(hostId);
+      try {
+        await runAction({
+          request: () =>
+            fetchWithAuth(`/unifi/collectors/${encodeURIComponent(hostId)}`, { method: "DELETE" }),
+          errorFallback: t("unifiIntegration.failedToRemoveCollector"),
+          successMessage: t("unifiIntegration.collectorRemoved", { name: hostName }),
+          onUnauthorized,
+        });
+        // Drop this console only. Reading everything again would overwrite what
+        // was typed for the other consoles.
+        const without = <T,>(all: Record<string, T>) =>
+          Object.fromEntries(Object.entries(all).filter(([id]) => id !== hostId));
+        setCollectors(without);
+        setCollectorDrafts(without);
+        if (telemetrySite) void handleLoadTelemetry(telemetrySite);
+      } catch (err) {
+        handleActionError(err, t("unifiIntegration.failedToRemoveCollector"));
+      } finally {
+        setRemovingCollector(null);
+      }
+    },
+    [onUnauthorized, telemetrySite, handleLoadTelemetry, t],
+  );
+
   const handleConnect = useCallback(async () => {
     const key = apiKey.trim();
     if (!key) {
@@ -837,24 +869,71 @@ export function useUnifiIntegration() {
   }, [accountLabel, load, onUnauthorized]);
 
   const handleSync = useCallback(async () => {
+    if (syncAbortRef.current) return;
+    const controller = new AbortController();
+    syncAbortRef.current = controller;
     setSyncing(true);
+    const read = async () => {
+      const next = await fetchStatus();
+      return next && { ...next, lastSyncAt: next.lastSyncAt ?? null };
+    };
     try {
+      // Read before asking: a scheduled sync may have ended since the page was
+      // opened, and that one must not count as the new one.
+      const before = (await read().catch(() => null)) ?? { lastSyncAt: status?.lastSyncAt ?? null };
       await runAction({
         request: () => fetchWithAuth("/unifi/sync", { method: "POST" }),
         errorFallback: t("unifiIntegration.failedToSyncUniFiSites"),
         successMessage: t("unifiIntegration.unifiSyncStarted"),
         onUnauthorized,
       });
-      await load();
-      await loadDetails();
+      let latest: UnifiStatus | null = null;
+      const finished = await waitForSyncCompletion({
+        before,
+        signal: controller.signal,
+        read: async () => {
+          const next = await read();
+          latest = next;
+          return next;
+        },
+      });
+      if (controller.signal.aborted) return;
+      if (!finished) {
+        showToast({ type: "warning", message: t("unifiIntegration.syncStillRunning") });
+        return;
+      }
+      // Status and history only: the other cards hold what the user is typing.
+      const end = latest as UnifiStatus | null;
+      if (end) setStatus(end);
+      const runsRes = await fetchWithAuth("/unifi/sync-runs").catch(() => null);
+      if (controller.signal.aborted) return;
+      if (runsRes?.ok) setSyncRuns(parseSyncRuns(await runsRes.json().catch(() => ({}))));
+      else setDetailsError(t("unifiIntegration.someConfigurationFailed", { details: "sync history" }));
+      const reason = end?.lastSyncError ?? "";
+      if (end?.lastSyncStatus === "failed") {
+        showToast({
+          type: "error",
+          message: reason
+            ? t("unifiIntegration.syncFailedReason", { reason })
+            : t("unifiIntegration.syncFailed"),
+        });
+      } else if (end?.lastSyncStatus === "partial") {
+        showToast({
+          type: "warning",
+          message: reason
+            ? t("unifiIntegration.syncPartialReason", { reason })
+            : t("unifiIntegration.syncPartial"),
+        });
+      } else {
+        showToast({ type: "success", message: t("unifiIntegration.syncFinished") });
+      }
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError))
-        handleActionError(err, t("unifiIntegration.failedToSyncUniFiSites"));
+      handleActionError(err, t("unifiIntegration.failedToSyncUniFiSites"));
     } finally {
+      if (syncAbortRef.current === controller) syncAbortRef.current = null;
       setSyncing(false);
     }
-  }, [load, loadDetails, onUnauthorized]);
+  }, [fetchStatus, status?.lastSyncAt, onUnauthorized, t]);
 
   const handleDisconnect = useCallback(async () => {
     setDisconnecting(true);
@@ -865,6 +944,7 @@ export function useUnifiIntegration() {
         successMessage: t("unifiIntegration.unifiDisconnected"),
         onUnauthorized,
       });
+      syncAbortRef.current?.abort(); // nothing left to wait for
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -919,6 +999,7 @@ export function useUnifiIntegration() {
     translateDeviceStatus,
     collectorDrafts,
     savingCollector,
+    removingCollector,
     selfHostedCollectors,
     controllerSites,
     controllerDraft,
@@ -943,6 +1024,7 @@ export function useUnifiIntegration() {
     handleRegisterController,
     handleSaveControllerMappings,
     handleSaveCollector,
+    handleRemoveCollector,
     handleLoadTelemetry,
     handleConnect,
     handleConnectSelfHosted,
