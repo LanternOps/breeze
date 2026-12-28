@@ -98,9 +98,10 @@ export function windowsFactsByLine(facts: readonly WindowsCveFact[]): Map<string
  * pass never closes a row that a program still explains, and the software pass
  * never closes one that Windows still explains.
  *
- * Events go out for critical CVEs only, and not for what a device already had at
- * its first pass (`devices.windows_cves_checked_at`). One monthly update closes about 800 findings per device, and an
- * org's event stream keeps 10,000 entries.
+ * Events go out for critical CVEs only, and none for a device's first pass
+ * (`devices.windows_cves_checked_at`): that is its backlog, or after a
+ * reinstallation the end of the old one. One monthly update closes about 800
+ * findings per device, and an org's event stream keeps 10,000 entries.
  */
 export async function correlateWindowsOsVulns(
   orgId: string,
@@ -174,11 +175,12 @@ export async function correlateWindowsOsVulns(
     });
     if (judged.length === 0) continue;
     const result = await withSystemDbAccessContext(() => writeFindings(orgId, judged));
-    await markChecked(result.firstPass);
     total.created += result.created;
     total.resolved += result.resolved;
     await emitCriticalDetected(orgId, result.criticals);
     await emitRemediated(orgId, result.remediated);
+    // Last: the findings are committed, so an error here must not cost the batch its events.
+    await markChecked(result.firstPass);
   }
   return total;
 }
@@ -336,7 +338,7 @@ async function writeFindings(orgId: string, candidates: Array<{ id: string; verd
     for (const row of scores) if (isCriticalCvss(row.cvssScore)) criticalVulnIds.add(row.id);
   }
   const remediated: RemediatedDetection[] = closed
-    .filter((r) => criticalVulnIds.has(r.vulnerabilityId))
+    .filter((r) => present.get(r.deviceId) && criticalVulnIds.has(r.vulnerabilityId))
     .map((r) => ({ deviceVulnerabilityId: r.id, deviceId: r.deviceId, vulnerabilityId: r.vulnerabilityId }));
 
   return { created: inserts.length, resolved: closed.length, criticals, remediated, firstPass };
