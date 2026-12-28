@@ -1075,7 +1075,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (!gridCard) return null;
     // Beside the card, not in it: a press anywhere on the card opens the device.
     const card = (row: DeviceRow) => (select ? (
-      <div className="flex items-start gap-2">
+      <div className="flex gap-2">
         <div className="pt-4">{select(row)}</div>
         <div className="min-w-0 flex-1">{gridCard(row)}</div>
       </div>

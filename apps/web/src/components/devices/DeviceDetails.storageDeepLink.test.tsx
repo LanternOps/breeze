@@ -134,6 +134,15 @@ describe('DeviceDetails Storage card deep link', () => {
     expect(window.location.hash).toBe('#performance');
   });
 
+  it('the ranges of the tab leave the address with it', async () => {
+    window.location.hash = '#performance&perfRange=7d&storageRange=1y';
+    render(<DeviceDetails device={device} />);
+    await screen.findByTestId('device-storage-card');
+    fireEvent.click(screen.getByTestId('device-tab-overview'));
+    await waitFor(() => expect(screen.queryByTestId('device-storage-card')).toBeNull());
+    expect(window.location.hash).not.toMatch(/perfRange|storageRange/);
+  });
+
   it('the card is not on Overview', async () => {
     render(<DeviceDetails device={device} />);
     await screen.findAllByTestId('performance-graphs-stub');

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ListRowSelection } from './parts';
 
-const boxClass = 'h-4 w-4 shrink-0 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
+const boxClass = 'h-5 w-5 shrink-0 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
 
 /** "Select all on this page", for a body that has no header row to carry it. */
 export function SelectPageBox<Row>({ selection, testId }: { selection: ListRowSelection<Row>; testId: string }) {

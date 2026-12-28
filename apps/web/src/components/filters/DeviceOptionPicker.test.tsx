@@ -234,6 +234,12 @@ describe('DeviceOptionPicker', () => {
     expect(row).not.toHaveTextContent(new RegExp(`\\b${status}\\b`));
   });
 
+  it('does not call a selected device unreachable when the list itself could not be read', () => {
+    render(<DeviceOptionPicker result={result({ state: 'error', error: new Error('down') })} selectedIds={['a']} onSelectedIdsChange={vi.fn()} search="" onSearchChange={vi.fn()} />);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.failed'));
+  });
+
   it('takes no more devices than the maximum, and says why the others cannot be ticked', () => {
     const onChange = vi.fn();
     const props = { onSelectedIdsChange: onChange, search: '', onSearchChange: vi.fn(), maxSelected: 2, limitText: 'Limit reached' };

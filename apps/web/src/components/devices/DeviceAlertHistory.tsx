@@ -110,6 +110,8 @@ export default function DeviceAlertHistory({
   const status = STATUSES.find((s) => s === filters.alertStatus) ?? "";
   const severityWanted = SEVERITIES.find((s) => s === filters.alertSeverity) ?? "";
   const severity = canRead ? severityWanted : "";
+  // The link names a severity, and whether it may be asked for is not known yet.
+  const undecided = severityWanted !== "" && permissions === undefined;
   const size = rowsWanted(filters.alertRows);
   // A day is asked for once it is whole and applied; until then it is only typed.
   const [startDateInput, setStartDateInput] = useState("");
@@ -222,8 +224,10 @@ export default function DeviceAlertHistory({
   // Other alerts are wanted: the rows on the page are no part of the answer.
   useEffect(() => grow(false), [start, end, status, severity, deviceId]);
   useEffect(() => {
-    fetchAlerts();
-  }, [fetchAlerts]);
+    // The address is read after the first draw: that first read is not the answer.
+    if (undecided) newestRead.current++;
+    else void fetchAlerts();
+  }, [fetchAlerts, undecided]);
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
@@ -516,7 +520,7 @@ export default function DeviceAlertHistory({
           {moreFailed && (
             <span role="alert" className="text-destructive">{t("deviceAlertHistory.failedToFetchAlertHistory")}</span>
           )}
-          {size < MAX_ROWS && <button
+          {(moreFailed || size < MAX_ROWS) && <button
             type="button"
             disabled={growing}
             onClick={() => {

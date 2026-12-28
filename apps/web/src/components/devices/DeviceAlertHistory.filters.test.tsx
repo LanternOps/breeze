@@ -95,6 +95,16 @@ describe('the Alerts tab of a device', () => {
     await waitFor(() => expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(70));
   });
 
+  it('offers the last step again when it could not be read', async () => {
+    stored = Array.from({ length: 1100 }, (_, i) => ({ id: `a${i}`, title: `Alert ${i}`, severity: 'high', status: 'resolved', createdAt: '2026-02-09T09:00:00.000Z' }));
+    window.location.hash = '#alerts&alertRows=950';
+    render(<DeviceAlertHistory deviceId="d1" />);
+    const showMore = await screen.findByText('Show more', undefined, { timeout: 5000 });
+    fetchMock.mockImplementation(async () => Response.json({}, { status: 500 }));
+    fireEvent.click(showMore);
+    expect(await screen.findByText('Retry', undefined, { timeout: 5000 })).toBeInTheDocument();
+  }, 20_000);
+
   it('starts with the newest alerts again for another filter', async () => {
     window.location.hash = '#alerts&alertRows=100';
     render(<DeviceAlertHistory deviceId="d1" />);
@@ -171,6 +181,18 @@ describe('the severity filter of the Alerts tab', () => {
     expect(screen.queryByLabelText('Severity')).toBeNull();
     expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/devices/d1/alerts'))).toBe(true);
     expect(screen.getByText('The link asks for one severity. Your role cannot filter by severity, so all of them are shown.')).toBeInTheDocument();
+  });
+
+  it('shows nothing until it is known whether the severity of the link may be asked for', async () => {
+    window.location.hash = '#alerts&alertSeverity=critical';
+    fetchMock.mockImplementation(listOf(many));
+    render(<DeviceAlertHistory deviceId="d1" />);
+    await act(async () => {});
+    expect(screen.queryAllByTestId(/^device-alert-row-/)).toHaveLength(0);
+    expect(screen.getByText('Loading alert history...')).toBeInTheDocument();
+    act(() => signIn({ resource: 'alerts', action: 'read' }));
+    expect(await screen.findByText('Disk 0')).toBeInTheDocument();
+    expect(lastQuery().get('severity')).toBe('critical');
   });
 
   it('says in the language of the page that the alerts could not be read', async () => {

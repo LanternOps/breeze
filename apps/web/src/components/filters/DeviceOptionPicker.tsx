@@ -114,7 +114,7 @@ export function DeviceOptionPicker({
           </button>
         </div>
       )}
-      {unresolvedIds.length > 0 && result.state !== 'loading' && (
+      {unresolvedIds.length > 0 && result.state !== 'loading' && result.state !== 'error' && (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {t('deviceOptionPicker.unresolved', { count: unresolvedIds.length })}
         </p>
