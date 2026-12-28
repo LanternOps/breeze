@@ -3112,6 +3112,7 @@
       "readOnlyBuiltin": "Il set di regole integrato è di sola lettura. Le sue regole si aggiornano con le versioni di Breeze.",
       "readOnlyPermission": "Non disponi dell’autorizzazione per modificare i set di regole.",
       "readOnlyPartnerWide": "Questo set di regole vale per tutte le organizzazioni. Non hai accesso per modificarlo.",
+      "rulesNeedExecute": "La quarantena automatica è attiva per questo set di regole. Per modificarne le regole serve l'autorizzazione devices:execute.",
       "refreshFailed": "La modifica è stata inviata, ma non è stato possibile ricaricare il set di regole. Ciò che vedi potrebbe non essere aggiornato."
     },
     "dialog": {

@@ -72,7 +72,6 @@ export default function RuleSetList({
   loading,
   error,
   onRetry,
-  onOpen,
   emptyAction,
 }: {
   sets: YaraRuleSetSummary[];
@@ -80,7 +79,6 @@ export default function RuleSetList({
   error: ListLoadError | null;
   onRetry: () => void;
   /** Before the address of a set replaces the one of the list. */
-  onOpen: () => void;
   emptyAction?: ReactNode;
 }) {
   const { t } = useTranslation(["security", "common"]);
@@ -94,7 +92,7 @@ export default function RuleSetList({
       cell: (set) => (
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <HashLink hash={encodeURIComponent(set.id)} onClick={onOpen} className={`${ENTITY_LINK_CLASS} break-words font-medium`}>
+            <HashLink hash={encodeURIComponent(set.id)} className={`${ENTITY_LINK_CLASS} break-words font-medium`}>
               {set.name}
             </HashLink>
             <RuleSetBadges set={set} />

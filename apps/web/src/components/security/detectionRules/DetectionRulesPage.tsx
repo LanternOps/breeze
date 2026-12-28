@@ -89,8 +89,21 @@ export default function DetectionRulesPage() {
     void load();
   }, [load]);
 
-  // The list's own address (search, filter, sort) when a set was opened from it: the way back.
+  // The list's own address (search, filter, sort) when a set was last opened, in whatever way: the way back.
   const listHash = useRef("");
+  useEffect(() => {
+    const onHashChange = (event: HashChangeEvent) => {
+      const left = new URL(event.oldURL).hash;
+      if (!parseDetectionRulesHash(left.slice(1))) listHash.current = left;
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+  // A new set that was given up for another view does not wait in the list.
+  const setIsOpen = selection !== null;
+  useEffect(() => {
+    if (setIsOpen) setCreating(false);
+  }, [setIsOpen]);
   const select = useCallback(
     (next: Selection) => {
       // The view first: a form that was just saved is gone before the address change is checked for unsaved ones.
@@ -191,7 +204,6 @@ export default function DetectionRulesPage() {
           loading={loading}
           error={errorKind === "other" ? { kind: "network", message: error ?? t("detectionRules.loadFailed") } : null}
           onRetry={() => void load()}
-          onOpen={() => { listHash.current = window.location.hash; }}
           emptyAction={mayWrite && !creating && newRuleSet("rule-set-empty-new")}
         />
       ) : (

@@ -440,6 +440,60 @@ describe('The name and the description of a rule set', () => {
     expect(screen.queryByTestId('rule-set-sweep-now')).toBeNull();
   });
 
+  it('the fields take no text while they are being saved', async () => {
+    await openForm();
+    type('rule-set-description-input', 'New text');
+    let answer!: (r: Response) => void;
+    fetchWithAuth.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    expect(screen.getByTestId('rule-set-name-input')).toHaveAttribute('readonly');
+    expect(screen.getByTestId('rule-set-description-input')).toHaveAttribute('readonly');
+    await act(async () => answer(json(500, { error: 'boom' })));
+    await settle();
+    expect(screen.getByTestId('rule-set-description-input')).not.toHaveAttribute('readonly');
+  });
+
+  it('an older read of the set does not replace a newer one', async () => {
+    renderEditor();
+    await settle();
+    const answers: ((r: Response) => void)[] = [];
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' ? Promise.resolve(mutationResponse) : new Promise<Response>((r) => { answers.push(r); }));
+    // Two changes, each followed by its own read.
+    fireEvent.click(screen.getByTestId('rule-set-toggle-enabled'));
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    fireEvent.change(screen.getByTestId('rule-editor-source'), { target: { value: 'rule bad_rule { condition: false }' } });
+    fireEvent.click(screen.getByTestId('rule-editor-save'));
+    await settle();
+    expect(answers).toHaveLength(2);
+    await act(async () => answers[1]!(json(200, { data: setDetail({ description: 'Newer text' }) })));
+    await act(async () => answers[0]!(json(200, { data: setDetail({ description: 'Older text' }) })));
+    await settle();
+    expect(screen.getByText('Newer text')).toBeInTheDocument();
+  });
+
+  it('without devices:execute, the rules of a set with auto-quarantine cannot be changed, and it says why', async () => {
+    signIn(['devices:read', 'devices:write']);
+    current = setDetail({ autoQuarantine: true });
+    renderEditor('import');
+    await settle();
+    for (const id of ['rule-add', 'rule-edit-r1', 'rule-delete-r1', 'rule-set-tab-import']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.getByTestId('rule-set-readonly')).toHaveTextContent(/auto-quarantine.*devices:execute/i);
+    // What stays possible: the name, and switching auto-quarantine off.
+    expect(screen.getByTestId('rule-set-edit-details')).toBeInTheDocument();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toBeEnabled();
+  });
+
+  it('without devices:execute, auto-quarantine cannot be switched on, and it says why', async () => {
+    signIn(['devices:read', 'devices:write']);
+    renderEditor();
+    await settle();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toBeDisabled();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toHaveAccessibleDescription(/needs the devices:execute permission/);
+    expect(screen.getByTestId('rule-add')).toBeInTheDocument();
+    expect(screen.queryByTestId('rule-set-readonly')).toBeNull();
+  });
+
   it('a link to a tab that the person cannot use shows the rules', async () => {
     signIn(['devices:read']);
     renderEditor('import');

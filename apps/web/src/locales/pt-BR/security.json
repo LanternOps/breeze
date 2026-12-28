@@ -3112,6 +3112,7 @@
       "readOnlyBuiltin": "O conjunto de regras integrado é somente leitura. As regras dele são atualizadas com as versões do Breeze.",
       "readOnlyPermission": "Você não tem permissão para alterar conjuntos de regras.",
       "readOnlyPartnerWide": "Este conjunto de regras é para todas as organizações. Você não tem acesso para alterá-lo.",
+      "rulesNeedExecute": "A quarentena automática está ativada para este conjunto de regras. Alterar as regras dele exige a permissão devices:execute.",
       "refreshFailed": "A alteração foi enviada, mas não foi possível recarregar o conjunto de regras. O que você vê pode estar desatualizado."
     },
     "dialog": {

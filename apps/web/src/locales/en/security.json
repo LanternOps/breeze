@@ -3112,6 +3112,7 @@
       "readOnlyBuiltin": "The built-in rule set is read-only. Its rules update with Breeze releases.",
       "readOnlyPermission": "You do not have permission to change rule sets.",
       "readOnlyPartnerWide": "This rule set is for all organizations. You do not have access to change it.",
+      "rulesNeedExecute": "Auto-quarantine is on for this rule set. Changing its rules needs the devices:execute permission.",
       "refreshFailed": "The change was sent, but the rule set could not be reloaded. What you see may be out of date."
     },
     "dialog": {

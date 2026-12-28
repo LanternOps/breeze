@@ -333,6 +333,103 @@ describe('DetectionRulesPage', () => {
     expect(window.location.hash).toContain('q=msp');
   });
 
+  const search = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Search rule sets by name or description'), { target: { value } });
+
+  it('the way back from a set that was just made leads to the list as it was', async () => {
+    routeFetch();
+    render(<DetectionRulesPage />);
+    await settle();
+    search('msp');
+    await waitFor(() => expect(names()).toEqual(['MSP wide']));
+    fireEvent.click(screen.getByTestId('rule-set-new'));
+    fireEvent.change(screen.getByTestId('rule-set-create-name'), { target: { value: 'Created' } });
+    fireEvent.click(screen.getByTestId('rule-set-create-submit'));
+    await waitFor(() => expect(window.location.hash).toBe('#set-created'));
+    await settle();
+    fireEvent.click(await screen.findByTestId('rule-set-back'));
+    await settle();
+    expect(window.location.hash).toContain('q=msp');
+  });
+
+  it('the way back leads to the newest state of the list, also after Back and Forward', async () => {
+    routeFetch();
+    render(<DetectionRulesPage />);
+    await settle();
+    search('msp');
+    await waitFor(() => expect(names()).toEqual(['MSP wide']));
+    fireEvent.click(within(screen.getByTestId('rule-set-list-table')).getByRole('link', { name: 'MSP wide' }));
+    await settle();
+    act(() => window.history.back());
+    await screen.findByTestId('rule-set-list-table');
+    search('broken');
+    await waitFor(() => expect(names()).toEqual(['Broken']));
+    act(() => window.history.forward());
+    fireEvent.click(await screen.findByTestId('rule-set-back'));
+    await settle();
+    expect(window.location.hash).toContain('q=broken');
+  });
+
+  it('after a set was deleted, the list is as it was', async () => {
+    routeFetch();
+    render(<DetectionRulesPage />);
+    await settle();
+    search('msp');
+    await waitFor(() => expect(names()).toEqual(['MSP wide']));
+    fireEvent.click(within(screen.getByTestId('rule-set-list-table')).getByRole('link', { name: 'MSP wide' }));
+    fireEvent.click(await screen.findByTestId('rule-set-delete'));
+    const read = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'DELETE' ? json(200, { success: true }) : read(url, init)));
+    fireEvent.click(await screen.findByTestId('rule-set-confirm-delete'));
+    await screen.findByTestId('rule-set-list-table');
+    await settle();
+    expect(window.location.hash).toContain('q=msp');
+  });
+
+  it('a new rule set that was given up for a link does not open again on the way back', async () => {
+    routeFetch();
+    render(<DetectionRulesPage />);
+    await settle();
+    fireEvent.click(screen.getByTestId('rule-set-new'));
+    fireEvent.change(screen.getByTestId('rule-set-create-name'), { target: { value: 'My set' } });
+    fireEvent.click(within(screen.getByTestId('rule-set-list-table')).getByRole('link', { name: 'MSP wide' }));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    fireEvent.click(await screen.findByTestId('rule-set-back'));
+    await screen.findByTestId('rule-set-list-table');
+    expect(screen.queryByTestId('rule-set-create-form')).toBeNull();
+  });
+
+  it('a changed description that was given up for another tab is gone', async () => {
+    window.location.hash = '#set-partner';
+    routeFetch();
+    render(<DetectionRulesPage />);
+    fireEvent.click(await screen.findByTestId('rule-set-edit-details'));
+    fireEvent.change(screen.getByTestId('rule-set-description-input'), { target: { value: 'New text' } });
+    fireEvent.click(screen.getByTestId('rule-set-tab-test'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(window.location.hash).toBe('#set-partner/test'));
+    await settle();
+    expect(screen.queryByTestId('rule-set-description-input')).toBeNull();
+  });
+
+  it('someone without access to all organizations makes a set for one organization', async () => {
+    useAuthStore.setState((s) => ({ user: { ...s.user, canManagePartnerWide: false } }) as never);
+    ownerScope.isPartnerScope = true;
+    ownerScope.defaultOwnerScope = 'partner';
+    routeFetch();
+    render(<DetectionRulesPage />);
+    await settle();
+    fireEvent.click(screen.getByTestId('rule-set-new'));
+    expect(screen.queryByTestId('rule-set-create-owner-partner')).toBeNull();
+    fireEvent.change(screen.getByTestId('rule-set-create-name'), { target: { value: 'Mine' } });
+    expect(screen.getByTestId('rule-set-create-submit')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('rule-set-create-org'), { target: { value: ORG_A } });
+    fireEvent.click(screen.getByTestId('rule-set-create-submit'));
+    await settle();
+    const post = fetchWithAuth.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+    expect(JSON.parse((post![1] as RequestInit).body as string)).toEqual({ name: 'Mine', ownerScope: 'organization', orgId: ORG_A });
+  });
+
   it('after a switch of the organization, neither the rows nor a late answer of the former one stay', async () => {
     let late!: (r: Response) => void;
     fetchWithAuth.mockImplementationOnce(() => new Promise<Response>((r) => { late = r; }));

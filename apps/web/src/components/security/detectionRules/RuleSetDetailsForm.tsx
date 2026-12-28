@@ -48,6 +48,7 @@ export default function RuleSetDetailsForm({
           data-testid="rule-set-name-input"
           value={name}
           maxLength={255}
+          readOnly={busy}
           onChange={(e) => setName(e.target.value)}
           className={`${FIELD} h-9`}
         />
@@ -59,6 +60,7 @@ export default function RuleSetDetailsForm({
           data-testid="rule-set-description-input"
           value={description}
           maxLength={2000}
+          readOnly={busy}
           rows={3}
           onChange={(e) => setDescription(e.target.value)}
           className={`${FIELD} py-2`}

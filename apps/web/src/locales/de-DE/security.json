@@ -3112,6 +3112,7 @@
       "readOnlyBuiltin": "Der integrierte Regelsatz ist schreibgeschützt. Seine Regeln werden mit Breeze-Versionen aktualisiert.",
       "readOnlyPermission": "Sie haben keine Berechtigung, Regelsätze zu ändern.",
       "readOnlyPartnerWide": "Dieser Regelsatz gilt für alle Organisationen. Sie haben keinen Zugriff, um ihn zu ändern.",
+      "rulesNeedExecute": "Für diesen Regelsatz ist die automatische Quarantäne aktiv. Zum Ändern seiner Regeln ist die Berechtigung devices:execute erforderlich.",
       "refreshFailed": "Die Änderung wurde gesendet, aber der Regelsatz konnte nicht neu geladen werden. Die Anzeige ist möglicherweise veraltet."
     },
     "dialog": {

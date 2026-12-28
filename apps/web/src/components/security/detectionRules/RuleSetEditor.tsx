@@ -91,14 +91,20 @@ export default function RuleSetEditor({
   const loadedRef = useRef(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
 
+  // Only the newest read may change what is shown.
+  const readSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++readSeq.current;
     try {
-      setSet(await getRuleSet(setId));
+      const read = await getRuleSet(setId);
+      if (seq !== readSeq.current) return;
+      setSet(read);
       loadedRef.current = true;
       setErrorKind("none");
       setLoadError(undefined);
       setRefreshFailed(false);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       console.error("[RuleSetEditor] load:", err);
       // Deleted, or an address that names no set: also when it was on screen before.
       if (err instanceof HttpError && err.status === 404) {
@@ -118,6 +124,14 @@ export default function RuleSetEditor({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Another tab was chosen, and the question about unsaved text was answered: the
+  // form of the name closes. After an import nobody was asked, so it stays.
+  const imported = useRef(false);
+  useEffect(() => {
+    if (!imported.current) setEditing(false);
+    imported.current = false;
+  }, [tab]);
 
   /**
    * After a mutation that may have republished: a warning outcome gets one
@@ -190,6 +204,10 @@ export default function RuleSetEditor({
         ? t("detectionRules.editor.readOnlyPartnerWide")
         : null;
   const readOnly = readOnlyReason !== null;
+  // Auto-quarantine moves files on devices: switching it on, and changing the rules it acts on, needs more.
+  const mayExecute = can("devices", "execute");
+  const mayChangeRules = !readOnly && (mayExecute || !set.autoQuarantine);
+  const limitReason = readOnlyReason ?? (mayChangeRules ? null : t("detectionRules.editor.rulesNeedExecute"));
   const ruleSuccess = (body: unknown) => publishSuccessMessage(body, set);
 
   const patchSet = async (patch: UpdateRuleSetInput) => {
@@ -265,7 +283,7 @@ export default function RuleSetEditor({
       ? t("sweeps.sweepNowUnpublished")
       : null;
 
-  const tabs: EditorTab[] = ["rules", ...(readOnly ? [] : (["import"] as const)), ...(mayWrite ? (["test"] as const) : [])];
+  const tabs: EditorTab[] = ["rules", ...(mayChangeRules ? (["import"] as const) : []), ...(mayWrite ? (["test"] as const) : [])];
   // An address can name a tab that this person or this set does not have.
   const shownTab = tabs.includes(tab) ? tab : "rules";
 
@@ -309,12 +327,12 @@ export default function RuleSetEditor({
               <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{set.description}</p>
             )}
             {/* Not before the permissions are known. */}
-            {(set.isBuiltin || permissions !== undefined) && readOnly && (
+            {(set.isBuiltin || permissions !== undefined) && limitReason && (
               <p data-testid="rule-set-readonly" className="text-xs text-muted-foreground">
-                {readOnlyReason}
+                {limitReason}
               </p>
             )}
-            {can("devices", "execute") && <div className="pt-1">
+            {mayExecute && <div className="pt-1">
               <button
                 type="button"
                 data-testid="rule-set-sweep-now"
@@ -357,7 +375,7 @@ export default function RuleSetEditor({
                   data-testid="rule-set-toggle-auto-quarantine"
                   checked={set.autoQuarantine}
                   aria-describedby="rule-set-auto-quarantine-help"
-                  disabled={busy}
+                  disabled={busy || (!set.autoQuarantine && !mayExecute)}
                   onChange={() => void patchSet({ autoQuarantine: !set.autoQuarantine })}
                 />
                 {t("detectionRules.editor.autoQuarantine")}
@@ -373,6 +391,7 @@ export default function RuleSetEditor({
               </button>
               <p id="rule-set-auto-quarantine-help" className="basis-full text-xs text-muted-foreground">
                 {t("detectionRules.editor.autoQuarantine")}: {t("detectionRules.editor.autoQuarantineHelp")}
+                {!set.autoQuarantine && !mayExecute && <> {t("detectionRules.errors.autoQuarantineExecuteRequired")}</>}
               </p>
             </div>
           )}
@@ -438,7 +457,7 @@ export default function RuleSetEditor({
 
       {shownTab === "rules" && (
         <div className="space-y-3">
-          {!readOnly && (
+          {mayChangeRules && (
             <div className="flex justify-end">
               <button
                 type="button"
@@ -453,7 +472,7 @@ export default function RuleSetEditor({
           )}
           <RuleSetRules
             rules={set.rules}
-            readOnly={readOnly}
+            readOnly={!mayChangeRules}
             lastRuleErrors={lastOutcome?.ruleErrors ?? null}
             onEdit={(rule) => setDialogRule(rule)}
             onDelete={(rule) => setConfirm({ kind: "rule", rule })}
@@ -465,6 +484,7 @@ export default function RuleSetEditor({
         <IocImportPanel
           set={set}
           onImported={(body) => {
+            imported.current = true;
             onImported();
             void afterRuleMutation(body, set);
           }}

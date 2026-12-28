@@ -3112,6 +3112,7 @@
       "readOnlyBuiltin": "Yerleşik kural kümesi salt okunurdur. Kuralları Breeze sürümleriyle güncellenir.",
       "readOnlyPermission": "Kural kümelerini değiştirme izniniz yok.",
       "readOnlyPartnerWide": "Bu kural kümesi tüm kuruluşlar içindir. Onu değiştirme erişiminiz yok.",
+      "rulesNeedExecute": "Bu kural kümesinde otomatik karantina açık. Kurallarını değiştirmek devices:execute iznini gerektirir.",
       "refreshFailed": "Değişiklik gönderildi, ancak kural kümesi yeniden yüklenemedi. Gördükleriniz güncel olmayabilir."
     },
     "dialog": {
