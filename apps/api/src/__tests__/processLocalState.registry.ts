@@ -1256,6 +1256,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/oemUpdates/resolver.ts#resolvedByCandidate': { kind: 'per-process-ok', reason: 'WeakMap memo keyed by candidate object identity; pure function of the candidate' },
   'apps/api/src/services/oemUpdates/resolver.ts#warnedUnparseableLinks': LOG_DEDUPE,
   'apps/api/src/services/opsAlerts.ts#warnedUnconfigured': LOG_DEDUPE,
+  'apps/api/src/services/orgTrustSnapshot.ts#lastDenialAudit': { kind: 'per-process-ok', reason: 'the last denial audit this process started, so its next one waits for it and a run over many devices does not take one pooled connection per denial at once (#15416). Each process queues only its own; a lost process loses the audits it had not written, as any audit written after a commit' },
   'apps/api/src/services/orphanedResultExpectations.ts#lastDegradedLogAt': LOG_DEDUPE,
   'apps/api/src/services/orphanedResultExpectations.ts#lastLocalPruneAt': { kind: 'per-process-ok', reason: 'throttle for pruning this process\'s own fallback Map; at most one sweep per interval per process' },
   'apps/api/src/services/orphanedResultExpectations.ts#localExpectations': { kind: 'cluster-shared', store: 'Redis (agent-orphaned-result:* sealed records); per-process Map fallback only while Redis is down', reason: 'Redis is the only store while reachable; a record held locally can be honored only by the process that wrote it, and only during a Redis outage' },
