@@ -166,7 +166,7 @@ If you made a standalone window to suppress work, replace it:
 
 5. **Check a device** with `GET /maintenance/device/:deviceId/status` while the window is open: `source` must be `"config_policy"`.
 
-6. **Cancel or delete the standalone window**, unless a software deployment uses it as its schedule.
+6. **Cancel or delete the standalone window**, unless a software deployment uses it as its schedule or it holds AI agents. A policy window does not hold AI agent runs, so keep the standalone window for that.
 </Steps>
 
 #### Create a standalone window
@@ -411,7 +411,7 @@ This endpoint resolves maintenance status using the unified `isDeviceInMaintenan
 }
 ```
 
-`standaloneWindows` is present only when `source` is `"standalone"`. `usedFor` lists what can use the window: `software_deployment_schedule`, `ai_agent_run_hold`, both, or neither. For a caller who cannot open a partner-wide window, its `id` and `name` are `null`.
+`standaloneWindows` is present only when `source` is `"standalone"`. `usedFor` says whether a software deployment can use the window as its schedule (`software_deployment_schedule`) and whether it holds AI agent runs on this device (`ai_agent_run_hold`); it is empty when neither is so. The `id` and `name` of a window are `null` when the caller cannot open it with `GET /maintenance/windows/:id`.
 
 ### Active Windows Query
 

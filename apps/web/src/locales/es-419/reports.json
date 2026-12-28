@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "últimos 30 días",
       "downtime": "Tiempo de inactividad {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Ventanas de mantenimiento excluidas",
+        "maintenanceApplied": "Ventanas de mantenimiento de políticas de configuración excluidas",
         "maintenanceSkipped": "Ventanas de mantenimiento no excluidas: demasiados dispositivos para revisar",
         "maintenanceUnavailable": "Ventanas de mantenimiento no excluidas: estado no disponible",
         "none": "Sin exclusiones",

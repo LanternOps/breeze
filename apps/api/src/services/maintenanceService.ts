@@ -7,12 +7,13 @@ import {
 } from './featureConfigResolver';
 import { auditRefusedExecutionGroups, type ExecutionTargetScan } from './executionTargetGating';
 import { executionGroupsForDevice } from './executionGroupMembers';
+import type { MaintenanceWindowTarget } from './maintenanceSiteScope';
 
 // ============================================
 // Types
 // ============================================
 
-/** What reads a standalone window. Nothing uses one to suppress work (#15483). */
+/** What an open standalone window does for a device it covers. It never suppresses work (#15483). */
 export type StandaloneWindowUse =
   /** A software deployment can have the window as its schedule. */
   | 'software_deployment_schedule'
@@ -23,8 +24,8 @@ export type StandaloneWindowUse =
 export interface ActiveStandaloneWindow {
   id: string;
   name: string;
-  /** Null for a partner-wide window. */
-  orgId: string | null;
+  /** Owner organization (null for a partner-wide window) and targets: for access checks, not for a response. */
+  target: MaintenanceWindowTarget;
   /** Set for a partner-wide window. */
   partnerId: string | null;
   startTime: Date;
@@ -140,19 +141,27 @@ export async function isDeviceInMaintenance(
 // ============================================
 
 /**
- * What can use this window. Both readers take only a `scheduled` window:
+ * What uses this window for this device. Both readers take only a `scheduled` window:
  * - `jobs/softwareDeploymentScheduler.ts`: one of the deployment's own
  *   organization, never a partner-wide one;
  * - `deploymentEngine.isDeviceInMaintenanceWindow` (AI agent admission): one
- *   that names devices, sites or groups, so not one for all devices.
+ *   that names the device, its site or one of its STORED groups, whatever the
+ *   target type, so not one that is only for all devices.
  */
 function standaloneWindowUses(
   window: Pick<typeof maintenanceWindows.$inferSelect, 'orgId' | 'status' | 'deviceIds' | 'siteIds' | 'groupIds'>,
+  device: { id: string; siteId: string; storedGroupIds: readonly string[] },
 ): StandaloneWindowUse[] {
   if (window.status !== 'scheduled') return [];
   const uses: StandaloneWindowUse[] = [];
   if (window.orgId !== null) uses.push('software_deployment_schedule');
-  if ([window.deviceIds, window.siteIds, window.groupIds].some((ids) => ids && ids.length > 0)) uses.push('ai_agent_run_hold');
+  if (
+    window.deviceIds?.includes(device.id)
+    || window.siteIds?.includes(device.siteId)
+    || window.groupIds?.some((id) => device.storedGroupIds.includes(id))
+  ) {
+    uses.push('ai_agent_run_hold');
+  }
   return uses;
 }
 
@@ -186,7 +195,7 @@ async function activeStandaloneWindows(
   // self-selected into a group via an agent-reported filter field. So a window
   // matches by the device's execution groups from the shared member reader (contract C5,
   // `executionGroupMembers.ts`), same as the other execution paths.
-  const { executionGroupIds: groupIds, refusedGroups } = await executionGroupsForDevice(deviceId, { scope: 'device', ...(scan ? { scan } : {}) });
+  const { executionGroupIds: groupIds, storedGroupIds, refusedGroups } = await executionGroupsForDevice(deviceId, { scope: 'device', ...(scan ? { scan } : {}) });
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'maintenance_window.execution_target_refused_agent_reported_fields', refusedGroups);
   }
@@ -215,6 +224,7 @@ async function activeStandaloneWindows(
       status: maintenanceWindows.status,
       startTime: maintenanceWindows.startTime,
       endTime: maintenanceWindows.endTime,
+      targetType: maintenanceWindows.targetType,
       siteIds: maintenanceWindows.siteIds,
       groupIds: maintenanceWindows.groupIds,
       deviceIds: maintenanceWindows.deviceIds,
@@ -244,10 +254,16 @@ async function activeStandaloneWindows(
   return activeWindows.map((window) => ({
     id: window.id,
     name: window.name,
-    orgId: window.orgId,
+    target: {
+      orgId: window.orgId,
+      targetType: window.targetType,
+      siteIds: window.siteIds,
+      groupIds: window.groupIds,
+      deviceIds: window.deviceIds,
+    },
     partnerId: window.partnerId,
     startTime: window.startTime,
     endTime: window.endTime,
-    usedFor: standaloneWindowUses(window),
+    usedFor: standaloneWindowUses(window, { id: deviceId, siteId: device.siteId, storedGroupIds }),
   }));
 }

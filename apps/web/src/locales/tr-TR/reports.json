@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "Son 30 gün",
       "downtime": "Kesinti {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Bakım pencereleri hariç",
+        "maintenanceApplied": "Yapılandırma ilkesi bakım pencereleri hariç",
         "maintenanceSkipped": "Bakım pencereleri hariç tutulmadı: kontrol edilecek cihaz sayısı çok fazla",
         "maintenanceUnavailable": "Bakım pencereleri hariç tutulmadı: durum kullanılamıyor",
         "none": "Hariç tutulan yok",

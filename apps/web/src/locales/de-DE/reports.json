@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "Letzte 30 Tage",
       "downtime": "Ausfallzeit {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Wartungsfenster ausgeschlossen",
+        "maintenanceApplied": "Wartungsfenster aus Konfigurationsrichtlinien ausgeschlossen",
         "maintenanceSkipped": "Wartungsfenster nicht ausgeschlossen: zu viele Geräte zum Prüfen",
         "maintenanceUnavailable": "Wartungsfenster nicht ausgeschlossen: Status nicht verfügbar",
         "none": "Keine Ausschlüsse",

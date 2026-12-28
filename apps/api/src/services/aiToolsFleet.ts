@@ -676,7 +676,7 @@ function notificationChannelWhere(auth: AuthContext): SQL | undefined {
 // #15483 — the reads return the stored suppress fields; this says what they do.
 const STANDALONE_WINDOW_NOTE =
   'Legacy standalone windows suppress nothing, whatever their suppress fields say: they are schedules for software '
-  + 'deployments, and AI agents that respect maintenance windows start no run in one.';
+  + 'deployments, AI agents that respect maintenance windows start no run in one, and the patch agent can plan a reboot in one.';
 // #10409 — returned with every manage_maintenance_windows list/active_now so
 // the model reads a policy window as a definition, not a per-device verdict.
 const MAINTENANCE_WINDOWS_NOTE =

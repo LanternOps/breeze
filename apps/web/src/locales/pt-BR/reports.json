@@ -154,7 +154,7 @@
       "defaultPeriodLabel": "Últimos 30 dias",
       "downtime": "Indisponibilidade {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Janelas de manutenção excluídas",
+        "maintenanceApplied": "Janelas de manutenção de políticas de configuração excluídas",
         "maintenanceSkipped": "Janelas de manutenção não excluídas: dispositivos demais para verificar",
         "maintenanceUnavailable": "Janelas de manutenção não excluídas: status indisponível",
         "none": "Nenhuma exclusão",

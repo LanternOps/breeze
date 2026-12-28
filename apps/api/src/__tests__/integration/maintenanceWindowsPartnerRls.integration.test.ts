@@ -336,7 +336,7 @@ describe('maintenance enforcement — partner-wide window fan-out (#2131)', () =
     // The stored row has suppress options on; a standalone window suppresses nothing (#15483).
     expect(statusA).toMatchObject({ suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false });
     expect(statusA.standaloneWindows).toEqual([
-      expect.objectContaining({ id: windowRows[0]!.id, orgId: null, partnerId: partnerA.id }),
+      expect.objectContaining({ id: windowRows[0]!.id, partnerId: partnerA.id, usedFor: ['ai_agent_run_hold'] }),
     ]);
 
     const statusB = await withDbAccessContext(SYSTEM_CTX, () => isDeviceInMaintenance(deviceB));

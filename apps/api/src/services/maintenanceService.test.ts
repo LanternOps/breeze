@@ -13,7 +13,7 @@ vi.mock('./featureConfigResolver', () => ({
 }));
 vi.mock('./executionTargetGating', () => ({ auditRefusedExecutionGroups: vi.fn() }));
 vi.mock('./executionGroupMembers', () => ({
-  executionGroupsForDevice: vi.fn(async () => ({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] })),
+  executionGroupsForDevice: vi.fn(async () => ({ storedGroupIds: ['grp-stored'], executionGroupIds: ['grp-admitted'], refusedGroups: [] })),
 }));
 
 import { db } from '../db';
@@ -25,7 +25,7 @@ const END = new Date('2026-12-01T04:00:00.000Z');
 /** A stored standalone window with every suppress option on. */
 const windowRow = (over: Record<string, unknown> = {}) => ({
   id: 'win-1', name: 'Weekend installs', orgId: 'org-1', partnerId: null, status: 'scheduled',
-  startTime: START, endTime: END, siteIds: null, groupIds: null, deviceIds: ['dev-1'],
+  startTime: START, endTime: END, targetType: 'device', siteIds: null, groupIds: null, deviceIds: ['dev-1'],
   suppressAlerts: true, suppressPatching: true, suppressAutomations: true, suppressScripts: true,
   ...over,
 });
@@ -60,7 +60,8 @@ describe('isDeviceInMaintenance: a standalone window suppresses nothing (#15483)
       source: 'standalone',
       ...NOTHING_SUPPRESSED,
       standaloneWindows: [{
-        id: 'win-1', name: 'Weekend installs', orgId: 'org-1', partnerId: null, startTime: START, endTime: END,
+        id: 'win-1', name: 'Weekend installs', partnerId: null, startTime: START, endTime: END,
+        target: { orgId: 'org-1', targetType: 'device', siteIds: null, groupIds: null, deviceIds: ['dev-1'] },
         usedFor: ['software_deployment_schedule', 'ai_agent_run_hold'],
       }],
     });
@@ -68,7 +69,11 @@ describe('isDeviceInMaintenance: a standalone window suppresses nothing (#15483)
 
   it('reports every open window, each with what can really use it', async () => {
     serveWindows(
-      windowRow({ id: 'all', deviceIds: null }),
+      windowRow({ id: 'all', targetType: 'all', deviceIds: null }),
+      windowRow({ id: 'all-old-site', targetType: 'all', deviceIds: null, siteIds: ['site-other'] }),
+      windowRow({ id: 'site', targetType: 'site', deviceIds: null, siteIds: ['site-1'] }),
+      windowRow({ id: 'group', targetType: 'group', deviceIds: null, groupIds: ['grp-stored'] }),
+      windowRow({ id: 'admitted-group', targetType: 'group', deviceIds: null, groupIds: ['grp-admitted'] }),
       windowRow({ id: 'partner', orgId: null, partnerId: 'ptr-1' }),
       windowRow({ id: 'partner-all', orgId: null, partnerId: 'ptr-1', deviceIds: [] }),
       windowRow({ id: 'started', status: 'active' }),
@@ -77,6 +82,12 @@ describe('isDeviceInMaintenance: a standalone window suppresses nothing (#15483)
     expect(status.standaloneWindows?.map((w) => [w.id, w.usedFor])).toEqual([
       // A window for all devices is not one the AI agents wait for.
       ['all', ['software_deployment_schedule']],
+      // Nor is one whose left-over ids name another site.
+      ['all-old-site', ['software_deployment_schedule']],
+      ['site', ['software_deployment_schedule', 'ai_agent_run_hold']],
+      // The agent check reads the device's stored groups.
+      ['group', ['software_deployment_schedule', 'ai_agent_run_hold']],
+      ['admitted-group', ['software_deployment_schedule']],
       // A deployment takes only a window of its own organization.
       ['partner', ['ai_agent_run_hold']],
       ['partner-all', []],

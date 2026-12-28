@@ -382,11 +382,12 @@ describe('maintenance routes', () => {
 
       it('names the open standalone windows; a partner-wide one has no id or name for an organization user', async () => {
         const usedFor = ['software_deployment_schedule'];
+        const target = { targetType: 'all', siteIds: null, groupIds: null, deviceIds: null };
         const data = await status({
           active: true, source: 'standalone', ...OFF,
           standaloneWindows: [
-            { id: 'win-1', name: 'Installs', orgId: 'org-123', partnerId: null, ...times, usedFor },
-            { id: 'win-2', name: 'Partner', orgId: null, partnerId: PARTNER_ID, ...times, usedFor: [] },
+            { id: 'win-1', name: 'Installs', partnerId: null, target: { ...target, orgId: 'org-123' }, ...times, usedFor },
+            { id: 'win-2', name: 'Partner', partnerId: PARTNER_ID, target: { ...target, orgId: null }, ...times, usedFor: [] },
           ],
         });
         const json = { startTime: '2027-01-01T10:00:00.000Z', endTime: '2027-01-01T12:00:00.000Z' };
@@ -1026,6 +1027,27 @@ describe('maintenance routes', () => {
     }
 
     // ---- POST /windows ----------------------------------------------------
+
+    it('names a standalone window in the device status only as far as GET /windows/:id shows it (#15483)', async () => {
+      authAsSiteRestricted([SITE_A]);
+      const window = { partnerId: null, startTime: new Date(), endTime: new Date(), usedFor: [] };
+      const target = { orgId: 'org-123', targetType: 'site', siteIds: [SITE_A], groupIds: null, deviceIds: null };
+      vi.mocked(isDeviceInMaintenance).mockResolvedValue({
+        active: true, source: 'standalone', suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false,
+        standaloneWindows: [
+          { ...window, id: 'own', name: 'Own site', target },
+          { ...window, id: 'group', name: 'Org group', target: { ...target, targetType: 'group', siteIds: null, groupIds: [GRP_1] } },
+        ],
+      });
+      queueSelects([{ orgId: 'org-123', siteId: SITE_A }], [{ id: GRP_1, siteId: null }]);
+
+      const res = await app.request('/maintenance/device/dev-1/status', { headers: { Authorization: 'Bearer valid-token' } });
+      expect(res.status).toBe(200);
+      const { data } = await res.json();
+      expect(data.standaloneWindows.map((w: { id: string | null; name: string | null }) => [w.id, w.name]))
+        .toEqual([['own', 'Own site'], [null, null]]);
+      expect(data.standaloneWindows[0]).not.toHaveProperty('target');
+    });
 
     it('rejects a site-restricted create that targets ALL devices', async () => {
       authAsSiteRestricted([SITE_A]);

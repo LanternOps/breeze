@@ -342,6 +342,17 @@ maintenanceRoutes.get(
     }
 
     const status = await isDeviceInMaintenance(deviceId);
+    // The same gates as GET /windows/:id: a window that it does not show this
+    // caller is reported without its id and name.
+    const standaloneWindows = status.standaloneWindows && await Promise.all(
+      status.standaloneWindows.map(async ({ id, name, partnerId, target, startTime, endTime, usedFor }) => {
+        const visible = canAccessWindow(auth, { orgId: target.orgId, partnerId })
+          && (await scopeWindowForRead(target, userPerms)) !== null;
+        return {
+          id: visible ? id : null, name: visible ? name : null, partnerWide: target.orgId === null, startTime, endTime, usedFor,
+        };
+      }),
+    );
 
     return c.json({
       data: {
@@ -352,15 +363,7 @@ maintenanceRoutes.get(
         suppressPatching: status.suppressPatching,
         suppressAutomations: status.suppressAutomations,
         suppressScripts: status.suppressScripts,
-        ...(status.standaloneWindows
-          ? {
-            standaloneWindows: status.standaloneWindows.map(({ id, name, orgId, partnerId, ...window }) => {
-              // A window that GET /windows/:id does not show this caller is reported without its id and name.
-              const visible = canAccessWindow(auth, { orgId, partnerId });
-              return { id: visible ? id : null, name: visible ? name : null, partnerWide: orgId === null, ...window };
-            }),
-          }
-          : {}),
+        ...(standaloneWindows ? { standaloneWindows } : {}),
       },
     });
   }
