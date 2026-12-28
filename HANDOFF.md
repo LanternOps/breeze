@@ -69,7 +69,9 @@ Its test gaps were closed too: system user, unknown operating system last, exact
 
 ## Refused calls
 
-None.
+None. The comment `@strix-security review` was sent as that text alone; the environment added its footer line to it. The review started all the same ("Strix Security Review" was in progress on the last commit).
+
+CI at the time of writing: 37 checks passed, none failed, the rest (type check, API, web and integration tests) was still running or queued.
 
 ## Not verified
 
