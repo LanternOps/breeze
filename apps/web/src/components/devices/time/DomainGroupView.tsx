@@ -168,12 +168,12 @@ const HEALTH_COLUMNS = ['critical', 'warning', 'unknown', 'healthy'] as const;
 /** The domains of the report, each with its numbers over all of its devices. */
 export default function DomainGroupView({
   domains,
-  busy,
+  busy = false,
   devicesHref,
 }: {
   domains: FleetTimeDomainSummary[];
   /** The next rows are being read. */
-  busy: boolean;
+  busy?: boolean;
   /** The list of exactly the devices that a number counts. */
   devicesHref: (domain: FleetTimeDomainSummary, health?: TimeSyncHealth) => string;
 }) {
