@@ -51,10 +51,10 @@ func TestConnectStateInfoClassReadsTheConnectState(t *testing.T) {
 	}
 }
 
-// IsSessionDisconnected must agree with WTSEnumerateSessions for every session
-// of the machine. Session 0 (services) always reads as disconnected, and with
-// the session-id class it would read as connected, so the check has teeth on a
-// machine without any remote session.
+// IsSessionDisconnected must agree with WTSEnumerateSessions for session 0 and
+// this process's own session. Session 0 (services) normally is disconnected,
+// and with the session-id class it would read as connected, so the check can
+// tell the classes apart on a machine without any remote session.
 func TestIsSessionDisconnectedReadsTheConnectState(t *testing.T) {
 	state, found := enumeratedConnectState(t, 0)
 	if !found {

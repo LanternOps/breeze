@@ -1860,12 +1860,13 @@ func (b *Broker) FindCapableSession(capability string, targetWinSession string) 
 	// First pass: find a capable session in the target (console) session.
 	// An explicitly-targeted session that is disconnected has no input desktop
 	// to capture — reject it here so the caller fails with a clear reason
-	// instead of answering with a black stream.
+	// instead of answering with a black stream. An elevation flow (ScopePam)
+	// needs no screen, so the connect state does not take its helper away.
 	for _, s := range sessions {
 		if s.WinSessionID != targetWinSession {
 			continue
 		}
-		if explicitTarget && b.SessionDisconnected(s.WinSessionID) {
+		if explicitTarget && capability != ipc.ScopePam && b.SessionDisconnected(s.WinSessionID) {
 			continue
 		}
 		if hasCapability(s) {

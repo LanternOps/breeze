@@ -151,3 +151,18 @@ func TestFindCapableSessionAnyState(t *testing.T) {
 		}
 	}
 }
+
+// The elevation flow resolves its helper through the same lookup. Its helper
+// stays usable for a session whose user has disconnected, so the connect state
+// must not take it away; only a capture target needs a screen.
+func TestFindCapableSessionPamIgnoresConnectState(t *testing.T) {
+	b := New("pam-disconnected", nil)
+	b.SetSessionDisconnectedFunc(func(string) bool { return true })
+	want := addTestSession(b, "3", ipc.HelperRoleSystem, []string{ipc.ScopePam}, &ipc.Capabilities{CanCapture: true})
+	if got := b.FindCapableSession(ipc.ScopePam, "3"); got != want {
+		t.Fatalf("got %v, want the SYSTEM helper of session 3", got)
+	}
+	if got := b.FindCapableSession("capture", "3"); got != nil {
+		t.Fatalf("capture lookup must still reject the disconnected target, got %q", got.SessionID)
+	}
+}

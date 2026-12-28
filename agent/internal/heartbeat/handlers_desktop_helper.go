@@ -50,6 +50,11 @@ const (
 	// still starting, and it has a live screen. It is not the full wait, as the
 	// viewer gives up on an answer after 15 s and capture still has to start.
 	disconnectedFallbackPolls = 30
+	// disconnectedFallbackMemory is how long after such a fallback the next
+	// untargeted lookups accept a disconnected session without waiting again.
+	// Screenshots and computer control look the helper up for every action. A
+	// connected session with a helper is still preferred on each lookup.
+	disconnectedFallbackMemory = time.Minute
 )
 
 // desktopStartSeq numbers desktop-start IPC commands so every invocation gets
@@ -416,11 +421,11 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 		fmt.Errorf("desktop start failed after %d attempts (helper session dropped each time): %s", maxAttempts, lastError), 0)
 }
 
-// disconnectedTargetError is the failure of a start whose chosen Windows
+// disconnectedTargetError is the failure of a start whose target Windows
 // session is disconnected. The technician reads it (it becomes the session's
 // error message).
 func disconnectedTargetError(targetSession string) error {
-	return fmt.Errorf("the chosen Windows session %s is disconnected, so it has no screen to show; choose another session, or try again when its user has reconnected", targetSession)
+	return fmt.Errorf("cannot show Windows session %s: it is disconnected and has no screen; choose another session, or try again when its user has reconnected", targetSession)
 }
 
 // noHelperAfterSpawnError is the always-on start's failure when
@@ -793,7 +798,7 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 		}
 		return session
 	}
-	session := h.findActiveHelper(targetSession)
+	session := h.findActiveHelper(targetSession, h.recentDisconnectedFallback(targetSession))
 
 	// Log when an existing helper is in a disconnected Windows session.
 	if session == nil {
@@ -821,7 +826,7 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 	defer mu.Unlock()
 
 	// Re-check after lock
-	if session = h.findActiveHelper(targetSession); session != nil {
+	if session = h.findActiveHelper(targetSession, h.recentDisconnectedFallback(targetSession)); session != nil {
 		return session
 	}
 
@@ -849,6 +854,7 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 				log.Warn("using helper in disconnected Windows session as fallback",
 					"helperSession", session.SessionID,
 					"winSession", session.WinSessionID)
+				h.disconnectedFallbackAt.Store(time.Now().UnixNano())
 			}
 			return session
 		}
@@ -867,6 +873,13 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 	}
 	log.Warn("helper spawned but did not connect within 10s", "targetSession", targetSession)
 	return nil
+}
+
+// recentDisconnectedFallback reports whether an untargeted lookup waited for a
+// better helper and settled for a disconnected session a moment ago.
+func (h *Heartbeat) recentDisconnectedFallback(targetSession string) bool {
+	at := h.disconnectedFallbackAt.Load()
+	return targetSession == "" && at != 0 && time.Since(time.Unix(0, at)) < disconnectedFallbackMemory
 }
 
 // darwinHelperPlists defines the LaunchAgent plists the agent writes to disk

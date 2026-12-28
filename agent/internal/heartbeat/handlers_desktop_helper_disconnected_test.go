@@ -175,7 +175,7 @@ func TestDesktopStartOnChosenDisconnectedSessionFailsAtOnce(t *testing.T) {
 			return nil
 		}}
 		status, msg := startDesktopFor(h, map[string]any{"targetSessionId": float64(3)})
-		if status != "failed" || !strings.Contains(msg, "Windows session 3 is disconnected") {
+		if status != "failed" || !strings.Contains(msg, "Windows session 3: it is disconnected") {
 			t.Fatalf("status %q, error %q; want failed with the disconnected reason", status, msg)
 		}
 	}
@@ -210,7 +210,7 @@ func TestOnDemandDesktopStartOnDisconnectedSessionFailsAtOnce(t *testing.T) {
 		t.Fatalf("acquire: %+v", failure)
 	}
 	res := h.startDesktopOnDemand("desktop-disconnected", "3", ipc.DesktopStartRequest{SessionID: "desktop-disconnected"}, desktopStartFenceInput{}, hold)
-	if res.Status != "failed" || !strings.Contains(res.Error, "Windows session 3 is disconnected") {
+	if res.Status != "failed" || !strings.Contains(res.Error, "Windows session 3: it is disconnected") {
 		t.Fatalf("status %q, error %q; want failed with the disconnected reason", res.Status, res.Error)
 	}
 	_, released, _, _ := f.snapshot()
@@ -235,5 +235,29 @@ func TestOnDemandDesktopStartKeepsAConnectedConsoleHelper(t *testing.T) {
 	h.startDesktopOnDemand("desktop-console", "3", ipc.DesktopStartRequest{SessionID: "desktop-console"}, desktopStartFenceInput{}, nil)
 	if waited := f.waited; len(waited) != 1 || waited[0] != key {
 		t.Fatalf("waited = %+v, want the console's helper to be asked for", waited)
+	}
+}
+
+// Screenshots and computer control look the helper up for every action. Once
+// the wait has ended in a disconnected session, the next lookups must not wait
+// again, but a connected session still wins as soon as it has a helper.
+func TestDisconnectedFallbackIsNotWaitedForTwice(t *testing.T) {
+	asWindowsDesktopHost(t)
+	console, rdp := captureHelper("1", false), captureHelper("2", true)
+	broker := newTestBrokerWithSessions(t, console, rdp)
+	broker.SetSessionDisconnectedFunc(disconnectedSet("2"))
+	spawns := 0
+	h := &Heartbeat{sessionBroker: broker, spawnHelper: func(string) error { spawns++; return nil }}
+	for i := 0; i < 3; i++ {
+		if got := h.findOrSpawnHelper(""); got != rdp {
+			t.Fatalf("lookup %d did not return the disconnected session", i+1)
+		}
+	}
+	if spawns != 1 {
+		t.Fatalf("waited %d times, want once", spawns)
+	}
+	console.SetCapabilities(&ipc.Capabilities{CanCapture: true})
+	if got := h.findOrSpawnHelper(""); got != console {
+		t.Fatal("the console helper must win as soon as it can capture")
 	}
 }
