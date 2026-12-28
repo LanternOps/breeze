@@ -34,6 +34,16 @@ describe('portsNotScanned (#15481)', () => {
     expect(check(SCAN, arpOnly, [{ methods: ['port_scan'], openPorts: [{ port: 22, service: 'ssh' }] }])).toBe(false);
   });
 
+  it('a partial list without a port says nothing about the stored ones; with ports it does', () => {
+    expect(check(SCAN, { ...pinged, openPortsPartial: true })).toBe(true);
+    expect(check(SCAN, { ...pinged, openPorts: [], openPortsPartial: true })).toBe(true);
+    expect(check(SCAN, { ...withPorts([{ port: 22, service: 'ssh' }]), openPortsPartial: true })).toBe(false);
+  });
+
+  it('an agent that sends a partial list also sends empty ones, so a missing list elsewhere means not scanned', () => {
+    expect(check(SCAN, pinged, [{ ...withPorts([{ port: 22, service: 'ssh' }]), openPortsPartial: true }])).toBe(true);
+  });
+
   it('an explicit null means not scanned', () => {
     expect(check(SCAN, { ...pinged, openPorts: null })).toBe(true);
   });

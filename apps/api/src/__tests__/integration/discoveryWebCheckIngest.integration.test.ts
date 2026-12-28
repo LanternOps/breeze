@@ -149,6 +149,72 @@ describe('a scan without port scanning (real DB)', () => {
   });
 });
 
+describe('a partial port list (real DB)', () => {
+  const STORED = [
+    { port: 22, service: 'ssh', web: null },
+    { port: 443, service: 'https', web: HTTPS },
+    { port: 8080, service: 'http-alt' },
+  ];
+  const LATER = { ...HTTPS, tls: 'trusted', checkedAt: '2026-12-28T14:00:00Z' };
+
+  it('adds and updates the ports it names and removes none', async () => {
+    const f = await seed();
+    await scan(f, { openPorts: STORED });
+    await scan(f, { openPortsPartial: true, openPorts: [
+      { port: 8443, service: 'https-alt', web: LATER }, { port: 8080, service: 'http-proxy', web: null },
+    ] });
+    expect(await storedPorts(f)).toEqual([
+      STORED[0], STORED[1], // unnamed: web and checkedAt untouched
+      { port: 8080, service: 'http-proxy', web: null },
+      { port: 8443, service: 'https-alt', web: LATER },
+    ]);
+  });
+
+  it.each([['absent', {}], ['null', { openPorts: null }], ['empty', { openPorts: [] }]])('changes nothing when openPorts is %s', async (_name, host) => {
+    const f = await seed();
+    await scan(f, { openPorts: STORED });
+    await scan(f, { ...host, openPortsPartial: true });
+    expect(await storedPorts(f)).toEqual(STORED);
+  });
+
+  it('is stored as it is when nothing is stored yet, and an empty one stores no ports', async () => {
+    const f = await seed();
+    await scan(f, { openPortsPartial: true, openPorts: [] });
+    expect(await storedPorts(f)).toBeNull(); // new row: not "scanned, none open"
+    await scan(f, { openPortsPartial: true, openPorts: [STORED[1]] });
+    expect(await storedPorts(f)).toEqual([STORED[1]]); // onto a stored null
+
+    const g = await seed();
+    await scan(g, { openPortsPartial: true, openPorts: [STORED[1]] });
+    expect(await storedPorts(g)).toEqual([STORED[1]]); // new row
+  });
+
+  it('a complete list afterwards replaces the stored one, [] included', async () => {
+    const f = await seed();
+    await scan(f, { openPorts: STORED });
+    await scan(f, { openPortsPartial: true, openPorts: [{ port: 8443, service: 'https-alt' }] });
+    await scan(f, { openPorts: [STORED[0]] });
+    expect(await storedPorts(f)).toEqual([STORED[0]]);
+    await scan(f, { openPorts: [] });
+    expect(await storedPorts(f)).toEqual([]);
+  });
+
+  it('keeps one entry per port and no stored port outside the port range, so the row stays bounded', async () => {
+    const f = await seed();
+    await scan(f, { openPorts: [...STORED, { port: 99999999999, service: 'x' }] });
+    for (let i = 0; i < 3; i++) await scan(f, { openPortsPartial: true, openPorts: [STORED[1]] });
+    expect(await storedPorts(f)).toEqual(STORED);
+  });
+
+  it('raises no event', async () => {
+    const f = await seed();
+    await scan(f, { openPorts: STORED });
+    const before = await events(f);
+    await scan(f, { openPortsPartial: true, openPorts: [{ port: 10000, service: 'webmin', web: LATER }] });
+    expect(await events(f)).toEqual(before);
+  });
+});
+
 describe('an existing baseline and the first scan with web checks (real DB)', () => {
   it('raises no event and no alert for the new ports, the web values or a later checkedAt', async () => {
     const f = await seed();

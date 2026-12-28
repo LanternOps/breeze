@@ -783,6 +783,16 @@ describe('discovery process-results web check (#15481)', () => {
     expect(stored.length - JSON.stringify({ port: 65535, service: '' }).length).toBeLessThanOrEqual(128);
   });
 
+  it('accepts openPortsPartial only as the literal true', () => {
+    const parse = (extra: Record<string, unknown>) => discoveryQueueJobDataSchema.safeParse({
+      type: 'process-results', jobId: 'job-1', orgId: 'o', siteId: 's', hostsScanned: 1, hostsDiscovered: 1,
+      hosts: [{ ip: '10.0.0.5', assetType: 'unknown', methods: ['port_scan'], openPorts: [], ...extra }],
+    });
+    expect(parse({ openPortsPartial: true }).data).toMatchObject({ hosts: [{ openPortsPartial: true }] });
+    expect(parse({ openPortsPartial: false }).success).toBe(false);
+    expect(parse({ openPortsPartial: 'yes' }).success).toBe(false);
+  });
+
   it('accepts openPorts as [], null and absent', () => {
     const host = { ip: '10.0.0.5', assetType: 'unknown', methods: ['ping'] };
     const parsed = discoveryQueueJobDataSchema.parse({

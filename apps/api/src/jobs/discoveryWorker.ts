@@ -73,7 +73,7 @@ import { evaluateDiscoveryGate, gateProfileFromRow } from '../services/learnedNe
 import {
   explainGuardedAgent, explainNoEligibleAgent, loadEligibleGuardedAgents,
 } from '../services/learnedNetworks/eligibility';
-import { portsNotScanned } from './discoveryPortCoverage';
+import { mergePartialPorts, portsNotScanned } from './discoveryPortCoverage';
 import { buildDiscoveryScanCommand, DISCOVERY_SCAN_FAMILY } from '../services/learnedNetworks/scanCommand';
 import { loadProfileForDispatch, recordDispatchAttempt } from '../services/learnedNetworks/attempt';
 import { attemptFromRecord, verifyDiscoveryResult } from '../services/learnedNetworks/verify';
@@ -170,6 +170,7 @@ export interface DiscoveredHostResult {
   manufacturer?: string;
   model?: string;
   openPorts?: DiscoveredOpenPort[] | null;
+  openPortsPartial?: true;
   osFingerprint?: string;
   snmpData?: {
     sysDescr?: string;
@@ -1537,7 +1538,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       netbiosName: host.netbiosName ?? null,
       manufacturer: resolvedManufacturer,
       model: identity.model,
-      openPorts: host.openPorts ?? null,
+      openPorts: hostPortsNotScanned(host) ? null : host.openPorts ?? null,
       osFingerprint: host.osFingerprint ? { os: host.osFingerprint } : null,
       snmpData: host.snmpData ?? null,
       responseTimeMs: host.responseTimeMs ?? null,
@@ -1575,6 +1576,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       const updateSet = buildScanUpdateSet(assetData, classification);
       // Ports this scan did not scan keep what an earlier one found (#15481).
       if (hostPortsNotScanned(host)) delete updateSet.openPorts;
+      else if (host.openPortsPartial && host.openPorts) updateSet.openPorts = mergePartialPorts(host.openPorts);
       // A verified guarded scan stamps the sighting with its network (#12369),
       // and counts an asset it last saw on a different network within the window.
       if (scanNetworkId) {

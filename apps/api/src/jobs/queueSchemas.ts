@@ -205,6 +205,8 @@ export const discoveredHostResultSchema = z.object({
   model: z.string().min(1).optional(),
   // []: ports scanned, none open. null or absent: ports not scanned, or an older agent found none.
   openPorts: z.array(discoveredOpenPortSchema).nullable().optional(),
+  // #15481: not every port was tried, so a port missing from openPorts is not known to be closed.
+  openPortsPartial: z.literal(true).optional(),
   osFingerprint: z.string().min(1).optional(),
   snmpData: z.object({
     sysDescr: z.string().optional(),
