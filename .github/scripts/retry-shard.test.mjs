@@ -943,14 +943,17 @@ test('ci.yml: no step may run as long as its whole job', () => {
   assert.deepEqual(late, []);
 });
 
-// The cause of those hangs: `git fetch` waits without end on a connection that has
-// gone silent. actions/checkout passes the workflow env to git, and git then gives
-// up on a transfer slower than LIMIT bytes/s for TIME seconds; checkout tries three
-// times. All three must fit in the shortest job limit, or the retry never helps.
-test('ci.yml: git gives up on a silent transfer soon enough for checkout to retry', () => {
+// The cause of those hangs: some fetches of the 148 MiB checkout crawl along at 70 to
+// 270 KB/s. actions/checkout passes the workflow env to git, and git then gives up on
+// a transfer slower than LIMIT bytes/s for TIME seconds; checkout tries three times.
+// LIMIT has to lie between the crawling and the healthy ones (2 MB/s and up): with
+// 1000, a fetch crawled on for 15 minutes. All three attempts must fit in the shortest
+// job limit, or the retry never helps.
+test('ci.yml: git gives up on a crawling transfer soon enough for checkout to retry', () => {
   const env = /^env:\n((?: {2}.*\n)+)/m.exec(ciYml)[1];
   const value = (name) => Number(new RegExp(`^ {2}${name}: '(\\d+)'$`, 'm').exec(env)?.[1]);
-  assert.equal(value('GIT_HTTP_LOW_SPEED_LIMIT'), 1000);
+  const limit = value('GIT_HTTP_LOW_SPEED_LIMIT');
+  assert.ok(limit >= 300_000 && limit <= 1_500_000, `${limit} bytes/s does not separate crawling from healthy`);
   const seconds = value('GIT_HTTP_LOW_SPEED_TIME');
   assert.ok(seconds >= 60, `${seconds} s could abort a healthy but slow start`);
   const shortest = Math.min(...[...ciJobs().values()].map((body) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360)));

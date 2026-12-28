@@ -47,10 +47,10 @@ concurrency:
 env:
   PNPM_VERSION: '10.34.5'
   GO_VERSION: '1.26.12'
-  # A `git fetch` on a connection that goes silent waits without end: checkouts
-  # hung for 10 to 63 minutes on 2026-12-28. With these, git gives up after 120 s
-  # below 1000 bytes/s, and actions/checkout tries again (three attempts).
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  # Some checkouts crawl: on 2026-12-28 several took 10 to 63 minutes instead of 13
+  # seconds. With these, git gives up after 120 s below 500 KB/s, and
+  # actions/checkout tries again on a new connection (three attempts).
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'
 
 # SR-007: least-privilege default. CI runs on every PR (including forks) and
